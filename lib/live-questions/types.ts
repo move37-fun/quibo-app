@@ -62,6 +62,7 @@ export type QuestionKind =
    */
   | "personal_spend"
   | "apportionment"
+  // Legacy IDs remain readable; no questions or new answers use them.
   | "use_of_home_hours"
   | "stays_away"
   | "use_of_home_months"
@@ -126,9 +127,8 @@ export type QuestionKind =
   /**
    * The car's CO2 figure, which picks the band and therefore the rate.
    *
-   * Asked ONLY when acquisition says the car was bought this year, the same
-   * conditional shape as use_of_home_months on use_of_home_hours: if there is
-   * no allowance to compute, asking is pure friction on a question already
+   * Asked ONLY when acquisition says the car was bought this year: if there
+   * is no allowance to compute, asking is pure friction on a question already
    * answered "no".
    */
   | "vehicle_co2"
@@ -269,9 +269,7 @@ export type Question =
       vehicle: Vehicle;
       locked: ExpenseMethod | null;
     }
-  | { id: string; kind: "use_of_home_hours" }
   | { id: string; kind: "stays_away" }
-  | { id: string; kind: "use_of_home_months" }
   | { id: string; kind: "missing_vehicle_costs"; vehicle: Vehicle }
   | { id: string; kind: "turnover_declared" }
   | { id: string; kind: "cis_materials_declared" }
@@ -347,14 +345,10 @@ export type Answer =
     }
   /** Which vehicle a motor merchant group belongs to. Only asked on mixed methods. */
   | { questionId: string; kind: "vehicle_attribution"; vehicleId: string }
+  /** Retired answer shape retained only for historical submissions. */
   | { questionId: string; kind: "use_of_home_hours"; hoursPerMonth: number }
   | { questionId: string; kind: "stays_away"; staysAway: boolean }
-  /**
-   * How many months of the tax year they worked from home for at least the
-   * qualifying hours. SEPARATE from the hours answer because HMRC's flat rate is
-   * charged PER MONTH: without it recompute would have to assume twelve, which
-   * over-claims for anyone who started trading part-way through the year.
-   */
+  /** Retired answer shape retained only for historical submissions. */
   | {
       questionId: string;
       kind: "use_of_home_months";
@@ -474,7 +468,7 @@ export type Answer =
    * the outstanding set every subbie would be asked to confirm their own fines
    * and Aaron's "stated, not negotiable" ruling would be inverted into an
    * interrogation. It is answerable from a card field whose questionId is never
-   * outstanding — the same shape as `works_from_home` and
+   * outstanding, like other optional extra costs and
    * `additional_expenses`.
    *
    * ⚠️ THAT IS NOT THE SAME AS "`buildQuestions` SKIPS `never_allowable`", which
@@ -627,10 +621,6 @@ export type Answer =
       kind: "additional_expenses";
       items: readonly ManualCostItem[];
     };
-// Hours worked at home per month, reached through "Anything else?" rather than
-// asked of everyone, reuses the EXISTING `use_of_home_hours` kind above — it is
-// distinct only in how it is REACHED, so no new Answer member is needed for it.
-
 /**
  * What the CLIENT posts for the roster question.
  *

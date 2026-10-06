@@ -9,7 +9,6 @@
  * total, and the total is knowingly incomplete. Returning `0` would assert the
  * claim is nil, which is a different — and wrong — statement.
  */
-import { useOfHomeMonthlyRate } from "@/config/expense-categories";
 import { mileageClaimPence } from "@/config/live-questions";
 import {
   manualCostsFromAnswers,
@@ -108,7 +107,6 @@ export function computeExpenseComponents(
   applied: AppliedAnswers,
   answers: readonly Answer[],
   taxYear: string,
-  monthsWorkedFromHome: number | null,
 ): ExpenseComponents {
   const withheld: WithheldReason[] = [];
 
@@ -204,7 +202,7 @@ export function computeExpenseComponents(
   // cost left.
   //
   // An UNANSWERED share withholds rather than claiming whole: absent is not
-  // zero, the same rule as use_of_home_months_not_answered.
+  // zero: only the customer can confirm the private-use share.
   const privateUseByVehicle = new Map(
     caseAnswers(answers, "vehicle_private_use").flatMap((a) =>
       a.kind === "vehicle_private_use"
@@ -238,35 +236,13 @@ export function computeExpenseComponents(
   // Finance repayments enter through the statement; outright purchases enter once.
   const vanPurchasePence = vanPurchaseClaimPence(answers, taxYear);
 
-  // Use of home, from HMRC's hours-banded flat rate. The rate is PER MONTH, so
-  // the month count is a required argument — see `RecomputeInput`'s comment on
-  // why it is never defaulted to a full year.
-  let useOfHomePence: Pence | null = null;
-  const hours = caseAnswer(answers, "use_of_home_hours");
-  if (hours?.kind === "use_of_home_hours") {
-    // biome-ignore lint/correctness/useHookAtTopLevel: not a React hook — a pure rate lookup in config/expense-categories.ts that Biome matches on the `use` prefix alone. Recompute is its first caller, which is why this only surfaces here.
-    const monthlyRate = useOfHomeMonthlyRate(hours.hoursPerMonth);
-    if (monthlyRate === null) {
-      withheld.push("use_of_home_below_minimum");
-    } else if (monthsWorkedFromHome === null) {
-      // Qualifying hours but no month count yet. Withheld rather than computed
-      // at zero: a £0 line here reads as a decided nil claim, when in fact we
-      // are waiting on them.
-      withheld.push("use_of_home_months_not_answered");
-    } else {
-      // The band rate is whole £/month; × 100 to reach pence.
-      useOfHomePence = Math.round(monthlyRate * 100 * monthsWorkedFromHome);
-    }
-  }
-
   const totalPence =
     confirmedClaimsPence +
     manualCostsPence +
     confirmedCisMaterialsPence +
     missingVehiclePence +
     vanPurchasePence +
-    (mileagePence ?? 0) +
-    (useOfHomePence ?? 0);
+    (mileagePence ?? 0);
 
   return {
     confirmedClaimsPence,
@@ -275,7 +251,6 @@ export function computeExpenseComponents(
     missingVehiclePence,
     vanPurchasePence,
     mileagePence,
-    useOfHomePence,
     totalPence,
     withheld,
   };

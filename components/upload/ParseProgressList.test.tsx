@@ -10,6 +10,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ParseProgressList } from "./ParseProgressList";
 
+const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
+
 // No `globals` in this repo's vitest config, so testing-library's auto-cleanup
 // never registers — without this the previous render leaks into `screen`.
 afterEach(cleanup);
@@ -17,6 +20,7 @@ afterEach(cleanup);
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  navigation.refresh.mockReset();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
@@ -30,6 +34,7 @@ const progress = (over: Record<string, unknown> = {}) => ({
     spendLines: 0,
     merchants: 0,
     categorised: "pending",
+    ...(over.categorised === "done" ? { reviewComplete: true } : {}),
     restarted: false,
     ...over,
   },
@@ -275,7 +280,13 @@ describe("ParseProgressList", () => {
   it("shows the bank and card rows with missing months before a statement is read", async () => {
     answer(progress());
 
-    render(<ParseProgressList token="tok" taxYear="2025/26" />);
+    render(
+      <ParseProgressList
+        token="tok"
+        taxYear="2025/26"
+        presentation="destination"
+      />,
+    );
 
     await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
     expect(
@@ -517,7 +528,68 @@ describe("ParseProgressList", () => {
     expect(screen.queryByText(/picked it back up/i)).toBeNull();
   });
 
-  it("renders NO percentage anywhere", async () => {
+  it.each([0, 32, 36])(
+    "shows rounded parsing progress for %i of 36 documents above coverage",
+    async (read) => {
+      answer(
+        progress({
+          files: Array.from({ length: 36 }, (_, index) => ({
+            name: `statement-${index}.pdf`,
+            family: "bank",
+            state: index < read ? "read" : "waiting",
+          })),
+          read,
+          total: 36,
+        }),
+      );
+
+      render(
+        <ParseProgressList
+          token="tok"
+          presentation="destination"
+          taxYear="2025/26"
+        />,
+      );
+
+      const bar = await screen.findByRole("progressbar", {
+        name: "Document parsing progress",
+      });
+      const percentage = Math.round((read / 36) * 100);
+      expect(bar.getAttribute("aria-valuenow")).toBe(String(percentage));
+      expect(screen.getByText(`${percentage}%`)).toBeTruthy();
+      expect(bar.getAttribute("aria-valuetext")).toBe(
+        `${read} of 36 documents parsed (${percentage}%)`,
+      );
+      const statusCard = bar.closest('[role="status"]');
+      expect(statusCard?.querySelector("svg")).toBeNull();
+      const coverage = screen.getByRole("region", {
+        name: "Statement coverage for 2025/26",
+      });
+      const reviewCard = bar.closest('[data-slot="ai-review-progress"]');
+      expect(reviewCard?.nextElementSibling).toBe(coverage);
+      expect(reviewCard?.parentElement?.firstElementChild).toBe(reviewCard);
+    },
+  );
+
+  it("keeps the parsing progress bar and coverage off Documents", async () => {
+    answer(progress({ read: 32, total: 36 }));
+
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="documents"
+        taxYear="2025/26"
+      />,
+    );
+
+    await screen.findByText("Our AI is parsing your documents");
+    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Statement coverage for 2025/26" }),
+    ).toBeNull();
+  });
+
+  it("keeps the compact document list free of a parsing percentage", async () => {
     answer(
       progress({
         files: [
@@ -1339,7 +1411,7 @@ describe("the Next gate (nextHref)", () => {
     expect(screen.queryByRole("button", { name: /next/i })).toBeNull();
   });
 
-  it("offers the questions route while sorting continues", async () => {
+  it("disables the Questions control while sorting continues", async () => {
     answer(progress({ categorised: "running" }));
     render(
       <ParseProgressList
@@ -1349,10 +1421,13 @@ describe("the Next gate (nextHref)", () => {
       />,
     );
 
-    const next = await screen.findByRole("link", {
+    const next = await screen.findByRole("button", {
       name: "Answer available questions",
     });
-    expect(next.getAttribute("href")).toBe("/upload/tok/questions");
+    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      screen.queryByRole("link", { name: "Answer available questions" }),
+    ).toBeNull();
   });
 
   it("enables Next once categorisation reports done", async () => {
@@ -1367,6 +1442,15 @@ describe("the Next gate (nextHref)", () => {
 
     const next = await screen.findByRole("link", { name: "Start reviewing" });
     expect(next.getAttribute("href")).toBe("/upload/tok/questions");
+    const reviewCard = next.closest('[data-slot="ai-review-progress"]');
+    const bar = screen.getByRole("progressbar", {
+      name: "Document parsing progress",
+    });
+    expect(reviewCard?.contains(bar)).toBe(true);
+    expect(reviewCard?.lastElementChild?.contains(next)).toBe(true);
+    expect(
+      reviewCard?.contains(screen.getByRole("heading", { name: "Sorting" })),
+    ).toBe(true);
     // The disabled button must be GONE, not merely enabled: a mutant that
     // renders both would still pass a bare "link exists" assertion.
     expect(
@@ -1374,7 +1458,7 @@ describe("the Next gate (nextHref)", () => {
     ).toBeNull();
   });
 
-  it("offers questions without claiming sorting is done when status is unknown", async () => {
+  it("disables Questions when completion is unknown", async () => {
     answer(progress({ categorised: "unknown" }));
     render(
       <ParseProgressList
@@ -1384,10 +1468,13 @@ describe("the Next gate (nextHref)", () => {
       />,
     );
 
-    const next = await screen.findByRole("link", {
+    const next = await screen.findByRole("button", {
       name: "Answer available questions",
     });
-    expect(next.getAttribute("href")).toBe("/upload/tok/questions");
+    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      screen.queryByRole("link", { name: "Answer available questions" }),
+    ).toBeNull();
   });
 
   // CONTROLLER RULING 8: ONE ONWARD CONTROL, NEVER TWO THAT DISAGREE. Without
@@ -1910,4 +1997,42 @@ describe("ParseProgressList — the finished state", () => {
     expect(await screen.findByText("Reading your statements")).toBeTruthy();
     expect(screen.queryByText(/we’ve read and checked/i)).toBeNull();
   });
+});
+
+it("waits for CIS completion despite finished sorting, then refreshes the stepper", async () => {
+  const pending = progress({
+    files: [{ name: "bank.pdf", family: "bank", state: "read" }],
+    read: 1,
+    total: 2,
+    categorised: "done",
+    reviewComplete: false,
+    cis: { files: [{ name: "cis.pdf", state: "reading" }], receivedAt: null },
+  });
+  const done = progress({
+    ...pending.progress,
+    read: 2,
+    reviewComplete: true,
+    cis: {
+      files: [{ name: "cis.pdf", state: "reconciled" }],
+      receivedAt: null,
+    },
+  });
+  fetchMock
+    .mockResolvedValueOnce({ ok: true, json: async () => pending })
+    .mockResolvedValue({ ok: true, json: async () => done });
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="destination"
+      nextHref="/upload/tok/questions"
+    />,
+  );
+  const disabled = await screen.findByRole("button", {
+    name: "Answer available questions",
+  });
+  expect((disabled as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole("link", { name: "Start reviewing" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  await screen.findByRole("link", { name: "Start reviewing" });
+  expect(navigation.refresh).toHaveBeenCalledTimes(1);
 });

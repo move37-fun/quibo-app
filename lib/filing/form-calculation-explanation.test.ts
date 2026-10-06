@@ -12,7 +12,7 @@ const result = {
     missingVehiclePence: 0,
     vanPurchasePence: 0,
     mileagePence: 0,
-    useOfHomePence: 0,
+
     totalPence: 143_45,
     withheld: [],
   },
@@ -226,8 +226,6 @@ describe("formCalculationExplanation", () => {
         method: "actuals",
         businessMiles: null,
       },
-      { kind: "use_of_home_hours", hoursPerMonth: 60 },
-      { kind: "use_of_home_months", monthsWorkedFromHome: 10 },
       { kind: "vehicle_acquisition", vehicleId: "car-2", costPence: 2_000_000 },
       {
         kind: "vehicle_private_use",
@@ -250,12 +248,11 @@ describe("formCalculationExplanation", () => {
       expenses: {
         ...result.expenses,
         mileagePence: 500_000,
-        useOfHomePence: 18_000,
-        totalPence: result.expenses.totalPence + 518_000,
+        totalPence: result.expenses.totalPence + 500_000,
       },
       boxes: {
         ...result.boxes,
-        box20: 5_324,
+        box20: 5_144,
         box21: 24_876,
         box25: 2_880,
         box28: 21_996,
@@ -283,19 +280,6 @@ describe("formCalculationExplanation", () => {
     expect(expenseInputs).toContain(
       "Mileage: 10,000 miles × 45p + 2,000 miles × 25p = £5,000.00",
     );
-    expect(expenseInputs).toContain(
-      "Working from home: 60 hours/month selects £18/month × 10 months = £180.00",
-    );
-    expect(
-      report.find((row) => row.box === "20")?.expenseDetails,
-    ).toContainEqual({
-      id: "home",
-      source: "Working from home",
-      working: "60 hours/month selects £18/month × 10 months",
-      category: "use_of_home",
-      claimedPence: 18_000,
-      reason: null,
-    });
     const expenseRow = report.find((row) => row.box === "20");
     expect(
       expenseRow?.expenseDetails?.reduce(

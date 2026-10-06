@@ -207,10 +207,6 @@ function labelFor({ question }: EditableAnswer): string {
       return "What you were paid, and CIS deducted";
     case "cis_materials_declared":
       return "Materials on your CIS statements";
-    case "use_of_home_hours":
-      return "Hours a month worked from home";
-    case "use_of_home_months":
-      return "Months worked from home";
     case "disposal_proceeds":
       return "Anything you sold this year";
     case "disposal_asset_kind":

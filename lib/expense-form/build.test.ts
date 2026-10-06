@@ -1754,91 +1754,6 @@ describe("buildExpenseForm", () => {
     ).toBe(true);
   });
 
-  it("prefills all three Anything else? fields from what is stored", () => {
-    // ⚠️ All three used to be hardcoded `answer: null`. The sharp one is
-    // `works_from_home`: its null re-hid the hours field through that field's
-    // own `when` gate, so a recorded hours figure — the one answer on this
-    // card that reaches the return — was invisible and could only be
-    // overwritten blind.
-    const form = buildExpenseForm({
-      proposals: [],
-      answers: [
-        {
-          questionId: "additional_expenses",
-          kind: "additional_expenses",
-          items: [
-            {
-              id: "8144c76d-b41b-4494-8142-61891d95ef3f",
-              label: "Site radio",
-              group: "tools_and_equipment",
-              category: "tools_and_equipment",
-              month: "2025-09",
-              workPence: 4500,
-            },
-          ],
-        },
-        {
-          questionId: "use_of_home_hours",
-          kind: "use_of_home_hours",
-          hoursPerMonth: 50,
-        },
-      ],
-      taxYear: TAX_YEAR,
-    });
-    const card = form.cards.find((c) => c.id === "additional_expenses");
-    expect(form.manualCosts).toHaveLength(1);
-    expect(form.draftTotalPence).toBe(4_500);
-    const fields = card?.fields ?? [];
-    expect(fields.find((f) => f.id === "items")?.answer).toEqual({
-      kind: "items",
-      items: [
-        {
-          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
-          label: "Site radio",
-          group: "tools_and_equipment",
-          category: "tools_and_equipment",
-          month: "2025-09",
-          workPence: 4500,
-        },
-      ],
-    });
-    expect(fields.find((f) => f.id === "works_from_home")?.answer).toEqual({
-      kind: "choice",
-      value: "yes",
-    });
-    expect(fields.find((f) => f.id === "use_of_home_hours")?.answer).toEqual({
-      kind: "count",
-      value: 50,
-    });
-    // The gate actually opens, which is the whole point of deriving the toggle.
-    const prior = new Map(
-      fields.flatMap((f) => (f.answer ? [[f.id, f.answer] as const] : [])),
-    );
-    expect(
-      visibleCardFields(fields, prior).some(
-        (f) => f.id === "use_of_home_hours",
-      ),
-    ).toBe(true);
-  });
-
-  it("leaves the Anything else? fields unanswered when nothing is stored", () => {
-    // The direction guard: prefilling from an ABSENT answer would tell every
-    // new subbie they had said "yes" to home working.
-    const form = buildExpenseForm({
-      proposals: [],
-      answers: [],
-      taxYear: TAX_YEAR,
-    });
-    const fields =
-      form.cards.find((c) => c.id === "additional_expenses")?.fields ?? [];
-    for (const id of ["items", "works_from_home", "use_of_home_hours"]) {
-      expect(fields.find((f) => f.id === id)?.answer).toBeNull();
-    }
-    expect(visibleCardFields(fields, new Map()).map((f) => f.id)).not.toContain(
-      "use_of_home_hours",
-    );
-  });
-
   // ── Resolution 2: no synthetic "__vehicle__" merchant key ──────────────────
   it("never mints a __vehicle__ field id or question id anywhere on the form", () => {
     const form = buildExpenseForm({
@@ -2228,7 +2143,6 @@ describe("buildExpenseForm", () => {
     ).toEqual({ kind: "money", pence: 50_00 });
   });
 });
-
 describe("no apportioned category can post a group_work_amount (Task 20 invariant)", () => {
   /**
    * ⚠️ GUARDS A CROSS-MODULE INVARIANT, not merely today's behaviour.

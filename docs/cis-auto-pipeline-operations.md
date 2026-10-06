@@ -15,8 +15,14 @@ Leases expire after ten minutes. A scheduled sweep resumes quiet, lease-free
 submissions through the same internal step route. Per-submission, per-lead/day,
 global/day, and chain-depth caps are fail-closed. A failed file is terminal for
 automatic work and is not retransmitted. If a result cannot be persisted after
-transmission, the step is stopped and operations are alerted; retry it only after
+transmission, the step is stopped and an error is logged; retry it only after
 investigating the durable evidence gap.
+
+For local development, `BASE_URL` in `.dev.vars` must match the running server's
+origin and port. `next dev` does not run the Cloudflare cron sweep, so the CIS
+runner starts a fresh local chain after ten files. It increments the submission
+hop and preserves all submission and daily limits. Production still leaves
+continuation at that boundary to the scheduled sweep.
 
 Customer status exposes only filename and closed-set state/reason. It never
 exposes storage paths, tokens, signed URLs, audit data, model output, or parsed

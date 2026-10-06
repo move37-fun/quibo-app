@@ -17,6 +17,7 @@ import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { FORM_COPY } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
+import { asWorkUsePercent } from "@/lib/expense-form/percent";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
   SPECIMEN_VAN,
@@ -436,6 +437,12 @@ describe("ExpenseCardView — the optional title suppression", () => {
   });
 });
 
+/**
+ * The "Anything else?" card as `buildExpenseForm` actually builds it, with an
+ * optional stored home-hours answer. Built from the real builder rather than a
+ * literal so these tests cannot drift from the fields the page renders.
+ */
+
 describe("ExpenseCardView", () => {
   it("lets a user with motor-labelled payments say they did not use a work van", async () => {
     const form = buildExpenseForm({
@@ -671,131 +678,6 @@ describe("ExpenseCardView", () => {
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
   });
 
-  /**
-   * ⚠️ THE RETRACTION BUG. "Do you do paperwork at home?" carries
-   * `questionId: null` because it is a reveal, not a stored fact — and
-   * `choiceAnswerDraft` returned null for EVERY such field, which made "No" a
-   * no-op. The hours field hid, nothing saved, and `buildExpenseForm`
-   * re-derived the toggle from the surviving `use_of_home_hours` answer, so it
-   * snapped back to "Yes" with the old figure still in the return. The only
-   * working retraction was typing a sub-threshold number into the very field
-   * the "No" click had just hidden.
-   *
-   * Zero hours IS the withdrawal: `useOfHomeMonthlyRate` returns null below
-   * USE_OF_HOME_MIN_HOURS_PER_MONTH, so recompute withholds the allowance
-   * under `use_of_home_below_minimum` — a reason that already carries its own
-   * customer copy on the authorisation summary.
-   */
-  it("saves a zero-hours answer when the home-working toggle is set to No", async () => {
-    const card = anythingElseCardWithHours(60);
-    const saved: AnswerDraft[] = [];
-
-    render(
-      <ExpenseCardView
-        card={card}
-        values={seededValues(card)}
-        onChange={noop}
-        onSave={(draft) => {
-          saved.push(draft);
-        }}
-        onSavePair={noop}
-      />,
-    );
-
-    expect(
-      screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
-    ).toBe("true");
-
-    await userEvent.click(screen.getByRole("radio", { name: "No" }));
-
-    expect(saved).toEqual([
-      {
-        questionId: questionId("use_of_home_hours"),
-        kind: "use_of_home_hours",
-        hoursPerMonth: 0,
-      },
-    ]);
-  });
-
-  /**
-   * The read side of the same fix. A stored zero must display as "No" and keep
-   * the hours field hidden; deriving the toggle from "is there an answer?"
-   * alone showed "Yes" to someone who had just said no, and re-revealed the
-   * hours field with 0 sitting in it.
-   */
-  it("renders a stored zero-hours answer as No, with the hours field hidden", () => {
-    const card = anythingElseCardWithHours(0);
-
-    expect(card.fields.find((f) => f.id === "works_from_home")?.answer).toEqual(
-      {
-        kind: "choice",
-        value: "no",
-      },
-    );
-
-    render(
-      <ExpenseCardView
-        card={card}
-        values={seededValues(card)}
-        onChange={noop}
-        onSave={noop}
-        onSavePair={noop}
-      />,
-    );
-
-    expect(
-      screen.queryByLabelText("Roughly how many hours a month?"),
-    ).toBeNull();
-  });
-
-  /**
-   * A two-option radio group's own "nothing preselected" check. The generic
-   * three-option business-use group already gets one from a from-scratch
-   * fixture; `works_from_home` has no placeholder, so it needs the same check.
-   * Its answered state is covered above ("saves a zero-hours answer...").
-   */
-  it("starts an unanswered SegmentedRadio field with nothing preselected either", () => {
-    const card = anythingElseCardWithHours(null);
-
-    render(
-      <ExpenseCardView
-        card={card}
-        values={seededValues(card)}
-        onChange={noop}
-        onSave={noop}
-        onSavePair={noop}
-      />,
-    );
-
-    expect(
-      screen
-        .getAllByRole("radio")
-        .every((r) => r.getAttribute("aria-checked") === "false"),
-    ).toBe(true);
-  });
-
-  /** "Yes" only reveals the hours field — the figure itself is what saves. */
-  it("saves nothing when the home-working toggle is set to Yes", async () => {
-    const card = anythingElseCardWithHours(null);
-    const saved: AnswerDraft[] = [];
-
-    render(
-      <ExpenseCardView
-        card={card}
-        values={seededValues(card)}
-        onChange={noop}
-        onSave={(draft) => {
-          saved.push(draft);
-        }}
-        onSavePair={noop}
-      />,
-    );
-
-    await userEvent.click(screen.getByRole("radio", { name: "Yes" }));
-
-    expect(saved).toEqual([]);
-  });
-
   // ── Task 13: excluded cards get their own control ─────────────────────────
 
   it("shows a deny-list card the phrase that matched, and a way to correct it", () => {
@@ -809,26 +691,12 @@ describe("ExpenseCardView", () => {
       />,
     );
     expect(screen.getByText(/payment on account/)).toBeTruthy();
-    expect(screen.getByLabelText("Category")).toBeTruthy();
+    expect(screen.getByLabelText("That's not what this was")).toBeTruthy();
     const explanation = screen
       .getByText("Why we left this out")
       .closest('[data-slot="alert"]');
     expect(explanation?.getAttribute("role")).toBe("note");
     expect(explanation?.querySelector("svg[aria-hidden=true]")).toBeTruthy();
-  });
-
-  it("offers no use_of_home option in any category picker", () => {
-    render(
-      <ExpenseCardView
-        card={personalCard()}
-        values={new Map()}
-        onChange={noop}
-        onSave={noop}
-        onSavePair={noop}
-      />,
-    );
-    openSelect(screen.getByRole("combobox"));
-    expect(screen.queryByRole("option", { name: /home/i })).toBeNull();
   });
 
   it("saves a corrected category, and 'not for the business' as null", async () => {
@@ -842,7 +710,10 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
-    chooseSelectOption(screen.getByLabelText("Category"), "Materials");
+    chooseSelectOption(
+      screen.getByLabelText("That's not what this was"),
+      "Materials",
+    );
     expect(onSave).toHaveBeenCalledWith({
       questionId: "deny_list_correction:travis perkins",
       kind: "deny_list_correction",
@@ -850,7 +721,7 @@ describe("ExpenseCardView", () => {
     });
 
     chooseSelectOption(
-      screen.getByLabelText("Category"),
+      screen.getByLabelText("That's not what this was"),
       "Not for the business",
     );
     expect(onSave).toHaveBeenCalledWith({
@@ -1164,7 +1035,7 @@ describe("ExpenseCardView", () => {
     });
 
     it("never badges 'Anything else?', even though it is needs_answer by construction", () => {
-      const card = anythingElseCardWithHours(null);
+      const card = anythingElseCard();
       // Premise: this card really does carry the status the badge would
       // otherwise key off — the exclusion in `needsAnswer` is what stops it.
       expect(card.status).toBe("needs_answer");
@@ -1671,29 +1542,13 @@ describe("ExpenseCardView", () => {
     });
   });
 });
-
-/**
- * The "Anything else?" card as `buildExpenseForm` actually builds it, with an
- * optional stored home-hours answer. Built from the real builder rather than a
- * literal so these tests cannot drift from the fields the page renders.
- */
-function anythingElseCardWithHours(hoursPerMonth: number | null): ExpenseCard {
-  const form = buildExpenseForm({
+function anythingElseCard(): ExpenseCard {
+  const card = buildExpenseForm({
     proposals: [],
-    answers:
-      hoursPerMonth === null
-        ? []
-        : [
-            {
-              questionId: questionId("use_of_home_hours"),
-              kind: "use_of_home_hours",
-              hoursPerMonth,
-            },
-          ],
+    answers: [],
     taxYear: "2025/26",
-  });
-  const card = form.cards.find((c) => c.id === "additional_expenses");
-  if (!card) throw new Error("the Anything else? card is always built");
+  }).cards.find((c) => c.id === "additional_expenses");
+  if (!card) throw new Error("expected optional extra-cost card");
   return card;
 }
 
@@ -2441,7 +2296,11 @@ describe("linked amount after excluding a merchant payment", () => {
     );
     const shareLabel = "How much of each bill is for work?";
     expect(screen.queryByRole("radio")).toBeNull();
-    const share = screen.getByLabelText(shareLabel);
+    const share = screen.getByLabelText(shareLabel) as HTMLInputElement;
+    expect(share.value).toBe("50");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onSavePair).not.toHaveBeenCalled();
+    await userEvent.clear(share);
     await userEvent.type(share, "50");
     fireEvent.blur(share);
     expect(onSavePair).toHaveBeenCalledWith(
@@ -2470,6 +2329,31 @@ describe("linked amount after excluding a merchant payment", () => {
       expect.objectContaining({ kind: "confirm_batch", accepted: false }),
     );
     expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("preserves an existing phone percentage instead of the 50% default", () => {
+    const percent = asWorkUsePercent(80);
+    if (percent === null) throw new Error("invalid fixture percentage");
+    render(
+      <Harness
+        card={phoneCard()}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={
+          new Map<string, CardAnswerValue>([
+            ["work_use_percent", { kind: "work_use_percent", percent }],
+          ])
+        }
+        compact
+      />,
+    );
+    expect(
+      (
+        screen.getByLabelText(
+          "How much of each bill is for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("80");
   });
 
   it("hides the compact percentage after changing a saved partial merchant to All work", async () => {

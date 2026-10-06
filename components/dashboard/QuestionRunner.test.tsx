@@ -9,7 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CandidateLine } from "@/lib/expense-categorize/types";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
-import { chooseSelectOption, openSelect } from "@/test/select-option";
+import { chooseSelectOption } from "@/test/select-option";
 import { categorySelectItems } from "./CategoryOptions";
 import { LiveQuestionsFlow, QuestionRunner } from "./QuestionRunner";
 
@@ -55,9 +55,9 @@ const threeLines: readonly CandidateLine[] = [
   { date: "2025-07-02", description: "VODAFONE LTD", moneyOutPence: 3_500 },
 ];
 
-const homeQuestion: Question = {
-  id: "use_of_home_hours",
-  kind: "use_of_home_hours",
+const materialsQuestion: Question = {
+  id: "cis_materials_declared",
+  kind: "cis_materials_declared",
 };
 
 const apportionQuestion: Question = {
@@ -126,7 +126,7 @@ const confirmGroupQuestion: Question = {
 
 /**
  * A SECOND single-screen question, used by the navigation and save-failure tests
- * below purely as "the next question after `homeQuestion`" — its distinctive
+ * below purely as "the next question after `materialsQuestion`" — its distinctive
  * reason text is the marker for whether the runner advanced.
  *
  * It was a `capital_item` question until that outcome was deleted (Aaron's
@@ -234,17 +234,6 @@ function questionOfKind(kind: string): Question {
 }
 
 describe("QuestionRunner", () => {
-  it("accepts 'fewer than 25 hours' as an answer, not a validation error", () => {
-    // USE_OF_HOME_MIN_HOURS_PER_MONTH exists because the bands are NOT a
-    // continuous function — treating them as one over-claims for exactly the
-    // mostly-on-site subbie the method was checked against.
-    render(
-      <QuestionRunner questions={[homeQuestion]} onAnswer={async () => true} />,
-    );
-    expect(screen.getByText(/fewer than 25 hours/i)).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
   it("shows the phone guidance without prefilling it", () => {
     render(
       <QuestionRunner
@@ -259,7 +248,7 @@ describe("QuestionRunner", () => {
     expect(input.value).toBe("");
   });
 
-  it("names the single work van and posts a null id for a new one", () => {
+  it("uses Your van for a new van and posts a null id", () => {
     // Ids are minted by the API, never by the client — the method lock hangs
     // off them, so a client-supplied id would let one customer's regulated
     // choice be recorded against another's vehicle.
@@ -278,19 +267,17 @@ describe("QuestionRunner", () => {
       />,
     );
     fireEvent.click(screen.getByText("Yes"));
-    fireEvent.change(screen.getByPlaceholderText(/White Transit/i), {
-      target: { value: "White Transit" },
-    });
+    expect(screen.queryByLabelText(/What do you call your van/)).toBeNull();
     fireEvent.click(screen.getByText("Continue"));
 
     expect(onAnswer).toHaveBeenCalledWith({
       questionId: "vehicle_roster",
       kind: "vehicle_roster",
-      vehicles: [{ id: null, label: "White Transit", kind: "van" }],
+      vehicles: [{ id: null, label: "Your van", kind: "van" }],
     });
   });
 
-  it("requires a yes or no van answer, while the nickname is optional", () => {
+  it("requires a yes or no van answer", () => {
     // NO default segment: car and van now decide a capital allowance, not just
     // a mileage rate, so pre-selecting either would state something the
     // customer never said — the same reasoning as SegmentedRadio's own
@@ -892,25 +879,6 @@ describe("QuestionRunner", () => {
     });
   });
 
-  it("never offers use of home as something a transaction can be", () => {
-    // Its claim is HMRC's hours-banded flat rate applied to declared hours, so
-    // routing a household bill here claimed it in full AND stacked on top of
-    // the flat rate — while apportioning household bills is the one method
-    // Aaron explicitly declined.
-    render(
-      <QuestionRunner
-        questions={[placeUnknownQuestion]}
-        onAnswer={async () => true}
-      />,
-    );
-    openSelect(screen.getByRole("combobox"));
-    expect(screen.queryByRole("option", { name: "Use of home" })).toBeNull();
-    // The rest of the list is intact — this is a removal of one option, not a
-    // broken picker.
-    expect(screen.getByRole("option", { name: "Materials" })).toBeTruthy();
-    expect(screen.getByRole("option", { name: "Motor & fuel" })).toBeTruthy();
-  });
-
   it("routes an unplaceable merchant to the category the customer names", () => {
     const onAnswer = vi.fn(async () => true);
     render(
@@ -1006,11 +974,11 @@ describe("QuestionRunner", () => {
   it("moves to the next question after one is answered AND saved", async () => {
     render(
       <QuestionRunner
-        questions={[homeQuestion, secondGroupQuestion]}
+        questions={[materialsQuestion, secondGroupQuestion]}
         onAnswer={async () => true}
       />,
     );
-    expect(screen.getByText(/how many hours/i)).toBeTruthy();
+    expect(screen.getByText(/materials.*CIS statements/i)).toBeTruthy();
     fireEvent.change(screen.getByRole("spinbutton"), {
       target: { value: "10" },
     });
@@ -1027,7 +995,7 @@ describe("QuestionRunner", () => {
     const onAnswer = vi.fn(async () => false);
     render(
       <QuestionRunner
-        questions={[homeQuestion, secondGroupQuestion]}
+        questions={[materialsQuestion, secondGroupQuestion]}
         onAnswer={onAnswer}
       />,
     );
@@ -1037,7 +1005,7 @@ describe("QuestionRunner", () => {
     fireEvent.click(screen.getByText("Continue"));
 
     await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(1));
-    expect(screen.getByText(/how many hours/i)).toBeTruthy();
+    expect(screen.getByText(/materials.*CIS statements/i)).toBeTruthy();
     expect(screen.queryByText(/plant and equipment supplier/i)).toBeNull();
   });
 
@@ -1047,7 +1015,7 @@ describe("QuestionRunner", () => {
     // index into the new list would skip straight past whatever appeared.
     const { rerender } = render(
       <QuestionRunner
-        questions={[homeQuestion, secondGroupQuestion]}
+        questions={[materialsQuestion, secondGroupQuestion]}
         onAnswer={async () => true}
       />,
     );
@@ -1071,12 +1039,12 @@ describe("QuestionRunner", () => {
   it("renders the batch sweep before any single questions, still as separate rows", () => {
     render(
       <QuestionRunner
-        questions={[...batchQuestions, homeQuestion]}
+        questions={[...batchQuestions, materialsQuestion]}
         onAnswer={async () => true}
       />,
     );
     expect(screen.getByText(/quick/i)).toBeTruthy();
-    expect(screen.queryByText(/how many hours/i)).toBeNull();
+    expect(screen.queryByText(/materials.*CIS statements/i)).toBeNull();
   });
 
   it("renders a calm empty state with no crash when there is nothing to ask", () => {
@@ -1128,7 +1096,7 @@ describe("LiveQuestionsFlow", () => {
     render(
       <LiveQuestionsFlow
         ownership={{ kind: "session", leadId: "lead-1" }}
-        initialQuestions={[homeQuestion]}
+        initialQuestions={[materialsQuestion]}
       />,
     );
     fireEvent.change(screen.getByRole("spinbutton"), {
@@ -1143,9 +1111,9 @@ describe("LiveQuestionsFlow", () => {
         body: JSON.stringify({
           ownership: { kind: "session", leadId: "lead-1" },
           answer: {
-            questionId: "use_of_home_hours",
-            kind: "use_of_home_hours",
-            hoursPerMonth: 10,
+            questionId: "cis_materials_declared",
+            kind: "cis_materials_declared",
+            materialsPence: 1000,
           },
         }),
       }),
@@ -1164,7 +1132,7 @@ describe("LiveQuestionsFlow", () => {
     render(
       <LiveQuestionsFlow
         ownership={{ kind: "session", leadId: "lead-1" }}
-        initialQuestions={[homeQuestion]}
+        initialQuestions={[materialsQuestion]}
       />,
     );
     fireEvent.change(screen.getByRole("spinbutton"), {
@@ -1183,7 +1151,7 @@ describe("LiveQuestionsFlow", () => {
     render(
       <LiveQuestionsFlow
         ownership={{ kind: "session", leadId: "lead-1" }}
-        initialQuestions={[homeQuestion, secondGroupQuestion]}
+        initialQuestions={[materialsQuestion, secondGroupQuestion]}
       />,
     );
     fireEvent.change(screen.getByRole("spinbutton"), {
@@ -1194,7 +1162,7 @@ describe("LiveQuestionsFlow", () => {
     await screen.findByRole("alert");
     // The unsaved answer keeps its question on screen — buildQuestions is
     // resumable, but skipping ahead would report progress that was not made.
-    expect(screen.getByText(/how many hours/i)).toBeTruthy();
+    expect(screen.getByText(/materials.*CIS statements/i)).toBeTruthy();
     expect(screen.queryByText(/plant and equipment supplier/i)).toBeNull();
     expect(refresh).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
@@ -1209,7 +1177,7 @@ describe("LiveQuestionsFlow", () => {
     render(
       <LiveQuestionsFlow
         ownership={{ kind: "session", leadId: "lead-1" }}
-        initialQuestions={[homeQuestion]}
+        initialQuestions={[materialsQuestion]}
       />,
     );
     fireEvent.change(screen.getByRole("spinbutton"), {
@@ -1310,18 +1278,6 @@ describe("personal_spend", () => {
       category: "tools_and_equipment",
     });
   });
-
-  // use_of_home is claimed from declared HOURS, never from a transaction, so it
-  // must not be offered here any more than on place_unknown — TRANSACTION_CATEGORIES
-  // is what enforces that, and this test is what stops a hand-rolled list creeping in.
-  it("does not offer use of home as a rescue category", () => {
-    const onAnswer = vi.fn().mockResolvedValue(true);
-    render(
-      <QuestionRunner questions={[personalQuestion]} onAnswer={onAnswer} />,
-    );
-
-    expect(screen.queryByRole("option", { name: /use of home/i })).toBeNull();
-  });
 });
 
 /**
@@ -1356,10 +1312,10 @@ describe("QuestionRunner back-navigation", () => {
   const backButton = () =>
     screen.queryByRole("button", { name: /change an earlier answer/i });
 
-  /** Answer the use-of-home question with `hours`. */
-  function answerHours(hours: string) {
+  /** Answer the CIS materials question with a pound amount. */
+  function answerMaterials(amount: string) {
     fireEvent.change(screen.getByRole("spinbutton"), {
-      target: { value: hours },
+      target: { value: amount },
     });
     fireEvent.click(screen.getByText("Continue"));
   }
@@ -1378,7 +1334,7 @@ describe("QuestionRunner back-navigation", () => {
   it("offers no way back on the first question", () => {
     render(
       <QuestionRunner
-        questions={[homeQuestion, turnoverQuestion]}
+        questions={[materialsQuestion, turnoverQuestion]}
         onAnswer={saves()}
       />,
     );
@@ -1389,11 +1345,11 @@ describe("QuestionRunner back-navigation", () => {
   it("re-opens the previous question, showing what was said", async () => {
     render(
       <QuestionRunner
-        questions={[homeQuestion, turnoverQuestion]}
+        questions={[materialsQuestion, turnoverQuestion]}
         onAnswer={saves()}
       />,
     );
-    answerHours("10");
+    answerMaterials("10");
 
     const back = await screen.findByRole("button", {
       name: /change an earlier answer/i,
@@ -1403,32 +1359,34 @@ describe("QuestionRunner back-navigation", () => {
     expect(screen.getByText(/already answered this one/i)).toBeTruthy();
     // The previous answer is SHOWN, not pre-filled — see PreviousAnswer's doc for
     // why twenty hand-written seed expressions were the worse half of that trade.
-    expect(screen.getByText("10 hours a month")).toBeTruthy();
+    expect(
+      screen.getByText("Materials on your CIS statements: £10.00"),
+    ).toBeTruthy();
   });
 
   it("saves the corrected figure against the same question", async () => {
     const onAnswer = saves();
     render(
       <QuestionRunner
-        questions={[homeQuestion, turnoverQuestion]}
+        questions={[materialsQuestion, turnoverQuestion]}
         onAnswer={onAnswer}
       />,
     );
-    answerHours("10");
+    answerMaterials("10");
 
     fireEvent.click(
       await screen.findByRole("button", { name: /change an earlier answer/i }),
     );
-    answerHours("25");
+    answerMaterials("25");
 
     await vi.waitFor(() => expect(onAnswer).toHaveBeenCalledTimes(2));
     // The SAME questionId, which is what makes this an edit rather than a second
     // answer: live_question_answers is append-only read latest-per-question, so
     // the corrected figure supersedes the first with nothing to clean up.
     expect(onAnswer.mock.calls[1][0]).toEqual({
-      questionId: "use_of_home_hours",
-      kind: "use_of_home_hours",
-      hoursPerMonth: 25,
+      questionId: "cis_materials_declared",
+      kind: "cis_materials_declared",
+      materialsPence: 2500,
     });
     // And it rejoins the queue rather than staying on the edited question.
     await vi.waitFor(() =>
@@ -1439,11 +1397,11 @@ describe("QuestionRunner back-navigation", () => {
   it("walks two answers back when Back is pressed twice", async () => {
     render(
       <QuestionRunner
-        questions={[homeQuestion, turnoverQuestion]}
+        questions={[materialsQuestion, turnoverQuestion]}
         onAnswer={saves()}
       />,
     );
-    answerHours("10");
+    answerMaterials("10");
     await screen.findByText(/What were you paid/i);
     answerTurnover("32000", "6400");
 
@@ -1459,18 +1417,20 @@ describe("QuestionRunner back-navigation", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /change an earlier answer/i }),
     );
-    expect(screen.getByText("10 hours a month")).toBeTruthy();
+    expect(
+      screen.getByText("Materials on your CIS statements: £10.00"),
+    ).toBeTruthy();
   });
 
   it("leaves the answer alone when the customer backs out of an edit", async () => {
     const onAnswer = saves();
     render(
       <QuestionRunner
-        questions={[homeQuestion, turnoverQuestion]}
+        questions={[materialsQuestion, turnoverQuestion]}
         onAnswer={onAnswer}
       />,
     );
-    answerHours("10");
+    answerMaterials("10");
 
     fireEvent.click(
       await screen.findByRole("button", { name: /change an earlier answer/i }),
@@ -1492,7 +1452,7 @@ describe("QuestionRunner back-navigation", () => {
   it("does not offer to re-answer the vehicle roster, and says why", async () => {
     render(
       <QuestionRunner
-        questions={[rosterQuestion, homeQuestion]}
+        questions={[rosterQuestion, materialsQuestion]}
         onAnswer={saves()}
       />,
     );
@@ -1509,8 +1469,10 @@ describe("QuestionRunner back-navigation", () => {
   it("still offers Back once every question is answered", async () => {
     // THE MOMENT THE COMPLAINT WAS ABOUT: reaching the end and finding no way to
     // change an earlier figure.
-    render(<QuestionRunner questions={[homeQuestion]} onAnswer={saves()} />);
-    answerHours("10");
+    render(
+      <QuestionRunner questions={[materialsQuestion]} onAnswer={saves()} />,
+    );
+    answerMaterials("10");
 
     await screen.findByText(/nothing left to answer/i);
     expect(backButton()).not.toBeNull();

@@ -39,24 +39,12 @@ export type WithheldReason =
    * about build cost, never about which direction to be wrong in.
    */
   | "mileage_motorcycle_not_supported"
-  | "use_of_home_below_minimum"
-  /**
-   * The hours qualify but the month count has not been given yet.
-   *
-   * A distinct reason from the below-minimum one, because the two mean opposite
-   * things to the customer: one says the method does not apply to them, the
-   * other says we are still waiting on them. Collapsing them — or defaulting the
-   * count to zero — would render a £0 use-of-home line that looks like a
-   * decided nil claim.
-   */
-  | "use_of_home_months_not_answered"
   /**
    * Vehicle costs given, but the private-use share for that vehicle is not.
    *
    * These costs used to be claimed WHOLE, which over-claimed for anyone with
    * any private use. Withholding rather than claiming at 100% is the same
-   * "absent is not zero" rule as use_of_home_months_not_answered — and here it
-   * errs toward under-claiming, which is the safe direction.
+   * "absent is not zero" rule; it errs toward under-claiming.
    */
   | "vehicle_private_use_not_answered";
 
@@ -110,21 +98,8 @@ export interface RecomputeInput {
    */
   cisDeductedPence: Pence;
   applied: AppliedAnswers;
-  /** Case-level answers: motor_method, use_of_home_hours, missing_vehicle_costs. */
+  /** Case-level answers: motor_method, missing_vehicle_costs. */
   answers: readonly Answer[];
-  /**
-   * Months the customer worked from home, or `null` when they have not said.
-   *
-   * REQUIRED to pass and never defaulted to 12: HMRC's flat rate is per month,
-   * so a subbie who started trading in January would otherwise claim a full
-   * year. Same instinct as `mileageClaimPence` requiring the tax year rather
-   * than assuming the current one.
-   *
-   * `null` is not zero. Zero would assert they worked no months from home;
-   * null withholds the component and says so — see
-   * `use_of_home_months_not_answered`.
-   */
-  monthsWorkedFromHome: number | null;
 }
 
 export interface ExpenseComponents {
@@ -140,8 +115,6 @@ export interface ExpenseComponents {
   vanPurchasePence?: Pence;
   /** null = withheld (rates not signed off for this year), never a nil claim. */
   mileagePence: Pence | null;
-  /** null = withheld (below the 25-hour floor), never a nil claim. */
-  useOfHomePence: Pence | null;
   /** The figure that becomes box 20. Withheld components contribute nothing. */
   totalPence: Pence;
   withheld: readonly WithheldReason[];

@@ -80,7 +80,7 @@ const RESULT: RecomputeResult = {
     manualCosts: [],
     missingVehiclePence: 0,
     mileagePence: null,
-    useOfHomePence: null,
+
     totalPence: 500_000,
     withheld: [],
   },

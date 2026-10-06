@@ -75,7 +75,9 @@ export async function loadCisArrival(
     .or("submitted_at.not.is.null,statements_received_at.not.is.null")
     .order("created_at", { ascending: false });
 
-  if (error || !data || data.length === 0) return null;
+  if (error || !data)
+    return { files: [], receivedAt: null, stateReadFailed: true };
+  if (data.length === 0) return null;
   const activeRows = data.filter(
     (row) =>
       !row.manifest_locked ||
@@ -86,6 +88,7 @@ export async function loadCisArrival(
   const files: CisArrivalInput["files"][number][] = [];
   const uploads: NonNullable<CisArrivalInput["uploads"]>[number][] = [];
   let stateReadFailed = false;
+  let processingActive = false;
   let receivedAt: string | null = null;
 
   for (const row of activeRows) {
@@ -100,7 +103,10 @@ export async function loadCisArrival(
     // No token means no prefix to list. Skipping the listing is the only safe
     // reading: a bare lead prefix would enumerate every token's folder at once.
     const token = row.upload_token ? String(row.upload_token) : "";
-    if (!token) continue;
+    if (!token) {
+      stateReadFailed = true;
+      continue;
+    }
     const removeRefFor = (path: string | undefined) =>
       path &&
       ((Array.isArray(row.files) &&
@@ -113,6 +119,7 @@ export async function loadCisArrival(
     // Older test doubles and pre-pipeline deployments may not return the id
     // column. Preserve the receipt projection in that compatibility window.
     if (!row.id) {
+      stateReadFailed = true;
       try {
         const listed = await listCisFiles(leadId, token);
         for (const file of listed) {
@@ -175,6 +182,7 @@ export async function loadCisArrival(
         });
         continue;
       }
+      if (activity.liveClaim) processingActive = true;
       const statuses = summarizeCisFiles(
         target.target.files.map((file) => ({
           name: file.name,
@@ -212,6 +220,7 @@ export async function loadCisArrival(
       // A storage listing failure must not hide the submission itself. The row
       // proves they sent something, which is the more important fact, so the
       // arrival still goes back with whatever names we could read.
+      stateReadFailed = true;
       console.error(
         "[upload] CIS file listing failed",
         err instanceof Error ? err.message : String(err),
@@ -224,5 +233,6 @@ export async function loadCisArrival(
     uploads,
     receivedAt,
     ...(stateReadFailed ? { stateReadFailed: true } : {}),
+    ...(processingActive ? { processingActive: true } : {}),
   };
 }

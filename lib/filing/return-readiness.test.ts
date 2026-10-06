@@ -14,18 +14,6 @@ describe("incompleteReturnReason", () => {
     expect(incompleteReturnReason(ready)).toBeNull();
   });
 
-  it("treats below-minimum home hours as a decided nil claim", () => {
-    expect(
-      incompleteReturnReason({
-        ...ready,
-        expenses: {
-          ...ready.expenses,
-          withheld: ["use_of_home_below_minimum"],
-        },
-      }),
-    ).toBeNull();
-  });
-
   it("stops unpriced mileage before payment", () => {
     expect(
       incompleteReturnReason({

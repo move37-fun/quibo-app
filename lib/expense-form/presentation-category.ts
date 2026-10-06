@@ -61,9 +61,7 @@ export function presentationCategoryFor(
       return matchSubsistenceSuppression(group.exampleDescription) !== null
         ? "subsistence"
         : "travel";
-    // `use_of_home` has no merchant group of its own — a bank line for an energy
-    // bill is not a use-of-home claim, and the flat rate comes from declared
-    // hours. It is reached through "Anything else?" instead. See the spec's §10.
+    // Historical household proposals remain visible among excluded costs.
     case "use_of_home":
     case "other":
       return "other";

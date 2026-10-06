@@ -142,7 +142,7 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
       manualCosts: [],
       missingVehiclePence: 0,
       mileagePence: null,
-      useOfHomePence: null,
+
       totalPence: 500_000,
       withheld: [],
     },
@@ -680,7 +680,7 @@ describe("AuthorizationSummary", () => {
             manualCosts: [],
             missingVehiclePence: 0,
             mileagePence: null,
-            useOfHomePence: null,
+
             totalPence: 500_000,
             withheld: ["mileage_rates_not_signed_off"],
           },
@@ -1018,30 +1018,6 @@ describe("AuthorizationSummary", () => {
       groupWorkShareByMerchantKey: new Map(),
     };
 
-    it("names the use-of-home allowance when it is the whole figure", () => {
-      const { container } = render(
-        <AuthorizationSummary
-          result={result({
-            expenses: {
-              confirmedClaimsPence: 0,
-              manualCostsPence: 0,
-              manualCosts: [],
-              missingVehiclePence: 0,
-              mileagePence: null,
-              useOfHomePence: 4_000,
-              totalPence: 4_000,
-              withheld: [],
-            },
-          })}
-          applied={empty}
-          flags={[]}
-        />,
-      );
-      const rows = container.querySelector('[data-slot="allowances"]');
-      expect(rows?.textContent).toContain("Working from home allowance");
-      expect(rows?.textContent).toContain("£40.00");
-    });
-
     it("names mileage and vehicle running costs too", () => {
       const { container } = render(
         <AuthorizationSummary
@@ -1052,7 +1028,7 @@ describe("AuthorizationSummary", () => {
               manualCosts: [],
               missingVehiclePence: 12_000,
               mileagePence: 30_000,
-              useOfHomePence: null,
+
               totalPence: 42_000,
               withheld: [],
             },
@@ -1076,9 +1052,8 @@ describe("AuthorizationSummary", () => {
               confirmedClaimsPence: 500_000,
               manualCostsPence: 0,
               manualCosts: [],
-              missingVehiclePence: 0,
+              missingVehiclePence: 4_000,
               mileagePence: null,
-              useOfHomePence: 4_000,
               totalPence: 504_000,
               withheld: [],
             },
@@ -1096,9 +1071,6 @@ describe("AuthorizationSummary", () => {
         />,
       );
       expect(container.querySelectorAll('[data-slot="claim"]')).toHaveLength(1);
-      expect(
-        container.querySelector('[data-slot="allowances"]')?.textContent,
-      ).toContain("Working from home allowance");
     });
 
     it("shows NO heading at all when there is nothing to itemise", () => {
@@ -1113,7 +1085,7 @@ describe("AuthorizationSummary", () => {
               manualCosts: [],
               missingVehiclePence: 0,
               mileagePence: null,
-              useOfHomePence: null,
+
               totalPence: 0,
               withheld: [],
             },
@@ -1136,9 +1108,8 @@ describe("AuthorizationSummary", () => {
               confirmedClaimsPence: 0,
               manualCostsPence: 0,
               manualCosts: [],
-              missingVehiclePence: 0,
+              missingVehiclePence: 4_000,
               mileagePence: 0,
-              useOfHomePence: 4_000,
               totalPence: 4_000,
               withheld: [],
             },

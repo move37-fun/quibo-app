@@ -92,6 +92,7 @@ import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import {
   buildMergedParseProgress,
+  isAiReviewComplete,
   type ParseProgressBatch,
 } from "@/lib/upload/parse-progress";
 
@@ -161,6 +162,7 @@ export async function POST(request: Request) {
           ok: true,
           progress: {
             ...buildMergedParseProgress([], null, cis),
+            reviewComplete: false,
             // ALWAYS false, which since the multi-batch loop is a deliberate
             // UNDER-claim rather than a statement of fact. A resume now runs per
             // batch and BEFORE that batch's read, so batch 1 can genuinely
@@ -234,6 +236,7 @@ export async function POST(request: Request) {
     const proposalRows = await getProposalsForBatch(batchId);
     batches.push({
       processingKnown: processing !== null,
+      processingActive: processing?.live,
       sortingActive: processing?.sortingActive,
       queueState: processing?.queueState,
       uploadedAt: batch.uploadedAt,
@@ -311,6 +314,7 @@ export async function POST(request: Request) {
     ok: true,
     progress: {
       ...merged,
+      reviewComplete: isAiReviewComplete(merged, batches),
       files: merged.files.map(markPause),
       uploads: merged.uploads?.map((upload) => ({
         ...upload,

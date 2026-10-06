@@ -1,14 +1,14 @@
 /**
  * Read the artefact counts behind a case's progress.
  *
- * COUNTS ONLY — `head: true` with an exact count, so no row, no file path and no
- * customer content is ever fetched. This feeds a page reachable from a link with
- * no account behind it, so the less it can return, the less a leaked link can
- * disclose: the most it will ever say is "documents exist".
+ * Counts use `head: true`. AI completion separately reads the current processing
+ * projection server-side, returning only a boolean. No document content, file
+ * path or processing identifier crosses this boundary to the journey rail.
  */
 import "server-only";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 
 /**
  * What we hold for this lead, or null when the counts cannot be established.
@@ -27,7 +27,11 @@ export async function loadCaseArtefacts(
   leadId: string,
 ): Promise<JourneyArtifacts | null> {
   try {
-    return await readCaseArtefacts(leadId);
+    const [artifacts, aiReviewComplete] = await Promise.all([
+      readCaseArtefacts(leadId),
+      loadAiReviewCompletion(leadId),
+    ]);
+    return artifacts ? { ...artifacts, aiReviewComplete } : null;
   } catch (error) {
     console.error(
       "[case-status] artefact count threw",

@@ -29,17 +29,12 @@ import {
 } from "@/lib/expense-form/manual-costs";
 import { requiresPaymentSelection } from "@/lib/expense-form/payment-selection";
 import type { ReviewGroupSummary } from "@/lib/expense-form/review-group-summary";
-import { sourceFamiliesForCard } from "@/lib/expense-form/source-families";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
 import { MerchantAmountSummary } from "./MerchantAmountSummary";
-import { PAYMENT_SELECTION_INSTRUCTION } from "./PaymentSelection";
-import {
-  useStatementFileFamilies,
-  useStatementFileFamiliesByBatch,
-} from "./StatementOpener";
+import { PaymentSelectionNotice } from "./PaymentSelection";
 
 const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
   tools_and_equipment:
@@ -443,20 +438,7 @@ export function CategoryCardGroup({
             {reviewGroupId === "van" && gate && cards.length > 0 ? (
               <Separator />
             ) : null}
-            {hasPaymentSelection ? (
-              reviewGroupId === "van" ? (
-                <Alert role="note" className="-mb-2">
-                  <Info aria-hidden="true" />
-                  <AlertDescription>
-                    {PAYMENT_SELECTION_INSTRUCTION}
-                  </AlertDescription>
-                </Alert>
-              ) : (
-                <p className="text-muted-foreground text-sm">
-                  {PAYMENT_SELECTION_INSTRUCTION}
-                </p>
-              )
-            ) : null}
+            {hasPaymentSelection ? <PaymentSelectionNotice /> : null}
             {description && hasNeverAllowableCard ? (
               <Alert role="note" className="bg-muted/30 px-3 py-2.5">
                 <Info
@@ -595,13 +577,6 @@ function MerchantSection({
     merchantHeading?: React.ReactNode,
   ) => React.ReactNode;
 }) {
-  const fileFamilies = useStatementFileFamilies();
-  const familiesByBatch = useStatementFileFamiliesByBatch();
-  const sourceFamilies = sourceFamiliesForCard(
-    card,
-    fileFamilies,
-    familiesByBatch,
-  );
   const [open, setOpen] = useState(
     () =>
       flatten ||
@@ -620,10 +595,6 @@ function MerchantSection({
   // text AND in the accessible name. Its `title` ("Van costs") is the honest
   // label for the set.
   const name = card.merchants.length === 1 ? card.merchants[0] : card.title;
-  const paymentCount = card.groups.reduce(
-    (sum, group) => sum + group.lines.length,
-    0,
-  );
   // "Anything else?" never reaches a group (it has its own slot), so the
   // `additional_expenses` carve-out `ExpenseCardView` makes does not apply.
   const outstanding = card.status === "needs_answer";
@@ -639,46 +610,6 @@ function MerchantSection({
         <div className="flex min-w-0 flex-col gap-2">
           <span className="min-w-0 text-base font-semibold leading-snug break-words">
             {name}
-          </span>
-          <span className="text-muted-foreground flex flex-wrap items-center gap-1 text-xs">
-            <span>
-              {paymentCount} payment{paymentCount === 1 ? "" : "s"}
-            </span>
-            {sourceFamilies.length > 0 ? (
-              sourceFamilies.map((family) => (
-                <Badge key={family} variant="secondary">
-                  {family === "bank" ? "Bank" : "Card"}
-                </Badge>
-              ))
-            ) : (
-              <Badge variant="secondary">
-                {card.groups.length > 0 ? "Statement" : "Your answers"}
-              </Badge>
-            )}
-            <Badge
-              variant={
-                (excluded && !excludedSummary?.rescuedPaymentCount) ||
-                card.exclusionReason === "declined"
-                  ? "destructive"
-                  : card.exclusionReason === "claimed_elsewhere"
-                    ? "secondary"
-                    : outstanding
-                      ? "warning"
-                      : "success"
-              }
-            >
-              {excluded
-                ? excludedSummary?.rescuedPaymentCount
-                  ? `${excludedSummary.rescuedPaymentCount} put back`
-                  : "Not counted"
-                : card.exclusionReason === "declined"
-                  ? "All personal · not counted"
-                  : card.exclusionReason === "claimed_elsewhere"
-                    ? "Counted another way"
-                    : outstanding
-                      ? "Still to sort"
-                      : "Sorted"}
-            </Badge>
           </span>
         </div>
         <span className="flex min-w-0 flex-col items-end">

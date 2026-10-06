@@ -79,3 +79,12 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 **shadcn/ui `base-nova` (Base UI) + Tailwind v4** themed to the Quibo brand. The theme structure (radius `0.625` + extended `--radius-*` scale, `@theme inline` map, `--sidebar-*`/`--chart-*` tokens, `shadcn/tailwind.css` base) comes from the base-nova preset; the **colours are ours** — amber `#F7B135` mapped to `primary`, no per-trade accents; style with semantic tokens + `cn()`, not raw hex. Tokens live in [app/globals.css](app/globals.css) mirrored by [config/theme.ts](config/theme.ts) (change a colour in **both**). The amber→pink logo gradient is the signature flourish (`--brand-gradient`, `.tb-mark`, `.tb-glow`); a light tint of tertiary green marks completed cost groups. **Dark mode is admin-only** — scoped to a `.dark` wrapper in the admin shell (see below); the marketing site is light-only.
 
 > Full detail (brand hue, tokens, surfaces, gradient) → [.claude/rules/design-system.md](.claude/rules/design-system.md).
+
+- **Prefilling a claim percentage only in input state** — the box can show 50% while the saved claim still counts nothing. **Do instead:** when a default must apply automatically, save its confirmation and share together through the existing answer path; test the resulting claim amount and preserve saved, declined and stale-scope answers. Phone defaults on Questions are applied by `ExpenseFormPage`, not the input itself.
+
+
+- **Counting Questions cards as merchants, or the entire outstanding set as questions below** — vehicle cards can aggregate merchants, optional costs are not merchants, and card questions then get counted twice. Count distinct merchant keys, derive lower-question counts from the rendered remainder, and keep all required questions plus unsaved edits in the progression gate.
+
+- **Defaulting an excluded van card to `claimed_elsewhere`** — an unticked payment table also has excluded status, so the fallback invents a restriction and disables legitimate van payments. **Do instead:** return no exclusion reason unless a real reason exists; keep the removed van-cost alert out of the payment card.
+
+- **Restoring Working from home through an old question, category, or PDF helper** — the feature was removed on 6 Oct 2026. Keep retired answers readable for history only; reject new submissions and exclude them from new calculations and filing records.

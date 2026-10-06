@@ -5,16 +5,8 @@
  * from "nobody has asked yet" — collapsing them makes an unasked question read
  * as a declined claim, a silent under-claim.
  *
- * PROPOSAL-DERIVED ANSWERS ONLY. The case-level answers (`use_of_home_hours`,
- * `motor_method`, `missing_vehicle_costs`) are persisted here for the recompute
- * step and are deliberately never turned into a claim in this function. Use of
- * home in particular *cannot* be: `ConfirmedClaim` requires a `Confirmed`, which
- * is a branded `Proposal`, and a use-of-home claim has no proposal behind it —
- * no bank line reveals hours worked at a kitchen table. Forcing it through here
- * would mean fabricating a synthetic proposal, i.e. inventing a transaction that
- * never happened; the type system refusing that is the design working, not a
- * gap. `useOfHomeMonthlyRate` / `USE_OF_HOME_MIN_HOURS_PER_MONTH` (in
- * config/expense-categories.ts) are recompute's to call, not this function's.
+ * Case-level vehicle facts are persisted for recompute, not minted as
+ * proposal-derived claims here.
  */
 import {
   type ExpenseCategoryId,
@@ -70,7 +62,7 @@ export interface AppliedAnswers {
    * it is produced here rather than derived from a `Proposal`. Whether this
    * function reaches its disposition path is a fact about CASE STATE, not about
    * the proposal's outcome kind: an unattributed motor group, a mileage-lock
-   * refusal, a declined group and a use-of-home refusal all sit inside the
+   * refusal, a declined group and a retired-household refusal all sit inside the
    * `proposed` branch and all `continue` before the lines are ever consulted.
    * A predicate over the proposal alone matches the BRANCH and not the STATE, so
    * it offered a control on four kinds of group whose rows nothing reads. This
@@ -149,34 +141,10 @@ function refusalBeforeAsking(
     : null;
 }
 
-/**
- * The use-of-home guard — a refusal that only bites ONCE THE CUSTOMER HAS
- * ANSWERED, and deliberately so.
- *
- * Same double-claim shape as mileage-plus-motor-costs: use of home is claimed
- * from HMRC's hours-banded flat rate against the hours the customer declares
- * (`use_of_home_hours`), so that flat rate ALREADY covers this spend and adding
- * the transaction on top counts it twice. Apportioning household bills is also
- * the one method Aaron explicitly declined — "We don't want to get involved in
- * calculating this."
- *
- * WHY THE QUESTION IS STILL ASKED (do not "optimise" it away in questions.ts).
- * `use_of_home` is one of the nine signed-off categories, so the categoriser can
- * propose it — an energy bill paid from the business account is a realistic
- * proposal. Two things follow. A group never asked about is never seen by the
- * customer and is silently unclaimed, which is the invisible under-claim this
- * whole branch exists to prevent; and the question is their ONLY route to
- * correct a mis-proposed category, since a household-looking merchant that was
- * actually materials is perfectly claimable. The categoriser proposes, the
- * customer decides — removing the question removes the decision.
- *
- * The reason string is customer-readable and specific on purpose: it is shown
- * on screen and lands in the HMRC-enquiry backup pack, so it has to read as an
- * explanation a subbie could follow rather than a generic "not claimed".
- */
-function refusalAfterAnswering(category: ExpenseCategoryId): string | null {
-  return expenseCategoryById(category)?.needsCustomerHours
-    ? "Use of home is worked out from the hours you tell us you work at home, not from individual transactions, so this one isn't added separately."
+/** Existing household proposals remain excluded after the feature is retired. */
+function retiredCategoryRefusal(category: ExpenseCategoryId): string | null {
+  return category === "use_of_home"
+    ? "Household costs are not included as expenses."
     : null;
 }
 
@@ -571,7 +539,7 @@ function reconcileGroupLines(
 }
 
 // PROPOSAL-DERIVED ANSWERS ONLY — see the file-level comment above for why
-// use_of_home_hours, motor_method and missing_vehicle_costs are deliberately
+// motor_method and missing_vehicle_costs are deliberately
 // absent from this function rather than forgotten.
 /**
  * `locks` and `knownVehicles` are needed ONLY to build the outstanding question
@@ -696,7 +664,7 @@ export function applyAnswers(
    * ONE code path for all three, deliberately. The guards below are the reason: a
    * second
    * copy would be free to drift past the mileage disposition or the
-   * use-of-home refusal, which is precisely the defect `effective-category.ts`'s
+   * retired-household refusal, which is precisely the defect `effective-category.ts`'s
    * module doc records — guarding in one place and claiming in another. A
    * rescued group is an ORDINARY claim from here on and must meet every check
    * an accepted proposal meets.
@@ -721,7 +689,7 @@ export function applyAnswers(
     // there is no before/after distinction to make on it.
     const refusal =
       refusalBeforeAsking(category, disposition) ??
-      refusalAfterAnswering(category);
+      retiredCategoryRefusal(category);
     if (refusal) {
       excluded.push({ group, reason: refusal });
       return;
@@ -909,7 +877,7 @@ export function applyAnswers(
       // exists, so there is no before/after distinction to make on it.
       const refusal =
         refusalBeforeAsking(category, disposition) ??
-        refusalAfterAnswering(category);
+        retiredCategoryRefusal(category);
       if (refusal) {
         excluded.push({ group, reason: refusal });
         continue;
@@ -960,7 +928,7 @@ export function applyAnswers(
 
     // Runs whether or not the question was answered: an unanswered motor group
     // under a mileage lock is EXCLUDED (questions.ts stops asking about it), not
-    // left outstanding forever. The use-of-home refusal deliberately does NOT
+    // left outstanding forever. The retired-household refusal deliberately does NOT
     // run here — questions.ts still asks about those, so excluding one before
     // it has been answered would make it both excluded and outstanding.
     const disposition =
@@ -1043,9 +1011,9 @@ export function applyAnswers(
     // apply. Placed AFTER the accept check so the group was genuinely asked
     // about first — and after the category override, so re-categorising a
     // household-looking merchant to something claimable still claims normally.
-    const answeredRefusal = refusalAfterAnswering(category);
+    const answeredRefusal = retiredCategoryRefusal(category);
     if (answeredRefusal) {
-      // NOT line-editable: the use-of-home flat rate already covers this spend,
+      // NOT line-editable: the household category is retired,
       // and no per-line decision changes that.
       excluded.push({ group, reason: answeredRefusal });
       continue;
@@ -1061,8 +1029,8 @@ export function applyAnswers(
     // ⛔ ITS POSITION IS THE GUARD. It sits at the FOOT of the surviving-group
     // path, so every case-level refusal above has already run: the mileage
     // method lock (`refusalBeforeAsking`), the unattributed-motor hold, the
-    // customer's own decline, and the use-of-home flat rate
-    // (`refusalAfterAnswering`). A group excluded or held for any of those has
+    // customer's own decline, and retired household costs
+    // (`retiredCategoryRefusal`). A group excluded or held for any of those has
     // already `continue`d and never reaches here, dispositions or not.
     //
     // ⛔ WHY THAT MATTERS. Task 6's write-side fan-out stamps a disposition's
@@ -1174,7 +1142,7 @@ export function applyAnswers(
         if (clusterDisposition === "unattributed") continue;
         const refusal =
           refusalBeforeAsking(claim.category, clusterDisposition) ??
-          refusalAfterAnswering(claim.category);
+          retiredCategoryRefusal(claim.category);
         if (refusal) {
           // ⚠️ RECORDED, NOT DROPPED — and `cardStatusFor` does NOT hide the
           // group's surviving claims because of it. Its order is outstanding >

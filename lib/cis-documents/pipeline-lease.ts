@@ -8,6 +8,16 @@ export const MAX_CIS_PIPELINE_CHAIN_DEPTH = 10;
 export const CIS_PIPELINE_STALL_AFTER_MS = 60_000;
 export const MAX_CIS_PIPELINE_RESUMES_PER_SWEEP = 10;
 
+/** Next dev has no cron sweep; start a fresh chain locally at the depth limit. */
+export function nextCisPipelineChainDepth(
+  chainDepth: number,
+  localDevelopment: boolean,
+): number | null {
+  const next = chainDepth + 1;
+  if (next < MAX_CIS_PIPELINE_CHAIN_DEPTH) return next;
+  return localDevelopment ? 0 : null;
+}
+
 export type CisPipelineClaim = {
   id: string;
   documentId: string;

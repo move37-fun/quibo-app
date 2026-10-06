@@ -21,6 +21,8 @@ function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
+    aiReviewComplete:
+      (over.proposalCount ?? 0) > 0 || over.statementReviewCompleted === true,
     ...over,
   };
 }
@@ -396,4 +398,25 @@ describe("JOURNEY_STATIONS", () => {
       expect(JOURNEY_STATION_COPY[station].caption.length).toBeGreaterThan(0);
     }
   });
+});
+
+it("blocks stepper Questions and Form links while a new upload is still under review", () => {
+  const a = artifacts({
+    statementBatchCount: 2,
+    proposalCount: 20,
+    answerCount: 30,
+    declarationCount: 1,
+    aiReviewComplete: false,
+  });
+  expect(positionFromArtifacts(a)).toBe("ai_review");
+  const rail = journeyStationsFrom({ kind: "known", artifacts: a }, "form", {
+    stepped: true,
+    formReachable: true,
+    formReady: true,
+    nav: { kind: "token", token: "tok", here: "ai_review" },
+  });
+  expect(
+    rail?.find((entry) => entry.station === "questions")?.nav,
+  ).toBeUndefined();
+  expect(rail?.find((entry) => entry.station === "form")?.nav).toBeUndefined();
 });

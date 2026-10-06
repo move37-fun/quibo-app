@@ -37,13 +37,13 @@ import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { filingAnswerSummary } from "@/lib/filing/answer-summary";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
-import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
@@ -554,10 +554,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const answerSummary = scopedAnswers.map(
-    (answer) =>
-      `${answer.questionId.replace(/[_:]/g, " ")}: ${describeAnswer(answer)}`,
-  );
+  const answerSummary = filingAnswerSummary(scopedAnswers);
   let preparedArtifactId: string | null = null;
   let preparedFigureDigest: string | null = null;
 

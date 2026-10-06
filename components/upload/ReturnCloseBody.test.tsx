@@ -117,7 +117,7 @@ const RESULT = {
     missingVehiclePence: 0,
     vanPurchasePence: 0,
     mileagePence: 0,
-    useOfHomePence: 0,
+
     totalPence: 500_000,
     withheld: [],
   },

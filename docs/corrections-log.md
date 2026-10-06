@@ -253,3 +253,42 @@ Gabriel reported `leads.declared_monthly_pay` missing on the token Questions pag
 ## 6 Oct 2026: Local Messages tab could not switch to SMS
 
 Gabriel reported that the WhatsApp/SMS channel picker on a lead profile did not switch. The lead page correctly passed `isSmsConfigured()`, but the local Next dev process does not load Cloudflare bindings from `wrangler.jsonc`; `TWILIO_SMS_FROM` was therefore absent, and `ChannelToggle` disabled SMS before its state handler could run. Both choices are now selectable. When SMS is unconfigured, selecting it shows an explicit notice and does not render a send form; configured environments retain the existing SMS send path. A regression test reproduces the local unconfigured state, selects SMS, and checks the notice.
+
+## 6 Oct 2026: Questions opened before all AI review jobs finished
+
+Gabriel required Questions to remain closed until CIS reading and every active bank/card parsing and sorting job finish. The Questions route explicitly allowed entry during parsing, while the rail advanced on the first proposal. Earlier answers could also obscure a later upload still being processed. The shared completion read now gates routes, navigation, restored browser pages and answer/correction writes. Unknown or omitted merchant assignments become safe exclusions under "Not counting as expenses" and do not hold a finished job open. Regression checks cover pending CIS, another account awaiting sorting, active claims, unreadable state and existing answers. A local browser check confirmed completed review opens Questions and unfinished status on a history restore returns to Review.
+
+
+## 6 Oct 2026: a displayed phone default did not apply to expenses
+
+The Phone & internet percentage input on Questions was initialized to 50%, but
+that local input value never wrote the merchant confirmation or apportionment.
+Gabriel pointed out that there is no individual payment selection for phone
+bills, so a visible default that counted none of those bills was misleading.
+
+`ExpenseFormPage` now saves the confirmation and 50% share atomically for a new,
+unanswered phone merchant. Existing answers, declined merchants, stale-scope
+suggestions and user edits are preserved. The save is attempted once per page
+mount, uses the existing error handling, and updates the actual claim through
+normal server refresh. A failed save never promotes the expense into the total.
+The regression test checks the submitted pair and rebuilds the real expense
+form: £456 of bills yields £228 counted, then changing to 75% yields £342.
+
+## 6 Oct 2026: Working from home total stayed at zero
+
+The Questions home-working card reused the generic expense status footer. Its bounded hours input updated only its own text state, and the qualifying-month count was asked separately in the runner. The card therefore showed zero despite qualifying hours. The fix propagates numeric drafts immediately, puts hours and months together, and shares the annual calculation with server recompute and the PDF answer record. No full-year month default is introduced. Verified live local inputs with all writes intercepted, plus synthetic preview and clean PDFs: 60 hours/month at £18/month for 10 months yields £180 in the form total, authorization snapshot, SA103S box 20 and extracted calculation record.
+
+
+### 2026-10-06 — Questions progress counted cards and double-counted questions
+
+The Questions summary described unfinished cards as merchants and received the entire outstanding question set as its count of questions below the cost groups. Vehicle cards aggregate merchants; optional added costs have no merchant; van questions live inside Van costs; CIS review can own questions above the groups. Filters also counted manually added costs and repeated merchants in more than one presentation group.
+
+Progress now counts unique merchant keys, treats saved exclusions as sorted, separates non-merchant questions inside the groups from the actual lower runner, and retains the full outstanding set for progression. Unsaved merchant corrections return to Not sorted; pending or failed saves and unconfirmed CIS figures prevent continuation. Regression tests cover grouped merchants, duplicate keys, optional costs, question locations, unsaved corrections, saved exclusions and the Form transition.
+
+## 6 Oct 2026: Unticked van payments showed a blocking vehicle alert
+
+The van payment table can have excluded status simply because nothing has been selected. `vehicleCardExclusionReason` incorrectly defaulted that state to `claimed_elsewhere`, displaying a prior-vehicle-answer alert and blocking controls after a Yes answer. Removed the requested alert and changed the absent-reason fallback to null. Genuine exclusion reasons still preserve their existing payment restrictions.
+
+## 6 Oct 2026: Working from home removed
+
+Gabriel requested complete removal of this optional feature. Removed its card, hours/month questions, controls, flat-rate configuration, calculation, authorization row, and generated PDF explanations. The active AI taxonomy no longer offers the household category. New answer submissions are rejected; historical answer shapes and proposal IDs remain readable without contributing to new claims. Existing frozen filing records are preserved. This supersedes the earlier home-working card fix.

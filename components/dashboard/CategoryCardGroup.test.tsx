@@ -170,7 +170,7 @@ function renderGroup(
 }
 
 describe("CategoryCardGroup", () => {
-  it("shows Bank and Card from source metadata and neutral Statement for unknown sources", () => {
+  it("omits source badges even when statement source metadata is available", () => {
     const cards = twoSameCategoryCards().map((card, index) => ({
       ...card,
       groups: card.groups.map((group) => ({
@@ -196,8 +196,8 @@ describe("CategoryCardGroup", () => {
         />
       </StatementSourceProvider>,
     );
-    expect(screen.getByText("Bank").getAttribute("data-slot")).toBe("badge");
-    expect(screen.getByText("Card").getAttribute("data-slot")).toBe("badge");
+    expect(screen.queryByText("Bank")).toBeNull();
+    expect(screen.queryByText("Card")).toBeNull();
     expect(screen.queryByText("Statement")).toBeNull();
     cleanup();
     render(
@@ -218,11 +218,11 @@ describe("CategoryCardGroup", () => {
         />
       </StatementSourceProvider>,
     );
-    expect(screen.getByText("Statement")).toBeTruthy();
+    expect(screen.queryByText("Statement")).toBeNull();
     expect(screen.queryByText("Card")).toBeNull();
   });
 
-  it("uses distinct tinted badges for source, counted, and waiting merchants", () => {
+  it("omits badges and duplicate payment counts from merchant headings", () => {
     render(
       <CategoryCardGroup
         title="Materials"
@@ -236,17 +236,15 @@ describe("CategoryCardGroup", () => {
       />,
     );
 
-    const badge = (label: string) =>
-      screen
-        .getAllByText(label)
-        .find((element) => element.matches('[data-slot="badge"]'));
-    expect(badge("Sorted")?.getAttribute("data-variant")).toBe("success");
-    expect(badge("Still to sort")?.getAttribute("data-variant")).toBe(
-      "warning",
-    );
+    const headings = document.querySelectorAll("[data-merchant-focus]");
+    expect(headings).toHaveLength(2);
+    for (const heading of headings) {
+      expect(heading.querySelector('[data-slot="badge"]')).toBeNull();
+      expect(heading.textContent).not.toMatch(/\d+ payments?/);
+    }
     expect(
-      screen.getAllByText("Statement")[0].getAttribute("data-variant"),
-    ).toBe("secondary");
+      screen.getAllByRole("button", { name: /^View \d+ payments? from/ }),
+    ).toHaveLength(2);
   });
 
   it("keeps a single category row with distinct found and counted amounts", () => {
@@ -600,6 +598,7 @@ describe("CategoryCardGroup", () => {
     );
     expect(phone).toBeDefined();
     if (!phone) return;
+    const save = vi.fn();
     render(
       <CategoryCardGroup
         title="Phone & internet"
@@ -607,18 +606,28 @@ describe("CategoryCardGroup", () => {
         reviewGroupId="phone_and_internet"
         valuesFor={() => new Map<string, CardAnswerValue>()}
         onChange={() => {}}
-        onSave={() => {}}
+        onSave={save}
         onSavePair={() => {}}
         ownership={OWNERSHIP}
       />,
     );
 
     expect(screen.queryByRole("radio", { name: "All work" })).toBeNull();
-    expect(
-      screen.getByRole("spinbutton", {
-        name: "How much of each bill is for work?",
+    const percentage = screen.getByRole("spinbutton", {
+      name: "How much of each bill is for work?",
+    }) as HTMLInputElement;
+    expect(percentage.value).toBe("50");
+    expect(save).not.toHaveBeenCalled();
+    await userEvent.clear(percentage);
+    await userEvent.type(percentage, "75");
+    await userEvent.tab();
+    expect(percentage.value).toBe("75");
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: "apportionment_work_use",
+        workUsePercent: 75,
       }),
-    ).toBeTruthy();
+    );
     expect(screen.getByRole("combobox", { name: /Category for/ })).toBeTruthy();
     expect(
       screen.queryByText(

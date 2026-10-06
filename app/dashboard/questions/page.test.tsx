@@ -190,14 +190,16 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
   ExpenseFormPage: ({
     form,
     manualVanEligible,
-    runnerQuestionCount,
+    remainingQuestions,
+    requiredQuestions,
   }: {
     form: {
       cards: readonly { id: string }[];
       manualCosts: readonly { workPence: number }[];
     };
     manualVanEligible?: boolean;
-    runnerQuestionCount?: number;
+    remainingQuestions?: readonly { id: string }[];
+    requiredQuestions?: readonly { id: string }[];
   }) => (
     <ul
       data-testid="questions"
@@ -206,7 +208,8 @@ vi.mock("@/components/dashboard/ExpenseFormPage", () => ({
         0,
       )}
       data-van-eligible={String(manualVanEligible)}
-      data-runner-count={runnerQuestionCount}
+      data-runner-count={remainingQuestions?.length}
+      data-required-count={requiredQuestions?.length}
     >
       {form.cards.map((c) => (
         <li key={c.id}>{c.id}</li>
@@ -236,6 +239,7 @@ const journeyState = vi.hoisted(() => ({
     cisDocumentsReceived: true,
     statementBatchCount: 1,
     proposalCount: 1,
+    aiReviewComplete: true,
     answerCount: 0,
     declarationCount: 0,
   } as JourneyArtifacts | null,
@@ -304,6 +308,7 @@ beforeEach(() => {
     cisDocumentsReceived: true,
     statementBatchCount: 1,
     proposalCount: 1,
+    aiReviewComplete: true,
     answerCount: 0,
     declarationCount: 0,
   };
@@ -349,6 +354,12 @@ describe("/dashboard/questions", () => {
     expect(review.dataset.manualTotal).toBe("12000");
     expect(review.dataset.vanEligible).toBe("true");
     expect(Number(review.dataset.runnerCount)).toBeGreaterThan(0);
+    expect(Number(review.dataset.runnerCount)).toBe(
+      screen.queryByTestId("runner-questions")?.children.length ?? 0,
+    );
+    expect(Number(review.dataset.requiredCount)).toBeGreaterThanOrEqual(
+      Number(review.dataset.runnerCount),
+    );
     expect(screen.queryByText(/Harwood Construction Ltd/)).toBeNull();
   });
 
@@ -1322,3 +1333,8 @@ describe("an answer a later upload has outgrown", () => {
     expect(recordStationVisit).toHaveBeenCalledWith("lead-1", "questions");
   });
 });
+
+vi.mock("@/components/upload/QuestionsReviewGate", () => ({
+  QuestionsReviewGate: ({ children }: { children: React.ReactNode }) =>
+    children,
+}));

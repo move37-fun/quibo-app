@@ -1,6 +1,7 @@
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { ReviewCostGroupId } from "./manual-costs";
 import { reviewGroupForCard } from "./review-groups";
+import { merchantProgress } from "./review-progress";
 import { ALWAYS_OPEN_CARD_ID, type ExpenseForm } from "./types";
 
 export type ReviewBandId = "counted" | "waiting" | "left_out";
@@ -134,12 +135,7 @@ export function reviewTotals(
     waitingPence: bands[1].pence,
     leftOutPence: bands[2].pence,
     bands,
-    sortedCount: form.cards.filter(
-      (card) =>
-        card.id !== ALWAYS_OPEN_CARD_ID && card.status !== "needs_answer",
-    ).length,
-    totalCount: form.cards.filter((card) => card.id !== ALWAYS_OPEN_CARD_ID)
-      .length,
+    ...merchantProgress(form.cards),
     unquantifiedHoldCount,
   };
 }

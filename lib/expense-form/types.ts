@@ -60,17 +60,6 @@ export type CardAnswerValue =
       spentPence: Pence;
     }
   | { kind: "work_use_percent"; percent: WorkUsePercent }
-  | {
-      /**
-       * A plain bounded count — today only `use_of_home_hours` (hours per
-       * month). Deliberately NOT `work_use_percent`: that brand is a
-       * percentage of work use and this is neither bounded at 100 nor a share
-       * of anything, so reusing it would let an hours figure reach a
-       * percentage field (and vice versa) without a type error.
-       */
-      kind: "count";
-      value: number;
-    }
   | { kind: "text"; text: string }
   | { kind: "items"; items: readonly ManualCostItem[] }
   | {

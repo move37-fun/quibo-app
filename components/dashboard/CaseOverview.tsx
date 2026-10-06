@@ -15,6 +15,8 @@ import {
 import type { Question } from "@/lib/live-questions/types";
 
 export interface CaseOverviewProps {
+  /** Fresh completion of every active AI processing job. */
+  reviewComplete: boolean;
   /**
    * The case these questions belong to. Carried through to
    * `/dashboard/questions?case=<leadId>`, which re-checks it server-side
@@ -77,6 +79,7 @@ export interface CaseOverviewProps {
  * they must use different copy — see `proposalCount`'s doc above.
  */
 export function CaseOverview({
+  reviewComplete,
   leadId,
   proposalCount,
   outstanding,
@@ -85,12 +88,14 @@ export function CaseOverview({
 }: CaseOverviewProps) {
   // ONE derivation for all four states, so no branch can quietly ship without a
   // way out of it — which is exactly how "All done" ended up a dead end.
-  const step = caseNextStep({
-    outstandingCount: outstanding.length,
-    proposalCount,
-    authorized,
-    preparedReturnHref,
-  });
+  const step: CaseNextStep = reviewComplete
+    ? caseNextStep({
+        outstandingCount: outstanding.length,
+        proposalCount,
+        authorized,
+        preparedReturnHref,
+      })
+    : { kind: "awaiting_categorisation" };
   const href = nextStepHref(step, leadId);
 
   const { title, body, action } = copyFor(step);

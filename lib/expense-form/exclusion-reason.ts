@@ -50,7 +50,7 @@ export type ExclusionReason =
    * excludes for a reason none of this function's other branches can see: a
    * double-claim refusal (`refusalBeforeAsking`/`refusalAfterAnswering` in
    * apply.ts) — the mileage lock already claiming this spend as part of a
-   * flat rate, or the use-of-home flat rate already covering it. Both mean
+   * flat rate, or a retired household category. Both mean
    * the same thing to the customer ("this is already claimed a different
    * way"), so both resolve to one reason rather than the caller stamping
    * `status: "excluded"` on a card with `exclusionReason: null`, which reads
@@ -174,7 +174,7 @@ export function exclusionReasonFor(
   // the rescue path, `applyAnswers` never looks at it again. If `applyAnswers`
   // still excludes the group, the only cause left is one of
   // `claimRescuedGroup`'s two double-claim refusals: the mileage rate already
-  // claiming this spend, or the use-of-home flat rate already covering it.
+  // claiming this spend, or a retired household category.
   //
   // Returning the classifier's original reason there is not just wrong copy —
   // `ExclusionReason`'s own doc is explicit that the reason decides which

@@ -98,6 +98,7 @@ describe("loadCaseArtefacts", () => {
       answerCount: 0,
       declarationCount: 0,
       statementReviewCompleted: false,
+      aiReviewComplete: false,
     });
   });
 
@@ -128,6 +129,7 @@ describe("loadCaseArtefacts", () => {
       answerCount: 0,
       declarationCount: 0,
       statementReviewCompleted: false,
+      aiReviewComplete: false,
     });
   });
 
@@ -211,3 +213,7 @@ describe("loadCaseArtefacts", () => {
     expect(calls[5].table).toBe("statement_review_completions");
   });
 });
+
+vi.mock("@/lib/upload/ai-review-completion", () => ({
+  loadAiReviewCompletion: async () => false,
+}));

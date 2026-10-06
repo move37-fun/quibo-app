@@ -71,11 +71,6 @@ const CLAIMS: TradeExpense[] = [
     description:
       "The work share of your phone and broadband, plus accounting software.",
   },
-  {
-    label: "Use of home as office",
-    description:
-      "A reasonable allowance for quoting, invoicing and paperwork done from home.",
-  },
 ];
 
 /**

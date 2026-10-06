@@ -1465,7 +1465,7 @@ describe("runCategorize", () => {
     // it fails the whole batch rather than persisting a partial answer.
     sendGroupsForCategorize.mockResolvedValue({
       ok: true,
-      text: JSON.stringify({ assignments: [] }),
+      text: JSON.stringify({ assignments: "invalid" }),
       usage: null,
     });
 

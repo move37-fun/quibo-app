@@ -23,6 +23,7 @@ import {
   claimCisPipelineFile,
   finishCisPipelineStep,
   MAX_CIS_PIPELINE_CHAIN_DEPTH,
+  nextCisPipelineChainDepth,
   readCisPipelineActivity,
   readCisPipelineDailyCounts,
   withinCisPipelineCaps,
@@ -250,11 +251,15 @@ export async function advanceCisPipeline(input: {
     usage: sent.usage,
   });
   if (!stored) return;
-  // Leave the next file to the sweep at the chain boundary. Dispatching a
-  // depth-ten hop schedules a Worker that immediately returns without a claim.
-  if (chainDepth + 1 >= MAX_CIS_PIPELINE_CHAIN_DEPTH) return;
+  // Workers leave the next file to their sweep. Next dev has no cron, so reset
+  // only its chain depth; hop and all submission/daily claim caps still apply.
+  const nextChainDepth = nextCisPipelineChainDepth(
+    chainDepth,
+    process.env.NODE_ENV === "development",
+  );
+  if (nextChainDepth === null) return;
   if (
-    !(await dispatchNextCisHop(input.documentId, input.hop + 1, chainDepth + 1))
+    !(await dispatchNextCisHop(input.documentId, input.hop + 1, nextChainDepth))
   ) {
     console.error("[cis-pipeline] next hop dispatch failed", {
       documentId: input.documentId,

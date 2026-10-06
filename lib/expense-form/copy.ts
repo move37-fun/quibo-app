@@ -201,7 +201,7 @@ export const FORM_COPY = {
   // a customer who reads "not counted" about a cost that IS counted will try to
   // add it again. Say where it went.
   claimedElsewhere:
-    "This is already included a different way (through the mileage rate or the working-from-home rate), so we've left it out here to avoid claiming it twice.",
+    "This is already included a different way (through the mileage rate), so we've left it out here to avoid claiming it twice.",
   // Travel and Food have their own payment lists. This copy also gives a route
   // for a cost that did not appear on a statement at all.
   accommodationTripCosts: `Check any matching travel and Food payments in their sections. For costs we missed, use “${ANYTHING_ELSE}” below.`,

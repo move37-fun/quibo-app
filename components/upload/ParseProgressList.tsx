@@ -8,10 +8,12 @@ import {
   Pause,
   TriangleAlert,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
+import { Progress, ProgressValue } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import {
   Tooltip,
@@ -132,8 +134,8 @@ const REASON_COPY: Record<ParseFailureReason, string> = {
  * staging, 15 Sep 2026.)
  *
  * ⛔ THE SPINNER IS PER FILE, because reading is per file — there is no
- * fraction inside one file to report (see the module doc's "NO PERCENTAGE,
- * EVER" above), so this claims nothing the pipeline cannot support.
+ * fraction inside one file to report. The overall progress bar counts only
+ * whole documents that have been read.
  *
  * `waiting` and `read` carry an `aria-label` naming the file, because that
  * is the one thing STATE_COPY's own text does not repeat per row (its
@@ -1065,9 +1067,9 @@ function DocumentFamilyGroups({
  * box at upload says only "so we can store and check your statements"; this is where
  * a subbie is told that an AI reads them, and that the check is theirs.
  *
- * ⛔ NO PERCENTAGE, NO PROGRESS BAR, NO SPINNER-AS-PROGRESS. A file is unparsed or
- * parsed; there is no fraction inside one to report, and inventing one would promise
- * precision the pipeline cannot produce.
+ * AI Review shows a rounded percentage of whole documents read. A file is unparsed
+ * or parsed; there is no fraction inside one to report. Sorting has its own status
+ * and is not part of the parsing percentage.
  *
  * ⛔ NO "KEEP THIS TAB OPEN". The pipeline is entirely server-side —
  * `kickOffStatementPipeline` is awaited inside the upload route and every later hop
@@ -1102,7 +1104,7 @@ type ParseProgressNext = {
   explainCheckAgain?: boolean;
   /** The authenticated server page proved there were no uploads. */
   initiallyEmpty?: boolean;
-  /** Enables the fiscal-year coverage bar on the consolidated upload page. */
+  /** Tax year for coverage on review surfaces; hidden on Documents. */
   taxYear?: string | null;
   /** Where a customer can replace a blocked bank or card document. */
   documentUploadHref?: string;
@@ -1224,19 +1226,37 @@ function outstanding(p: WatchedProgress | null): boolean {
  * Sorting can still be running and keeps its own status and the poll loop alive.
  * Durable processing pauses remain visible even when only sorting is paused.
  *
- * ⛔ STILL NO PERCENTAGE AND NO PROGRESS BAR. This is one sentence about the
- * batch, derived from its size alone. Nothing here claims to know how far
- * through a given file the model is, because nothing does.
+ * AI Review adds the rounded share of whole documents read. The estimate is
+ * derived from batch size; neither reports progress inside an individual file.
  */
 function ParseTimeEstimate({
   progress,
   className,
   large = false,
+  showProgress = false,
 }: {
   progress: WatchedProgress;
   className?: string;
   large?: boolean;
+  showProgress?: boolean;
 }) {
+  // Count completed documents, independently of the later sorting stage.
+  const percentage =
+    progress.total > 0
+      ? Math.round((progress.read / progress.total) * 100)
+      : null;
+  const parsingProgress =
+    showProgress && percentage !== null && !progress.cis?.stateReadFailed ? (
+      <Progress
+        value={percentage}
+        aria-label="Document parsing progress"
+        aria-valuetext={`${progress.read} of ${progress.total} documents parsed (${percentage}%)`}
+        className="mt-4"
+      >
+        <ProgressValue />
+      </Progress>
+    ) : null;
+
   if (progress.processingPauses?.length) {
     const needsAttention = progress.processingPauses.some(
       (pause) => !pause.retryAt,
@@ -1261,6 +1281,7 @@ function ParseTimeEstimate({
               : "They are waiting for processing capacity. We will retry automatically."}{" "}
           You can continue answering questions while you wait.
         </p>
+        {parsingProgress}
       </div>
     );
   }
@@ -1286,18 +1307,21 @@ function ParseTimeEstimate({
         )}
         role="status"
       >
-        {readingComplete ? (
+        {/* Review communicates parsing progress through the percentage bar. */}
+        {readingComplete && !showProgress && (
           <Check aria-hidden="true" className="text-primary size-5 shrink-0" />
-        ) : (
+        )}
+        {!readingComplete && !showProgress && (
           <Spinner
             aria-hidden="true"
             role="presentation"
             className="size-5 shrink-0"
           />
         )}
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="text-foreground font-semibold">{title}</p>
           <p className="mt-1 text-sm leading-relaxed">{copy}</p>
+          {parsingProgress}
         </div>
       </div>
     );
@@ -1321,6 +1345,102 @@ function ParseTimeEstimate({
   );
 }
 
+function AiReviewProgressCard({
+  progress,
+  nextHref,
+  showSorting,
+  checking,
+  onRestart,
+}: {
+  progress: WatchedProgress;
+  nextHref?: string | null;
+  showSorting: boolean;
+  checking: boolean;
+  onRestart: () => void;
+}) {
+  const showSortingDetails = showSorting && progress.total > 0;
+  return (
+    <div
+      data-slot="ai-review-progress"
+      className="border-border bg-card rounded-2xl border px-6 py-5 sm:px-8 sm:py-6"
+    >
+      <ParseTimeEstimate progress={progress} large showProgress />
+      {showSortingDetails && (
+        <>
+          <div className="mt-5">
+            <h2 className="text-xl font-semibold">Sorting</h2>
+            <SortingStatus progress={progress} />
+            {(progress.categorised === "done" ||
+              progress.categorised === "partial") && (
+              <>
+                {(progress.sorting?.length ?? 0) > 0 && (
+                  <ul
+                    className="mt-3 flex flex-wrap gap-2"
+                    aria-label="Sorting totals"
+                  >
+                    {progress.sorting.map((item) => (
+                      <li
+                        key={item.key}
+                        className="border-border bg-muted rounded-full border px-3 py-1.5 text-sm font-medium"
+                      >
+                        {item.label} {item.payments}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {/* ⚠️ NO LONGER "across {read} statements" (21 Sep 2026). `read`
+                now counts CIS statements too, and CIS statements produce no
+                spend lines at all — so that phrasing would have attributed
+                bank and card payments to a total including documents that
+                contributed none of them. The count was redundant anyway: the
+                per-family lists above already say what was read. */}
+                <p className="mt-4 text-sm font-medium" role="status">
+                  We read {progress.spendLines} payments. {progress.merchants}{" "}
+                  {progress.merchants === 1 ? "thing needs" : "things need"} a
+                  decision from you.
+                </p>
+              </>
+            )}
+            {progress.restarted && (
+              <p className="text-muted-foreground mt-4 text-sm" role="status">
+                This was taking longer than usual, so we’ve just picked it back
+                up.
+              </p>
+            )}
+          </div>
+          {(nextHref || outstanding(progress)) && (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              {nextHref &&
+                (progress.reviewComplete === true ? (
+                  <Button
+                    className="w-full sm:w-auto"
+                    render={<a href={nextHref} />}
+                  >
+                    Start reviewing
+                  </Button>
+                ) : (
+                  <Button disabled className="w-full sm:w-auto">
+                    Answer available questions
+                  </Button>
+                ))}
+              {outstanding(progress) && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={onRestart}
+                  disabled={checking}
+                >
+                  {checking ? "Checking…" : "Check again"}
+                </Button>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 function ReviewDestination({
   progress,
   token,
@@ -1333,10 +1453,8 @@ function ReviewDestination({
   showAddMore,
   familiesDefaultOpen,
   documentUploadHref,
-  checking,
   onRestart,
   documentsStep = false,
-  showSorting = true,
 }: {
   progress: WatchedProgress;
   token: string;
@@ -1349,10 +1467,8 @@ function ReviewDestination({
   showAddMore: boolean;
   familiesDefaultOpen: boolean;
   documentUploadHref: string;
-  checking: boolean;
   onRestart: () => void;
   documentsStep?: boolean;
-  showSorting?: boolean;
 }) {
   // Preserve the document step's existing bank + CIS requirement, while allowing
   // each upload to be saved independently and remembered on return visits.
@@ -1365,14 +1481,14 @@ function ReviewDestination({
       aria-label="Reading your statements"
       className="space-y-4"
     >
-      {/* ABOVE THE READING CARD, not inside it: it is a statement about the
-          whole batch, and a subbie asking "how long?" should not have to find
-          it among the per-file rows. */}
-      <ParseTimeEstimate
-        progress={progress}
-        large
-        className="border-border bg-card rounded-2xl border px-6 py-5 sm:px-8 sm:py-6"
-      />
+      {/* AI Review mounts its status above coverage; Documents keeps it here. */}
+      {documentsStep && (
+        <ParseTimeEstimate
+          progress={progress}
+          large
+          className="border-border bg-card rounded-2xl border px-6 py-5 sm:px-8 sm:py-6"
+        />
+      )}
       <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
         <h2 className="text-xl font-semibold">Your documents</h2>
         <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
@@ -1441,72 +1557,6 @@ function ReviewDestination({
             )}
           </div>
         ) : null
-      ) : showSorting && progress.total > 0 ? (
-        <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
-          <h2 className="text-xl font-semibold">Sorting</h2>
-          <SortingStatus progress={progress} />
-          {(progress.categorised === "done" ||
-            progress.categorised === "partial") && (
-            <>
-              {(progress.sorting?.length ?? 0) > 0 && (
-                <ul
-                  className="mt-3 flex flex-wrap gap-2"
-                  aria-label="Sorting totals"
-                >
-                  {progress.sorting.map((item) => (
-                    <li
-                      key={item.key}
-                      className="border-border bg-muted rounded-full border px-3 py-1.5 text-sm font-medium"
-                    >
-                      {item.label} {item.payments}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {/* ⚠️ NO LONGER "across {read} statements" (21 Sep 2026). `read`
-                now counts CIS statements too, and CIS statements produce no
-                spend lines at all — so that phrasing would have attributed
-                bank and card payments to a total including documents that
-                contributed none of them. The count was redundant anyway: the
-                per-family lists above already say what was read. */}
-              <p className="mt-4 text-sm font-medium" role="status">
-                We read {progress.spendLines} payments. {progress.merchants}{" "}
-                {progress.merchants === 1 ? "thing needs" : "things need"} a
-                decision from you.
-              </p>
-            </>
-          )}
-          {(nextHref || outstanding(progress)) && (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              {nextHref && (
-                <Button
-                  className="w-full sm:w-auto"
-                  render={<a href={nextHref} />}
-                >
-                  {progress.categorised === "done"
-                    ? "Start reviewing"
-                    : "Answer available questions"}
-                </Button>
-              )}
-              {outstanding(progress) && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onRestart}
-                  disabled={checking}
-                >
-                  {checking ? "Checking…" : "Check again"}
-                </Button>
-              )}
-            </div>
-          )}
-          {progress.restarted && (
-            <p className="text-muted-foreground mt-4 text-sm" role="status">
-              This was taking longer than usual, so we’ve just picked it back
-              up.
-            </p>
-          )}
-        </div>
       ) : null}
     </section>
   );
@@ -1530,6 +1580,10 @@ export function ParseProgressList(
     cis: null,
     restarted: false,
   };
+  const router = useRouter();
+  const refreshNavigation = useRef(router.refresh);
+  refreshNavigation.current = router.refresh;
+  const lastCompletion = useRef<boolean | undefined>(undefined);
   const canShowEmpty = useRef(props.initiallyEmpty === true);
   const [progress, setProgress] = useState<WatchedProgress | null>(
     props.initiallyEmpty ? emptyProgress : null,
@@ -1593,6 +1647,12 @@ export function ParseProgressList(
         if (canceled) return;
 
         const next = body?.progress ?? null;
+        if (next && lastCompletion.current !== next.reviewComplete) {
+          const changed = lastCompletion.current !== undefined;
+          lastCompletion.current = next.reviewComplete;
+          // Refresh server navigation while preserving any upload drafts.
+          if (changed) refreshNavigation.current();
+        }
         setProgress(
           next ??
             (canShowEmpty.current
@@ -1615,7 +1675,7 @@ export function ParseProgressList(
 
         // Only while something is still outstanding. A finished batch stops the
         // poll on its own, so a subbie who leaves the page open costs nothing.
-        if (outstanding(next)) {
+        if (outstanding(next) || next?.reviewComplete === false) {
           const retryTimes = (next?.processingPauses ?? []).flatMap((pause) =>
             pause.retryAt && Date.parse(pause.retryAt) > Date.now()
               ? [Date.parse(pause.retryAt)]
@@ -1806,13 +1866,23 @@ export function ParseProgressList(
 
   return (
     <div className="space-y-6">
+      {presentation === "destination" && (
+        <AiReviewProgressCard
+          progress={progress}
+          nextHref={nextHref}
+          showSorting={showSorting}
+          checking={checking}
+          onRestart={() => restartRef.current?.()}
+        />
+      )}
       {/* ⛔ NO SEPARATE CIS CARD HERE ANY MORE (21 Sep 2026). A `cis-received`
           section used to sit at the top of this stack, above the coverage strip
           and above the bank card, so the same upload was described in two cards
           with something else between them. The CIS group now sits inside the
           one document card below, between bank and credit card — see
           `DocumentFamilyGroups`. */}
-      {taxYear && (
+      {/* AI Review shows coverage as processing progresses; Documents only collects uploads. */}
+      {taxYear && presentation !== "documents" && (
         <StatementCoverage
           files={progress.files.map((file) => ({
             name: file.name,
@@ -1839,7 +1909,6 @@ export function ParseProgressList(
         (presentation !== "compact" ? (
           <ReviewDestination
             documentsStep={presentation === "documents"}
-            showSorting={showSorting}
             progress={progress}
             token={token}
             nextHref={nextHref}
@@ -1851,7 +1920,6 @@ export function ParseProgressList(
             showAddMore={showAddMore}
             familiesDefaultOpen={familiesDefaultOpen}
             documentUploadHref={documentUploadHref}
-            checking={checking}
             onRestart={() => restartRef.current?.()}
           />
         ) : (
@@ -2027,7 +2095,7 @@ export function ParseProgressList(
           `null`, so the questions step — which passes `null` to say it is
           terminal — rendered this anchor pointing at `/questions`, i.e. at the
           page the reader was already on. */}
-            {progress.categorised === "done" &&
+            {progress.reviewComplete === true &&
               token &&
               nextHref === undefined && (
                 <a

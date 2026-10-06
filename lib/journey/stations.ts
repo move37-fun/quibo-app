@@ -63,6 +63,8 @@ export type JourneyNavSource =
 
 /** What we actually hold for this lead. Counts, never contents. */
 export interface JourneyArtifacts {
+  /** All active documents parsed and expense sorting finished. */
+  aiReviewComplete?: boolean;
   /** Either arrival marker: `submitted_at` or `statements_received_at`. */
   cisDocumentsReceived: boolean;
   statementBatchCount: number;
@@ -258,7 +260,7 @@ export function hasArtifact(
       // statements remain useful evidence, but neither completes this step.
       return a.statementBatchCount > 0;
     case "ai_review":
-      return a.proposalCount > 0 || a.statementReviewCompleted === true;
+      return a.aiReviewComplete === true;
     case "questions":
       return a.answerCount > 0;
     case "form":
@@ -474,16 +476,21 @@ export function journeyStationsFrom(
     artifactPresent: hasArtifact(station, knowledge),
     // `position` is non-null past the guard above, so the questions gate has a
     // real position to compare against.
-    nav: navFor(
-      station,
-      position,
-      options.nav,
-      options.stepped,
-      options.formReachable,
-      options.formReady ??
-        (knowledge.kind === "known" &&
-          knowledge.artifacts.declarationCount > 0),
-    ),
+    nav:
+      (station === "questions" || station === "form") &&
+      (knowledge.kind !== "known" ||
+        knowledge.artifacts.aiReviewComplete !== true)
+        ? undefined
+        : navFor(
+            station,
+            position,
+            options.nav,
+            options.stepped,
+            options.formReachable,
+            options.formReady ??
+              (knowledge.kind === "known" &&
+                knowledge.artifacts.declarationCount > 0),
+          ),
   }));
 }
 

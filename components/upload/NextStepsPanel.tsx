@@ -150,8 +150,7 @@ export function NextStepsPanel({
           <span className="text-foreground font-semibold">
             2. You answer a few questions.
           </span>{" "}
-          A handful of things only you know: your van, working from home,
-          materials.
+          A handful of things only you know: your van, materials.
         </li>
         <li>
           <span className="text-foreground font-semibold">

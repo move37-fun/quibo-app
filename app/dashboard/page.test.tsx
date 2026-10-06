@@ -618,3 +618,7 @@ describe("/dashboard", () => {
     expect(screen.getByText(/approved your figure/i)).toBeTruthy();
   });
 });
+
+vi.mock("@/lib/upload/ai-review-completion", () => ({
+  loadAiReviewCompletion: async () => true,
+}));

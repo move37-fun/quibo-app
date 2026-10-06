@@ -28,7 +28,7 @@ const RESULT: RecomputeResult = {
     manualCosts: [],
     missingVehiclePence: 0,
     mileagePence: null,
-    useOfHomePence: null,
+
     totalPence: 500_000,
     withheld: [],
   },
@@ -116,6 +116,7 @@ const ONE_ANSWER: JourneyArtifacts = {
   cisDocumentsReceived: true,
   statementBatchCount: 1,
   proposalCount: 3,
+  aiReviewComplete: true,
   answerCount: 1,
   declarationCount: 0,
 };
@@ -146,7 +147,11 @@ const redirectMock = vi.hoisted(() =>
     throw new Error(`NEXT_REDIRECT:${url}`);
   }),
 );
-vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
+vi.mock("next/navigation", () => ({
+  notFound,
+  redirect: redirectMock,
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 vi.mock("@/config/token-journey", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/config/token-journey")>()),

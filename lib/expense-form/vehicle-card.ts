@@ -25,7 +25,7 @@
  *
  * Signal 7, a customer-declared vehicle cost, is deliberately not detected by
  * this predicate. A cost the subbie raises that we never found reaches the return
- * through the "Anything else?" card instead — the same route home working takes.
+ * through the "Anything else?" card instead.
  * Trying to detect it here would be circular: the subbie can only declare a vehicle
  * cost on a vehicle section they have already been shown.
  *

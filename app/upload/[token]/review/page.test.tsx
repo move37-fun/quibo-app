@@ -53,7 +53,11 @@ const redirectMock = vi.hoisted(() =>
     throw new Error(`NEXT_REDIRECT:${url}`);
   }),
 );
-vi.mock("next/navigation", () => ({ notFound, redirect: redirectMock }));
+vi.mock("next/navigation", () => ({
+  notFound,
+  redirect: redirectMock,
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
 
 vi.mock("@/config/token-journey", async (importOriginal) => {
   const actual =
@@ -155,7 +159,7 @@ async function renderPage(token: string) {
  * the one payload that makes all four tests true at once without needing four
  * separate fixtures: the file's own row is what renders "Send it again below"
  * (the re-upload disclosure), and `categorised: "done"` is what opens the new
- * Next gate this task adds.
+ * disabled Questions gate must stay closed until all review work completes.
  */
 const readingWithAFailedFile = {
   progress: {
@@ -217,7 +221,7 @@ describe("/upload/[token]/review", () => {
     expect(notFound).toHaveBeenCalled();
   });
 
-  it("renders the progress list with a Next pointing at the questions step", async () => {
+  it("disables Questions while documents are unresolved", async () => {
     setFlag(true);
     const ui = await renderPage("tok");
 
@@ -229,10 +233,13 @@ describe("/upload/[token]/review", () => {
     // with no working Next at all (or a Next pointing somewhere else,
     // e.g. back at itself), and would still pass a check on the heading
     // alone.
-    const next = await within(ui).findByRole("link", {
-      name: /start reviewing/i,
+    const next = await within(ui).findByRole("button", {
+      name: /answer available questions/i,
     });
-    expect(next.getAttribute("href")).toBe("/upload/tok/questions");
+    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      within(ui).queryByRole("link", { name: /start reviewing/i }),
+    ).toBeNull();
   });
 
   it("offers a re-upload, because a failed parse is answered with a new file", async () => {
@@ -333,6 +340,7 @@ describe("/upload/[token]/review", () => {
         cisDocumentsReceived: true,
         statementBatchCount: 1,
         proposalCount: 1,
+        aiReviewComplete: true,
         answerCount: 1,
         declarationCount: 0,
       };
