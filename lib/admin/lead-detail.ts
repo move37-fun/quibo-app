@@ -84,6 +84,8 @@ export interface LeadAuditEntry {
   createdAt: string | null;
   /** Actor display name, falling back to the denormalised email, else null. */
   actorName: string | null;
+  /** Safe action metadata; the activity view exposes only explicitly approved fields. */
+  metadata: Record<string, unknown>;
 }
 
 export interface LeadDetail {
@@ -365,7 +367,8 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     }),
     listLeadNotes(id),
     fetchWhere("admin_audit_log", "lead_id", id, {
-      select: "id, created_at, actor_id, actor_email, action, outcome",
+      select:
+        "id, created_at, actor_id, actor_email, action, outcome, metadata",
     }),
     listProfiles(),
     loadCaseArtefacts(id),
@@ -409,6 +412,12 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       actorName:
         (actorId ? actorNames[actorId] : null) ??
         ((r.actor_email as string) || null),
+      metadata:
+        r.metadata &&
+        typeof r.metadata === "object" &&
+        !Array.isArray(r.metadata)
+          ? (r.metadata as Record<string, unknown>)
+          : {},
     };
   });
 

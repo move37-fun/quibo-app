@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * A lead's notes timeline, newest first, plus a composer that appends a note.
+ * Composer for adding a staff note to the lead's Activity timeline.
  *
- * Notes are append-only — there is deliberately no edit or delete, so the trail
- * can't be quietly rewritten. Historical system entries remain readable as text.
+ * Notes are append-only. This component adds entries while the server-rendered
+ * Activity feed displays their history alongside other lead events.
  *
  * Props are structurally compatible with lib/admin/lead-workflow.ts `LeadNote`, but
  * declared locally on purpose: that module is `server-only`, and the ChatThread
@@ -18,36 +18,13 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-export interface TimelineNote {
-  id: string;
-  body: string;
-  createdAt: string | null;
-  authorName: string | null;
-}
-
-// Pinned timezone, like lib/admin/format-cell.tsx: this renders on the server too,
-// so an unpinned formatter hydrates with mismatched text. UK product → London.
-const dtFmt = new Intl.DateTimeFormat("en-GB", {
-  timeZone: "Europe/London",
-  day: "2-digit",
-  month: "short",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-
-function when(iso: string | null): string {
-  return iso ? dtFmt.format(new Date(iso)) : "–";
-}
-
 type State = { kind: "idle" | "saving" | "error"; message?: string };
 
 export function LeadNotes({
   leadId,
-  notes,
   maxLength,
 }: {
   leadId: string;
-  notes: TimelineNote[];
   /** Server-side cap (lib/admin/lead-workflow.ts MAX_NOTE_LENGTH), threaded in. */
   maxLength: number;
 }) {
@@ -107,24 +84,6 @@ export function LeadNotes({
           ) : null}
         </div>
       </form>
-
-      {notes.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No notes yet.</p>
-      ) : (
-        <ol className="space-y-3">
-          {notes.map((n) => (
-            <li
-              key={n.id}
-              className="rounded-md border border-border p-3 text-sm"
-            >
-              <p className="whitespace-pre-wrap">{n.body}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {n.authorName ?? "–"} · {when(n.createdAt)}
-              </p>
-            </li>
-          ))}
-        </ol>
-      )}
     </div>
   );
 }
