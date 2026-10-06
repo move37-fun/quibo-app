@@ -498,7 +498,7 @@ export function PrepareReturnForm({
   // display blank fields that could overwrite a previously saved draft.
   useEffect(() => {
     if (!preflightOnly || !ownershipKind || !ownershipKey) return;
-    let cancelled = false;
+    let canceled = false;
     void (async () => {
       try {
         const proof =
@@ -519,7 +519,7 @@ export function PrepareReturnForm({
             ? null
             : parseFilingDraftValues(body.draft.values);
         if (body.draft && !values) throw new Error("draft_invalid");
-        if (cancelled) return;
+        if (canceled) return;
         reviewPhase.current = Boolean(body.draft?.reviewed);
         if (values) {
           form.reset(values);
@@ -532,11 +532,11 @@ export function PrepareReturnForm({
         saveFailed.current = false;
         setDraftStatus("saved");
       } catch {
-        if (!cancelled) setDraftStatus("error");
+        if (!canceled) setDraftStatus("error");
       }
     })();
     return () => {
-      cancelled = true;
+      canceled = true;
     };
   }, [preflightOnly, ownershipKind, ownershipKey, form]);
 
