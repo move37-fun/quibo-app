@@ -81,6 +81,7 @@ import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { CurrencyInput } from "./CurrencyInput";
 import { GroupLines } from "./GroupLines";
+import { StayAwayQuestion } from "./StayAwayQuestion";
 
 export interface QuestionRunnerProps {
   /** The OUTSTANDING set — already-answered questions must not appear here. */
@@ -603,6 +604,20 @@ export function SingleQuestion({
   onAnswer: (answer: AnswerDraft) => void;
 }) {
   switch (question.kind) {
+    case "stays_away":
+      return (
+        <StayAwayQuestion
+          value={null}
+          onSave={async (staysAway) => {
+            onAnswer({
+              questionId: question.id,
+              kind: "stays_away",
+              staysAway,
+            });
+            return true;
+          }}
+        />
+      );
     case "vehicle_roster":
       return <VehicleRosterQuestion question={question} onAnswer={onAnswer} />;
     case "motor_method":

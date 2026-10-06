@@ -494,16 +494,14 @@ export default async function QuestionsPage({
     const correctionForm = (nextStepHref?: string) =>
       alreadyAuthorized ? null : (
         <div id="expense-review">
-          {vanSetup.decided ? (
-            <VanSetup
-              ownership={sessionOwnership}
-              van={vanSetup.van}
-              decided={vanSetup.decided}
-              privateUsePercent={vanSetup.privateUsePercent}
-              details={vanSetup.details}
-              taxYear={selectedCase.taxYear}
-            />
-          ) : null}
+          <VanSetup
+            ownership={sessionOwnership}
+            van={vanSetup.van}
+            decided={vanSetup.decided}
+            privateUsePercent={vanSetup.privateUsePercent}
+            details={vanSetup.details}
+            taxYear={selectedCase.taxYear}
+          />
           <CisFiguresSummary draft={cisDraft} />
           {loaded.kind === "ready" ? (
             <StatementCoverage
@@ -521,7 +519,7 @@ export default async function QuestionsPage({
             presentation="review"
             nextStepHref={nextStepHref}
             manualVanEligible={canAddVanCost}
-            runnerQuestionCount={surface.runnerQuestions.length}
+            runnerQuestionCount={surface.questions.length}
             vanPurchasePence={vanPurchasePence}
             financeProvider={
               vanSetup.details?.onFinance
@@ -738,16 +736,14 @@ export default async function QuestionsPage({
         sourceBatches={sourceBatches}
         fileFamilies={sourceFileFamilies}
       >
-        {vanSetup.decided ? (
-          <VanSetup
-            ownership={sessionOwnership}
-            van={vanSetup.van}
-            decided={vanSetup.decided}
-            privateUsePercent={vanSetup.privateUsePercent}
-            details={vanSetup.details}
-            taxYear={selectedCase.taxYear}
-          />
-        ) : null}
+        <VanSetup
+          ownership={sessionOwnership}
+          van={vanSetup.van}
+          decided={vanSetup.decided}
+          privateUsePercent={vanSetup.privateUsePercent}
+          details={vanSetup.details}
+          taxYear={selectedCase.taxYear}
+        />
         <CisFiguresSummary draft={cisDraft} />
         {loaded.kind === "ready" ? (
           <StatementCoverage
@@ -764,7 +760,7 @@ export default async function QuestionsPage({
           ledgerRows={ledgerRows}
           presentation="review"
           manualVanEligible={canAddVanCost}
-          runnerQuestionCount={surface.runnerQuestions.length}
+          runnerQuestionCount={surface.questions.length}
           vanPurchasePence={vanPurchasePence}
           financeProvider={
             vanSetup.details?.onFinance

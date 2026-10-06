@@ -80,6 +80,7 @@ import { ExpenseCardView } from "./ExpenseCardView";
 import { ManualCostsControl } from "./ManualCostsControl";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
 import { ReviewSummaryRail } from "./ReviewSummaryRail";
+import { StayAwayQuestion } from "./StayAwayQuestion";
 
 export interface ExpenseFormPageProps {
   /**
@@ -554,6 +555,20 @@ export function ExpenseFormPage({
   // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
   // card id.
   const anythingElseCard = form.cards.find(isAlwaysOpen) ?? null;
+  const homePaperworkCard = anythingElseCard
+    ? {
+        ...anythingElseCard,
+        id: "home_paperwork",
+        title: "Working from home",
+        fields: anythingElseCard.fields.filter((field) => field.id !== "items"),
+      }
+    : null;
+  const otherCostsCard = anythingElseCard
+    ? {
+        ...anythingElseCard,
+        fields: anythingElseCard.fields.filter((field) => field.id === "items"),
+      }
+    : null;
   const outstandingCards = outstandingCardsOf(form);
   /**
    * How many cards in a set still need an answer.
@@ -856,6 +871,18 @@ export function ExpenseFormPage({
               {error}
             </p>
           ) : null}
+          {form.stayAwayRelevant ? (
+            <StayAwayQuestion
+              value={form.staysAway ?? null}
+              onSave={(staysAway) =>
+                handleSave({
+                  questionId: "stays_away",
+                  kind: "stays_away",
+                  staysAway,
+                })
+              }
+            />
+          ) : null}
           <div className="border-border bg-card flex flex-wrap items-center gap-3 rounded-2xl border p-4">
             <label className="sr-only" htmlFor="review-search">
               Search merchants
@@ -960,12 +987,28 @@ export function ExpenseFormPage({
               </div>
             )}
           </div>
-          {anythingElseCard ? (
+          {homePaperworkCard && anythingElseCard ? (
+            <ExpenseCardView
+              card={homePaperworkCard}
+              className="border border-border ring-0"
+              values={valuesFor(anythingElseCard)}
+              onChange={(fieldId, value) =>
+                handleChange(anythingElseCard, fieldId, value)
+              }
+              onSave={handleSave}
+              onSavePair={(confirm, amount) =>
+                void handleSavePair(confirm, amount)
+              }
+              ledgerRows={ledgerRows}
+              ownership={ownership}
+            />
+          ) : null}
+          {otherCostsCard && anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
               {/* This shadcn Card defaults to a ring; review surfaces use
                   the same flat border as the sidebar. */}
               <ExpenseCardView
-                card={anythingElseCard}
+                card={otherCostsCard}
                 className="border border-border ring-0"
                 values={valuesFor(anythingElseCard)}
                 onChange={(fieldId, value) =>
@@ -1211,12 +1254,12 @@ export function ExpenseFormPage({
           inside a category group (it is cross-category by definition). Still
           always open (`isAlwaysOpen`, unchanged) — see that function's own doc
           for why: a collapsed one makes an hours answer write-once. */}
-      {anythingElseCard !== null ? (
+      {anythingElseCard !== null && homePaperworkCard && otherCostsCard ? (
         <>
           <Separator />
           <ExpenseCardView
             key={anythingElseCard.id}
-            card={anythingElseCard}
+            card={otherCostsCard}
             values={valuesFor(anythingElseCard)}
             onChange={(fieldId, value) =>
               handleChange(anythingElseCard, fieldId, value)
@@ -1227,6 +1270,20 @@ export function ExpenseFormPage({
             onSavePair={(confirm, amount) => {
               void handleSavePair(confirm, amount);
             }}
+            ledgerRows={ledgerRows}
+            ownership={ownership}
+          />
+          <ExpenseCardView
+            key={homePaperworkCard.id}
+            card={homePaperworkCard}
+            values={valuesFor(anythingElseCard)}
+            onChange={(fieldId, value) =>
+              handleChange(anythingElseCard, fieldId, value)
+            }
+            onSave={(draft) => void handleSave(draft)}
+            onSavePair={(confirm, amount) =>
+              void handleSavePair(confirm, amount)
+            }
             ledgerRows={ledgerRows}
             ownership={ownership}
           />

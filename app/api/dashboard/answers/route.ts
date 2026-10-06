@@ -199,6 +199,8 @@ function isValidAnswer(value: unknown): value is Answer {
       return isNonEmptyString(v.vehicleId);
     case "use_of_home_hours":
       return isNonNegativeFinite(v.hoursPerMonth);
+    case "stays_away":
+      return v.questionId === "stays_away" && typeof v.staysAway === "boolean";
     // A count of months, so finite-and-in-range rather than integer: a subbie
     // who started mid-month can legitimately answer 7.5. Capped at 12 because a
     // tax year has twelve months and a larger figure would inflate a flat-rate
@@ -252,7 +254,13 @@ function isValidAnswer(value: unknown): value is Answer {
               v.reviewGroup === "travel_and_accommodation"))) &&
         (v.paymentsConfirmed === undefined ||
           (v.category === "travel_and_subsistence" &&
-            typeof v.paymentsConfirmed === "boolean"))
+            typeof v.paymentsConfirmed === "boolean")) &&
+        (v.selectedLineKeys === undefined ||
+          (Array.isArray(v.selectedLineKeys) &&
+            v.selectedLineKeys.length <= 10000 &&
+            v.selectedLineKeys.every(isNonEmptyString) &&
+            new Set(v.selectedLineKeys).size === v.selectedLineKeys.length &&
+            (v.accepted || v.selectedLineKeys.length === 0)))
       );
     case "place_unknown":
       return isValidCategory(v.category);
@@ -612,6 +620,7 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
   "disposal_asset_kind",
   "additional_expenses",
   "use_of_home_hours",
+  "stays_away",
   "use_of_home_months",
   "vehicle_roster",
 ]);
@@ -1394,7 +1403,12 @@ export async function POST(request: Request) {
       (previous?.kind === "confirm_batch" ||
         previous?.kind === "confirm_group") &&
       !previous.accepted;
-    if (answer.accepted && !wasPersonal) continue;
+    if (
+      answer.accepted &&
+      !wasPersonal &&
+      answer.selectedLineKeys === undefined
+    )
+      continue;
     const merchantKey = groupScopedMerchantKey(answer.questionId);
     if (merchantKey !== null) resetLineDecisionsFor.add(merchantKey);
   }
@@ -1432,6 +1446,31 @@ export async function POST(request: Request) {
     (await getDispositionStore().listDispositions(leadId)) ?? new Map();
   const proposals =
     proposalsResult.kind === "ready" ? proposalsResult.proposals : [];
+  for (const answer of answers) {
+    if (
+      (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group") ||
+      answer.selectedLineKeys === undefined
+    )
+      continue;
+    const merchantKey = groupScopedMerchantKey(answer.questionId);
+    const proposal = proposals.find(
+      (item) => item.group.merchantKey === merchantKey,
+    );
+    const validKeys = proposal
+      ? new Set(dispositionKeys(proposal.group.lines))
+      : null;
+    const selectedCategory = proposal
+      ? effectiveCategory(proposal.outcome, answer)
+      : null;
+    if (
+      !validKeys ||
+      selectedCategory === "motor_and_fuel" ||
+      selectedCategory === "phone_and_internet" ||
+      answer.selectedLineKeys.some((key) => !validKeys.has(key))
+    ) {
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    }
+  }
   // ⚠️ BOTH MEMBERS OF A PAIR ARE FOLDED IN, and the pair is then judged
   // against THIS one form. Judged member-by-member against the pre-request
   // state instead, the amount is invisible — `work_amount_minor` is revealed
@@ -1674,7 +1713,18 @@ export async function POST(request: Request) {
           ? "never_allowable"
           : null;
     const category =
-      exclusionReason || movedToPaymentSelection ? null : effective;
+      exclusionReason ||
+      (movedToPaymentSelection &&
+        (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group"
+          ? true
+          : answer.selectedLineKeys === undefined))
+        ? null
+        : effective;
+    const selectedLineKeys =
+      (answer.kind === "confirm_batch" || answer.kind === "confirm_group") &&
+      answer.selectedLineKeys !== undefined
+        ? new Set(answer.selectedLineKeys)
+        : null;
     // ⛔ THE INVERSION GUARD LIVES IN THIS ONE HELPER — see its own doc for
     // why `apportionment` must be inverted (private use stored, work use
     // wanted) and `group_work_amount` must NOT be (already a work figure).
@@ -1694,6 +1744,17 @@ export async function POST(request: Request) {
         merchantKey,
         ruleVersion: EXPENSE_FORM_RULE_VERSION,
       };
+      if (selectedLineKeys !== null) {
+        const selected = selectedLineKeys.has(lineKey);
+        dispositionInputs.push({
+          ...base,
+          category: selected ? category : null,
+          workUsePercent: selected ? 100 : 0,
+          exclusionReason: selected ? null : "declined",
+          decidedBy: effective === "travel_and_subsistence" ? "line" : "bulk",
+        });
+        continue;
+      }
 
       // ⛔ A `"line"` ROW'S CATEGORY IS NEVER OVERWRITTEN BY A GROUP ANSWER, AND
       // ITS SHARE IS CAPPED RATHER THAN LEFT ALONE. Two separate rules, and the
@@ -1800,5 +1861,17 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ ok: true }, { status: 201 });
+  const savedRoster = answers.find(
+    (answer) => answer.kind === "vehicle_roster",
+  );
+  return NextResponse.json(
+    {
+      ok: true,
+      ...(savedRoster?.kind === "vehicle_roster" &&
+      savedRoster.vehicles.length === 1
+        ? { vehicleId: savedRoster.vehicles[0].id }
+        : {}),
+    },
+    { status: 201 },
+  );
 }

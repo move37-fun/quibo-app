@@ -151,6 +151,8 @@ export function deriveReviewSurface(input: ReviewSurfaceInput): ReviewSurface {
     staleAnswers,
     questions,
     expenseForm,
-    runnerQuestions: questions.filter((q) => !reachable.has(q.id)),
+    runnerQuestions: questions.filter(
+      (q) => q.kind !== "stays_away" && !reachable.has(q.id),
+    ),
   };
 }

@@ -1983,8 +1983,9 @@ describe("ExpenseFormPage — section order", () => {
       ),
     ).map((el) => el.getAttribute("data-card-id") ?? "excluded");
     expect(order.indexOf("additional_expenses")).toBe(
-      order.indexOf("excluded") - 1,
+      order.indexOf("excluded") - 2,
     );
+    expect(order.indexOf("home_paperwork")).toBe(order.indexOf("excluded") - 1);
   });
 });
 

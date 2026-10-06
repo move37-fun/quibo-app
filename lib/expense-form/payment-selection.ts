@@ -49,7 +49,6 @@ export function excludablePaymentCategory(
     category === "materials" ||
     category === "tools_and_equipment" ||
     category === "protective_clothing" ||
-    category === "phone_and_internet" ||
     category === "professional_fees" ||
     category === "other"
   );
@@ -98,24 +97,13 @@ export function isVanFinancePayment(
 /**
  * Whether a payment starts ticked.
  *
- * ⛔ FINANCE IS THE ONLY ONE, AND IT DOES NOT WAIT ON A DECLARED PROVIDER.
- * Everything else starts unticked so the subbie selects their own work
- * payments: fuel, accommodation, travel and food all mix private spending
- * under one merchant, which is the over-claim this replaced. Finance is the
- * exception because a van finance instalment is not a mixed-use purchase; the
- * private-use share is applied to it afterwards, not decided per payment.
- *
- * Gating this on `financeProvider !== null` — as it briefly did — meant a
- * subbie who skipped that optional field got NOTHING pre-ticked, silently
- * losing the one exception on the screen where it was promised.
+ * Every vehicle, travel, and food payment starts unticked. The customer
+ * explicitly chooses the payments that relate to work.
  */
 export function isDefaultSelectedPayment(
-  category: ExpenseCategoryId,
-  description: string,
-  financeProvider: string | null = null,
+  _category: ExpenseCategoryId,
+  _description: string,
+  _financeProvider: string | null = null,
 ): boolean {
-  return (
-    category === "motor_and_fuel" &&
-    isVanFinancePayment(description, financeProvider)
-  );
+  return false;
 }

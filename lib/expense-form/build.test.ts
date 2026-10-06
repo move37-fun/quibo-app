@@ -828,7 +828,14 @@ describe("buildExpenseForm", () => {
           },
         },
       ] as Proposal[],
-      answers: [rescued],
+      answers: [
+        rescued,
+        {
+          questionId: questionId("stays_away"),
+          kind: "stays_away",
+          staysAway: true,
+        },
+      ],
       taxYear: TAX_YEAR,
     });
     const card = form.cards.find((c) => c.id === "tesco");
@@ -886,14 +893,29 @@ describe("buildExpenseForm", () => {
     // `applyAnswers` agrees there is no claim — suppression is a CARD-layer
     // decision `apply.ts` has no concept of (see vehicle-card.ts's module doc
     // for the failure mode this leaves open for a RESCUED group). Checked
-    // directly against `applyAnswers`' own buckets: unanswered, so genuinely
-    // outstanding — never confirmed, and not excluded either.
+    // directly against `applyAnswers`' own buckets: the stay-away gate is
+    // outstanding before any individual meal can be confirmed.
     const applied = applyAnswers(proposals, []);
     expect(applied.confirmed).toHaveLength(0);
     expect(applied.excluded).toHaveLength(0);
+    expect(applied.outstanding.some((q) => q.kind === "stays_away")).toBe(true);
+  });
+
+  it("keeps a no-stay travel merchant's category correction available", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("hotel", "travel_and_subsistence", 12_000)],
+      answers: [
+        { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+        { questionId: "stays_away", kind: "stays_away", staysAway: false },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const hotel = form.cards.find((card) => card.id === "hotel");
+    expect(hotel?.stayAwayExcluded).toBe(true);
+    expect(hotel?.status).toBe("excluded");
     expect(
-      applied.outstanding.some(
-        (q) => "group" in q && q.group.merchantKey === "tesco",
+      hotel?.fields.some(
+        (field) => field.id === "overnight_work" || field.id === "business_use",
       ),
     ).toBe(true);
   });
@@ -925,7 +947,10 @@ describe("buildExpenseForm", () => {
           },
         },
       ] as Proposal[],
-      answers: [rescued],
+      answers: [
+        rescued,
+        { questionId: "stays_away", kind: "stays_away", staysAway: true },
+      ],
       taxYear: TAX_YEAR,
     });
     const vehicle = form.cards.find(
@@ -1082,7 +1107,14 @@ describe("buildExpenseForm", () => {
           },
         },
       ] as Proposal[],
-      answers: [rescued],
+      answers: [
+        rescued,
+        {
+          questionId: questionId("stays_away"),
+          kind: "stays_away",
+          staysAway: true,
+        },
+      ],
       taxYear: TAX_YEAR,
     });
     const card = form.cards.find((c) => c.id === "tesco");

@@ -205,8 +205,12 @@ export interface ExpenseCard {
   status: CardStatus;
   /** The customer explicitly answered that they used no vehicle for work this year. */
   noVanAnswer?: boolean;
+  /** A saved No to staying away excludes this travel or food merchant. */
+  stayAwayExcluded?: boolean;
   /** False after a category move into Food/Travel until payment ticks are confirmed. */
   paymentSelectionConfirmed?: boolean;
+  /** Vehicle card: confirmation is per merchant, not per aggregated vehicle. */
+  paymentSelectionConfirmedByMerchantKey?: Readonly<Record<string, boolean>>;
   /**
    * WHY this card is not claimed, or null when it is claimable.
    *
@@ -275,6 +279,9 @@ export interface ExpenseCard {
 export interface ExpenseForm {
   taxYear: string;
   ruleVersion: string;
+  /** Saved answer to the case-level travel and food gate. */
+  staysAway?: boolean | null;
+  stayAwayRelevant?: boolean;
   /** True for Rich's specimen. Blocks authorisation. */
   isSpecimen: boolean;
   cards: readonly ExpenseCard[];

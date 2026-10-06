@@ -35,6 +35,28 @@ const row = (over: Partial<LedgerRow> = {}): LedgerRow => ({
 });
 
 describe("PaymentSelection private-use guidance", () => {
+  it("uses the one van share for a selected line even if its old line share was 100%", async () => {
+    const onSave = vi.fn(async () => true);
+    render(
+      <PaymentSelection
+        rows={[
+          row({ category: null, workUsePercent: 100, groupWorkUsePercent: 70 }),
+        ]}
+        category="motor_and_fuel"
+        ownership={{ kind: "token", token: "tok" }}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByLabelText(/Count Work payment/));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith([
+        expect.objectContaining({
+          category: "motor_and_fuel",
+          workUsePercent: 70,
+        }),
+      ]),
+    );
+  });
   it("restores the group work share when an excluded van payment is selected", async () => {
     fetchMock.mockResolvedValue({ ok: true });
     vi.stubGlobal("fetch", fetchMock);

@@ -718,12 +718,12 @@ describe("CategoryCardGroup", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "What counts as Professional fees?" }),
     );
-    const guidance = screen.getByText(/The fee may cover business accounts/);
+    const guidance = screen.getByText(/Accountancy, trade body membership/);
     expect(guidance.textContent).toContain(
-      "The fee may cover business accounts, your personal tax return or both.",
+      "Accountancy, trade body membership and public liability count.",
     );
     expect(guidance.textContent).toContain(
-      "Enter the share for business accounts or bookkeeping.",
+      "Tick only payments for business accounts or bookkeeping.",
     );
   });
 
@@ -1173,19 +1173,10 @@ describe("CategoryCardGroup", () => {
           name: `Category for ${group.exampleDescription}`,
         }),
       ).toBeTruthy();
-      expect(
-        within(section)
-          .getByRole("radio", { name: "Van" })
-          .getAttribute("aria-disabled"),
-      ).toBe("true");
-      const vanLabel = within(section).getByText("Van");
-      expect(vanLabel.getAttribute("data-slot")).toBe("field-label");
-      expect(
-        vanLabel.closest('[data-slot="field"]')?.getAttribute("data-disabled"),
-      ).toBe("true");
+      expect(within(section).queryByRole("radio", { name: "Van" })).toBeNull();
       expect(
         within(section).getByRole("button", {
-          name: `View 1 payment from ${group.exampleDescription}`,
+          name: `Hide 1 payment from ${group.exampleDescription}`,
         }),
       ).toBeTruthy();
     }
@@ -1208,8 +1199,9 @@ describe("CategoryCardGroup", () => {
       expect.objectContaining({
         questionId: "confirm_batch:shell",
         kind: "confirm_batch",
-        accepted: true,
+        accepted: false,
         category: "materials",
+        selectedLineKeys: [],
       }),
     );
   });
@@ -1249,13 +1241,10 @@ describe("CategoryCardGroup", () => {
     expect(
       screen.getAllByRole("combobox", { name: /^Category for / }),
     ).toHaveLength(3);
-    expect(screen.getAllByRole("radio", { name: "Van" })).toHaveLength(3);
-    for (const radio of screen.getAllByRole("radio", { name: "Van" })) {
-      expect(radio.getAttribute("aria-disabled")).toBe("true");
-    }
+    expect(screen.queryAllByRole("radio", { name: "Van" })).toHaveLength(0);
   });
 
-  it("keeps each van merchant's question, choices, and payment table in its own card", async () => {
+  it("keeps each van merchant's category and payment table in its own card", async () => {
     const van = multiMerchantVehicleCard();
     const onSave = vi.fn();
     const onSaveDispositions = vi.fn(async () => true);
@@ -1298,24 +1287,9 @@ describe("CategoryCardGroup", () => {
       ) as HTMLElement | undefined;
       expect(section).toBeTruthy();
       expect(
-        within(section as HTMLElement).getByText(group.exampleDescription),
+        within(section as HTMLElement).getAllByText(group.exampleDescription),
       ).toBeTruthy();
-      expect(
-        within(section as HTMLElement).getByText(
-          `Were any ${group.exampleDescription} payments for your van?`,
-        ),
-      ).toBeTruthy();
-      expect(
-        within(section as HTMLElement).queryByText(
-          /Select each work payment below/,
-        ),
-      ).toBeNull();
-      expect(
-        within(section as HTMLElement).getByRole("radio", { name: "Van" }),
-      ).toBeTruthy();
-      expect(
-        within(section as HTMLElement).getByRole("radio", { name: "Other" }),
-      ).toBeTruthy();
+      expect(within(section as HTMLElement).queryByRole("radio")).toBeNull();
     }
 
     expect(
@@ -1325,12 +1299,12 @@ describe("CategoryCardGroup", () => {
     const kwikFitSection = sections[1] as HTMLElement;
     const dvlaSection = sections[2] as HTMLElement;
     expect(within(shellSection).getByText("£300.00 found")).toBeTruthy();
-    expect(within(shellSection).getByText("£0.00 counted")).toBeTruthy();
-    await userEvent.click(
+    expect(within(shellSection).getAllByText("£0.00 counted")).toBeTruthy();
+    expect(
       within(shellSection).getByRole("button", {
-        name: "View 1 payment from SHELL",
+        name: "Hide 1 payment from SHELL",
       }),
-    );
+    ).toBeTruthy();
     expect(
       within(shellSection).getByRole("table", {
         name: "Payments from SHELL",
@@ -1341,24 +1315,13 @@ describe("CategoryCardGroup", () => {
         "Tick only the individual payments that were for work.",
       ),
     ).toBeTruthy();
-    expect(within(kwikFitSection).queryByRole("table")).toBeNull();
-    expect(within(dvlaSection).queryByRole("table")).toBeNull();
-    await userEvent.click(
-      within(kwikFitSection).getByRole("button", {
-        name: "View 1 payment from KWIK FIT",
-      }),
-    );
+    expect(within(kwikFitSection).getByRole("table")).toBeTruthy();
+    expect(within(dvlaSection).getByRole("table")).toBeTruthy();
     expect(
       within(kwikFitSection).getByText(
         "Tick only the individual payments that were for work.",
       ),
     ).toBeTruthy();
-    expect(within(dvlaSection).queryByRole("table")).toBeNull();
-    await userEvent.click(
-      within(dvlaSection).getByRole("button", {
-        name: "View 1 payment from DVLA",
-      }),
-    );
     expect(
       within(dvlaSection).getByText(
         "Tick only the individual payments that were for work.",
@@ -1379,7 +1342,6 @@ describe("CategoryCardGroup", () => {
         category: "motor_and_fuel",
       }),
     ]);
-    await userEvent.click(within(shell).getByRole("radio", { name: "Van" }));
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         questionId: "confirm_batch:shell",
@@ -1389,7 +1351,7 @@ describe("CategoryCardGroup", () => {
     );
   });
 
-  it("lets a van merchant change category without changing another merchant's Van/Other answer", async () => {
+  it("lets a van merchant change category without changing another merchant", async () => {
     const van = multiMerchantVehicleCard();
     const save = vi.fn();
     render(
@@ -1421,20 +1383,22 @@ describe("CategoryCardGroup", () => {
         .textContent,
     ).toContain("Van costs");
 
-    await userEvent.click(within(shell).getByRole("radio", { name: "Van" }));
+    await userEvent.click(
+      within(shell).getByRole("button", { name: "Move SHELL to Materials" }),
+    );
     expect(save).toHaveBeenCalledWith({
       questionId: "confirm_batch:shell",
       kind: "confirm_batch",
-      accepted: true,
+      accepted: false,
       category: "materials",
       reviewGroup: undefined,
       paymentsConfirmed: undefined,
+      selectedLineKeys: [],
     });
     expect(
-      within(kwikFit)
-        .getByRole("radio", { name: "Van" })
-        .getAttribute("aria-checked"),
-    ).toBe("false");
+      within(kwikFit).getByRole("combobox", { name: "Category for KWIK FIT" })
+        .textContent,
+    ).toContain("Van costs");
   });
 
   it("saves a category correction for a previously confirmed van merchant", () => {
@@ -1467,10 +1431,11 @@ describe("CategoryCardGroup", () => {
     expect(save).toHaveBeenCalledWith({
       questionId: "confirm_batch:shell",
       kind: "confirm_batch",
-      accepted: true,
+      accepted: false,
       category: "tools_and_equipment",
       reviewGroup: undefined,
       paymentsConfirmed: undefined,
+      selectedLineKeys: [],
     });
     chooseSelectOption(
       screen.getByRole("combobox", { name: "Category for SHELL" }),
@@ -1486,7 +1451,7 @@ describe("CategoryCardGroup", () => {
     });
   });
 
-  it("pairs a van merchant's move to Phone & internet with the required work share", () => {
+  it("moves a van merchant to Phone & internet without claiming it before a work share", () => {
     const van = multiMerchantVehicleCard([
       {
         questionId: "confirm_batch:shell",
@@ -1514,20 +1479,14 @@ describe("CategoryCardGroup", () => {
       screen.getByRole("combobox", { name: "Category for SHELL" }),
       "Phone & internet",
     );
-    expect(save).not.toHaveBeenCalled();
-    expect(savePair).toHaveBeenCalledWith(
+    expect(save).toHaveBeenCalledWith(
       expect.objectContaining({
         questionId: "confirm_batch:shell",
-        accepted: true,
+        accepted: false,
         category: "phone_and_internet",
       }),
-      {
-        questionId: "apportionment:shell",
-        kind: "apportionment_work_use",
-        merchantKey: "shell",
-        workUsePercent: 100,
-      },
     );
+    expect(savePair).not.toHaveBeenCalled();
   });
 
   it("counts the merchants a vehicle card aggregates, not the one card", () => {

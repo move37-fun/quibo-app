@@ -56,15 +56,8 @@ export function VanSetup({
   const [nickname, setNickname] = useState(
     van?.label === "Your van" ? "" : (van?.label ?? ""),
   );
-  const [use, setUse] = useState<"work_only" | "mixed" | null>(
-    privateUsePercent === null
-      ? null
-      : privateUsePercent === 0
-        ? "work_only"
-        : "mixed",
-  );
   const [workPercent, setWorkPercent] = useState(
-    privateUsePercent === null ? "" : String(100 - privateUsePercent),
+    privateUsePercent === null ? "100" : String(100 - privateUsePercent),
   );
   const [onFinance, setOnFinance] = useState<boolean | null>(
     details?.onFinance ?? null,
@@ -99,6 +92,27 @@ export function VanSetup({
         body: JSON.stringify({ ownership, answer }),
       });
       if (!response.ok) throw new Error("save_failed");
+      if ((answer as { kind?: string }).kind === "vehicle_roster" && usesVan) {
+        const result = (await response.json()) as { vehicleId?: string };
+        if (!result.vehicleId) throw new Error("missing_vehicle_id");
+        const useResponse = await fetch("/api/dashboard/answers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            ownership,
+            answer: {
+              questionId: questionId("vehicle_private_use", result.vehicleId),
+              kind: "vehicle_private_use",
+              vehicleId: result.vehicleId,
+              privateUsePercent: 100 - Number(workPercent),
+            },
+          }),
+        });
+        if (!useResponse.ok) {
+          window.location.reload();
+          return;
+        }
+      }
       window.location.reload();
     } catch {
       setError("We couldn't save your van details. Please try again.");
@@ -112,14 +126,12 @@ export function VanSetup({
     workPercent.trim() !== "" &&
     Number.isInteger(percentage) &&
     percentage >= 1 &&
-    percentage <= 99;
+    percentage <= 100;
   const workUseChanged =
     van !== null &&
     decided &&
-    use !== null &&
-    (use === "work_only"
-      ? privateUsePercent !== 0
-      : validPercentage && privateUsePercent !== 100 - percentage);
+    validPercentage &&
+    privateUsePercent !== 100 - percentage;
   const validPrice =
     /^\d+(?:\.\d{1,2})?$/.test(purchasePrice) && Number(purchasePrice) > 0;
   const validDetails =
@@ -156,7 +168,7 @@ export function VanSetup({
     <Card className="mb-10 border-primary/40 shadow-sm">
       <CardHeader>
         <p className="text-primary text-xs font-semibold uppercase tracking-widest">
-          Before we review your statements
+          Your work costs
         </p>
         <CardTitle className="text-2xl">Tell us about your van</CardTitle>
         <CardDescription>
@@ -207,46 +219,30 @@ export function VanSetup({
                 placeholder="e.g. White Transit"
               />
             </div>
-            {van && decided ? (
+            {usesVan ? (
               <div>
-                <p className="mb-2 text-sm font-medium">
-                  How much do you use it for work?
-                </p>
-                <RadioGroup
-                  aria-label="Van work use"
-                  value={use}
-                  onValueChange={(value) =>
-                    setUse(value as "work_only" | "mixed")
-                  }
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2"
+                <label
+                  htmlFor="van-work-percent"
+                  className="mb-2 block text-sm font-medium"
                 >
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem
-                      id="van-setup-work-only"
-                      value="work_only"
-                    />
-                    <Label htmlFor="van-setup-work-only">Work only</Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem id="van-setup-mixed" value="mixed" />
-                    <Label htmlFor="van-setup-mixed">Work and personal</Label>
-                  </div>
-                </RadioGroup>
-                {use === "mixed" ? (
-                  <div className="mt-3 flex items-center gap-2">
-                    <Input
-                      aria-label="Van work-use percentage"
-                      type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={99}
-                      value={workPercent}
-                      onChange={(event) => setWorkPercent(event.target.value)}
-                      className="w-24"
-                    />
-                    <span className="text-sm">% used for work</span>
-                  </div>
-                ) : null}
+                  What percentage do you use your van for work?
+                </label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="van-work-percent"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={100}
+                    value={workPercent}
+                    onChange={(event) => {
+                      setWorkPercent(event.target.value);
+                      if (event.target.value === "0") setUsesVan(false);
+                    }}
+                    className="w-24"
+                  />
+                  <span className="text-sm">% used for work</span>
+                </div>
               </div>
             ) : null}
             {van && decided && privateUsePercent !== null ? (
@@ -361,7 +357,9 @@ export function VanSetup({
         (van?.label !== (nickname.trim() || "Your van") && usesVan) ||
         usesVan !== (van !== null) ? (
           <Button
-            disabled={saving || usesVan === null}
+            disabled={
+              saving || usesVan === null || (usesVan && !validPercentage)
+            }
             onClick={() =>
               void save({
                 questionId: questionId("vehicle_roster"),
@@ -381,19 +379,15 @@ export function VanSetup({
             Save van
           </Button>
         ) : van &&
-          (privateUsePercent === null ||
-            workUseChanged ||
-            (use === "mixed" && !validPercentage)) ? (
+          (privateUsePercent === null || workUseChanged || !validPercentage) ? (
           <Button
-            disabled={
-              saving || use === null || (use === "mixed" && !validPercentage)
-            }
+            disabled={saving || !validPercentage}
             onClick={() =>
               void save({
                 questionId: questionId("vehicle_private_use", van.id),
                 kind: "vehicle_private_use",
                 vehicleId: van.id,
-                privateUsePercent: use === "work_only" ? 0 : 100 - percentage,
+                privateUsePercent: 100 - percentage,
               })
             }
           >

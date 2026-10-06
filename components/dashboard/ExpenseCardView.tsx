@@ -17,7 +17,11 @@
  */
 import { InfoIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ExpenseTable,
+  ExpenseTableRow,
+} from "@/components/shadcn-studio/table/table-01";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -217,6 +221,10 @@ function GroupLedgerDisclosure({
   ownerCardId,
   paymentCategory,
   excludableCategory,
+  readOnlyPayments = false,
+  selectedLineKeys,
+  onSelectionChange,
+  selectionLocked = false,
   financeProvider,
   counted,
   confirmationAnswered,
@@ -249,6 +257,10 @@ function GroupLedgerDisclosure({
    * lists, so never more than one of these two props is set at once.
    */
   excludableCategory?: ExpenseCategoryId;
+  readOnlyPayments?: boolean;
+  selectedLineKeys?: ReadonlySet<string>;
+  onSelectionChange?: (keys: readonly string[]) => Promise<boolean>;
+  selectionLocked?: boolean;
   financeProvider?: string | null;
   counted: boolean;
   confirmationAnswered?: boolean;
@@ -276,6 +288,8 @@ function GroupLedgerDisclosure({
         ownership={ownership}
         onSave={onSaveDispositions}
         showInstruction={showSelectionInstruction}
+        selectedLineKeys={selectedLineKeys}
+        onSelectionChange={onSelectionChange}
       />
     );
   }
@@ -289,7 +303,31 @@ function GroupLedgerDisclosure({
         ownership={ownership}
         onSave={onSaveDispositions}
         onDeclineMerchant={onDeclineMerchant}
+        selectedLineKeys={selectedLineKeys}
+        onSelectionChange={onSelectionChange}
+        selectionLocked={selectionLocked}
       />
+    );
+  }
+  if (readOnlyPayments) {
+    return (
+      <ExpenseTable caption={`Payments from ${group.exampleDescription}`}>
+        {rows
+          .filter((row) => row.merchantKey === group.merchantKey)
+          .map((row) => (
+            <ExpenseTableRow
+              key={row.lineKey}
+              date={row.date}
+              description={row.description}
+              amountPence={row.amountPence}
+              countedPence={
+                counted
+                  ? Math.round((row.amountPence * row.workUsePercent) / 100)
+                  : 0
+              }
+            />
+          ))}
+      </ExpenseTable>
     );
   }
 
@@ -2412,13 +2450,33 @@ export function ExpenseCardView({
       card.presentationCategory === "accommodation") &&
     card.groups.length === 1 &&
     card.groups[0].lines.length > 0 &&
-    ledgerRows.some(
-      (row) =>
-        row.merchantKey === card.groups[0].merchantKey &&
-        row.notEditableReason === null,
-    );
+    ledgerRows.some((row) => row.merchantKey === card.groups[0].merchantKey);
   const visible = visibleCardFields(card.fields, values).filter((field) => {
     if (manualCostsControl && field.control === "item_amount_rows")
+      return false;
+    if (
+      compact &&
+      card.stayAwayExcluded &&
+      (field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:"))
+    )
+      return false;
+    if (
+      compact &&
+      card.presentationCategory === "vehicle" &&
+      (field.id === "vehicle_kind" || field.id === "work_use_percent")
+    )
+      return false;
+    if (
+      compact &&
+      paymentSelection &&
+      card.groups.some((group) =>
+        ledgerRows.some((row) => row.merchantKey === group.merchantKey),
+      ) &&
+      card.presentationCategory !== "vehicle" &&
+      card.presentationCategory !== "phone" &&
+      field.control === "money"
+    )
       return false;
     if (
       usePaymentDecision &&
@@ -2478,6 +2536,96 @@ export function ExpenseCardView({
   const [vanCategories, setVanCategories] = useState<
     ReadonlyMap<string, ReviewCostGroupId>
   >(() => new Map());
+  const merchantRows =
+    card.groups.length === 1
+      ? ledgerRows.filter(
+          (row) => row.merchantKey === card.groups[0].merchantKey,
+        )
+      : [];
+  const [selectedMerchantLines, setSelectedMerchantLines] = useState<
+    ReadonlySet<string>
+  >(
+    () =>
+      new Set(
+        confirmField?.answer === null
+          ? []
+          : merchantRows
+              .filter((row) => row.category !== null)
+              .map((row) => row.lineKey),
+      ),
+  );
+  const [merchantMode, setMerchantMode] = useState<
+    "all" | "some" | "none" | null
+  >(() => {
+    const answer = confirmField?.answer;
+    if (answer?.kind !== "choice") return null;
+    if (isChoiceNoneValue(card.presentationCategory, answer.value))
+      return "none";
+    if (isChoiceSomeValue(card.presentationCategory, answer.value))
+      return "some";
+    return "all";
+  });
+  const selectionSaveInFlight = useRef(false);
+  const [selectionSaving, setSelectionSaving] = useState(false);
+  const ordinaryMerchantSelection =
+    compact &&
+    canChangeMerchantCategory &&
+    fixedWorkCategory(categoryForReviewGroup(selectedCategory)) &&
+    card.presentationCategory !== "vehicle" &&
+    merchantRows.length > 0;
+  async function saveMerchantSelection(
+    keys: readonly string[],
+  ): Promise<boolean> {
+    if (!confirmField?.questionId) return false;
+    if (selectionSaveInFlight.current) return false;
+    selectionSaveInFlight.current = true;
+    setSelectionSaving(true);
+    try {
+      const allKeys = merchantRows.map((row) => row.lineKey);
+      const selected = new Set(keys);
+      const mode =
+        selected.size === 0
+          ? "none"
+          : selected.size === allKeys.length
+            ? "all"
+            : "some";
+      const option = confirmField.options?.find((candidate) =>
+        mode === "none"
+          ? candidate.label === "All personal"
+          : mode === "all"
+            ? candidate.label === "All work"
+            : candidate.label === "Some work",
+      );
+      const answer = confirmAnswerDraft(
+        card,
+        confirmField.questionId,
+        option?.value ?? (mode === "none" ? "none" : "all"),
+      );
+      if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
+        return false;
+      const saved = await Promise.resolve(
+        saveWithCategory({
+          ...answer,
+          accepted: mode !== "none",
+          selectedLineKeys: keys,
+          ...(card.claimCategory === "travel_and_subsistence"
+            ? { paymentsConfirmed: true }
+            : {}),
+        }),
+      );
+      if (saved === false) return false;
+      setSelectedMerchantLines(selected);
+      setMerchantMode(mode);
+      onChange(confirmField.id, {
+        kind: "choice",
+        value: option?.value ?? (mode === "none" ? "none" : "all"),
+      });
+      return true;
+    } finally {
+      selectionSaveInFlight.current = false;
+      setSelectionSaving(false);
+    }
+  }
   useEffect(() => setSelectedCategory(cardReviewGroup), [cardReviewGroup]);
   const saveVanMerchantCategory = (
     draft: AnswerDraft,
@@ -2490,14 +2638,18 @@ export function ExpenseCardView({
     const targetCategory = categoryForReviewGroup(selected);
     const answer = {
       ...draft,
+      accepted: selected === "van" ? draft.accepted : false,
       category: targetCategory,
       reviewGroup: reviewGroupOnAnswer(selected),
+      ...(selected !== "van" && fixedWorkCategory(targetCategory)
+        ? { selectedLineKeys: [] }
+        : {}),
       paymentsConfirmed:
         targetCategory === "travel_and_subsistence" ? false : undefined,
     };
     // Moving a confirmed van merchant to phone needs the same full-work
     // apportionment the ordinary merchant category control writes atomically.
-    if (targetCategory === "phone_and_internet" && draft.accepted) {
+    if (targetCategory === "phone_and_internet" && answer.accepted) {
       onSavePair(answer, {
         questionId: questionId("apportionment", merchantKey),
         kind: "apportionment_work_use",
@@ -2597,6 +2749,49 @@ export function ExpenseCardView({
     );
   };
   const answerFields = visible.map((field) => {
+    if (ordinaryMerchantSelection && field.id === confirmField?.id) {
+      return (
+        <Field key={field.id}>
+          <FieldLabel>Were these payments for work?</FieldLabel>
+          <RadioGroup
+            aria-label={`Work payments from ${card.merchants[0]}`}
+            value={merchantMode}
+            disabled={selectionSaving}
+            onValueChange={(mode) => {
+              if (mode === "some") {
+                onRequestOpenPayments?.();
+                void saveMerchantSelection([]).then((saved) => {
+                  if (saved) setMerchantMode("some");
+                });
+              } else {
+                void saveMerchantSelection(
+                  mode === "all" ? merchantRows.map((row) => row.lineKey) : [],
+                );
+              }
+            }}
+            className="flex flex-wrap items-center gap-x-4 gap-y-2"
+          >
+            {(
+              [
+                ["all", "All work"],
+                ["some", "Some work"],
+                ["none", "All personal"],
+              ] as const
+            ).map(([value, label]) => (
+              <Field key={value} orientation="horizontal" className="w-auto">
+                <RadioGroupItem
+                  id={`${card.id}-merchant-${value}`}
+                  value={value}
+                />
+                <FieldLabel htmlFor={`${card.id}-merchant-${value}`}>
+                  {label}
+                </FieldLabel>
+              </Field>
+            ))}
+          </RadioGroup>
+        </Field>
+      );
+    }
     // Accountancy saves a group_work_amount, but the one-page review asks for
     // a merchant percentage like the other partial-work cards. Link its
     // existing amount answer to the statement total for this view only.
@@ -2734,13 +2929,32 @@ export function ExpenseCardView({
       }
       financeProvider={financeProvider}
       counted={card.status === "ready_for_draft"}
-      confirmationAnswered={card.paymentSelectionConfirmed === true}
+      confirmationAnswered={
+        vehicleMerchantReview
+          ? card.paymentSelectionConfirmedByMerchantKey?.[group.merchantKey] ===
+            true
+          : card.paymentSelectionConfirmed === true
+      }
       onConfirm={
-        usePaymentDecision && paymentConfirmQuestionId
+        (usePaymentDecision || vehicleMerchantReview) &&
+        (vehicleMerchantReview
+          ? card.fields.find(
+              (field) => field.id === `motor_confirm:${group.merchantKey}`,
+            )?.questionId
+          : paymentConfirmQuestionId)
           ? async () =>
               (await Promise.resolve(
                 saveWithCategory({
-                  ...confirmAnswerDraft(card, paymentConfirmQuestionId, "yes"),
+                  ...confirmAnswerDraft(
+                    card,
+                    vehicleMerchantReview
+                      ? (card.fields.find(
+                          (field) =>
+                            field.id === `motor_confirm:${group.merchantKey}`,
+                        )?.questionId ?? "")
+                      : (paymentConfirmQuestionId ?? ""),
+                    "yes",
+                  ),
                   paymentsConfirmed: true,
                 }),
               )) !== false
@@ -2751,24 +2965,40 @@ export function ExpenseCardView({
       paymentCategory={
         paymentSelection &&
         requiresPaymentSelection(card.claimCategory) &&
-        ledgerRows.some(
-          (row) =>
-            row.merchantKey === group.merchantKey &&
-            row.notEditableReason === null,
-        )
+        (usePaymentDecision ||
+          ledgerRows.some(
+            (row) =>
+              row.merchantKey === group.merchantKey &&
+              row.notEditableReason === null,
+          ))
           ? card.claimCategory
           : undefined
       }
       excludableCategory={
         paymentSelection &&
         excludablePaymentCategory(card.claimCategory) &&
-        ledgerRows.some(
-          (row) =>
-            row.merchantKey === group.merchantKey &&
-            row.notEditableReason === null,
-        )
+        (ordinaryMerchantSelection ||
+          ledgerRows.some(
+            (row) =>
+              row.merchantKey === group.merchantKey &&
+              row.notEditableReason === null,
+          ))
           ? card.claimCategory
           : undefined
+      }
+      readOnlyPayments={card.claimCategory === "phone_and_internet"}
+      selectedLineKeys={
+        ordinaryMerchantSelection || usePaymentDecision
+          ? selectedMerchantLines
+          : undefined
+      }
+      onSelectionChange={
+        ordinaryMerchantSelection || usePaymentDecision
+          ? saveMerchantSelection
+          : undefined
+      }
+      selectionLocked={
+        ordinaryMerchantSelection && (merchantMode === "all" || selectionSaving)
       }
       // A pointer is useful only where this card has a focusable question.
       ownerCardId={visible.length === 0 ? undefined : card.id}
@@ -2846,6 +3076,16 @@ export function ExpenseCardView({
                 : "Your earlier vehicle answer means these payments cannot be added as van running costs. You can inspect them and move a merchant to another category if we classified it incorrectly."}
             </AlertDescription>
           </Alert>
+        ) : card.stayAwayExcluded ? (
+          <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+            <InfoIcon />
+            <AlertTitle>These payments are not counted</AlertTitle>
+            <AlertDescription>
+              You told us you do not stay away for work. You can inspect these
+              payments and move a merchant to another category if we classified
+              it incorrectly.
+            </AlertDescription>
+          </Alert>
         ) : exclusionOnlyCopy(card) !== null ? (
           <p className="text-sm text-muted-foreground">
             {exclusionOnlyCopy(card)}
@@ -2878,6 +3118,7 @@ export function ExpenseCardView({
                       if (raw === null) return;
                       const category = raw as ReviewCostGroupId;
                       setSelectedCategory(category);
+                      if (card.stayAwayExcluded) return;
                       if (category === cardReviewGroup) return;
                       const saved = confirmField.answer;
                       const local = values.get(confirmField.id);
@@ -2905,6 +3146,29 @@ export function ExpenseCardView({
                             ? false
                             : undefined,
                       };
+                      if (
+                        fixedWorkCategory(targetCategory) &&
+                        paymentSelection &&
+                        merchantRows.length > 0
+                      ) {
+                        const needsFreshSelection =
+                          !fixedWorkCategory(card.claimCategory) ||
+                          card.fields.some(
+                            (field) =>
+                              field.control === "money" &&
+                              field.answer !== null,
+                          );
+                        void onSave({
+                          ...answer,
+                          accepted: needsFreshSelection
+                            ? false
+                            : answer.accepted,
+                          selectedLineKeys: needsFreshSelection
+                            ? []
+                            : [...selectedMerchantLines],
+                        });
+                        return;
+                      }
                       if (
                         targetCategory === "phone_and_internet" &&
                         card.presentationCategory !== "phone" &&
@@ -2991,6 +3255,39 @@ export function ExpenseCardView({
                       Choose a work option to save this category.
                     </p>
                   ) : null}
+                  {card.stayAwayExcluded &&
+                  selectedCategory !== cardReviewGroup &&
+                  confirmField.questionId ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="self-start"
+                      onClick={() => {
+                        const target = categoryForReviewGroup(selectedCategory);
+                        void onSave({
+                          ...confirmAnswerDraft(
+                            card,
+                            confirmField.questionId ?? "",
+                            "no",
+                          ),
+                          accepted: false,
+                          category: target,
+                          reviewGroup: reviewGroupOnAnswer(selectedCategory),
+                          ...(fixedWorkCategory(target)
+                            ? { selectedLineKeys: [] }
+                            : {}),
+                        });
+                      }}
+                    >
+                      Move to{" "}
+                      {
+                        REVIEW_COST_GROUPS.find(
+                          (group) => group.id === selectedCategory,
+                        )?.label
+                      }
+                    </Button>
+                  ) : null}
                 </Field>
               </div>
             ) : (
@@ -3043,7 +3340,6 @@ export function ExpenseCardView({
                       }
                     />
                   </div>
-                  {fieldIndex >= 0 ? answerFields[fieldIndex] : null}
                   {fieldIndex >= 0 ? (
                     <Field>
                       <FieldLabel
@@ -3099,10 +3395,11 @@ export function ExpenseCardView({
                           ))}
                         </SelectContent>
                       </Select>
-                      {vehicleMerchantBlocked &&
-                      chosenCategory !== undefined &&
+                      {chosenCategory !== undefined &&
                       chosenCategory !== "van" &&
-                      visible[fieldIndex].questionId ? (
+                      visible[fieldIndex].questionId &&
+                      (vehicleMerchantBlocked ||
+                        visible[fieldIndex].answer === null) ? (
                         <Button
                           type="button"
                           size="sm"
@@ -3124,17 +3421,6 @@ export function ExpenseCardView({
                             )?.label
                           }
                         </Button>
-                      ) : null}
-                      {chosenCategory !== undefined &&
-                      chosenCategory !== "van" &&
-                      visible[fieldIndex].answer === null &&
-                      !vehicleMerchantBlocked ? (
-                        <p
-                          className="text-muted-foreground text-xs"
-                          role="status"
-                        >
-                          Choose a work option to save this category.
-                        </p>
                       ) : null}
                     </Field>
                   ) : null}

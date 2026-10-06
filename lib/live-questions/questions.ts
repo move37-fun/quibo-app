@@ -151,6 +151,19 @@ export function buildQuestions(
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const questions: Question[] = [];
   const motorSpend = hasMotorSpend(proposals, byId);
+  const staysAwayAnswer = byId.get(questionId("stays_away"));
+  const staysAway =
+    staysAwayAnswer?.kind === "stays_away" ? staysAwayAnswer.staysAway : null;
+  if (
+    staysAway === null &&
+    proposals.some(
+      (proposal) =>
+        effectiveCategory(proposal.outcome, decidingAnswer(proposal, byId)) ===
+        "travel_and_subsistence",
+    )
+  ) {
+    questions.push({ id: questionId("stays_away"), kind: "stays_away" });
+  }
 
   // FIRST: which vehicles, then a method for each. Both gate every motor
   // question below, and neither can be skipped — HMRC's rule is per vehicle, so
@@ -335,6 +348,12 @@ export function buildQuestions(
 
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
+    if (
+      staysAway !== true &&
+      effectiveCategory(outcome, decidingAnswer(proposal, byId)) ===
+        "travel_and_subsistence"
+    )
+      continue;
     // A customer who says they have no van must not be asked to confirm fuel
     // as a work cost. The one-van journey leaves those payments out.
     if (

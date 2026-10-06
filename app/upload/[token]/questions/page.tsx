@@ -58,6 +58,7 @@ import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { CisTaxReview } from "@/components/upload/CisTaxReview";
 import { NextStepsPanel } from "@/components/upload/NextStepsPanel";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
+import { VanSetup } from "@/components/upload/VanSetup";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -166,41 +167,15 @@ export default async function TokenQuestionsPage({
   const artifacts = await loadCaseArtefacts(leadId);
 
   // ⛔ NAVIGATION RULE: a request ahead of the current station normally
-  // redirects to the station the artefacts support. One deliberate exception
-  // lets the customer reach Questions while parsing continues, once documents
-  // are submitted and the van setup is complete. `redirect()` throws
+  // redirects to the station the artefacts support. Questions can be opened
+  // while parsing continues once statements exist; van setup happens here.
+  // `redirect()` throws
   // `NEXT_REDIRECT` and must stay outside any try/catch.
   if (TOKEN_JOURNEY_STEPPED && artifacts) {
     const position = positionFromArtifacts(artifacts);
     const target = redirectTargetForStep("questions", position, token);
     if (target) {
-      let vanSetupReady = false;
-      if (position === "ai_review" && artifacts.statementBatchCount > 0) {
-        try {
-          const questionStore = getLiveQuestionStore();
-          const [vanAnswers, vehicles] = await Promise.all([
-            questionStore.listAnswers(leadId),
-            questionStore.listVehicles({ kind: "lead", leadId }),
-          ]);
-          vanSetupReady = vanSetupState(vanAnswers, vehicles).ready;
-        } catch (error) {
-          console.error(
-            "[questions] van setup gate read failed",
-            error instanceof Error ? error.message : "unknown error",
-          );
-        }
-      }
-
-      // Van answers are independent of categorization. Once the subbie has
-      // completed setup, they can answer the questions already available while
-      // the AI continues reading statements in the background.
-      if (
-        !(
-          position === "ai_review" &&
-          artifacts.statementBatchCount > 0 &&
-          vanSetupReady
-        )
-      ) {
+      if (!(position === "ai_review" && artifacts.statementBatchCount > 0)) {
         redirect(target);
       }
     }
@@ -359,6 +334,12 @@ export default async function TokenQuestionsPage({
   );
   const financeProvider =
     vanDetails?.kind === "van_details" ? vanDetails.financeProvider : null;
+  const vanSetup = surface
+    ? vanSetupState(
+        surface.scopedAnswers,
+        knownVehicles as NonNullable<typeof knownVehicles>,
+      )
+    : null;
   const staleManualVanCost =
     Boolean(
       surface?.expenseForm.manualCosts.some((item) => item.group === "van"),
@@ -543,6 +524,16 @@ export default async function TokenQuestionsPage({
               }
               fileFamilies={loaded.kind === "ready" ? loaded.fileFamilies : []}
             >
+              {vanSetup ? (
+                <VanSetup
+                  ownership={ownership}
+                  van={vanSetup.van}
+                  decided={vanSetup.decided}
+                  privateUsePercent={vanSetup.privateUsePercent}
+                  details={vanSetup.details}
+                  taxYear={taxYear}
+                />
+              ) : null}
               {/* ⚠️ `hasUnquantifiedHold` comes STRAIGHT OFF THE FORM, never
                   re-derived here. `buildExpenseForm` owns it, next to the two
                   totals it qualifies, and excludes the always-open card by id
@@ -582,7 +573,7 @@ export default async function TokenQuestionsPage({
                     knownVehicles as NonNullable<typeof knownVehicles>,
                     methodsFromAnswers(surface.scopedAnswers),
                   )}
-                  runnerQuestionCount={surface.runnerQuestions.length}
+                  runnerQuestionCount={surface.questions.length}
                   vanPurchasePence={vanPurchaseClaimPence(
                     surface.scopedAnswers,
                     taxYear,

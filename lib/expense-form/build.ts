@@ -330,6 +330,7 @@ function priorAnswersForGroup(
   presentation: PresentationCategory,
   confirmQuestionId: string,
   statementTotalPence: Pence,
+  lineCount: number,
   byId: ReadonlyMap<string, Answer>,
 ): ReadonlyMap<string, CardAnswerValue> {
   const out = new Map<string, CardAnswerValue>();
@@ -363,7 +364,11 @@ function priorAnswersForGroup(
     // back as ALL needed `CardField.when`'s `equalsIfAnswered` alongside it,
     // not on its own. No confirm answer at all leaves the field unset, which
     // `fieldsFor`'s `field()` reads back as `null` — pending, never coerced.
-    const isPartial = hasAmount && amount.workPence < statementTotalPence;
+    const isPartial =
+      confirm.selectedLineKeys !== undefined
+        ? confirm.selectedLineKeys.length > 0 &&
+          confirm.selectedLineKeys.length < lineCount
+        : hasAmount && amount.workPence < statementTotalPence;
     const value = !confirm.accepted
       ? spec.none
       : presentation === "phone"
@@ -826,6 +831,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   const noVanAnswer =
     vehicleRoster?.kind === "vehicle_roster" &&
     vehicleRoster.vehicles.length === 0;
+  const stayAnswer = byId.get(questionId("stays_away"));
+  const staysAway =
+    stayAnswer?.kind === "stays_away" ? stayAnswer.staysAway : null;
+  const doesNotStayAway = staysAway === false;
 
   const cards: ExpenseCard[] = [];
   // Accumulated below, in proposal order, as the loop decides each group's
@@ -880,8 +889,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // even on a decline, because the decline lives in `accepted: false` while
     // the category stays stamped on the answer for the evidence row. Reading
     // only `effective` would render a declined card as claimable.
+    const stayAwayExcluded =
+      doesNotStayAway && effective === "travel_and_subsistence";
     const reason =
-      effective === null || excludedByApply
+      !stayAwayExcluded && (effective === null || excludedByApply)
         ? exclusionReasonFor(
             p.outcome,
             deciding,
@@ -1047,6 +1058,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           presentation,
           confirmQuestionId,
           p.group.totalPence,
+          p.group.lines.length,
           byId,
         )
       : new Map<string, CardAnswerValue>();
@@ -1060,6 +1072,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
           presentation,
           confirmQuestionId,
           p.group.totalPence,
+          p.group.lines.length,
           staleAnswers,
         )
       : new Map<string, CardAnswerValue>();
@@ -1154,6 +1167,7 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
 
     cards.push({
       id: p.group.merchantKey,
+      stayAwayExcluded,
       presentationCategory: presentation,
       claimCategory,
       title: CARD_TITLES[presentation],
@@ -1315,6 +1329,18 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
       amountMeaning: FORM_COPY.amountMeaning,
       status: status.status,
       noVanAnswer,
+      paymentSelectionConfirmedByMerchantKey: Object.fromEntries(
+        groupConfirmFields.map((field) => {
+          const answer = field.questionId ? byId.get(field.questionId) : null;
+          return [
+            field.id.slice("motor_confirm:".length),
+            (answer?.kind === "confirm_batch" ||
+              answer?.kind === "confirm_group") &&
+              answer.accepted &&
+              answer.paymentsConfirmed === true,
+          ];
+        }),
+      ),
       // Routinely true here, and it was never visible before: this card holds
       // a vehicle's work-use percentage and its finance type, while
       // `motor_method`, `vehicle_attribution`, `missing_vehicle_costs` and
@@ -1499,6 +1525,10 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
   return {
     taxYear,
     ruleVersion: EXPENSE_FORM_RULE_VERSION,
+    staysAway,
+    stayAwayRelevant: cards.some(
+      (card) => card.claimCategory === "travel_and_subsistence",
+    ),
     isSpecimen: input.isSpecimen ?? false,
     cards,
     manualCosts,

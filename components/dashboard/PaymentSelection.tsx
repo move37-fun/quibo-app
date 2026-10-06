@@ -33,6 +33,11 @@ function selected(
 
 function workShare(row: LedgerRow, category: ExpenseCategoryId): number {
   if (category === "travel_and_subsistence") return 100;
+  if (
+    category === "motor_and_fuel" &&
+    (row.category === null || row.category === "motor_and_fuel")
+  )
+    return row.groupWorkUsePercent ?? row.workUsePercent;
   return row.category === null
     ? (row.groupWorkUsePercent ?? 100)
     : row.workUsePercent;
@@ -50,6 +55,8 @@ export function PaymentSelection({
   onConfirm,
   onSave,
   showInstruction = true,
+  selectedLineKeys,
+  onSelectionChange,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
@@ -61,6 +68,8 @@ export function PaymentSelection({
   onConfirm?: () => Promise<boolean>;
   onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
   showInstruction?: boolean;
+  selectedLineKeys?: ReadonlySet<string>;
+  onSelectionChange?: (keys: readonly string[]) => Promise<boolean>;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -97,6 +106,25 @@ export function PaymentSelection({
 
   async function toggle(row: LedgerRow, checked: boolean) {
     setError(null);
+    if (onSelectionChange && selectedLineKeys) {
+      const next = new Set(selectedLineKeys);
+      if (checked) next.add(row.lineKey);
+      else next.delete(row.lineKey);
+      setSaving((current) => new Set(current).add(row.lineKey));
+      try {
+        if (!(await onSelectionChange([...next])))
+          throw new Error("save_failed");
+      } catch {
+        setError("We couldn't save that payment. Please try again.");
+      } finally {
+        setSaving((current) => {
+          const result = new Set(current);
+          result.delete(row.lineKey);
+          return result;
+        });
+      }
+      return;
+    }
     setOverrides((current) => new Map(current).set(row.lineKey, checked));
     setSaving((current) => new Set(current).add(row.lineKey));
     try {
@@ -148,10 +176,8 @@ export function PaymentSelection({
     }
   }
 
-  // ⚠️ THE ONE PRE-TICKED ROW HAS TO EXPLAIN ITSELF. Van finance starts
-  // selected while everything around it starts clear, and an unexplained tick
-  // on a screen about money reads as the app having decided something on the
-  // subbie's behalf.
+  // Identify finance payments so the customer can avoid claiming a van
+  // purchase twice. Identification never selects the payment for them.
   const financeBadged = (row: LedgerRow) =>
     category === "motor_and_fuel" &&
     isVanFinancePayment(row.description, financeProvider);
@@ -173,6 +199,16 @@ export function PaymentSelection({
    */
   async function setAll(checked: boolean) {
     setError(null);
+    if (onSelectionChange) {
+      if (
+        !(await onSelectionChange(
+          checked ? rows.map((row) => row.lineKey) : [],
+        ))
+      ) {
+        setError("We couldn't save those payments. Please try again.");
+      }
+      return;
+    }
     const targets = rows.filter((r) => r.notEditableReason === null);
     if (targets.length === 0) return;
     setOverrides((current) => {
@@ -223,10 +259,15 @@ export function PaymentSelection({
   const correctable = rows.filter((r) => r.notEditableReason === null);
   const selectedCount = rows.filter(
     (row) =>
-      overrides.get(row.lineKey) ?? selected(row, category, financeProvider),
+      selectedLineKeys?.has(row.lineKey) ??
+      overrides.get(row.lineKey) ??
+      selected(row, category, financeProvider),
   ).length;
   const needsConfirmation =
-    onConfirm !== undefined && !confirmationAnswered && !confirmedLocally;
+    !onSelectionChange &&
+    onConfirm !== undefined &&
+    !confirmationAnswered &&
+    !confirmedLocally;
 
   return (
     <div className="mt-3 space-y-2">
@@ -299,10 +340,15 @@ export function PaymentSelection({
             claimConfirmed={claimConfirmed}
             financeBadged={financeBadged(row)}
             checked={
+              selectedLineKeys?.has(row.lineKey) ??
               overrides.get(row.lineKey) ??
               selected(row, category, financeProvider)
             }
-            disabled={row.notEditableReason !== null || saving.has(row.lineKey)}
+            disabled={
+              (onSelectionChange === undefined &&
+                row.notEditableReason !== null) ||
+              saving.has(row.lineKey)
+            }
             onToggle={(checked) => void toggle(row, checked)}
           />
         ))}

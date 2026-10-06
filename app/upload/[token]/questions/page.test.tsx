@@ -169,6 +169,11 @@ vi.mock("@/lib/live-questions/case-proposals", () => ({
 // were they handed, and which questions did the runner get?
 vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
 vi.mock("@/components/site/Footer", () => ({ Footer: () => null }));
+vi.mock("@/components/upload/VanSetup", () => ({
+  VanSetup: ({ ownership }: { ownership: { kind: string } }) => (
+    <div data-testid="van-setup" data-owner={ownership.kind} />
+  ),
+}));
 vi.mock("@/components/dashboard/StatementOpener", () => ({
   StatementOpenerProvider: ({
     children,
@@ -496,6 +501,8 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     // and `vehicle_roster` is the gate to all of them. Safe because the answer
     // is written against the LEAD.
     await renderPage();
+
+    expect(screen.getByTestId("van-setup").dataset.owner).toBe("token");
 
     const kinds =
       screen.getByTestId("runner").getAttribute("data-kinds")?.split(",") ?? [];
@@ -1015,10 +1022,8 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
    * always the real position, never a hardcoded later station.
    */
   describe("the step-ahead/step-behind navigation guard", () => {
-    it("redirects to the review step when the position has not reached questions yet", async () => {
+    it("opens questions during AI review even before van setup is answered", async () => {
       state.stepped = true;
-      // Nothing categorised yet, so the position stays at `ai_review` — one
-      // station behind this page's own `questions`.
       state.artefacts = {
         cisDocumentsReceived: true,
         statementBatchCount: 1,
@@ -1026,8 +1031,21 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         answerCount: 0,
         declarationCount: 0,
       };
+      await renderPage();
+      expect(screen.getByTestId("van-setup")).toBeTruthy();
+    });
+
+    it("redirects to documents when no statement batch exists", async () => {
+      state.stepped = true;
+      state.artefacts = {
+        cisDocumentsReceived: true,
+        statementBatchCount: 0,
+        proposalCount: 0,
+        answerCount: 0,
+        declarationCount: 0,
+      };
       await expect(renderPage()).rejects.toThrow(
-        "NEXT_REDIRECT:/upload/tok-good/review",
+        "NEXT_REDIRECT:/upload/tok-good/documents",
       );
     });
 
@@ -1043,7 +1061,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       state.stepped = true;
       state.artefacts = {
         cisDocumentsReceived: true,
-        statementBatchCount: 1,
+        statementBatchCount: 0,
         proposalCount: 0,
         answerCount: 0,
         declarationCount: 0,

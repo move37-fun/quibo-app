@@ -60,6 +60,9 @@ export function PaymentInclusion({
   claimConfirmed = true,
   onSave,
   onDeclineMerchant,
+  selectedLineKeys,
+  onSelectionChange,
+  selectionLocked = false,
 }: {
   rows: readonly LedgerRow[];
   category: ExpenseCategoryId;
@@ -68,6 +71,9 @@ export function PaymentInclusion({
   claimConfirmed?: boolean;
   onSave?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
   onDeclineMerchant?: () => Promise<boolean>;
+  selectedLineKeys?: ReadonlySet<string>;
+  onSelectionChange?: (keys: readonly string[]) => Promise<boolean>;
+  selectionLocked?: boolean;
 }) {
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
@@ -107,6 +113,25 @@ export function PaymentInclusion({
 
   async function toggle(row: LedgerRow, checked: boolean) {
     setError(null);
+    if (onSelectionChange && selectedLineKeys) {
+      const next = new Set(selectedLineKeys);
+      if (checked) next.add(row.lineKey);
+      else next.delete(row.lineKey);
+      setSaving((current) => new Set(current).add(row.lineKey));
+      try {
+        if (!(await onSelectionChange([...next])))
+          throw new Error("save_failed");
+      } catch {
+        setError("We couldn't save that payment. Please try again.");
+      } finally {
+        setSaving((current) => {
+          const result = new Set(current);
+          result.delete(row.lineKey);
+          return result;
+        });
+      }
+      return;
+    }
     if (
       !checked &&
       onDeclineMerchant &&
@@ -147,6 +172,16 @@ export function PaymentInclusion({
    */
   async function setAll(checked: boolean) {
     setError(null);
+    if (onSelectionChange) {
+      if (
+        !(await onSelectionChange(
+          checked ? rows.map((row) => row.lineKey) : [],
+        ))
+      ) {
+        setError("We couldn't save those payments. Please try again.");
+      }
+      return;
+    }
     const targets = rows.filter((r) => r.notEditableReason === null);
     if (targets.length === 0) return;
     if (!checked && onDeclineMerchant) {
@@ -188,9 +223,11 @@ export function PaymentInclusion({
     <div className="mt-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-muted-foreground text-sm">
-          Untick anything here that was not for work.
+          {onSelectionChange
+            ? "Tick each payment that was wholly for work."
+            : "Untick anything here that was not for work."}
         </p>
-        {correctable.length > 1 ? (
+        {!selectionLocked && correctable.length > 1 ? (
           <div className="flex shrink-0 gap-2">
             <Button
               type="button"
@@ -224,8 +261,17 @@ export function PaymentInclusion({
             key={row.lineKey}
             row={row}
             claimConfirmed={claimConfirmed}
-            checked={overrides.get(row.lineKey) ?? selected(row)}
-            disabled={row.notEditableReason !== null || saving.has(row.lineKey)}
+            checked={
+              selectedLineKeys?.has(row.lineKey) ??
+              overrides.get(row.lineKey) ??
+              selected(row)
+            }
+            disabled={
+              selectionLocked ||
+              (onSelectionChange === undefined &&
+                row.notEditableReason !== null) ||
+              saving.has(row.lineKey)
+            }
             onToggle={(checked) => void toggle(row, checked)}
           />
         ))}

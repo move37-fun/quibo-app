@@ -32,6 +32,8 @@ export interface ReviewGroup {
 
 export interface ExcludedReviewGroup {
   id:
+    | "no_van"
+    | "stays_away"
     | "never_allowable"
     | "food"
     | "ordinary_clothing"
@@ -46,6 +48,8 @@ export interface ExcludedReviewGroup {
 function excludedGroupIdForCard(
   card: ExpenseCard,
 ): ExcludedReviewGroup["id"] | null {
+  if (card.noVanAnswer) return "no_van";
+  if (card.stayAwayExcluded) return "stays_away";
   const origin = card.aiExclusionOrigin;
   if (!origin) return null;
   switch (origin.kind) {
@@ -65,7 +69,7 @@ function excludedGroupIdForCard(
 
 /** An AI-origin exclusion is distinct from a customer's own zero-work answer. */
 export function isAiExcludedCard(card: ExpenseCard): boolean {
-  return excludedGroupIdForCard(card) !== null;
+  return card.aiExclusionOrigin != null;
 }
 
 export function reviewGroupForCard(card: ExpenseCard): ReviewCostGroupId {
@@ -92,6 +96,8 @@ export function reviewGroups(form: ExpenseForm): readonly ReviewGroup[] {
       (card) =>
         card.id !== ALWAYS_OPEN_CARD_ID &&
         reviewGroupForCard(card) === group.id &&
+        !card.noVanAnswer &&
+        !card.stayAwayExcluded &&
         (!isAiExcludedCard(card) || card.status === "ready_for_draft"),
     ),
     manualCosts: form.manualCosts.filter((item) => item.group === group.id),
@@ -103,6 +109,18 @@ export function excludedReviewGroups(
   form: ExpenseForm,
 ): readonly ExcludedReviewGroup[] {
   const groups: readonly Omit<ExcludedReviewGroup, "cards">[] = [
+    {
+      id: "no_van",
+      title: "Vehicle payments",
+      description:
+        "You said you do not use a van for work. These payments are not counted, but you can correct a merchant's category.",
+    },
+    {
+      id: "stays_away",
+      title: "Travel and food payments",
+      description:
+        "You said you do not stay away for work. These payments are not counted, but you can correct a merchant's category.",
+    },
     {
       id: "never_allowable",
       title: "Never allowable",

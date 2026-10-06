@@ -2872,14 +2872,16 @@ describe("payment-by-payment merchant decisions", () => {
     await userEvent.click(
       screen.getByRole("button", { name: /View 1 payment/ }),
     );
-    expect(screen.getByText("Nothing here is ticked yet.")).toBeTruthy();
-    await userEvent.click(screen.getByRole("checkbox"));
+    const payment = screen.getByRole("checkbox");
+    expect(payment.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(payment);
     await waitFor(() =>
       expect(onSave).toHaveBeenCalledWith(
         expect.objectContaining({
           kind: "confirm_batch",
           accepted: true,
           paymentsConfirmed: true,
+          selectedLineKeys: ["stay-1"],
         }),
       ),
     );
@@ -3389,7 +3391,7 @@ describe("ExpenseCardView payment disclosure", () => {
     ).toBeTruthy();
   });
 
-  it("lets a phone merchant exclude a payment without choosing a category per payment", () => {
+  it("shows phone payments without individual selection controls", () => {
     const group = {
       merchantKey: "vodafone",
       exampleDescription: "Vodafone",
@@ -3466,14 +3468,49 @@ describe("ExpenseCardView payment disclosure", () => {
       screen.getByRole("button", { name: "View 2 payments from Vodafone" }),
     );
     const table = screen.getByRole("table");
-    expect(within(table).getAllByRole("checkbox")).toHaveLength(2);
+    expect(within(table).queryAllByRole("checkbox")).toHaveLength(0);
     expect(within(table).queryByRole("combobox")).toBeNull();
-    fireEvent.click(
-      within(table).getByRole("checkbox", { name: /VODAFONE APR/ }),
+    expect(onSaveDispositions).not.toHaveBeenCalled();
+  });
+
+  it("saves ordinary merchant ticks as an exact payment selection", async () => {
+    const card = screwfixCardWithLines();
+    const rows = screwfixCaseLedgerRows(card);
+    const onSave = vi.fn(async () => true);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={new Map()}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          ledgerRows={rows}
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          compact
+          paymentSelection
+          paymentDisclosureOpen
+        />
+      </Collapsible>,
     );
-    expect(onSaveDispositions).toHaveBeenCalledWith([
-      expect.objectContaining({ category: null, workUsePercent: 0 }),
-    ]);
+    fireEvent.click(screen.getByRole("radio", { name: "Some work" }));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ accepted: false, selectedLineKeys: [] }),
+      ),
+    );
+    const table = screen.getByRole("table", {
+      name: "Payments from Screwfix 402",
+    });
+    fireEvent.click(within(table).getAllByRole("checkbox")[0]);
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accepted: true,
+          selectedLineKeys: [rows[0].lineKey],
+        }),
+      ),
+    );
   });
 
   it("opens an EDITABLE ledger, not a read-only list", () => {
@@ -3636,7 +3673,7 @@ function groupDecidedLedgerRows(card: ExpenseCard): readonly LedgerRow[] {
  * file) provides.
  */
 describe("the ledger's go-to-that-question pointer", () => {
-  it("still offers the pointer on an askedBelow card that DOES carry a visible field", () => {
+  it("keeps a rescued phone merchant's category control while its payments are read only", () => {
     const card = rescuedCardWithLines();
     const rows = groupDecidedLedgerRows(card);
     // Both premises asserted: `askedBelow` is true (proving this is the
@@ -3663,14 +3700,13 @@ describe("the ledger's go-to-that-question pointer", () => {
         ownership={{ kind: "session", leadId: "lead-1" }}
       />,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: /see the 2 payments/i }),
-    );
-    const pointers = screen.getAllByRole("link", {
-      name: "Go to that question",
-    });
-    expect(pointers.length).toBe(2);
-    expect(pointers[0].getAttribute("href")).toBe(`#${card.id}`);
+    expect(screen.getByText("Was any of this for work?")).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "Payments from EE" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Go to that question" }),
+    ).toBeNull();
   });
 
   it("links a cash payment back to its card's category and amount control", () => {

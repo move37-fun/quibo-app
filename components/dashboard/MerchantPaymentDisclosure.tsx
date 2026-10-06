@@ -53,7 +53,7 @@ export function VehicleMerchantPayments({
   count: number;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   if (count === 0) return null;
   return (
     <Collapsible open={open} onOpenChange={setOpen}>

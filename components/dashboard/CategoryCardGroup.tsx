@@ -2,6 +2,7 @@
 
 import { ChevronDown, Info } from "lucide-react";
 import { useEffect, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,9 +52,9 @@ const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
     "Getting to a job and staying over can count. Your normal commute to one regular place does not.",
   food: FORM_COPY.foodQualifies,
   professional_fees:
-    "Accountancy, trade body membership and public liability count. Personal advice does not. The fee may cover business accounts, your personal tax return or both. Enter the share for business accounts or bookkeeping.",
+    "Accountancy, trade body membership and public liability count. Personal advice does not. Tick only payments for business accounts or bookkeeping.",
   other:
-    "Only costs that were for work. If something was partly personal, tell us roughly what share was for the job.",
+    "Tick only payments that were wholly for work. Leave mixed personal and work payments unticked if you cannot separate the work cost.",
 };
 
 /**
@@ -110,7 +111,7 @@ export interface CategoryCardGroupProps {
     fieldId: string,
     value: CardAnswerValue | null,
   ) => void;
-  onSave: (draft: AnswerDraft) => void;
+  onSave: (draft: AnswerDraft) => void | Promise<boolean>;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   ledgerRows?: readonly LedgerRow[];
   onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
@@ -417,6 +418,14 @@ export function CategoryCardGroup({
         ) : null}
       </div>
       <CollapsibleContent className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3">
+        {reviewGroupId === "food" && !excluded ? (
+          <Alert role="note">
+            <Info aria-hidden="true" />
+            <AlertDescription>
+              Tick only food expenses that happened while you stayed overnight.
+            </AlertDescription>
+          </Alert>
+        ) : null}
         {description ? (
           <p
             data-slot="category-description"
@@ -528,7 +537,13 @@ function MerchantSection({
     familiesByBatch,
   );
   const [open, setOpen] = useState(
-    () => flatten || (!review && card.status === "needs_answer"),
+    () =>
+      flatten ||
+      (review &&
+        ["accommodation", "travel", "subsistence"].includes(
+          card.presentationCategory,
+        )) ||
+      (!review && card.status === "needs_answer"),
   );
   useEffect(() => {
     if (forceOpen) setOpen(true);

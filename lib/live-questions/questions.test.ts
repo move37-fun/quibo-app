@@ -98,6 +98,37 @@ function ask(
 const actuals = "actuals" as const;
 
 describe("buildQuestions", () => {
+  it("asks whether the customer stays away before asking about travel spending", () => {
+    const travel = proposal("hotel", {
+      kind: "proposed",
+      category: "travel_and_subsistence",
+      confidence: "high",
+      reason: "Hotel payment.",
+    });
+    const unanswered = buildCurrentQuestions([travel], [rosterAnswer()]);
+    expect(unanswered.map((question) => question.kind)).toContain("stays_away");
+    expect(unanswered.map((question) => question.kind)).not.toContain(
+      "confirm_batch",
+    );
+
+    const no = buildCurrentQuestions(
+      [travel],
+      [
+        rosterAnswer(),
+        { questionId: "stays_away", kind: "stays_away", staysAway: false },
+      ],
+    );
+    expect(no.map((question) => question.kind)).not.toContain("confirm_batch");
+
+    const yes = buildCurrentQuestions(
+      [travel],
+      [
+        rosterAnswer(),
+        { questionId: "stays_away", kind: "stays_away", staysAway: true },
+      ],
+    );
+    expect(yes.map((question) => question.kind)).toContain("confirm_batch");
+  });
   it("asks WHICH VEHICLES first, before anything else, when motor spend is present", () => {
     // The roster gates the method question, which in turn gates every other
     // motor question — HMRC's rule is per vehicle, so "which method?" has

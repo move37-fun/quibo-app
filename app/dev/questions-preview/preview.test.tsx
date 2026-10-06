@@ -60,7 +60,7 @@ it("has every AI-excluded reason in the opt-in preview, backed by an openable so
   ).toBe(sourceIndex);
 });
 
-it("recalculates the preview when a specimen payment is unticked and ticked again", async () => {
+it("recalculates the preview from selected merchant payments", async () => {
   const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   render(
@@ -91,29 +91,26 @@ it("recalculates the preview when a specimen payment is unticked and ticked agai
       name: /View 12 payments from Travis Perkins/,
     }),
   );
+  const materialsCard = document.querySelector('[data-card-id="materials"]');
+  expect(materialsCard).not.toBeNull();
+  const merchant = within(materialsCard as HTMLElement);
+  await userEvent.click(merchant.getByRole("radio", { name: "Some work" }));
+  await waitFor(() =>
+    expect(within(summary).getAllByText("£2,659.20").length).toBeGreaterThan(0),
+  );
   const payment = screen.getByRole("checkbox", {
     name: /Count TRAVIS PERKINS BUILDERS MERCHANT on 2025-04-09 as a work payment/,
   });
   await userEvent.click(payment);
   await waitFor(() =>
-    expect(within(summary).getAllByText("£9,799.20").length).toBeGreaterThan(0),
+    expect(within(summary).getAllByText("£3,379.20").length).toBeGreaterThan(0),
   );
   expect(fetchMock).not.toHaveBeenCalled();
 
   await userEvent.click(payment);
   await waitFor(() =>
-    expect(within(summary).getAllByText("£10,519.20").length).toBeGreaterThan(
-      0,
-    ),
-  );
-
-  await userEvent.click(screen.getByRole("button", { name: "Untick all" }));
-  await waitFor(() =>
     expect(within(summary).getAllByText("£2,659.20").length).toBeGreaterThan(0),
   );
-  const materialsCard = document.querySelector('[data-card-id="materials"]');
-  expect(materialsCard).not.toBeNull();
-  const merchant = within(materialsCard as HTMLElement);
   expect(merchant.getByRole("radio", { name: "All work" })).toBeTruthy();
   expect(merchant.getByRole("radio", { name: "Some work" })).toBeTruthy();
   expect(
@@ -201,7 +198,9 @@ it("opens a payment's own specimen statement in a new tab", async () => {
     }),
   );
   await userEvent.click(
-    screen.getByRole("button", {
+    within(
+      screen.getByRole("table", { name: "Payments from Travis Perkins" }),
+    ).getByRole("button", {
       name: "Open statement-01-2025-04-06-to-2025-05-05.pdf",
     }),
   );
