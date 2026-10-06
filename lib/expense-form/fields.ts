@@ -3,7 +3,7 @@
  *
  * Ported from Rich's reference module (`quibo-code-for-gabriel.txt`,
  * `ruleVersion: '3.3'`) with our question ids substituted for his field names,
- * so an answer lands on the existing append-only `live_question_answers` row
+ * so an answer lands in an append-only `question_submissions` row
  * rather than a parallel store.
  *
  * ⚠️ TWO SUPPRESSION BEHAVIOURS THAT LOOK LIKE ONE:

@@ -62,7 +62,7 @@ export interface SendReturnLinkInput {
    * before it reaches Twilio; callers pass the stored value unchanged.
    */
   mobile: string | null;
-  /** `leads.declared_monthly_pay`, or null when the calculator never asked. */
+  /** Monthly pay from the capture submission, or null when it was never asked. */
   declaredMonthlyPay: number | null;
 }
 

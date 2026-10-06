@@ -66,11 +66,9 @@ function get(query: string): NextRequest {
   ) as unknown as NextRequest;
 }
 
-/** Where a redirect response points, path + query only. */
+/** Redirects stay relative so the browser keeps the host that owns the auth cookie. */
 function location(res: Response): string {
-  const raw = res.headers.get("location") ?? "";
-  const url = new URL(raw);
-  return `${url.pathname}${url.search}`;
+  return res.headers.get("location") ?? "";
 }
 
 beforeEach(() => {
@@ -186,6 +184,21 @@ describe("GET /auth/callback — no credential", () => {
 });
 
 describe("GET /auth/callback — destination", () => {
+  it("keeps the browser on its current host after a successful exchange", async () => {
+    // Next dev can report localhost in request.url for a request sent to 127.0.0.1.
+    // An absolute Location changes hosts and leaves the fresh auth cookie behind.
+    const res = await GET(get("?code=pkce-code"));
+
+    expect(res.headers.get("location")).toBe("/admin");
+  });
+
+  it("keeps the browser on its current host after a failed exchange", async () => {
+    state.exchangeError = { message: "bad code" };
+    const res = await GET(get("?code=pkce-code"));
+
+    expect(res.headers.get("location")).toBe("/login?error=exchange_failed");
+  });
+
   // The route must ASK the resolver rather than map the role itself: in a
   // customer-only environment /admin is dark, so a successful sign-in that went
   // straight to roleHomePath would land a real admin on a 404.

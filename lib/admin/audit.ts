@@ -32,7 +32,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 
 /**
  * What was done. Mirrored by the `action` column comment, most recently restated in
- * supabase/migrations/20260730120000_audit_login_link_vocabulary.sql — deliberately NOT a
+ * supabase/migrations/20261002120000_remove_lead_status.sql — deliberately NOT a
  * CHECK constraint there, because a vocabulary drift would take fail-closed file access
  * down. Keep the two in step when adding an action: extend the vocabulary by re-commenting
  * the column from a NEW migration, since an applied one will not run again.
@@ -43,7 +43,6 @@ export type AuditAction =
   | "admin_invited"
   | "admin_role_changed"
   | "profile_updated"
-  | "lead_status_changed"
   | "lead_owner_changed"
   | "lead_note_added"
   | "table_exported"

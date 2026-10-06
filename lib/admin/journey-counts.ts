@@ -44,13 +44,17 @@ async function eventCount(type: string, since: string): Promise<number | null> {
 }
 
 /** Distinct non-null lead ids in a table. Null on any failure. */
-async function distinctLeadIds(table: string): Promise<Set<string> | null> {
+async function distinctLeadIds(
+  table: string,
+  source?: string,
+): Promise<Set<string> | null> {
   try {
-    const { data, error } = await getAdminSupabase()
+    let query = getAdminSupabase()
       .from(table)
       .select("lead_id")
-      .not("lead_id", "is", null)
-      .range(0, DEFAULT_ROW_CAP - 1);
+      .not("lead_id", "is", null);
+    if (source) query = query.eq("source", source);
+    const { data, error } = await query.range(0, DEFAULT_ROW_CAP - 1);
     if (error || !data) return null;
     return new Set(
       data
@@ -136,7 +140,7 @@ async function completedByStation(): Promise<CompletedByStation> {
     leadCount(),
     distinctLeadIds("bank_statement_uploads"),
     distinctLeadIds("parsed_statements"),
-    distinctLeadIds("live_question_answers"),
+    distinctLeadIds("question_submissions", "questions"),
     distinctLeadIds("return_declarations"),
   ]);
 

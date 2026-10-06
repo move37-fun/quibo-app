@@ -1,6 +1,6 @@
 /**
  * THE ONE CONVERSION from a stored group-scoped `Answer` to the WORK-use
- * percentage `transaction_dispositions.work_use_percent` stores.
+ * percentage stored in a question submission's line-decision entry.
  *
  * Extracted into its own module, rather than inlined in
  * `app/api/dashboard/answers/route.ts`, because Task 8's backfill needs the

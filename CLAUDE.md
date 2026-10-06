@@ -88,7 +88,7 @@ live traps.
 
 **TaxBack** (brand: **Quibo**) is a per-trade **CIS tax-refund calculator** for UK construction subcontractors. A subbie picks their trade, answers **one question — their average MONTHLY pay, NET of CIS** ("What actually lands in your bank, after CIS comes off") — and gets a **conservative estimated refund range** plus lead capture. One shared pure engine powers every trade; each trade is a thin skin.
 
-⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). Same trap as `leads.declared_monthly_pay` — one reading, two surfaces.
+⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). The saved `capture.monthly_pay_net_cis` answer has the same meaning — one reading, two surfaces.
 
 ⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich/Gabriel, Sep 2026: *"just assume it's this year"*), and the **five optional figures** — CIS deducted, materials, yearly expenses, assets bought/sold — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. Leaving expenses blank sets `expensesWereDefaulted`, but the calculator's own filing branch is gone (Stage 1, 14 Sep 2026 removed its `declaration`/`prepare_return` steps entirely). The gate that matters now sits downstream: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
 
@@ -193,7 +193,7 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supa
 
 ⚠️ **The returning branch is NOT a conversion** — fires no `lead_captured` and no Meta Pixel `Lead` (either would count one subbie as two, corrupting Meta's bid optimisation and `lead_captured.consentAnalytics`).
 
-⚠️ **`leads.declared_monthly_pay` is the ONE lead-form answer that drives a customer-facing estimate** — pay as received, net of CIS, for ONE month; `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8**.
+⚠️ **`capture.monthly_pay_net_cis` in `question_submissions` drives the customer-facing estimate** — pay as received, net of CIS, for ONE month; `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8**. All capture, tax, expense, transaction and vehicle choices are timestamped in append-only JSON submissions. `vehicles` holds only stable ids and ownership; person identity, contact, UTR and consent stay in dedicated fields.
 
 ⚠️ **THE SMS NOTIFICATIONS WERE REMOVED IN Sep 2026, BUT THE RETURN LINK SURVIVED.** Three
 automatic SMS notifications went (ops alerts, the parse-ready text, the charge receipt). Three

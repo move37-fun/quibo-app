@@ -14,8 +14,7 @@
  * WHAT "SERVED" MEANS, and it is an interpretation: a distinct lead in
  * `return_authorizations` — a client whose return we have authorised and handed
  * over. That is the same event Rich's charge trigger fires on, which is why it is
- * the natural counter. `leads.status` is NOT usable: every row on production still
- * reads 'new', including the one client already served, so it counts nothing.
+ * the natural counter. Capture alone cannot prove that a return was authorized.
  *
  * CROSSING 20 IS NOT THE TRIGGER. The count decides when the BANDS may start
  * applying; `PAID_COHORT_ASSIGNMENT_ENABLED` decides that they do. While that flag is

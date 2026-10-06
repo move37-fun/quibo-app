@@ -26,7 +26,7 @@ export interface SaveAuthorizationInput {
   leadId: string;
   /**
    * WHO authorised. NULL when the holder of the upload token did, with no
-   * verified session behind it — the same meaning `live_question_answers`
+   * verified session behind it — the same meaning `question_submissions`
    * gives a null `profile_id`, and never backfilled for the same reason
    * (this table is append-only).
    */
@@ -49,7 +49,7 @@ export interface SaveAuthorizationInput {
    * change, and this must stay a record of what was actually on screen.
    */
   acknowledgedFlagCodes: readonly string[];
-  /** Latest transaction_dispositions.seq included in this snapshot, or zero. */
+  /** Latest decision-bearing question submission sequence, or zero. */
   dispositionRevision: number;
   /** Removal count read before assembling the figure, checked again at insert. */
   documentRemovalRevision: number;

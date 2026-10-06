@@ -1,5 +1,5 @@
 /**
- * Admin sidebar navigation. Top-level links (Overview, Leads, WhatsApp, Admins)
+ * Admin sidebar navigation. Top-level links (Overview, Leads, Messaging, Admins)
  * plus one collapsible "Records" group for the read-only data tables. Icons are
  * lucide components. Drives components/admin/AppSidebar.tsx.
  */
@@ -45,7 +45,7 @@ export const WHATSAPP_NAV_HREF = "/admin/whatsapp";
 export const ADMIN_NAV_MAIN: NavLink[] = [
   { label: "Overview", href: "/admin", icon: LayoutDashboard },
   { label: "Leads", href: "/admin/leads", icon: Users },
-  { label: "WhatsApp", href: WHATSAPP_NAV_HREF, icon: MessageCircle },
+  { label: "Messaging", href: WHATSAPP_NAV_HREF, icon: MessageCircle },
 ];
 
 /** Collapsible group of read-only record tables. */

@@ -33,6 +33,10 @@ import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
+import {
+  type QuestionSubmission,
+  readSubmissions,
+} from "@/lib/question-submissions/store";
 import { getAllMessages } from "@/lib/whatsapp/conversations";
 import {
   contactOf,
@@ -80,6 +84,8 @@ export interface LeadAuditEntry {
   createdAt: string | null;
   /** Actor display name, falling back to the denormalised email, else null. */
   actorName: string | null;
+  /** Safe action metadata; the activity view exposes only explicitly approved fields. */
+  metadata: Record<string, unknown>;
 }
 
 export interface LeadDetail {
@@ -91,8 +97,9 @@ export interface LeadDetail {
   payments: Record<string, unknown>[];
   declarations: Record<string, unknown>[];
   events: Record<string, unknown>[];
+  submissions: readonly QuestionSubmission[];
   messages: Record<string, unknown>[];
-  /** Workflow timeline: human notes + status-change entries, newest first. */
+  /** Append-only notes timeline, newest first. */
   notes: LeadNote[];
   /** Admin actions on this lead (file opens, sends, owner changes), newest first. */
   auditTrail: LeadAuditEntry[];
@@ -340,6 +347,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     payments,
     declarations,
     events,
+    submissions,
     messages,
     notes,
     auditRows,
@@ -352,13 +360,15 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     fetchWhere("payments", "lead_id", id),
     fetchWhere("return_declarations", "lead_id", id),
     fetchWhere("events", "lead_id", id),
+    readSubmissions(svc, id),
     fetchWhere("whatsapp_messages", "lead_id", id, {
       orderBy: "sent_at",
       ascending: true,
     }),
     listLeadNotes(id),
     fetchWhere("admin_audit_log", "lead_id", id, {
-      select: "id, created_at, actor_id, actor_email, action, outcome",
+      select:
+        "id, created_at, actor_id, actor_email, action, outcome, metadata",
     }),
     listProfiles(),
     loadCaseArtefacts(id),
@@ -374,6 +384,9 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   // what the route's own `batch_superseded` check compares against. Flip either ordering
   // and the button would be offered on the superseded batch and withheld on the current
   // one, so the two must stay in step.
+  if (submissions === null) {
+    throw new Error("Question submission history is unavailable.");
+  }
   const bankParse: BankBatchParse[] = await Promise.all(
     bankStatements.map((b, index) =>
       summarizeBatchParse(
@@ -399,6 +412,12 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       actorName:
         (actorId ? actorNames[actorId] : null) ??
         ((r.actor_email as string) || null),
+      metadata:
+        r.metadata &&
+        typeof r.metadata === "object" &&
+        !Array.isArray(r.metadata)
+          ? (r.metadata as Record<string, unknown>)
+          : {},
     };
   });
 
@@ -453,6 +472,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     payments,
     declarations,
     events,
+    submissions,
     messages,
     notes,
     auditTrail,

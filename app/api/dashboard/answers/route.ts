@@ -128,7 +128,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Every Pence-typed field (`additionalPence`, `spentPence`) must be a
- * non-negative INTEGER, not merely a finite number. `live_question_answers` is
+ * non-negative INTEGER, not merely a finite number. `question_submissions` is
  * append-only (DB trigger — see the migration), so a malformed figure that
  * slips past this check can never be corrected, only superseded, and it sits
  * permanently in an evidence trail promised as HMRC-enquiry backup. "Money is
@@ -976,7 +976,7 @@ export async function POST(request: Request) {
   // and this route is the only write behind them. Without it, "the customer
   // dashboard is dark" meant the screens were hidden while any signed-in user
   // with a matching lead could still write permanent, trigger-protected rows
-  // into live_question_answers. The repo's convention is that the flag 404s
+  // into question_submissions. The repo's convention is that the flag 404s
   // the API too — every /api/admin/* route (14 of them) 404s on its flag inside
   // requireAdminApi() before anything else happens.
   //
@@ -1167,8 +1167,8 @@ export async function POST(request: Request) {
   // REJECT rather than default when the lead has no tax year on file — never
   // guess. `leads.tax_year` is optional at capture (lib/leads/store.ts), so
   // this is a real, not hypothetical, gap: silently stamping the current
-  // TAX_YEAR onto this answer (and, worse, onto expense_method_locks'
-  // first_tax_year — the sole record of which year a mileage-vs-actuals
+  // TAX_YEAR onto this answer (and, worse, onto the method-choice entry's
+  // firstTaxYear — the sole record of which year a mileage-vs-actuals
   // choice was locked for) would be invisible in the UI, since taxYear is
   // never shown, and a subbie can legitimately be claiming several years
   // back. This repo has already been bitten by exactly this class of bug:
@@ -1237,6 +1237,8 @@ export async function POST(request: Request) {
         artefactOwner,
         entry.label.trim(),
         entry.kind,
+        leadId,
+        taxYear,
       );
       if (!created) {
         return NextResponse.json({ error: "save_failed" }, { status: 500 });
@@ -1365,21 +1367,6 @@ export async function POST(request: Request) {
           { error: "mileage_withdrawn" },
           { status: 409 },
         );
-      }
-    }
-  }
-
-  // A motor_method answer also chooses the method LOCK, keyed on (person,
-  // VEHICLE) per HMRC's published rule — see method-lock.ts. The store keeps only
-  // the FIRST-chosen lock per vehicle, so re-answering with the SAME method
-  // writes a harmless second row and never a silent override; a DIFFERENT method
-  // was already refused above.
-  for (const answer of answers) {
-    const lock = lockFromAnswer(answer, taxYear, new Date().toISOString());
-    if (lock) {
-      const lockSaved = await store.saveMethodLock(artefactOwner, lock);
-      if (!lockSaved) {
-        return NextResponse.json({ error: "save_failed" }, { status: 500 });
       }
     }
   }
@@ -1553,6 +1540,12 @@ export async function POST(request: Request) {
       taxYear,
       answer,
     };
+    const field = form.cards
+      .flatMap((card) => card.fields)
+      .find((candidate) => candidate.questionId === answer.questionId);
+    saveInput.prompt = field?.label ?? null;
+    saveInput.questionVersion = form.ruleVersion;
+    saveInput.choices = field?.options ?? null;
     // Stamped whenever there is a real group (or vehicle card) to scope
     // against — omitted entirely, not set to null, for a case-level answer or a
     // merchant this case has no proposal for, so a caller inspecting the exact
@@ -1570,32 +1563,26 @@ export async function POST(request: Request) {
     saveInputs.push(saveInput);
   }
 
-  // ⚠️ `saveAnswers` FOR THE PAIR, one multi-row insert — never two
-  // `saveAnswer` calls, which would reopen the window in which the
-  // confirmation stands alone. The single-answer path keeps `saveAnswer`, so
-  // nothing about it changes.
-  const saved = answerPair
-    ? await store.saveAnswers(saveInputs)
-    : await store.saveAnswer(saveInputs[0]);
-  if (!saved) {
-    return NextResponse.json({ error: "save_failed" }, { status: 500 });
+  // The in-memory adapter keeps its small independent stores. Production's
+  // Supabase adapter waits until the line effects are ready and writes one row.
+  if (!store.saveAnswersWithDispositions) {
+    for (const answer of answers) {
+      const lock = lockFromAnswer(answer, taxYear, new Date().toISOString());
+      if (lock && !(await store.saveMethodLock(artefactOwner, lock))) {
+        return NextResponse.json({ error: "save_failed" }, { status: 500 });
+      }
+    }
+    const saved = answerPair
+      ? await store.saveAnswers(saveInputs)
+      : await store.saveAnswer(saveInputs[0]);
+    if (!saved) {
+      return NextResponse.json({ error: "save_failed" }, { status: 500 });
+    }
   }
 
-  // ==========================================================================
-  //  DISPOSITION DUAL-WRITE (Task 6 of the per-line-dispositions plan).
-  // ==========================================================================
-  //
-  // The answer above is saved exactly as it always has been — everything
-  // below is ADDITIVE. It fans a group-scoped answer just saved out to one
-  // `transaction_dispositions` row per line in the group it answers, so a
-  // later stage (Task 7) has a per-line ledger to read a claim from. Nothing
-  // reads dispositions for a claim yet, so a write failure here is a
-  // repairable gap (closed by Task 8's backfill), never a reason to refuse an
-  // answer the customer has already given — hence the try/catch below rather
-  // than propagating a failure into this request's response. That tolerance
-  // is deliberately narrower than every other failure path in this route,
-  // and is removed once dispositions become the only source (stage 3 of the
-  // plan).
+  // Build the line decisions implied by this group answer. The Supabase store
+  // appends them with the answers in one submission; the in-memory test store
+  // keeps the same projections in separate arrays.
   //
   // ⛔ WHICH ANSWERS QUALIFY is decided by `groupScopedMerchantKey`
   // (lib/expense-form/answer-scope.ts), the SAME check `scopeForGroupScopedAnswer`
@@ -1621,25 +1608,21 @@ export async function POST(request: Request) {
   // return, and the ledger then attributed that to them ("You changed this").
   // Nothing on any screen said so.
   //
-  // ⚠️ AND A FAILED READ SKIPS THE FAN-OUT ENTIRELY, which costs nothing.
-  // `reconcileGroupLines` (lib/live-questions/apply.ts) makes an UNDECIDED line
-  // inherit its group's own answer, so a lead with no rows for this group claims
-  // exactly what the group path would have claimed. Fanning out blind, by
-  // contrast, would destroy a decision the customer cannot get back. The
-  // asymmetry is the whole argument for failing closed here rather than, as
-  // every other branch of this block does, carrying on.
+  // A failed read refuses the production submission: without the earlier line
+  // decisions, this request cannot safely decide which lines a group answer
+  // may change. The in-memory stub has already saved its answer at this point.
   const existingDispositions = await getDispositionStore()
     .listDispositions(leadId)
     .catch(() => null);
   if (existingDispositions === null) {
-    // Logged without the merchant key — see the fan-out failure logs below for
-    // why a narrative and a case id must not be paired in a Worker log.
-    console.error(
-      "[dispositions] fan-out skipped, disposition read unavailable for lead",
-      leadId,
+    if (!store.saveAnswersWithDispositions)
+      return NextResponse.json({ ok: true }, { status: 201 });
+    return NextResponse.json(
+      { error: "dispositions_unavailable" },
+      { status: 503 },
     );
-    return NextResponse.json({ ok: true }, { status: 201 });
   }
+  const allDispositionInputs: SaveDispositionInput[] = [];
   for (const answer of answers) {
     const merchantKey = groupScopedMerchantKey(answer.questionId);
     if (merchantKey === null) continue; // case-level or per-vehicle: no group to fan out over
@@ -1791,37 +1774,29 @@ export async function POST(request: Request) {
       });
     }
 
-    // Every line of this group already carries the customer's own per-line
-    // decision, so the group answer has nothing left to say about it. Skipped
-    // rather than sent as an empty insert, which PostgREST would reject.
-    if (dispositionInputs.length === 0) continue;
-
-    // ⚠️ THE MERCHANT KEY IS DELIBERATELY ABSENT FROM BOTH LOGS BELOW. It is a
-    // normalised merchant narrative — "SCREWFIX 402", "THE DOG AND DUCK" — and
-    // printing it beside `leadId` would put a subbie's spending next to their
-    // case id in the Worker log, which nothing else in app/ or lib/ does. The
-    // line COUNT is what an operator actually needs to size the repair, and the
-    // backfill re-derives the rest from the case itself.
-    try {
-      const dispositionsSaved =
-        await getDispositionStore().saveDispositions(dispositionInputs);
-      if (!dispositionsSaved) {
-        console.error(
-          "[dispositions] fan-out failed for lead",
-          leadId,
-          `(${dispositionInputs.length} lines)`,
-        );
+    if (!store.saveAnswersWithDispositions) {
+      if (dispositionInputs.length > 0) {
+        try {
+          await getDispositionStore().saveDispositions(dispositionInputs);
+        } catch (error) {
+          console.error("[dispositions] in-memory fan-out failed", error);
+        }
       }
-    } catch (err) {
-      // A THROW is treated exactly like a `false` return — logged, never
-      // propagated. See the module-level comment above for why a miss here
-      // must not cost the customer the answer already saved.
-      console.error(
-        "[dispositions] fan-out threw for lead",
-        leadId,
-        `(${dispositionInputs.length} lines)`,
-        err,
-      );
+    } else {
+      allDispositionInputs.push(...dispositionInputs);
+    }
+  }
+
+  // The answer and every line effect are one immutable JSON submission.
+  // A database refusal leaves neither part committed.
+  if (store.saveAnswersWithDispositions) {
+    if (
+      !(await store.saveAnswersWithDispositions(
+        saveInputs,
+        allDispositionInputs,
+      ))
+    ) {
+      return NextResponse.json({ error: "save_failed" }, { status: 500 });
     }
   }
 

@@ -13,7 +13,7 @@
  * NOT covered here: the send path (needs Twilio + an admin session) and the confirm flow.
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 // Element.prototype.scrollIntoView — the thread auto-scrolls to the newest message on mount
 // and on every arrival, and jsdom doesn't implement it.
@@ -51,6 +51,23 @@ function renderThread(initialMessages: ChatMessage[]) {
 }
 
 afterEach(cleanup);
+
+describe("message channel picker", () => {
+  it("lets staff select SMS in local development and explains when sending is not configured", () => {
+    renderThread([msg({ id: "a" })]);
+
+    const smsButton = screen.getByRole("button", { name: "SMS" });
+    expect(smsButton.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(smsButton);
+
+    expect(smsButton.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.getByText("SMS sending isn't configured in this environment.", {
+        exact: true,
+      }),
+    ).toBeTruthy();
+  });
+});
 
 describe("live re-sync", () => {
   it("shows a message that arrives in a later server render", () => {

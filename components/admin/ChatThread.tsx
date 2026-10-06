@@ -88,7 +88,7 @@ export function ChatThread({
   leadHref?: string | null;
   initialMessages: ChatMessage[];
   windowOpen: boolean;
-  /** Whether TWILIO_SMS_FROM is set — enables the SMS channel option. */
+  /** Whether TWILIO_SMS_FROM is set — controls whether SMS can be sent here. */
   smsConfigured?: boolean;
   canReply?: boolean;
 }) {
@@ -506,8 +506,8 @@ export function ChatThread({
       {/* Composer */}
       {canReply && contact ? (
         <div className="mt-2 border-t border-border pt-3">
-          {/* Channel toggle — WhatsApp vs SMS. SMS is disabled until a sender
-              number is configured; switching channel resets the confirm step. */}
+          {/* Keep both channels selectable so staff can inspect the SMS state in local
+              development; sending remains gated by the configured sender. */}
           <ChannelToggle
             channel={channel}
             smsConfigured={smsConfigured}
@@ -518,7 +518,11 @@ export function ChatThread({
               setError(null);
             }}
           />
-          {canSendOnChannel ? (
+          {channel === "sms" && !smsConfigured ? (
+            <p role="status" className="mt-3 text-sm text-muted-foreground">
+              SMS sending isn't configured in this environment.
+            </p>
+          ) : canSendOnChannel ? (
             // mt-3 gives the message input breathing room below the channel
             // toggle; the inner space-y-2 keeps input/error/actions grouped.
             <div className="mt-3 space-y-2">
@@ -727,9 +731,9 @@ function ChannelToggle({
   disabled: boolean;
   onChange: (next: Channel) => void;
 }) {
-  const options: { value: Channel; label: string; enabled: boolean }[] = [
-    { value: "whatsapp", label: "WhatsApp", enabled: true },
-    { value: "sms", label: "SMS", enabled: smsConfigured },
+  const options: { value: Channel; label: string }[] = [
+    { value: "whatsapp", label: "WhatsApp" },
+    { value: "sms", label: "SMS" },
   ];
   return (
     <fieldset
@@ -742,10 +746,12 @@ function ChannelToggle({
           <button
             key={opt.value}
             type="button"
-            disabled={disabled || !opt.enabled}
+            disabled={disabled}
             aria-pressed={active}
             title={
-              opt.enabled ? undefined : "SMS sending isn't configured yet."
+              opt.value === "sms" && !smsConfigured
+                ? "SMS sending isn't configured in this environment."
+                : undefined
             }
             onClick={() => onChange(opt.value)}
             className={cn(
@@ -753,7 +759,7 @@ function ChannelToggle({
               active
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:text-foreground",
-              (disabled || !opt.enabled) && "cursor-not-allowed opacity-50",
+              disabled && "cursor-not-allowed opacity-50",
             )}
           >
             {opt.label}

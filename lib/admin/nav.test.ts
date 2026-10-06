@@ -23,6 +23,14 @@ const SECTION_LINKS = [
 const OVERVIEW_LINK = { label: "Overview", href: "/admin" };
 const LEAD_ID = "0f9c1e2a-4b5d-4c6e-8f70-1a2b3c4d5e6f";
 
+describe("admin navigation labels", () => {
+  it("uses a channel-neutral label for the messaging inbox", () => {
+    expect(
+      ADMIN_NAV_MAIN.find((link) => link.href === "/admin/whatsapp")?.label,
+    ).toBe("Messaging");
+  });
+});
+
 describe("navIsActive", () => {
   it("matches the /admin root exactly, never as a prefix", () => {
     // The root is special-cased for a reason: a prefix match would light Overview up

@@ -76,6 +76,7 @@ import { basename } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { TAX_YEAR } from "../config/tax-rates";
 import { parseCsvRecords } from "../lib/csv/parse";
+import { captureAnswersFor } from "../lib/leads/capture-answers";
 import {
   assertAdoptOnly,
   CohortImportError,
@@ -624,39 +625,41 @@ async function main(): Promise<void> {
       continue;
     }
 
-    const { error } = await supabase.from("leads").insert({
-      product: lead.product,
-      // The channel, not the campaign — see IMPORTED_SOURCE. The campaign name goes to
-      // its own column below.
-      source: IMPORTED_SOURCE,
-      campaign: lead.campaign,
-      name: lead.name,
-      mobile: lead.mobile,
-      email: lead.email,
-      consent: true,
-      consent_at: lead.consentAt,
-      consent_method: "meta_lead_form",
-      consent_evidence_ref: lead.consentEvidenceRef,
-      import_batch_id: batchId,
-      ref: lead.ref,
-      cis_status: lead.cisStatus,
-      income_band: lead.incomeBand,
-      already_filed: lead.alreadyFiled,
-      // `leads.tax_year` is NOT NULL (20260812120000) and an imported lead never saw
-      // the calculator's year selector, so it never told us a year. The current year is
-      // ASSUMED for it — the same assumption the migration's backfill made for the
-      // historical cohort, kept in step with it deliberately so an import run before and
-      // after that migration produce the same rows. Not a --tax-year flag: nobody
-      // importing a cohort knows the answer per lead either, and an ops-supplied year
-      // would look like the subbie's answer without being one. Read from config so it
-      // rolls forward with TAX_YEAR rather than pinning 2025/26 here.
-      tax_year: TAX_YEAR,
-      // 'assumed', never 'stated': an imported lead never saw the calculator's year
-      // selector, so nobody chose this — see the leads.tax_year_source column comment
-      // (supabase/migrations/20260828130000_leads_tax_year_source.sql). Existing rows
-      // are deliberately NOT backfilled to this value — NULL on them means "predates the
-      // column" and must stay distinguishable from an explicit 'assumed'.
-      tax_year_source: "assumed",
+    const { error } = await supabase.rpc("create_lead_with_submission", {
+      p_lead: {
+        product: lead.product,
+        // The channel, not the campaign — see IMPORTED_SOURCE. The campaign name goes to
+        // its own column below.
+        source: IMPORTED_SOURCE,
+        campaign: lead.campaign,
+        name: lead.name,
+        mobile: lead.mobile,
+        email: lead.email,
+        consent: true,
+        consent_at: lead.consentAt,
+        consent_method: "meta_lead_form",
+        consent_evidence_ref: lead.consentEvidenceRef,
+        import_batch_id: batchId,
+        ref: lead.ref,
+        // `leads.tax_year` is NOT NULL (20260812120000) and an imported lead never saw
+        // the calculator's year selector, so it never told us a year. The current year is
+        // ASSUMED for it — the same assumption the migration's backfill made for the
+        // historical cohort, kept in step with it deliberately so an import run before and
+        // after that migration produce the same rows. Not a --tax-year flag: nobody
+        // importing a cohort knows the answer per lead either, and an ops-supplied year
+        // would look like the subbie's answer without being one. Read from config so it
+        // rolls forward with TAX_YEAR rather than pinning 2025/26 here.
+        tax_year: TAX_YEAR,
+        // 'assumed', never 'stated': an imported lead never saw the calculator's year
+        // selector, so nobody chose this — see the leads.tax_year_source column comment
+        // (supabase/migrations/20260828130000_leads_tax_year_source.sql). Existing rows
+        // are deliberately NOT backfilled to this value — NULL on them means "predates the
+        // column" and must stay distinguishable from an explicit 'assumed'.
+        tax_year_source: "assumed",
+      },
+      // This Meta form supplied contact and consent only. They remain in
+      // dedicated columns; an empty answer submission would invent evidence.
+      p_payload: { version: 1, entries: captureAnswersFor({}) },
     });
     if (error) {
       fail(
