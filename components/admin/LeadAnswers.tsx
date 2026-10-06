@@ -202,7 +202,7 @@ function TransactionTable({
           {transactions.map((transaction) => (
             <tr key={transaction.id} className="border-b last:border-0">
               <td className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
-                {transaction.date || "—"}
+                {transaction.date || "–"}
               </td>
               <td className="max-w-72 break-words py-2 pr-4">
                 {transaction.description}
