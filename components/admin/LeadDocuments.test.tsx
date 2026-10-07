@@ -173,7 +173,9 @@ it("opens reconciled document actions with a keyboard and retains force confirma
   fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
   expect(confirm).toHaveBeenCalledOnce();
   expect(
-    within(dialog).getByRole("button", { name: "View file" }),
+    within(dialog).getByRole("button", {
+      name: "bank.pdf, opens in a new tab",
+    }),
   ).toBeTruthy();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -300,20 +302,20 @@ it("does not carry a file-opening error into a different document", async () => 
   render(<LeadDocuments batches={[batch]} parsingEnabled={false} />);
   fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
   const first = await screen.findByRole("dialog");
-  fireEvent.click(within(first).getByRole("button", { name: "View file" }));
-  expect(
-    within(first).getByRole("button", { name: "Allow pop-ups. Retry" }),
-  ).toBeTruthy();
+  fireEvent.click(
+    within(first).getByRole("button", { name: "card.pdf, opens in a new tab" }),
+  );
+  expect(within(first).getByRole("alert")).toBeTruthy();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
   const second = await screen.findByRole("dialog");
   expect(
-    within(second).getByRole("button", { name: "View file" }),
+    within(second).getByRole("button", {
+      name: "bank.pdf, opens in a new tab",
+    }),
   ).toBeTruthy();
-  expect(
-    within(second).queryByRole("button", { name: "Allow pop-ups. Retry" }),
-  ).toBeNull();
+  expect(within(second).queryByRole("alert")).toBeNull();
 });
 
 it("shows only the selected document's transactions inside its modal and focuses the table from the action", async () => {
@@ -376,14 +378,23 @@ it("shows only the selected document's transactions inside its modal and focuses
   expect(within(next).queryByText("CARD PURCHASE")).toBeNull();
 });
 
-it("explains the document actions and offers an explicitly named new-tab file button", async () => {
+it("opens the file from the modal heading and removes the separate file action", async () => {
   render(<LeadDocuments batches={[batch]} parsingEnabled />);
   fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
   const dialog = await screen.findByRole("dialog");
   expect(
-    within(dialog).getByRole("button", { name: "View file" }),
+    within(dialog).getByRole("button", {
+      name: "bank.pdf, opens in a new tab",
+    }),
   ).toBeTruthy();
-  expect(within(dialog).getByText(/opens.*new tab/i)).toBeTruthy();
+  expect(
+    within(dialog).queryByRole("button", { name: "View file" }),
+  ).toBeNull();
+  expect(
+    within(dialog)
+      .getByRole("button", { name: "bank.pdf, opens in a new tab" })
+      .closest("h2"),
+  ).toBeTruthy();
   expect(
     within(dialog).getByText(/resend this document.*parsing/i),
   ).toBeTruthy();

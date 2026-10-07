@@ -64,7 +64,19 @@ export function DocumentDetails({
     >
       <DialogHeader>
         <DialogTitle className="pr-8 leading-normal break-all">
-          {file.name}
+          {file.path ? (
+            <FileLink
+              key={file.path}
+              bucket={
+                batch.kind === "cis" ? "cis-statements" : "bank-statements"
+              }
+              path={file.path}
+              name={file.name}
+              appearance="heading"
+            />
+          ) : (
+            file.name
+          )}
         </DialogTitle>
         <DialogDescription>
           Document details and AI processing
@@ -127,18 +139,6 @@ export function DocumentDetails({
       >
         <h3 className="font-medium">Document actions</h3>
         <div className="divide-y rounded-lg border px-4">
-          {file.path ? (
-            <ActionRow description="Opens the original document in a new tab.">
-              <FileLink
-                key={file.path}
-                bucket={
-                  batch.kind === "cis" ? "cis-statements" : "bank-statements"
-                }
-                path={file.path}
-                name="View file"
-              />
-            </ActionRow>
-          ) : null}
           {action ? (
             <ActionRow description="Resend this document to AI for parsing. You'll confirm before it is sent again.">
               {action}

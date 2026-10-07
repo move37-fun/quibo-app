@@ -19,7 +19,7 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
-- **Replacing requested modal transaction details with a link to batch review** — that loses the selected-document context and hides the AI reasoning. Render the table inside the modal, filter by the authoritative source file index, and show model proposals rather than relabelling staff overrides as AI decisions. Inspection must include reconciled documents in blocked families without opening batch processing gates.
+- **Replacing requested modal transaction details with a link to batch review** — that loses the selected-document context and hides the AI reasoning. Render the table inside the modal, filter by the authoritative source file index, and show model proposals rather than relabelling staff overrides as AI decisions. Inspection must include reconciled documents in blocked families without opening batch processing gates. File access belongs on the modal header filename, with hover/focus underline and a new-tab icon; keep the document-list filename free of underlining.
 
 - **Adding CIS file-size/type columns without tracing the admin reader** — `listCisFiles` must preserve manifest metadata and read storage-object metadata for historical uploads. Verify both sources; upload persistence alone cannot prove a displayed size.
 

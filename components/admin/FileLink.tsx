@@ -13,6 +13,7 @@
  * file that isn't there, or giving up on one that is.
  */
 
+import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { AdminBucket } from "@/lib/admin/files";
@@ -28,7 +29,7 @@ export function FileLink({
   bucket: AdminBucket;
   path: string;
   name?: string;
-  appearance?: "button" | "link";
+  appearance?: "button" | "link" | "heading";
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<FailureKind | null>(null);
@@ -82,6 +83,41 @@ export function FileLink({
         : error === "unavailable"
           ? "Unavailable. Retry"
           : (name ?? "Open file");
+
+  // Keep the document title stable during opening and failures; the same audited
+  // access flow serves the header, with its new-tab effect exposed to assistive tech.
+  if (appearance === "heading") {
+    return (
+      <span className="inline-flex max-w-full flex-col gap-1">
+        <button
+          type="button"
+          onClick={open}
+          disabled={loading}
+          aria-label={`${name ?? "Open file"}, opens in a new tab`}
+          title="Opens in a new tab"
+          className="group inline-flex max-w-full items-start gap-2 rounded-sm text-left outline-none underline-offset-4 hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <span className="break-all">{name ?? "Open file"}</span>
+          <ExternalLink
+            aria-hidden
+            className="mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          />
+        </button>
+        {loading || error ? (
+          <span
+            role={error ? "alert" : "status"}
+            className={
+              error
+                ? "text-xs font-normal text-destructive"
+                : "text-xs font-normal text-muted-foreground"
+            }
+          >
+            {label}
+          </span>
+        ) : null}
+      </span>
+    );
+  }
 
   return (
     <Button
