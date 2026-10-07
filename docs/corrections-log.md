@@ -1,5 +1,9 @@
 # Corrections log — full narratives
 
+## 7 Oct 2026: Admin capture amounts displayed at one hundredth of their value
+
+Gabriel reported that the staging lead Answers tab showed £28.00 per month for a £2,800 calculator answer. `captureAnswersFor` stores monetary capture values in pounds with GBP units, but `LeadAnswers.describeEntry` passed them directly to `formatPence`. Both the latest capture summary and submission history used that formatter. Convert capture pounds to rounded integer pence at the display boundary; leave saved answers and the statement/live-question pence formatters intact. A regression test using the real capture producer covers £2,800 monthly pay, decimal yearly expenses, zero assets and plain GBP in both presentations, alongside an unchanged statement amount. The trap is recorded in `.claude/rules/admin-dashboard.md`.
+
 The running trap list itself lives in [CLAUDE.md](../CLAUDE.md)'s **Corrections & gotchas**
 section, compressed to the tight *Trap → why it silently breaks → do instead* shape that section
 asks for. This file keeps the **full narrative** for each entry — the evidence, the dates, the

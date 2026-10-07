@@ -38,11 +38,12 @@ function describeEntry(entry: SubmissionEntry): {
           : "Answer cleared",
       };
     case "capture":
+      // Capture GBP values are pounds; statement and question amounts are pence.
       return {
         label: entry.prompt ?? humanize(entry.questionId),
         value:
           typeof entry.value === "number" && entry.unit?.startsWith("GBP")
-            ? `${formatPence(entry.value)}${entry.unit === "GBP_per_month_net_of_CIS" ? " per month, net of CIS" : entry.unit === "GBP_per_year" ? " per year" : ""}`
+            ? `${formatPence(Math.round(entry.value * 100))}${entry.unit === "GBP_per_month_net_of_CIS" ? " per month, net of CIS" : entry.unit === "GBP_per_year" ? " per year" : ""}`
             : String(entry.value),
       };
     case "answer":
