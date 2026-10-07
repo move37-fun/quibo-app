@@ -22,7 +22,6 @@ export interface DocumentBatch {
   kind: "cis" | "statement";
   receivedAt: string | null;
   account?: string;
-  period?: string;
   details?: ReactNode;
   files: BankFile[];
   parse: { files: ParseFileView[]; readFailed: boolean } | null;
@@ -166,11 +165,6 @@ export function LeadDocuments({
                                 {batch.account ? (
                                   <p className="text-xs text-muted-foreground">
                                     {batch.account}
-                                  </p>
-                                ) : null}
-                                {batch.period ? (
-                                  <p className="text-xs text-muted-foreground">
-                                    {batch.period}
                                   </p>
                                 ) : null}
                               </TableCell>

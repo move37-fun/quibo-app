@@ -9,7 +9,9 @@ const state = vi.hoisted(() => ({
     | { values: Record<string, string>; reviewDigest: string | null }
     | "unavailable",
 }));
-const save = vi.hoisted(() => vi.fn(async () => true));
+const save = vi.hoisted(() =>
+  vi.fn(async (_leadId: string, _values: Record<string, string>) => true),
+);
 const load = vi.hoisted(() => vi.fn(async () => state.draft));
 vi.mock("@/config/customer-dashboard", () => ({
   CUSTOMER_DASHBOARD_ENABLED: true,
@@ -91,6 +93,18 @@ describe("filing draft ownership", () => {
     expect(save).toHaveBeenCalledWith("token-lead", values);
     state.tokenLead = null;
     expect((await post({ action: "load", ownership })).status).toBe(404);
+  });
+
+  it("discards identifier fields sent by an older client before saving", async () => {
+    const response = await post({
+      action: "save",
+      ownership: { kind: "session", leadId: "owned-lead" },
+      values: { ...values, utr: "1234567890", nino: "AB123456C" },
+    });
+    expect(response.status).toBe(200);
+    expect(save).toHaveBeenCalledWith("owned-lead", values);
+    expect(save.mock.calls[0][1]).not.toHaveProperty("utr");
+    expect(save.mock.calls[0][1]).not.toHaveProperty("nino");
   });
 
   it("rejects unknown fields and never stores them", async () => {

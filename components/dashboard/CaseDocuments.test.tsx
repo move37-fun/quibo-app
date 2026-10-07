@@ -10,8 +10,6 @@ const documents = {
     {
       id: "batch-1",
       accountLabel: "Bank",
-      periodStart: null,
-      periodEnd: null,
       uploadedAt: null,
       files: [
         { name: "bank.pdf", sizeBytes: 100, index: 0, removeRef: "opaque" },

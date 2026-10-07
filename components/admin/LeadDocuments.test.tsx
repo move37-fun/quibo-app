@@ -22,7 +22,6 @@ const batch: DocumentBatch = {
   kind: "statement",
   receivedAt: "2026-10-01T10:00:00Z",
   account: "Current account",
-  period: "2025-04-06 to 2026-04-05",
   files: [
     {
       name: "card.pdf",

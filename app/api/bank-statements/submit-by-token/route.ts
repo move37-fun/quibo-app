@@ -80,8 +80,6 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  const periodStart = asString(form.get("periodStart")).trim();
-  const periodEnd = asString(form.get("periodEnd")).trim();
   const consent = asString(form.get("consent")) === "true";
 
   // The zone a file was dropped in on the client is its field name: "files" is the
@@ -186,8 +184,6 @@ export async function POST(request: Request) {
     accountLabel: accountLabel || undefined,
     ...(accountId ? { accountId } : {}),
     ...(newAccountId ? { newAccountId } : {}),
-    periodStart: periodStart || undefined,
-    periodEnd: periodEnd || undefined,
     consent,
     // Server-stamped, never client-supplied (mirrors the session route and /api/leads).
     consentAt: new Date().toISOString(),

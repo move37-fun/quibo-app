@@ -4,8 +4,6 @@ import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
 export const FILING_DRAFT_KEYS = [
   "region",
   "fullName",
-  "utr",
-  "nino",
   "dateOfBirth",
   "addressLine1",
   "addressLine2",
@@ -34,7 +32,10 @@ export function parseFilingDraftValues(
   input: unknown,
 ): FilingDraftValues | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
-  const values = input as Record<string, unknown>;
+  // Legacy clients may still send these keys; discard them before validation.
+  const values = { ...(input as Record<string, unknown>) };
+  delete values.utr;
+  delete values.nino;
   const keys = new Set<string>(FILING_DRAFT_KEYS);
   if (
     Object.keys(values).length !== keys.size ||

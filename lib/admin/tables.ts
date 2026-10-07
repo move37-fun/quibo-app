@@ -126,30 +126,20 @@ export const TABLE_VIEWS: Record<string, TableView> = {
   cis_documents: {
     title: "CIS documents",
     table: "cis_documents",
-    // Two markers, not one: `submitted_at` is the identity-bearing tokenised
-    // submission (UTR/NI, claims the token); `statements_received_at` is the
-    // files-only in-flow calculator upload, which never claims the token. A
-    // row can carry either, both, or neither — checking only `submitted_at`
-    // wrongly reports "outstanding" for a subbie who has already sent files
-    // through the calculator.
     description:
-      "Tokenised and in-flow CIS document uploads. Submitted means the identity-bearing submission was claimed; statements received means files-only statements arrived through the calculator. A row with neither is still outstanding.",
+      "CIS document upload links, statement receipts and consent records.",
     icon: FileText,
     orderBy: "created_at",
     // No utr_encrypted / ni_encrypted — PII bytea is never projected into the app.
     // `revoked_at` IS projected: a revoked link and a lapsed one look identical to
     // the customer by design, and staff are the only people who can tell them apart.
     select:
-      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, statements_received_at, consent_at, revoked_at",
+      "id, created_at, lead_id, upload_token, token_expires_at, statements_received_at, consent_at, revoked_at",
     columns: [
       { key: "created_at", label: "Created", kind: "datetime" },
       { key: "lead_id", label: "Lead", kind: "lead-ref" },
       { key: "upload_token", label: "Token", kind: "token" },
       { key: "token_expires_at", label: "Expires", kind: "datetime" },
-      { key: "submitted_at", label: "Submitted", kind: "datetime" },
-      // Shown alongside Submitted, never instead of it — an operator has to be able
-      // to tell a files-only upload (this column) from a full identity-bearing
-      // submission at a glance.
       {
         key: "statements_received_at",
         label: "Statements in",
@@ -172,8 +162,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     // `consent` was already selected and never rendered — a column that costs a
     // round trip and answers nothing. It is now shown: whether a subbie agreed to
     // us storing these is the first thing to check when one disputes it.
-    select:
-      "id, uploaded_at, lead_id, account_label, period_start, period_end, file_count, consent",
+    select: "id, uploaded_at, lead_id, account_label, file_count, consent",
     // Each row opens the statement review. That page is the only place in the app
     // showing what a statement was parsed as, and before this it was reachable by
     // typing a UUID into the address bar.
@@ -182,8 +171,6 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "uploaded_at", label: "Uploaded", kind: "datetime" },
       { key: "lead_id", label: "Lead", kind: "lead-ref" },
       { key: "account_label", label: "Account" },
-      { key: "period_start", label: "From", kind: "date" },
-      { key: "period_end", label: "To", kind: "date" },
       { key: "file_count", label: "Files", kind: "number" },
       { key: "consent", label: "Consent", kind: "bool" },
     ],

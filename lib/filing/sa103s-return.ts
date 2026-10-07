@@ -260,20 +260,13 @@ interface FilingCommonDetails {
  * Personal details the SA100 needs. Supplied as parameters ONLY — this module never collects,
  * fetches or stores them. See the file header re: PII handling.
  *
- * A DISCRIMINATED UNION rather than a set of optional fields, deliberately. With `utr?: string`
- * a caller could omit the UTR while still claiming a printed return and nothing would complain;
- * here the identifiers exist if and only if the mode says they do, so "printed but missing the
- * UTR" is not a state that can be constructed. Every consumer must narrow on `identifiers`
- * before it can read one, which is the same compile-error-forcing idiom `Reconciled<T>` and
- * `Proposal`/`Confirmed` already use in this repo.
+ * The printed route carries verified personal details, while the handwritten route
+ * leaves those details for the customer. Neither route accepts or carries UTR/NI:
+ * those identifiers are always completed by hand before posting.
  */
 export type FilingPersonalDetails =
   | (FilingCommonDetails & {
       identifiers: "printed";
-      /** 10-digit Unique Taxpayer Reference. */
-      utr: string;
-      /** National Insurance number. */
-      nino: string;
       /**
        * Date of birth as an ISO calendar date, "YYYY-MM-DD" (SA100 box 1). Stored ISO and
        * reformatted to the form's DD MM YYYY comb at draw time, so the wire format carries no
@@ -381,8 +374,6 @@ interface PreparedSa100Common {
 export type PreparedSa100 =
   | (PreparedSa100Common & {
       identifiers: "printed";
-      utr: string;
-      nino: string;
       /** ISO "YYYY-MM-DD" — see FilingPersonalDetails.dateOfBirth. */
       dateOfBirth: string;
       address: FilingAddress;
@@ -498,7 +489,7 @@ export const POST_CHECKLIST: readonly string[] = [
   "On page TR 2 we have filled in the answers you gave us. Check each one still reads the way you meant it.",
   "Sign the declaration at box 22 on page TR 8.",
   "Write the date you post it next to your signature.",
-  "Check your name, address, UTR, National Insurance number and date of birth are right.",
+  "Write your UTR and National Insurance number on page TR 1. Add your UTR to the page headers. Check your name, address and date of birth are right.",
   "Keep a copy for your records before you post it.",
 ];
 
@@ -627,8 +618,8 @@ export function postChecklistFor(
 export const PREVIEW_COVER_TITLE = "Your tax return, ready to unlock";
 export const PREVIEW_COVER_NOTICE =
   "This is a preview of the return we have prepared from your documents and your answers. " +
-  "Every figure in it is the real one. Your UTR, National Insurance number and date of birth " +
-  "are left blank until you unlock it, and the wording across each page comes off then too.";
+  "Every figure in it is the real one. Add your UTR and National Insurance number by hand before posting. " +
+  "The wording across each page comes off when you unlock it.";
 
 /**
  * The two filing instructions the PAID cover carries and the preview must not.
@@ -785,8 +776,6 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
       : {
           ...common,
           identifiers: "printed",
-          utr: personal.utr,
-          nino: personal.nino,
           dateOfBirth: personal.dateOfBirth,
           address: personal.address,
           businessPostcode: personal.businessPostcode,
@@ -854,8 +843,6 @@ export function renderPreparedReturnHtml(prepared: PreparedReturn): string {
   const identityRows =
     sa100.identifiers === "printed"
       ? `
-      <dt>Unique Taxpayer Reference (UTR)</dt><dd>${escapeHtml(sa100.utr)}</dd>
-      <dt>National Insurance number</dt><dd>${escapeHtml(sa100.nino)}</dd>
       <dt>Address</dt><dd>${[
         sa100.address.line1,
         sa100.address.line2,

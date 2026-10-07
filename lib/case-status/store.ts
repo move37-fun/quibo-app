@@ -51,15 +51,10 @@ async function readCaseArtefacts(
     client.from(table).select("id", { count: "exact", head: true });
 
   const counts = await Promise.all([
-    // A minted-but-unused row is a link we sent, not a document they returned — so
-    // one of the two arrival markers must be set. `submitted_at` is the
-    // identity-bearing submission; `statements_received_at` is the in-calculator
-    // files-only step. Checking only the first would tell a subbie who had just
-    // uploaded twelve statements that we were still awaiting their documents — this
-    // query has checked both since it was written, so that never actually shipped.
+    // Only received documents count; a minted link alone is not an upload.
     counted("cis_documents")
       .eq("lead_id", leadId)
-      .or("submitted_at.not.is.null,statements_received_at.not.is.null")
+      .not("statements_received_at", "is", null)
       .or("manifest_locked.eq.false,files.neq.[]"),
     counted("bank_statement_uploads")
       .eq("lead_id", leadId)

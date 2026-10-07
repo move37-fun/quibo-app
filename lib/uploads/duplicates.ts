@@ -79,7 +79,7 @@ export async function prepareUniqueFiles(
         table: "cis_documents",
         bucket: "cis-statements",
         columns:
-          "id,files,upload_token,created_at,submitted_at,statements_received_at,manifest_locked",
+          "id,files,upload_token,created_at,statements_received_at,manifest_locked",
       },
     ];
     for (const source of sources) {
@@ -102,7 +102,6 @@ export async function prepareUniqueFiles(
         bankAccount?: { label: string } | null;
         cardAccount?: { label: string } | null;
         uploaded_at?: string;
-        submitted_at?: string;
         statements_received_at?: string;
         created_at?: string;
         upload_token?: string;

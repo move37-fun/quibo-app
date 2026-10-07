@@ -5,8 +5,7 @@
  * Mostly read-only: owner assignment and notes are the write surfaces,
  * via /api/admin/leads/[id]*. Everything else observes.
  *
- * PII: CIS UTR/NI are shown only as "Provided / Not provided" badges (see
- * lib/admin/lead-detail.ts). Files open via short-lived signed URLs (FileLink).
+ * Files open via short-lived signed URLs (FileLink).
  */
 
 import {
@@ -177,21 +176,11 @@ export default async function LeadDetailPage({
     submissions,
   });
 
-  // Upload links already outstanding: minted, not yet submitted, not yet expired. Derived
-  // from the rows this page already loaded — no extra query. Computed on the server and
-  // passed as a number so the "now" comparison can't hydrate differently in the browser.
-  //
-  // CORRECT AS-IS — deliberately checks `submittedAt` ONLY, not `statementsReceivedAt`.
-  // This is not a missed reader of the two-marker split documented in
-  // .claude/rules/document-intake.md: it asks a different question ("is the token still
-  // live and the identity-bearing submission still outstanding?"), not "have any
-  // documents arrived?". A files-only batch via the `"cis"` step never claims the token,
-  // so the link genuinely is still live and the identity submission genuinely is still
-  // outstanding regardless of statementsReceivedAt. Do not add it here.
+  // Identity uploads consume a link; files-only uploads keep it usable.
   const now = Date.now();
   const liveUploadLinks = cisDocuments.filter(
     (d) =>
-      d.submittedAt === null &&
+      !d.identityClaimed &&
       d.tokenExpiresAt !== null &&
       new Date(d.tokenExpiresAt).getTime() > now,
   ).length;
@@ -202,24 +191,12 @@ export default async function LeadDetailPage({
       (doc): DocumentBatch => ({
         id: doc.id,
         kind: "cis",
-        receivedAt: doc.statementsReceivedAt ?? doc.submittedAt,
+        receivedAt: doc.statementsReceivedAt,
         files: doc.files,
         parse: doc.parse,
         categorization: "CIS statement (not expense categorisation)",
         details: (
-          <dl className="grid gap-2 sm:grid-cols-4">
-            <Field
-              label="UTR"
-              value={doc.utrProvided ? "Provided" : "Not provided"}
-            />
-            <Field
-              label="NI number"
-              value={doc.niProvided ? "Provided" : "Not provided"}
-            />
-            <Field
-              label="Identity submitted"
-              value={fmtDate(doc.submittedAt)}
-            />
+          <dl className="grid gap-2">
             <Field
               label="Upload link expires"
               value={fmtDate(doc.tokenExpiresAt)}
@@ -238,7 +215,6 @@ export default async function LeadDetailPage({
         kind: "statement",
         receivedAt: (batch.uploaded_at as string | null) ?? null,
         account: fmt(batch.account_label),
-        period: `${fmt(batch.period_start)} to ${fmt(batch.period_end)}`,
         files: Array.isArray(batch.files) ? (batch.files as BankFile[]) : [],
         parse: parse ?? null,
         categorization:
@@ -302,9 +278,8 @@ export default async function LeadDetailPage({
             trade={typeof lead.product === "string" ? lead.product : null}
             captured={fmtDate(lead.created_at)}
             documentCount={
-              cisDocuments.filter(
-                (doc) => doc.submittedAt || doc.statementsReceivedAt,
-              ).length + bankStatements.length
+              cisDocuments.filter((doc) => doc.statementsReceivedAt).length +
+              bankStatements.length
             }
             declarationCount={declarations.length}
           />

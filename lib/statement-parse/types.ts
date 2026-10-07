@@ -130,9 +130,7 @@ export interface ParsedCardStatement {
  *
  * DATA MINIMISATION, deliberate: this carries NO identity fields — no
  * subcontractor UTR, National Insurance number, name or address — even though
- * they are printed on the document. Two reasons. The subbie already gives us
- * UTR/NI directly through the CIS upload form, where they are stored as pgcrypto
- * ciphertext, so re-deriving them from the document adds nothing. And every
+ * they are printed on the document. We do not collect tax identifiers. Every
  * field named here is a field sent to a third-party model: a tax identifier is a
  * materially bigger disclosure than a payment figure, for no gain (UK GDPR Art.
  * 5(1)(c)). The prompt instructs the model not to transcribe them.

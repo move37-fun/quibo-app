@@ -15,8 +15,6 @@ function personal(
   return {
     identifiers: "printed",
     fullName: "Jordan Reyes",
-    utr: "1234567890",
-    nino: "AB123456C",
     dateOfBirth: "1985-03-07",
     address: {
       line1: "12 Example Row",

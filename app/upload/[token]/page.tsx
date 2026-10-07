@@ -50,7 +50,7 @@ export default async function UploadPage({
   if (result.status === "not_found") notFound();
 
   // "Where is my case?" — the gap Aaron raised on 3 Jul 2026. Resolved through
-  // `findLeadForUnexpiredToken`, which deliberately ignores `submitted_at`: the
+  // `findLeadForUnexpiredToken`, which deliberately ignores `identity_claimed`: the
   // subbie most in need of this rail is the one who has ALREADY submitted, and
   // resolveToken reports them as `used`.
   //

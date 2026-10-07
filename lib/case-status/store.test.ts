@@ -107,12 +107,10 @@ describe("loadCaseArtefacts", () => {
     await loadCaseArtefacts("lead-1");
     const cisCall = calls[0];
     expect(cisCall.table).toBe("cis_documents");
-    const orCall = cisCall.methods.find((m) => m.name === "or");
-    expect(orCall?.args[0]).toBe(
-      "submitted_at.not.is.null,statements_received_at.not.is.null",
-    );
+    const orCall = cisCall.methods.find((m) => m.name === "not");
+    expect(orCall?.args).toEqual(["statements_received_at", "is", null]);
     expect(
-      cisCall.methods.filter((method) => method.name === "or")[1]?.args[0],
+      cisCall.methods.filter((method) => method.name === "or")[0]?.args[0],
     ).toBe("manifest_locked.eq.false,files.neq.[]");
     expect(
       calls[1].methods.find((method) => method.name === "is")?.args,

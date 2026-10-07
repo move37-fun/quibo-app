@@ -236,7 +236,7 @@ function DocumentButton({
   );
 }
 
-/** "Sent 12 August 2026 · 1 Oct to 30 Nov 2025" — whichever parts we hold. */
+/** The upload receipt date and optional account label. */
 function statementMeta(
   group: CaseDocumentsData["statements"][number],
 ): string | null {
@@ -244,8 +244,6 @@ function statementMeta(
   const sent = formatDate(group.uploadedAt);
   if (sent) parts.push(sent);
   if (group.accountLabel) parts.push(group.accountLabel);
-  const period = formatPeriod(group.periodStart, group.periodEnd);
-  if (period) parts.push(period);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -258,22 +256,6 @@ function formatDate(value: string | null): string | null {
     month: "long",
     year: "numeric",
   })}`;
-}
-
-function formatPeriod(start: string | null, end: string | null): string | null {
-  if (!start && !end) return null;
-  const fmt = (value: string) => {
-    const date = new Date(value);
-    return Number.isNaN(date.getTime())
-      ? value
-      : date.toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        });
-  };
-  if (start && end) return `${fmt(start)} to ${fmt(end)}`;
-  return fmt((start ?? end) as string);
 }
 
 /** Rounded to the nearest sensible unit — this is reassurance, not an audit figure. */

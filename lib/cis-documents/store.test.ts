@@ -33,8 +33,6 @@ const pdf = (): UploadFile => ({
 
 // A complete, valid SA100 page TR 1 identity payload (the six new fields + UTR/NI).
 const identity = {
-  utr: "1234567890",
-  ni: "QQ123456C",
   fullName: "Allen Living",
   dateOfBirth: "1990-05-14",
   address: "12 Example Street, Leeds",
@@ -46,8 +44,6 @@ const identity = {
 // The seven identity PII values that must never appear in any log line. (Employer
 // reference used to be an eighth; it is no longer collected — Aaron, 2026-08-10.)
 const PII_VALUES = [
-  identity.utr,
-  identity.ni,
   identity.fullName,
   identity.dateOfBirth,
   identity.address,
