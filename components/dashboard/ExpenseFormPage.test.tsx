@@ -231,7 +231,7 @@ describe("ExpenseFormPage", () => {
     expect(screen.getByRole("alert").textContent).toContain("TRAVIS PERKINS");
     vi.restoreAllMocks();
   });
-  it("places ordinary merchant payments before their category selector", () => {
+  it("places work-payment choices above Payments and Category below Payments", () => {
     const proposals = twoMaterialsProposals();
     render(
       <ExpenseFormPage
@@ -253,6 +253,13 @@ describe("ExpenseFormPage", () => {
     const category = screen.getByRole("combobox", {
       name: "Category for TRAVIS PERKINS",
     });
+    const workChoice = within(
+      payments.closest('[data-slot="expense-card"]') as HTMLElement,
+    ).getByRole("radio", { name: "All work" });
+    expect(
+      workChoice.compareDocumentPosition(payments) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(
       payments.compareDocumentPosition(category) &
         Node.DOCUMENT_POSITION_FOLLOWING,

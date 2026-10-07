@@ -356,9 +356,9 @@ describe("CategoryCardGroup", () => {
     expect(reviewHeader?.contains(payments)).toBe(true);
     expect(payments.closest('[data-slot="expense-card"]')).toBeTruthy();
     expect(
-      payments.compareDocumentPosition(
-        screen.getByRole("radio", { name: "All work" }),
-      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+      screen
+        .getByRole("radio", { name: "All work" })
+        .compareDocumentPosition(payments) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const category = screen.getByRole("button", { name: /^Materials,/ });
     expect(category.getAttribute("aria-expanded")).toBe("true");

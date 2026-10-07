@@ -3105,6 +3105,11 @@ export function ExpenseCardView({
           className={cn("min-w-0", merchantHeading && "flex flex-col gap-4")}
         >
           {merchantHeading}
+          {sharedAnswerFields.length > 0 ? (
+            <div className="flex min-w-0 flex-col gap-4">
+              {sharedAnswerFields}
+            </div>
+          ) : null}
           {/* Keep payment guidance above the disclosure so the divider has one
             consistent gap on either side, directly before the table. */}
           {compact &&
@@ -3136,11 +3141,6 @@ export function ExpenseCardView({
           <div className="flex min-w-0 flex-col gap-4">
             {canChangeMerchantCategory && confirmField ? (
               <div className="flex min-w-0 flex-col gap-4">
-                {sharedAnswerFields.length > 0 ? (
-                  <div className="flex min-w-0 flex-col gap-4">
-                    {sharedAnswerFields}
-                  </div>
-                ) : null}
                 <Field>
                   <FieldLabel htmlFor={`${card.id}-merchant-category`}>
                     Category
@@ -3327,9 +3327,7 @@ export function ExpenseCardView({
                   ) : null}
                 </Field>
               </div>
-            ) : (
-              sharedAnswerFields
-            )}
+            ) : null}
           </div>
         </div>
         {vehicleMerchantReview ? (

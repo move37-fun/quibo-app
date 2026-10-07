@@ -395,6 +395,8 @@ corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not somethin
 
 ## Traps
 
+- **Moving Payments before Categories and also above the work-payment question** — the merchant's work decision should remain first. **Do instead:** keep “Were these payments for work?” above the View payments disclosure, then show Category below Payments; assert both relationships in the layout regression.
+
 Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
 with the code they concern. Append a new one here when it belongs to this area.
 
