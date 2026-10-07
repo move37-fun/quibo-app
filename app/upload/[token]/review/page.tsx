@@ -64,7 +64,7 @@ export default async function ReviewStepPage({
   if (result.status === "not_found") notFound();
 
   // "Where is my case?" — resolved through `findLeadForUnexpiredToken`, which
-  // deliberately ignores `submitted_at`: a subbie reaching the review step has
+  // deliberately ignores `identity_claimed`: a subbie reaching the review step has
   // almost always already spent the CIS half.
   const progressLeadId =
     result.status === "expired"

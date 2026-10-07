@@ -126,8 +126,6 @@ async function fillAndSubmit(
 
   for (const [label, value] of [
     ["Full name", "Dave Smith"],
-    ["Unique Taxpayer Reference (UTR)", "1234567890"],
-    ["National Insurance number", "AB123456C"],
     ["Address line 1", "1 Example Street"],
     ["Town or city", "Newcastle"],
     ["Postcode", "NE1 4ST"],
@@ -420,14 +418,23 @@ describe("PrepareReturnForm — the personal details", () => {
     }
   });
 
+  it("does not collect tax identifiers and explains how to complete them", () => {
+    renderForm();
+    expect(
+      document.querySelector('input[name="utr"], input[name="nino"]'),
+    ).toBeNull();
+    expect(
+      screen.getAllByText(/Add your UTR and National Insurance number by hand/)
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
   it("gives every input a visible label, not just a placeholder", () => {
     // A placeholder is not a label: it is gone as soon as they type, on a form asking
     // for a UTR and a National Insurance number in adjacent boxes.
     renderForm();
     for (const label of [
       "Full name",
-      "Unique Taxpayer Reference (UTR)",
-      "National Insurance number",
       "Address line 1",
       "Address line 2 (optional)",
       "Town or city",
@@ -532,10 +539,10 @@ describe("PrepareReturnForm — the retention notice", () => {
   it("says why HMRC needs these details, on the screen that collects them", () => {
     // Art. 13 wants this at the time of collection, not behind a link to /privacy.
     renderForm();
+    expect(noticeText()).toContain("We need your date of birth and address");
     expect(noticeText()).toContain(
-      "We need your UTR, National Insurance number, date of birth and address",
+      "Add your UTR and National Insurance number by hand",
     );
-    expect(noticeText()).toContain("We can't prepare the return without them");
   });
 
   it("gives our workings the enquiry-window period, from config", () => {
@@ -892,9 +899,6 @@ describe("PrepareReturnForm — the finished return", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
     expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
-    expect(
-      (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
-    ).toBe("1234567890");
     expect((labeled("Postcode") as HTMLInputElement).value).toBe("NE1 4ST");
   });
 
@@ -930,12 +934,6 @@ describe("PrepareReturnForm — the finished return", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
     expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
-    expect(
-      (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
-    ).toBe("1234567890");
-    expect(
-      (labeled("National Insurance number") as HTMLInputElement).value,
-    ).toBe("AB123456C");
   });
 
   it("walks ready → form in one hop, not out of the flow", async () => {

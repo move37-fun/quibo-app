@@ -1346,7 +1346,7 @@ describe("SA110 tax calculation summary — built, gated OFF", () => {
       { overlayCoordinates: true, draftStamp: false },
     );
     const chars = await drawnChars(bytes, 11);
-    expect(combChars(chars, SA110_UTR_COMB)).toBe("1234567890");
+    expect(combChars(chars, SA110_UTR_COMB)).toBe("");
   });
 
   it("places every SA110 coordinate in a cell the template actually has", async () => {
@@ -1471,14 +1471,14 @@ describe("handwritten identifiers — what reaches the page", () => {
       /\s/g,
       "",
     );
-    expect(text).not.toContain(SAMPLE_RETURN_INPUT.personal.utr);
+    expect(text).not.toContain("1234567890");
     // Control: the same page on the printed route DOES carry it, so a failure above means the
     // suppression worked rather than that the assertion is looking in the wrong place.
     const printedText = (await pageText(await render(prepared), 9)).replace(
       /\s/g,
       "",
     );
-    expect(printedText).toContain(SAMPLE_RETURN_INPUT.personal.utr);
+    expect(printedText).not.toContain("1234567890");
   });
 
   it("leaves the business postcode box empty", async () => {

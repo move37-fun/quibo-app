@@ -272,9 +272,9 @@ async function resolveTokenFileReference(
   if (!client) return null;
   const { data, error } = await client
     .from("cis_documents")
-    .select("id, upload_token, submitted_at, statements_received_at")
+    .select("id, upload_token, statements_received_at")
     .eq("lead_id", leadId)
-    .or("submitted_at.not.is.null,statements_received_at.not.is.null");
+    .not("statements_received_at", "is", null);
   if (error || !data) return null;
   for (const row of data) {
     const documentToken = String(row.upload_token ?? "");
@@ -330,7 +330,7 @@ async function resolveCisPath(
 
   const { data, error } = await client
     .from("cis_documents")
-    .select("lead_id, upload_token, submitted_at, statements_received_at")
+    .select("lead_id, upload_token, statements_received_at")
     .eq("id", groupId)
     .maybeSingle();
   if (error || !data) return null;
@@ -339,7 +339,7 @@ async function resolveCisPath(
   // this to `submitted_at` alone would list the files-only batch on the dashboard and
   // then 404 every download of it.
   if (String(data.lead_id ?? "") !== leadId) return null;
-  if (!data.submitted_at && !data.statements_received_at) return null;
+  if (!data.statements_received_at) return null;
 
   const token = data.upload_token ? String(data.upload_token) : "";
   if (!token) return null;

@@ -103,7 +103,7 @@ export default async function ReturnStepPage({
   // A guessed/bogus token should look like a page that doesn't exist.
   if (resolved.status === "not_found") notFound();
 
-  // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`: a subbie
+  // `findLeadForUnexpiredToken` deliberately ignores `identity_claimed`: a subbie
   // reaching the close has almost always already spent the CIS half.
   const leadId =
     resolved.status === "expired"

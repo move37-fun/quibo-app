@@ -39,7 +39,7 @@ const state = vi.hoisted(() => ({
   cisRow: {
     lead_id: "lead-1",
     upload_token: "tok-1",
-    submitted_at: "2026-08-01T10:00:00Z",
+    statements_received_at: "2026-08-01T10:00:00Z",
   } as Record<string, unknown> | null,
   cisFiles: [{ name: "cis.pdf", path: "lead-1/tok-1/cis.pdf" }] as {
     name: string;
@@ -106,7 +106,7 @@ vi.mock("@/lib/supabase/server", () => ({
       select: () => ({
         eq: () => ({
           maybeSingle: async () => ({ data: state.cisRow, error: null }),
-          or: () => ({
+          not: () => ({
             maybeSingle: async () => ({ data: state.cisRow, error: null }),
           }),
         }),
@@ -151,8 +151,7 @@ beforeEach(() => {
   state.cisRow = {
     lead_id: "lead-1",
     upload_token: "tok-1",
-    submitted_at: "2026-08-01T10:00:00Z",
-    statements_received_at: null,
+    statements_received_at: "2026-08-01T10:00:00Z",
   };
   state.cisFiles = [{ name: "cis.pdf", path: "lead-1/tok-1/cis.pdf" }];
   state.signedUrl = "https://signed.example/a.pdf";
@@ -265,7 +264,6 @@ describe("POST /api/dashboard/documents/file-url", () => {
     state.cisRow = {
       lead_id: "lead-1",
       upload_token: "tok-1",
-      submitted_at: null,
       statements_received_at: "2026-09-07T10:00:00Z",
     };
 
@@ -284,7 +282,6 @@ describe("POST /api/dashboard/documents/file-url", () => {
     state.cisRow = {
       lead_id: "lead-1",
       upload_token: "tok-1",
-      submitted_at: null,
       statements_received_at: null,
     };
 
@@ -302,7 +299,7 @@ describe("POST /api/dashboard/documents/file-url", () => {
     state.cisRow = {
       lead_id: "lead-2",
       upload_token: "tok-1",
-      submitted_at: "2026-08-01T10:00:00Z",
+      statements_received_at: "2026-08-01T10:00:00Z",
     };
 
     const res = await post({

@@ -138,7 +138,7 @@ export default async function TokenQuestionsPage({
   // `?case=` here and there must never be one: a case id in the URL would be a
   // caller-chosen claim with nothing between it and this subbie's spending.
   //
-  // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`, so this
+  // `findLeadForUnexpiredToken` deliberately ignores `identity_claimed`, so this
   // still answers for a token whose CIS half has been claimed — which is most
   // people by the time they reach this page.
   let leadId: string | null;

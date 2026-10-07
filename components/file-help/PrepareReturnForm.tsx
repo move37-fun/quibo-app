@@ -99,7 +99,6 @@ import {
 } from "@/config/tax-rates";
 import { tr2HintFor } from "@/config/tr2-hints";
 import type { PreparePane } from "@/lib/calculator/steps";
-import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { parseFilingDraftValues } from "@/lib/filing/filing-draft-values";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
@@ -132,9 +131,7 @@ const isTradingDate = (v: string | undefined): boolean =>
       v <= SA103S_TAX_YEAR_END,
   );
 
-// SA100 personal details. UTR/NI reuse the SAME validators as the CIS upload flow
-// (lib/cis-documents/validation) so client and server rules can't drift. Address line2 is
-// optional; everything else is required for a postable return.
+// Collect the personal details we print. UTR/NI are completed by hand.
 const prepareSchema = z
   .object({
     // Where HMRC treats them as resident, which SELECTS THE INCOME TAX BAND TABLE.
@@ -143,12 +140,6 @@ const prepareSchema = z
     // to the region union, which the deliberately-unanswered default cannot satisfy.
     region: z.string(),
     fullName: z.string().trim().min(1, "Please enter your full name."),
-    utr: z.string().trim().refine(isValidUtr, {
-      message: "That UTR doesn't look right. It should be 10 digits.",
-    }),
-    nino: z.string().trim().refine(isValidNino, {
-      message: "That National Insurance number doesn't look right.",
-    }),
     // The date picker gives us ISO "YYYY-MM-DD"; the route re-checks it is a real
     // calendar date and a plausible age.
     dateOfBirth: z
@@ -436,8 +427,6 @@ export function PrepareReturnForm({
       // sentinel has one definition across every unanswered question on this form.
       region: region ?? CHOICE_UNANSWERED,
       fullName: initialFullName?.trim() ?? "",
-      utr: "",
-      nino: "",
       dateOfBirth: "",
       addressLine1: "",
       addressLine2: "",
@@ -664,8 +653,6 @@ export function PrepareReturnForm({
     return {
       personal: {
         fullName: values.fullName,
-        utr: values.utr,
-        nino: values.nino,
         dateOfBirth: values.dateOfBirth,
         address: {
           line1: values.addressLine1,
@@ -1039,11 +1026,6 @@ export function PrepareReturnForm({
         <CardContent className="space-y-4">
           <dl>
             <DetailRow label="Full name" value={reviewedValues.fullName} />
-            <DetailRow label="UTR" value={reviewedValues.utr} />
-            <DetailRow
-              label="National Insurance number"
-              value={reviewedValues.nino}
-            />
             <DetailRow
               label="Date of birth"
               value={reviewedValues.dateOfBirth}
@@ -1282,9 +1264,9 @@ export function PrepareReturnForm({
             Why we need this, and how long we keep it
           </p>
           <p className="text-muted-foreground mt-2">
-            We need your UTR, National Insurance number, date of birth and
-            address because HMRC requires them on your tax return. We can&apos;t
-            prepare the return without them.
+            We need your date of birth and address to print your personal
+            details. Add your UTR and National Insurance number by hand before
+            posting; we do not collect or store them.
           </p>
           {ownership && (
             <p className="text-muted-foreground mt-2">
@@ -1329,7 +1311,8 @@ export function PrepareReturnForm({
           <FieldLegend>Your details</FieldLegend>
           <FieldDescription>
             These go on the front page of your SA100, so they need to match what
-            HMRC already holds for you.
+            HMRC already holds for you. Add your UTR and National Insurance
+            number by hand after downloading; we do not collect or store them.
           </FieldDescription>
           <FieldGroup>
             <TextField
@@ -1337,22 +1320,6 @@ export function PrepareReturnForm({
               name="fullName"
               label="Full name"
               autoComplete="name"
-            />
-            <TextField
-              control={form.control}
-              name="utr"
-              label="Unique Taxpayer Reference (UTR)"
-              placeholder="10 digits"
-              inputMode="numeric"
-              autoComplete="off"
-              description="On your HMRC letters and your CIS statements."
-            />
-            <TextField
-              control={form.control}
-              name="nino"
-              label="National Insurance number"
-              placeholder="e.g. AB123456C"
-              autoComplete="off"
             />
             {/* HMRC asks for date of birth on SA100 box 1. The shared picker emits ISO
                 without a locale-dependent DD/MM vs MM/DD conversion. */}

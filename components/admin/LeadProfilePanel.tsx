@@ -2,6 +2,7 @@
 
 import { ArrowLeft, FileText, Mail, Phone, ReceiptText } from "lucide-react";
 import Link from "next/link";
+import { LeadContactLink } from "@/components/admin/LeadContactLink";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -86,12 +87,11 @@ export function LeadProfilePanel({
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
             />
             {email ? (
-              <a
+              <LeadContactLink
+                label="Email address"
+                value={email}
                 href={`mailto:${email}`}
-                className="min-w-0 break-all hover:underline"
-              >
-                {email}
-              </a>
+              />
             ) : (
               <span className="text-muted-foreground">No email</span>
             )}
@@ -102,9 +102,11 @@ export function LeadProfilePanel({
               className="mt-0.5 size-4 shrink-0 text-muted-foreground"
             />
             {mobile ? (
-              <a href={`tel:${mobile}`} className="hover:underline">
-                {mobile}
-              </a>
+              <LeadContactLink
+                label="Phone number"
+                value={mobile}
+                href={`tel:${mobile}`}
+              />
             ) : (
               <span className="text-muted-foreground">No mobile</span>
             )}

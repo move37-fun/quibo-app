@@ -42,8 +42,6 @@ function fixture(
       identifiers: "printed",
       region: "rest_of_uk",
       fullName: "Jordan Reyes",
-      utr: "1234567890",
-      nino: "AB123456C",
       dateOfBirth: "1985-03-07",
       address: {
         line1: "12 Example Row",
@@ -169,8 +167,6 @@ describe("prepareSa103sReturn — SA100 details + framing", () => {
   it("surfaces the supplied personal details in the SA100 section", () => {
     expect(prepared.sa100).toMatchObject({
       fullName: "Jordan Reyes",
-      utr: "1234567890",
-      nino: "AB123456C",
       taxYear: "2025-26",
       sa103sEnclosed: true,
     });

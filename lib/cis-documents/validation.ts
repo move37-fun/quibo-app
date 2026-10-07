@@ -9,30 +9,12 @@
  *
  * The generic file helpers (filename sanitiser, size/MIME validation, the FileLike /
  * UploadFile shapes) live in lib/uploads/files.ts and are re-exported here so existing
- * CIS import paths keep working; the tax-identity validators (UTR / NI) and the SA100
+ * CIS import paths keep working; the SA100
  * page TR 1 personal-details validators (name / DOB / address / postcode / phone /
  * employer ref) are CIS-specific and defined below.
  */
 
 import { CIS_MAX_AGE_YEARS, CIS_MIN_AGE_YEARS } from "@/config/uploads";
-
-// UTR: 10 digits.
-// TODO(gabriel): confirm the UTR format / check-digit rule against current HMRC
-// guidance before tightening beyond a length check.
-export const UTR_RE = /^\d{10}$/;
-
-// NINO: 2 letters, 6 digits, 1 suffix letter A–D (simplified per spec — does not reject
-// the handful of disallowed prefixes/combinations HMRC also excludes).
-export const NINO_RE = /^[A-Z]{2}\d{6}[A-D]$/;
-
-/** Strip whitespace and upper-case a NINO so "ab 12 34 56 c" validates. */
-export const normalizeNino = (s: string): string =>
-  s.replace(/\s+/g, "").toUpperCase();
-
-export const isValidUtr = (s: string): boolean => UTR_RE.test(s.trim());
-
-export const isValidNino = (s: string): boolean =>
-  NINO_RE.test(normalizeNino(s));
 
 // --- SA100 page TR 1 personal-details validators ---------------------------------
 // Required identity fields for preparing the SA100/SA103S. Captured fresh (not reused

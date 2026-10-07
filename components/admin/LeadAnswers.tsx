@@ -1,4 +1,10 @@
 import { ClipboardList } from "lucide-react";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { expenseCategoryById } from "@/config/expense-categories";
 import type {
@@ -476,15 +482,21 @@ export function LeadAnswers({
               No submissions recorded.
             </p>
           ) : (
-            <ol className="divide-y">
+            <Accordion
+              render={<ol />}
+              className='w-full border-0 [&>*>[data-slot="accordion-content"]]:px-0'
+              defaultValue={[submissions[submissions.length - 1].id]}
+            >
               {[...submissions].reverse().map((submission) => (
-                <li
+                <AccordionItem
+                  render={<li />}
                   key={submission.id}
+                  value={submission.id}
                   id={`submission-${submission.id}`}
-                  className="py-3 first:pt-0 last:pb-0"
+                  className="rounded-lg border-none px-5 transition-colors duration-200 hover:bg-muted data-open:bg-accent"
                 >
-                  <details>
-                    <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 py-1 text-sm">
+                  <AccordionTrigger className="cursor-pointer gap-3 px-0 hover:no-underline">
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
                       <time
                         dateTime={submission.submittedAt}
                         className="font-medium"
@@ -497,8 +509,10 @@ export function LeadAnswers({
                           ? "verified customer"
                           : "upload link or capture"}
                       </span>
-                    </summary>
-                    <dl className="mt-3 space-y-3 border-t pt-3">
+                    </span>
+                  </AccordionTrigger>
+                  <AccordionContent className="text-muted-foreground">
+                    <dl className="space-y-3">
                       {submission.entries.map((entry, entryIndex) => {
                         const { label, value } = describeEntry(entry);
                         return (
@@ -515,10 +529,10 @@ export function LeadAnswers({
                         );
                       })}
                     </dl>
-                  </details>
-                </li>
+                  </AccordionContent>
+                </AccordionItem>
               ))}
-            </ol>
+            </Accordion>
           )}
         </CardContent>
       </Card>

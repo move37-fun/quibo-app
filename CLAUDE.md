@@ -193,7 +193,7 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supa
 
 ⚠️ **The returning branch is NOT a conversion** — fires no `lead_captured` and no Meta Pixel `Lead` (either would count one subbie as two, corrupting Meta's bid optimisation and `lead_captured.consentAnalytics`).
 
-⚠️ **`capture.monthly_pay_net_cis` in `question_submissions` drives the customer-facing estimate** — pay as received, net of CIS, for ONE month; `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8**. All capture, tax, expense, transaction and vehicle choices are timestamped in append-only JSON submissions. `vehicles` holds only stable ids and ownership; person identity, contact, UTR and consent stay in dedicated fields.
+⚠️ **`capture.monthly_pay_net_cis` in `question_submissions` drives the customer-facing estimate** — pay as received, net of CIS, for ONE month; `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8**. All capture, tax, expense, transaction and vehicle choices are timestamped in append-only JSON submissions. `vehicles` holds only stable ids and ownership; person identity, contact and consent stay in dedicated fields. UTR and NI numbers are not collected or stored as app properties.
 
 ⚠️ **THE SMS NOTIFICATIONS WERE REMOVED IN Sep 2026, BUT THE RETURN LINK SURVIVED.** Three
 automatic SMS notifications went (ops alerts, the parse-ready text, the charge receipt). Three
@@ -240,7 +240,7 @@ Three upload doors hand documents over as **files + metadata only**: the tokenis
 
 ⚠️ **Count doors from routes, not mounted forms** — `POST /api/cis-documents/submit` (identity-bearing, claims the token) is fully functional; only its UI (`CisUploadForm`) has no production mounter. Files land in **private** Supabase Storage; tables have RLS on with **no policies** (service-role only).
 
-⚠️ **CIS documents are marked by TWO columns** — the files-only form stamps `cis_documents.statements_received_at`, the identity-bearing submission stamps `submitted_at` and spends the token. Any "did they send documents?" check must consider both.
+⚠️ **CIS document arrival uses `statements_received_at` on every upload door.** The internal `identity_claimed` boolean preserves single-use identity uploads independently of that receipt date. Files-only uploads remain repeatable. UTR/NI, legacy `submitted_at`, and manually entered statement periods are removed in a separate contract release after compatible readers deploy.
 
 The payment and download close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes prepare an exact private PDF before taking payment and unlock it after the charge. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
 

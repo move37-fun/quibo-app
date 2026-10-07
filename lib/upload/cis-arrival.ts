@@ -58,21 +58,12 @@ export async function loadCisArrival(
   const client = getServiceSupabase();
   if (!client) return null;
 
-  // BOTH ARRIVAL MARKERS. `submitted_at` is the identity-bearing tokenised
-  // submission; `statements_received_at` is the in-calculator files-only step.
-  // Narrow this to `submitted_at` and the subbie this screen was built for, the one
-  // who has just uploaded, is told we are still waiting.
-  //
-  // Ordered on `created_at`, NOT on either marker: both are nullable, so ordering on
-  // one puts every row of the other kind in an undefined position, and PostgREST
-  // cannot coalesce two columns in `order`. The same call `loadCaseDocuments` makes.
+  // Every upload door stamps the same document receipt field.
   const { data, error } = await client
     .from("cis_documents")
-    .select(
-      "id, upload_token, submitted_at, statements_received_at, files, manifest_locked",
-    )
+    .select("id, upload_token, statements_received_at, files, manifest_locked")
     .eq("lead_id", leadId)
-    .or("submitted_at.not.is.null,statements_received_at.not.is.null")
+    .not("statements_received_at", "is", null)
     .order("created_at", { ascending: false });
 
   if (error || !data)
@@ -94,10 +85,7 @@ export async function loadCisArrival(
   for (const row of activeRows) {
     receivedAt = newer(
       receivedAt,
-      newer(
-        row.submitted_at ? String(row.submitted_at) : null,
-        row.statements_received_at ? String(row.statements_received_at) : null,
-      ),
+      row.statements_received_at ? String(row.statements_received_at) : null,
     );
 
     // No token means no prefix to list. Skipping the listing is the only safe
@@ -126,7 +114,7 @@ export async function loadCisArrival(
           files.push({ name: file.name, path: file.path });
         }
         uploads.push({
-          receivedAt: row.submitted_at ?? row.statements_received_at ?? null,
+          receivedAt: row.statements_received_at ?? null,
           files: listed.map((file, index) => ({
             name: file.name,
             path: file.path,
@@ -141,10 +129,9 @@ export async function loadCisArrival(
 
     try {
       const target = await getCisParseTarget(String(row.id));
-      const receivedAt = newer(
-        row.submitted_at ? String(row.submitted_at) : null,
-        row.statements_received_at ? String(row.statements_received_at) : null,
-      );
+      const receivedAt = row.statements_received_at
+        ? String(row.statements_received_at)
+        : null;
       if (!target.ok) {
         stateReadFailed = true;
         const listed = await listCisFiles(leadId, token);

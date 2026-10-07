@@ -40,8 +40,6 @@ export const SAMPLE_RETURN_INPUT = {
     // reviews against, which is not what this preview is for.
     region: "rest_of_uk",
     fullName: "Sample Subbie",
-    utr: "1234567890",
-    nino: "QQ123456C",
     dateOfBirth: "1985-03-07",
     address: {
       line1: "1 Example Street",

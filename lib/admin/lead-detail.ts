@@ -3,9 +3,6 @@
  * — CIS documents, bank-statement batches, payments, declarations, analytics
  * events, and WhatsApp/SMS messages — all via the service-role client.
  *
- * PII rule: the cis_documents bytea columns (utr_encrypted / ni_encrypted) are
- * read ONLY to compute a boolean "provided?" and then discarded. The ciphertext
- * never leaves this function and is never decrypted or returned.
  */
 
 import "server-only";
@@ -49,14 +46,11 @@ export interface CisDocSummary {
   id: string;
   uploadToken: string;
   tokenExpiresAt: string | null;
-  submittedAt: string | null;
-  /** Set when statement files arrived via the in-calculator files-only step (submittedAt stays null). */
+  identityClaimed: boolean;
+  /** Receipt date shared by every CIS upload door. */
   statementsReceivedAt: string | null;
   consentAt: string | null;
   createdAt: string | null;
-  /** Whether encrypted PII is present — never the value itself. */
-  utrProvided: boolean;
-  niProvided: boolean;
   files: StoredFile[];
   /**
    * The AI-parse view for this submission, or null when the transport is off — the card
@@ -321,7 +315,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   const { data: cisRaw } = await svc
     .from("cis_documents")
     .select(
-      "id, upload_token, token_expires_at, submitted_at, statements_received_at, consent_at, created_at, utr_encrypted, ni_encrypted",
+      "id, upload_token, token_expires_at, identity_claimed, statements_received_at, consent_at, created_at",
     )
     .eq("lead_id", id)
     .order("created_at", { ascending: false });
@@ -331,12 +325,10 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       id: String(d.id),
       uploadToken: String(d.upload_token),
       tokenExpiresAt: (d.token_expires_at as string) ?? null,
-      submittedAt: (d.submitted_at as string) ?? null,
+      identityClaimed: Boolean(d.identity_claimed),
       statementsReceivedAt: (d.statements_received_at as string) ?? null,
       consentAt: (d.consent_at as string) ?? null,
       createdAt: (d.created_at as string) ?? null,
-      utrProvided: d.utr_encrypted != null,
-      niProvided: d.ni_encrypted != null,
       files: await listCisFiles(id, String(d.upload_token)),
       parse: AI_PARSE_ENABLED ? await loadCisDocumentParse(String(d.id)) : null,
     })),

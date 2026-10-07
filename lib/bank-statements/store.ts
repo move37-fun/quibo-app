@@ -100,10 +100,6 @@ export interface SubmitStatementsInput {
   sessionId: string;
   /** Free-text account label, e.g. "Barclays current account". Optional. */
   accountLabel?: string;
-  /** Statement period start (ISO date, YYYY-MM-DD). Optional. */
-  periodStart?: string;
-  /** Statement period end (ISO date, YYYY-MM-DD). Optional. */
-  periodEnd?: string;
   /** Explicit consent to store the statements. Required. */
   consent: boolean;
   /** ISO-8601 timestamp of consent (server-stamped by the route, never the client). */
@@ -133,10 +129,6 @@ export interface SubmitStatementsByTokenInput {
   newAccountId?: string;
   /** Free-text account label, e.g. "Barclays current account". Optional. */
   accountLabel?: string;
-  /** Statement period start (ISO date, YYYY-MM-DD). Optional. */
-  periodStart?: string;
-  /** Statement period end (ISO date, YYYY-MM-DD). Optional. */
-  periodEnd?: string;
   /** Explicit consent to store the statements. Required. */
   consent: boolean;
   /** ISO-8601 timestamp of consent (server-stamped by the route, never the client). */
@@ -161,10 +153,6 @@ export interface SubmitStatementsForCaseInput {
   leadId: string;
   /** Free-text account label, e.g. "Barclays current account". Optional. */
   accountLabel?: string;
-  /** Statement period start (ISO date, YYYY-MM-DD). Optional. */
-  periodStart?: string;
-  /** Statement period end (ISO date, YYYY-MM-DD). Optional. */
-  periodEnd?: string;
   /** Explicit consent to store the statements. Required. */
   consent: boolean;
   /** ISO-8601 timestamp of consent (server-stamped by the route, never the client). */
@@ -649,8 +637,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       accountId?: string;
       newAccountId?: string;
       accountLabel?: string;
-      periodStart?: string;
-      periodEnd?: string;
       consent: boolean;
       consentAt: string;
       files: UploadFile[];
@@ -752,8 +738,6 @@ export class SupabaseBankStatementStore implements BankStatementStore {
                   account.id,
               }
             : {}),
-          period_start: input.periodStart || null,
-          period_end: input.periodEnd || null,
           consent_at: input.consentAt,
         },
       },

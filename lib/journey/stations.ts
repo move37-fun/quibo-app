@@ -65,7 +65,7 @@ export type JourneyNavSource =
 export interface JourneyArtifacts {
   /** All active documents parsed and expense sorting finished. */
   aiReviewComplete?: boolean;
-  /** Either arrival marker: `submitted_at` or `statements_received_at`. */
+  /** A document receipt recorded in `statements_received_at`. */
   cisDocumentsReceived: boolean;
   statementBatchCount: number;
   /**

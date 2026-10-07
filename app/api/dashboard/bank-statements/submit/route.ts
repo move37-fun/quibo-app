@@ -108,8 +108,6 @@ export async function POST(request: Request) {
   }
 
   const accountLabel = asString(form.get("accountLabel")).trim();
-  const periodStart = asString(form.get("periodStart")).trim();
-  const periodEnd = asString(form.get("periodEnd")).trim();
   const consent = asString(form.get("consent")) === "true";
 
   const fileEntries = form
@@ -178,8 +176,6 @@ export async function POST(request: Request) {
   const result = await getBankStatementStore().submitStatementsForVerifiedCase({
     leadId,
     accountLabel: accountLabel || undefined,
-    periodStart: periodStart || undefined,
-    periodEnd: periodEnd || undefined,
     consent,
     // Server-stamped, never client-supplied (mirrors the other two doors).
     consentAt: new Date().toISOString(),

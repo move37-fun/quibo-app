@@ -85,26 +85,16 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     dashboard is dark. The page resolves the token (`valid` / `expired` / `used` /
     `not_found`) and, when valid, renders
     [components/cis-documents/CisUploadForm.tsx](../../components/cis-documents/CisUploadForm.tsx).
-    Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which
+    Submitting posts files + personal details + consent to `POST /api/cis-documents/submit`, which
     encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL
     from [config/uploads.ts](../../config/uploads.ts)) in the `cis_documents` table via
     [lib/cis-documents/store.ts](../../lib/cis-documents/store.ts). Bucket:
     `cis-statements`.
-  - ⚠️ **"Have we got their CIS documents?" now has TWO markers.** `submitted_at`
-    means the identity-bearing submission was claimed; `statements_received_at` means
-    files-only statements arrived. A reader that checks only the first reports a subbie
-    who uploaded twelve statements through the calculator as having sent nothing.
-    **Four readers consider both**, and they must be changed together: `lib/case-status/store.ts`
-    (the subbie's own status card), `lib/admin/overview.ts`, `lib/dashboard/documents.ts`
-    ("What you've sent us" on the signed-in dashboard) and
-    `app/api/dashboard/documents/file-url/route.ts` (the download door for those files).
-    ⚠️ **The last two are one pair, not two findings** — fixing only the listing yields
-    files that 404 on download; fixing only the route changes nothing visible. The
-    listing orders on `created_at`, **not** on either marker: both are nullable and
-    PostgREST cannot coalesce two columns in `order`, so ordering on one puts every row
-    of the other kind in an undefined position. Its `receivedAt` field is deliberately
-    not called `submittedAt` and holds the **first** arrival
-    (`statements_received_at ?? submitted_at`).
+  - **Document receipt uses `statements_received_at` on every CIS upload door.** The
+    legacy `submitted_at` column is backfilled into that field before removal.
+    `identity_claimed` separately guards the identity upload's single-use behavior;
+    files-only uploads never set it. Listing, counts and download authorization all
+    use the same receipt field. UTR/NI are no longer collected or stored.
   - ⚠️ **Both doors write the SAME `cis_documents.files` jsonb array, so every writer
     goes through `mergeStoredFiles`** ([lib/cis-documents/store.ts](../../lib/cis-documents/store.ts)).
     `submitCisDocuments` used to replace the array wholesale, which was harmless only
@@ -118,7 +108,7 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     read-then-write race (two concurrent calls) is a **documented known limit**, not an
     oversight; closing it needs a SECURITY DEFINER RPC plus a migration.
 
-  **The page carries a SECOND, independent submission — bank statements (above).** It renders for `valid` **and** `used`, and not for `expired`, which is the one asymmetry worth understanding: **single-use is a property of the CIS submission, not of the link**. The CIS half carries UTR/NI/DOB and is claimed atomically; bank statements are explicitly repeatable (one batch per account, many rows per lead), so burning the token on the CIS half would shut a door the subbie was told they could come back through, with no way for them to know a fresh link was needed. `findLeadForUnexpiredToken` therefore consults `token_expires_at` and deliberately **not** `submitted_at` — expiry is what bounds the repeatable half, and it closes both. **This widens what a leaked link grants**, which is why the `upload_link_generated` audit action's comment records the wider scope.
+  **The page carries a SECOND, independent submission — bank statements (above).** It renders for `valid` **and** `used`, and not for `expired`, which is the one asymmetry worth understanding: **single-use is a property of the CIS submission, not of the link**. The CIS half carries name/DOB/address and is claimed atomically; bank statements are explicitly repeatable (one batch per account, many rows per lead), so burning the token on the CIS half would shut a door the subbie was told they could come back through, with no way for them to know a fresh link was needed. `findLeadForUnexpiredToken` therefore consults `token_expires_at` and deliberately **not** `identity_claimed` — expiry is what bounds the repeatable half, and it closes both. **This widens what a leaked link grants**, which is why the `upload_link_generated` audit action's comment records the wider scope.
 - **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](../../components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](../../config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](../../lib/declarations/store.ts)) are **mounted and recording real declarations**. This entry used to say the opposite — "merged but not mounted: nothing in the app imports the component" — and that had stopped being true, first at [Calculator.tsx:517](../../components/Calculator.tsx) (the `"declaration"` step, behind `PAPER_POST_FLOW_ENABLED`) and at [CisUploadForm.tsx:227](../../components/cis-documents/CisUploadForm.tsx). The stale claim was not harmless: it says no evidence exists for a compliance gate Aaron required, which is exactly backwards. ⚠️ **UPDATE, 14 Sep 2026:** Stage 1 removed the calculator's own `"declaration"` step entirely — `CALC_STEPS` no longer includes it, so the `Calculator.tsx:517` mount above is gone, and `clampStep` no longer needs to protect a `prepare_return` restore because that step no longer exists in the union either (see [calculator.md](calculator.md)). Re-grepping today, `DeclarationGate` is JSX-mounted in exactly two source files: `CisUploadForm.tsx` and [components/dashboard/PreparedReturnFlow.tsx](../../components/dashboard/PreparedReturnFlow.tsx) — but `CisUploadForm` itself has no production import anywhere (only its own test file), so the one flow verified live today is the dashboard's `PreparedReturnFlow`, gating entry to `PrepareReturnForm`'s hard-coded-`true` declaration payload exactly as before. Grep for the import before repeating either half of this claim — that is the lesson this entry exists to teach, and it just rotted on schedule.
   ⚠️ **UPDATE, 16 Sep 2026 (Stage 4): a THIRD mounter, and it needs no sign-in.** [components/upload/ReturnCloseBody.tsx](../../components/upload/ReturnCloseBody.tsx) renders the gate on `/upload/[token]/return` once the subbie has authorised, and `PrepareReturnForm` behind it once they have declared. So the count is three JSX mounts, two of them with a production import (`PreparedReturnFlow`, `ReturnCloseBody`).
   ⛔ **AND THE ROUTE'S CONTRACT CHANGED WITH IT.** `POST /api/return-declaration` used to read `leadId` straight off the body with **no session and no token** and write "I confirm this return is accurate and I am personally responsible" against it. It now parses the shared `CaseOwnership` discriminant, **refuses 400 without one**, resolves the lead itself (session via `findAdoptableCases`, token via `findLeadForUnexpiredToken`, both 404 on a case the caller cannot prove), and **never reads `body.leadId` anywhere**. Ownership is checked BEFORE the confirmations loop, so a 400-vs-404 split cannot tell a prober whether their token was real. `DeclarationGate`'s `ownership` prop is **required**, deliberately: an optional proof would let a future mounter fall back silently to the hole this closed — which is exactly what `CisUploadForm` was doing, mounting the gate with no lead id at all and writing an attestation attached to no case.
@@ -332,7 +322,7 @@ An unreconciled statement cannot reach a downstream step: `reconcile*()` is the 
 
 ✅ **Closed by `PIPELINE_RESUME_GIVE_UP_AFTER_MS`** (30 minutes, [config/auto-pipeline.ts](../../config/auto-pipeline.ts)), applied in `listStalledPipelineBatches` as an upper bound on quiet time alongside the existing lower one. A batch making no progress for half an hour stops being a candidate and the admin fallback owns it. **Do instead:** any replacement alert still needs its own throttle or dedupe keyed on (batch, reason), and note the customer-facing half already survives — `BlockedDocumentsNotice` still names every blocked family on both question doors.
 
-CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. We already hold UTR/NI as pgcrypto ciphertext from the upload form, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
+CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. UTR/NI are not collected as app properties, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
 
 > ⛔ **The DPA is in place; both the bank-statement and categorisation transports are wired.** Anthropic's DPA is
 > incorporated by reference into the Commercial Terms and carries the EU SCCs plus the UK IDTA —
