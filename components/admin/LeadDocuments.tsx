@@ -11,10 +11,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { DocumentTransactionReview } from "@/lib/admin/document-transactions";
 import type { BankFile } from "@/lib/admin/lead-detail";
 import type { ParseFileView } from "@/lib/admin/parse-view";
 
-/** Only file metadata and narrow parse summaries cross the client boundary. */
+/** Metadata, parse summaries and the requested transaction display fields only. */
 export interface DocumentBatch {
   id: string;
   kind: "cis" | "statement";
@@ -25,6 +26,7 @@ export interface DocumentBatch {
   parse: { files: ParseFileView[]; readFailed: boolean } | null;
   categorization: string;
   actions: ReactNode;
+  transactions?: DocumentTransactionReview;
 }
 
 const dateFormat = new Intl.DateTimeFormat("en-GB", {

@@ -18,7 +18,6 @@ import {
   ShieldCheck,
   User,
 } from "lucide-react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
@@ -44,6 +43,7 @@ import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { displayNameFor } from "@/lib/admin/display-name";
+import { loadDocumentTransactions } from "@/lib/admin/document-transactions-load";
 import { buildLeadActivity } from "@/lib/admin/lead-activity";
 import { loadAdminLeadAnswers } from "@/lib/admin/lead-answers-data";
 import {
@@ -180,7 +180,21 @@ export default async function LeadDetailPage({
   );
   const liveUploadLinks = liveLinks.length;
 
-  // Send only display metadata and narrow parse summaries, never upload tokens or transcriptions.
+  // Transaction details belong to Documents only; narrow the existing review before serialising.
+  const transactionReviews = new Map(
+    activeTab === "documents"
+      ? await Promise.all(
+          bankStatements.map(
+            async (batch) =>
+              [
+                String(batch.id),
+                await loadDocumentTransactions(String(batch.id)),
+              ] as const,
+          ),
+        )
+      : [],
+  );
+  // No upload tokens or full transcriptions cross this client boundary.
   const documentBatches: DocumentBatch[] = [
     ...cisDocuments.map(
       (doc): DocumentBatch => ({
@@ -210,8 +224,9 @@ export default async function LeadDetailPage({
             : parse.alreadyCategorized
               ? "Categorisation attempted (batch)"
               : "Not categorised",
+        transactions: transactionReviews.get(String(batch.id)),
         actions: (
-          <div className="flex flex-wrap items-center gap-3">
+          <>
             {EXPENSE_CATEGORIZE_ENABLED &&
             EXPENSE_TAXONOMY_SIGNED_OFF &&
             parse ? (
@@ -222,15 +237,10 @@ export default async function LeadDetailPage({
                   (lead.tax_year as string | null | undefined) ?? null,
                 )}
                 alreadyCategorized={parse.alreadyCategorized}
+                appearance="document"
               />
             ) : null}
-            <Link
-              className="text-sm underline underline-offset-4"
-              href={`/admin/bank-statements/${batch.id}`}
-            >
-              Review every transaction →
-            </Link>
-          </div>
+          </>
         ),
       };
     }),

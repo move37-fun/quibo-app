@@ -1,9 +1,11 @@
 "use client";
 
-import type { ReactNode, RefObject } from "react";
+import { type ReactNode, type RefObject, useRef } from "react";
+import { DocumentTransactions } from "@/components/admin/DocumentTransactions";
 import { FileLink } from "@/components/admin/FileLink";
 import type { DocumentBatch } from "@/components/admin/LeadDocuments";
 import type { ParseRowView } from "@/components/admin/ParseRunner";
+import { Button } from "@/components/ui/button";
 import {
   DialogContent,
   DialogDescription,
@@ -52,10 +54,11 @@ export function DocumentDetails({
   const metadata = batch.files.find((entry) => entry.path === file.path);
   const type = documentType(metadata?.type, file.name);
   const size = documentSize(metadata?.size);
+  const transactionHeading = useRef<HTMLHeadingElement>(null);
 
   return (
     <DialogContent
-      className="max-h-[85dvh] overflow-y-auto sm:max-w-xl"
+      className="max-h-[85dvh] overflow-y-auto sm:max-w-4xl"
       finalFocus={finalFocus}
       keepMounted
     >
@@ -123,30 +126,95 @@ export function DocumentDetails({
         aria-label="Document actions"
       >
         <h3 className="font-medium">Document actions</h3>
-        <div className="flex flex-wrap gap-2">
+        <div className="divide-y rounded-lg border px-4">
           {file.path ? (
-            <FileLink
-              key={file.path}
-              bucket={
-                batch.kind === "cis" ? "cis-statements" : "bank-statements"
-              }
-              path={file.path}
-              name={file.name}
-            />
+            <ActionRow description="Opens the original document in a new tab.">
+              <FileLink
+                key={file.path}
+                bucket={
+                  batch.kind === "cis" ? "cis-statements" : "bank-statements"
+                }
+                path={file.path}
+                name="View file"
+              />
+            </ActionRow>
           ) : null}
-          {action}
+          {action ? (
+            <ActionRow description="Resend this document to AI for parsing. You'll confirm before it is sent again.">
+              {action}
+            </ActionRow>
+          ) : null}
+          {batch.actions}
+          {batch.kind !== "cis" ? (
+            <ActionRow description="Jump to this document's transaction review below.">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  transactionHeading.current?.scrollIntoView?.({
+                    block: "start",
+                    behavior: "smooth",
+                  });
+                  transactionHeading.current?.focus({ preventScroll: true });
+                }}
+              >
+                Review every transaction
+              </Button>
+            </ActionRow>
+          ) : null}
+          {controls ? (
+            <div className="space-y-2 py-3">
+              {controls}
+              <p className="text-xs text-muted-foreground">
+                Parse the outstanding files in this upload. Reconciled documents
+                are skipped. Stop finishes the file in progress before stopping.
+              </p>
+            </div>
+          ) : null}
         </div>
-        {controls || batch.actions ? (
-          <div className="space-y-3 rounded-lg bg-muted/50 p-3">
-            <p className="text-xs font-medium text-muted-foreground">
-              Batch actions: apply to all documents in this upload
-            </p>
-            {controls}
-            {batch.actions}
-          </div>
+      </section>
+      <section
+        className="min-w-0 space-y-3 border-t pt-4"
+        aria-label="Document transactions"
+      >
+        <h3
+          ref={transactionHeading}
+          tabIndex={-1}
+          className="scroll-mt-4 rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          Review every transaction
+        </h3>
+        {batch.kind !== "cis" ? (
+          <p className="text-sm text-muted-foreground">
+            Transactions from this document only. Original AI decisions are
+            shown, including where staff later changed a category. These are
+            proposals, not confirmed claims.
+          </p>
         ) : null}
+        <DocumentTransactions
+          review={batch.transactions}
+          fileIndex={row.index}
+          cis={batch.kind === "cis"}
+        />
       </section>
     </DialogContent>
+  );
+}
+
+/** Consistent action layout pairs each button with its effect before it is clicked. */
+function ActionRow({
+  children,
+  description,
+}: {
+  children: ReactNode;
+  description: string;
+}) {
+  return (
+    <div className="flex flex-col items-start gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+      <p className="text-sm text-muted-foreground">{description}</p>
+      <div className="shrink-0">{children}</div>
+    </div>
   );
 }
 

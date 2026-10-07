@@ -1,5 +1,9 @@
 # Corrections log — full narratives
 
+## 7 Oct 2026: Document transaction review belonged inside the modal
+
+Gabriel clarified that the requested document modal must display transaction details directly, rather than link to the separate batch review screen. The modal now contains the four requested columns, filtered by source document index, and buttons with explanations for file viewing, reparsing, categorisation and jumping to the table. Filename underlining is removed. Original model proposals remain distinct from later staff overrides. Review caught two reader edge cases: malformed saved parses can throw, and the existing batch reader omits blocked statement families. A dedicated read-only admin reader catches unavailable data and inspects every individually reconciled document, preserving pending/held file states without changing categorisation or claim gates. Regression tests cover source indices, original AI reasoning, blocked-family visibility and malformed reads.
+
 ## 7 Oct 2026: CIS file sizes missing from the admin Documents table
 
 Gabriel reported empty CIS file sizes after the document table redesign. Uploads already store `size` and `type` in `cis_documents.files`, but `listCisFiles` returned only `name` and `path`; its historical storage-listing fallback also dropped object metadata. The table therefore received no size even when one existed. Preserve only the approved display metadata from the manifest, and read `metadata.size` and `metadata.mimetype` from storage for historical flat uploads. Keep manifest ordering and the locked-empty-manifest guard unchanged. Regression tests cover both sources, missing metadata, zero bytes, and the guard. The scoped trap is recorded in `.claude/rules/admin-dashboard.md`.

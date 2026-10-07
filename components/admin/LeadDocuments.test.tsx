@@ -172,7 +172,9 @@ it("opens reconciled document actions with a keyboard and retains force confirma
   const dialog = await screen.findByRole("dialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
   expect(confirm).toHaveBeenCalledOnce();
-  expect(within(dialog).getByRole("button", { name: "bank.pdf" })).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: "View file" }),
+  ).toBeTruthy();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(
@@ -298,7 +300,7 @@ it("does not carry a file-opening error into a different document", async () => 
   render(<LeadDocuments batches={[batch]} parsingEnabled={false} />);
   fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
   const first = await screen.findByRole("dialog");
-  fireEvent.click(within(first).getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(within(first).getByRole("button", { name: "View file" }));
   expect(
     within(first).getByRole("button", { name: "Allow pop-ups. Retry" }),
   ).toBeTruthy();
@@ -306,8 +308,83 @@ it("does not carry a file-opening error into a different document", async () => 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
   const second = await screen.findByRole("dialog");
-  expect(within(second).getByRole("button", { name: "bank.pdf" })).toBeTruthy();
+  expect(
+    within(second).getByRole("button", { name: "View file" }),
+  ).toBeTruthy();
   expect(
     within(second).queryByRole("button", { name: "Allow pop-ups. Retry" }),
   ).toBeNull();
+});
+
+it("shows only the selected document's transactions inside its modal and focuses the table from the action", async () => {
+  render(
+    <LeadDocuments
+      batches={[
+        {
+          ...batch,
+          transactions: {
+            kind: "ready",
+            rows: [
+              {
+                sourceFileIndex: 0,
+                name: "CARD PURCHASE",
+                merchant: "screwfix",
+                category: "Materials",
+                reasoning: "Building supplies",
+              },
+              {
+                sourceFileIndex: 1,
+                name: "BANK PURCHASE",
+                merchant: "shell",
+                category: "Travel",
+                reasoning: "Fuel supplier",
+              },
+            ],
+          },
+        },
+      ]}
+      parsingEnabled
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  const dialog = await screen.findByRole("dialog");
+  const table = within(dialog).getByRole("table", {
+    name: "Review every transaction",
+  });
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent),
+  ).toEqual([
+    "Transaction name",
+    "Merchant",
+    "Category assigned by AI",
+    "AI reasoning for the assigned category",
+  ]);
+  expect(within(table).getByText("CARD PURCHASE")).toBeTruthy();
+  expect(within(table).getByText("Building supplies")).toBeTruthy();
+  expect(within(table).queryByText("BANK PURCHASE")).toBeNull();
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Review every transaction" }),
+  );
+  expect(document.activeElement?.textContent).toBe("Review every transaction");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
+  const next = await screen.findByRole("dialog");
+  expect(within(next).getByText("BANK PURCHASE")).toBeTruthy();
+  expect(within(next).queryByText("CARD PURCHASE")).toBeNull();
+});
+
+it("explains the document actions and offers an explicitly named new-tab file button", async () => {
+  render(<LeadDocuments batches={[batch]} parsingEnabled />);
+  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByRole("button", { name: "View file" }),
+  ).toBeTruthy();
+  expect(within(dialog).getByText(/opens.*new tab/i)).toBeTruthy();
+  expect(
+    within(dialog).getByText(/resend this document.*parsing/i),
+  ).toBeTruthy();
 });

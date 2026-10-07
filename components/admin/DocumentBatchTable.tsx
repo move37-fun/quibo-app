@@ -77,7 +77,7 @@ export function DocumentBatchTable({
                     }}
                   >
                     <TableCell className="max-w-72 whitespace-normal">
-                      <DialogTrigger className="rounded-sm text-left font-medium break-all outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+                      <DialogTrigger className="rounded-sm text-left font-medium break-all outline-none focus-visible:ring-2 focus-visible:ring-ring">
                         {row.file.name}
                       </DialogTrigger>
                     </TableCell>

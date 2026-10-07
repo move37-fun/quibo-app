@@ -301,7 +301,7 @@ export function ParseRunner({
             enabled && !readFailed && reconciled && file.path && !running ? (
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 onClick={() => reparse(index)}
               >
