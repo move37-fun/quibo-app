@@ -16,6 +16,7 @@ import { isTaxRegion, type TaxRegion } from "@/config/tax-rates";
 import { parseDeclaredMonthlyPay } from "@/lib/estimate/store";
 import { captureAnswersFor } from "@/lib/leads/capture-answers";
 import type { ConsentMethod } from "@/lib/leads/consent-method";
+import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 // Shared with findAdoptableCases, which needs the identical ilike/escape pair for the
 // same reason: a caller-supplied email, matched case-insensitively, must not be
 // treated as a wildcard pattern. See that file's doc comment on the function.
@@ -114,6 +115,8 @@ export interface Lead {
    * captures.
    */
   importBatchId?: string;
+  /** Per-lead evidence; migrated away from import batches. */
+  consentProvenance?: ConsentProvenance;
   /** Captured from `?ref=` on the URL, if present. */
   ref?: string;
   /**
@@ -740,6 +743,9 @@ export class SupabaseLeadStore implements LeadStore {
           // columns — an omitted key is silently dropped.
           whatsapp_opt_in: lead.whatsappOptIn ?? null,
           import_batch_id: lead.importBatchId ?? null,
+          ...(lead.consentProvenance
+            ? { consent_provenance: lead.consentProvenance }
+            : {}),
           ref: lead.ref ?? null,
           session_id: lead.sessionId ?? null,
           // NOT NULL in the DB and required on `Lead` — no `?? null` fallback, because

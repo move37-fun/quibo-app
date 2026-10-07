@@ -51,6 +51,56 @@ vi.mock("@/lib/lead-form/intake", () => ({
 
 import { POST } from "./route";
 
+describe("form-based intake without import batches", () => {
+  it.each([true, false, null])(
+    "uses trusted form permission %s instead of the payload",
+    async (permission) => {
+      h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+        version: "v1",
+        forms: {
+          "f:1": {
+            statement: "Contact about the claim.",
+            statementSource: "meta_form_definition",
+            whatsappNamedInConsent: permission,
+          },
+        },
+      });
+      const res = await POST(
+        authed(
+          SECRET,
+          validBody({
+            batchId: undefined,
+            formId: "f:1",
+            whatsappNamedInConsent: true,
+          }),
+        ),
+      );
+      expect(res.status).toBe(200);
+      expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+        expect.objectContaining({
+          whatsappNamedInConsent: permission === true,
+          consentProvenance: expect.objectContaining({
+            formId: "f:1",
+            whatsappNamedInConsent: permission,
+          }),
+        }),
+      );
+    },
+  );
+  it("rejects an unknown form before creating a lead", async () => {
+    const res = await POST(
+      authed(SECRET, validBody({ batchId: undefined, formId: "unknown" })),
+    );
+    expect(res.status).toBeGreaterThanOrEqual(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+  it("rejects ambiguous legacy and new identifiers", async () => {
+    const res = await POST(authed(SECRET, validBody({ formId: "f:1" })));
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+});
+
 const SECRET = "s3cret";
 const URL = "http://localhost/api/leads/from-lead-form";
 

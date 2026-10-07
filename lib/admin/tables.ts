@@ -12,7 +12,6 @@ import {
   CreditCard,
   FileCheck2,
   FileText,
-  Import,
   Landmark,
   type LucideIcon,
   Mail,
@@ -99,28 +98,6 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "consent", label: "Consent", kind: "bool" },
       // The boolean alone can't be defended — this says where it came from.
       { key: "consent_method", label: "Consent via" },
-    ],
-  },
-  lead_import_batches: {
-    title: "Lead imports",
-    table: "lead_import_batches",
-    description:
-      "Imported cohorts and the consent provenance recorded for each: which form, what wording, which export file, and who ran it.",
-    icon: Import,
-    orderBy: "imported_at",
-    // No consent_statement: the verbatim wording can run long and belongs on the lead
-    // detail's Consent card, not squeezed into a table cell.
-    select:
-      "id, imported_at, cohort, platform, form_name, consent_statement_source, row_count, imported_by, export_filename",
-    columns: [
-      { key: "imported_at", label: "Imported", kind: "datetime" },
-      { key: "cohort", label: "Cohort" },
-      { key: "platform", label: "Platform" },
-      { key: "form_name", label: "Form" },
-      { key: "consent_statement_source", label: "Wording from" },
-      { key: "row_count", label: "Leads", kind: "number" },
-      { key: "imported_by", label: "Imported by" },
-      { key: "export_filename", label: "Export" },
     ],
   },
   cis_documents: {

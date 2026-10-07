@@ -1,3 +1,5 @@
+import { LeadConsentEvidence } from "@/components/admin/LeadConsentEvidence";
+import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 /**
  * Lead detail — a lead joined to its CIS documents, bank-statement batches,
  * payments, declarations, WhatsApp/SMS thread, and analytics events.
@@ -369,90 +371,38 @@ export default async function LeadDetailPage({
                   />
                 </dl>
 
-                {importBatch ? (
-                  <div className="border-t pt-4">
-                    <p className="text-muted-foreground mb-3 text-xs">
-                      Imported cohort: provenance below is recorded once for the
-                      whole batch.
-                    </p>
-                    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                      <Field label="Cohort" value={fmt(importBatch.cohort)} />
-                      <Field
-                        label="Platform"
-                        value={fmt(importBatch.platform)}
-                      />
-                      <Field label="Form" value={fmt(importBatch.form_name)} />
-                      <Field
-                        label="Form id"
-                        value={
-                          <span className="font-mono text-xs break-all">
-                            {fmt(importBatch.form_id)}
-                          </span>
-                        }
-                      />
-                      <Field
-                        label="Campaign id"
-                        value={
-                          <span className="font-mono text-xs break-all">
-                            {fmt(importBatch.campaign_id)}
-                          </span>
-                        }
-                      />
-                      <Field
-                        label="Imported by"
-                        value={fmt(importBatch.imported_by)}
-                      />
-                      <Field
-                        label="Imported at"
-                        value={fmtDate(importBatch.imported_at)}
-                      />
-                      <Field
-                        label="Leads in batch"
-                        value={fmt(importBatch.row_count)}
-                      />
-                      <Field
-                        label="Export file"
-                        value={fmt(importBatch.export_filename)}
-                      />
-                      <Field
-                        label="Export SHA-256"
-                        value={
-                          importBatch.export_sha256 ? (
-                            <span className="font-mono text-xs break-all">
-                              {String(importBatch.export_sha256)}
-                            </span>
-                          ) : (
-                            "–"
-                          )
-                        }
-                      />
-                    </dl>
-
-                    {/* The wording itself. When it was never captured, say so plainly
-                    rather than leaving a blank that reads as "nothing to see". */}
-                    <div className="mt-4 space-y-1">
-                      <p className="text-muted-foreground text-xs">
-                        Wording shown (
-                        {fmt(importBatch.consent_statement_source)})
-                      </p>
-                      {importBatch.consent_statement ? (
-                        <blockquote className="bg-muted/50 rounded-md border p-3 text-sm">
-                          {String(importBatch.consent_statement)}
-                        </blockquote>
-                      ) : (
-                        <p className="text-sm">
-                          Not captured: the verbatim wording for this cohort was
-                          not recorded at import and cannot be reconstructed
-                          from the export.
-                        </p>
-                      )}
-                      {importBatch.notes ? (
-                        <p className="text-muted-foreground pt-1 text-xs">
-                          {String(importBatch.notes)}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
+                {lead.consent_provenance ? (
+                  <LeadConsentEvidence
+                    evidence={lead.consent_provenance as ConsentProvenance}
+                  />
+                ) : importBatch ? (
+                  <LeadConsentEvidence
+                    evidence={{
+                      statement:
+                        (importBatch.consent_statement as string | null) ??
+                        null,
+                      statementSource: String(
+                        importBatch.consent_statement_source,
+                      ),
+                      privacyNoticeUrl:
+                        (importBatch.privacy_notice_url as string | null) ??
+                        null,
+                      formId: (importBatch.form_id as string | null) ?? null,
+                      formName:
+                        (importBatch.form_name as string | null) ?? null,
+                      campaignId:
+                        (importBatch.campaign_id as string | null) ?? null,
+                      campaignName:
+                        (importBatch.campaign_name as string | null) ?? null,
+                      channel: String(importBatch.platform),
+                      whatsappNamedInConsent:
+                        typeof importBatch.whatsapp_named_in_consent ===
+                        "boolean"
+                          ? importBatch.whatsapp_named_in_consent
+                          : null,
+                      configVersion: null,
+                    }}
+                  />
                 ) : null}
               </CardContent>
             </Card>

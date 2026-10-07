@@ -454,9 +454,10 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   // Consent provenance for an imported lead. Fetched only when the lead points at a
   // batch, so web captures cost no extra query.
   const batchId = (lead.import_batch_id as string) ?? null;
-  const importBatch = batchId
-    ? await fetchById("lead_import_batches", batchId)
-    : null;
+  const importBatch =
+    batchId && !lead.consent_provenance
+      ? await fetchById("lead_import_batches", batchId)
+      : null;
 
   return {
     importBatch,

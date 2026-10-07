@@ -211,3 +211,9 @@ it("does not offer retired blocked returns in Records", () => {
     "/admin/tr2-refusals",
   );
 });
+
+it("does not offer retired lead imports in Records", () => {
+  expect(ADMIN_NAV_RECORDS.items.map((item) => item.href)).not.toContain(
+    "/admin/lead-imports",
+  );
+});

@@ -43,7 +43,6 @@ const NAV_KEYWORDS: Record<string, string[]> = {
   "/admin/payments": ["stripe", "fees", "billing"],
   "/admin/return-declarations": ["declarations"],
   "/admin/contact-enquiries": ["messages", "contact form"],
-  "/admin/lead-imports": ["cohorts", "consent", "provenance"],
   "/admin/audit": ["trail", "history", "who did what"],
   "/admin/admins": ["staff", "team", "invite", "roles"],
   "/admin/profile": ["me", "my name", "avatar", "settings"],
