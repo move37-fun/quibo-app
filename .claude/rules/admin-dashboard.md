@@ -19,6 +19,8 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
+- **Adding CIS file-size/type columns without tracing the admin reader** — `listCisFiles` must preserve manifest metadata and read storage-object metadata for historical uploads. Verify both sources; upload persistence alone cannot prove a displayed size.
+
 - **Formatting captured GBP answers as pence** — capture values store pounds, unlike statement transactions and live-question amounts. **Do instead:** convert capture pounds to rounded integer pence before `formatPence`; preserve the pence inputs for other entry types.
 
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.

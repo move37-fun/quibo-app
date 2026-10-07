@@ -1,5 +1,9 @@
 # Corrections log — full narratives
 
+## 7 Oct 2026: CIS file sizes missing from the admin Documents table
+
+Gabriel reported empty CIS file sizes after the document table redesign. Uploads already store `size` and `type` in `cis_documents.files`, but `listCisFiles` returned only `name` and `path`; its historical storage-listing fallback also dropped object metadata. The table therefore received no size even when one existed. Preserve only the approved display metadata from the manifest, and read `metadata.size` and `metadata.mimetype` from storage for historical flat uploads. Keep manifest ordering and the locked-empty-manifest guard unchanged. Regression tests cover both sources, missing metadata, zero bytes, and the guard. The scoped trap is recorded in `.claude/rules/admin-dashboard.md`.
+
 ## 7 Oct 2026: Admin capture amounts displayed at one hundredth of their value
 
 Gabriel reported that the staging lead Answers tab showed £28.00 per month for a £2,800 calculator answer. `captureAnswersFor` stores monetary capture values in pounds with GBP units, but `LeadAnswers.describeEntry` passed them directly to `formatPence`. Both the latest capture summary and submission history used that formatter. Convert capture pounds to rounded integer pence at the display boundary; leave saved answers and the statement/live-question pence formatters intact. A regression test using the real capture producer covers £2,800 monthly pay, decimal yearly expenses, zero assets and plain GBP in both presentations, alongside an unchanged statement amount. The trap is recorded in `.claude/rules/admin-dashboard.md`.
