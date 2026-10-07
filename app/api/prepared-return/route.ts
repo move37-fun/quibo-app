@@ -31,7 +31,6 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { calculationReportLines } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
@@ -556,8 +555,6 @@ export async function POST(request: Request) {
   // Personal details — re-validated server-side using the SAME UTR/NI rules as the CIS
   // upload flow (lib/cis-documents/validation) so client and server can't drift.
   const fullName = asRequired(p.fullName);
-  const utr = asRequired(p.utr);
-  const nino = asRequired(p.nino);
   const line1 = asRequired(addr.line1);
   const town = asRequired(addr.town);
   const postcode = asRequired(addr.postcode);
@@ -587,24 +584,6 @@ export async function POST(request: Request) {
   if (!fullName) {
     return NextResponse.json(
       { ok: false, error: "Please enter your full name." },
-      { status: 400 },
-    );
-  }
-  if (!utr || !isValidUtr(utr)) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "That UTR doesn't look right. It should be 10 digits.",
-      },
-      { status: 400 },
-    );
-  }
-  if (!nino || !isValidNino(nino)) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "That National Insurance number doesn't look right.",
-      },
       { status: 400 },
     );
   }
@@ -961,13 +940,9 @@ export async function POST(request: Request) {
   }
 
   const personal: FilingPersonalDetails = {
-    // The customer-facing flow always PRINTS: it has just validated a real UTR and NI number,
-    // so there is nothing to leave blank. The handwritten route is an ops path for a subbie who
-    // has not given their identifiers, and is not reachable from this endpoint.
+    // Print the supplied details; tax identifiers are completed by hand.
     identifiers: "printed",
     fullName,
-    utr,
-    nino,
     dateOfBirth,
     address: { line1, line2, town, postcode },
     businessPostcode,

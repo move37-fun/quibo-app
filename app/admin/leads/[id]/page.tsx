@@ -5,8 +5,7 @@
  * Mostly read-only: owner assignment and notes are the write surfaces,
  * via /api/admin/leads/[id]*. Everything else observes.
  *
- * PII: CIS UTR/NI are shown only as "Provided / Not provided" badges (see
- * lib/admin/lead-detail.ts). Files open via short-lived signed URLs (FileLink).
+ * Files open via short-lived signed URLs (FileLink).
  */
 
 import {
@@ -177,21 +176,11 @@ export default async function LeadDetailPage({
     submissions,
   });
 
-  // Upload links already outstanding: minted, not yet submitted, not yet expired. Derived
-  // from the rows this page already loaded — no extra query. Computed on the server and
-  // passed as a number so the "now" comparison can't hydrate differently in the browser.
-  //
-  // CORRECT AS-IS — deliberately checks `submittedAt` ONLY, not `statementsReceivedAt`.
-  // This is not a missed reader of the two-marker split documented in
-  // .claude/rules/document-intake.md: it asks a different question ("is the token still
-  // live and the identity-bearing submission still outstanding?"), not "have any
-  // documents arrived?". A files-only batch via the `"cis"` step never claims the token,
-  // so the link genuinely is still live and the identity submission genuinely is still
-  // outstanding regardless of statementsReceivedAt. Do not add it here.
+  // Identity uploads consume a link; files-only uploads keep it usable.
   const now = Date.now();
   const liveUploadLinks = cisDocuments.filter(
     (d) =>
-      d.submittedAt === null &&
+      !d.identityClaimed &&
       d.tokenExpiresAt !== null &&
       new Date(d.tokenExpiresAt).getTime() > now,
   ).length;
@@ -225,9 +214,8 @@ export default async function LeadDetailPage({
             trade={typeof lead.product === "string" ? lead.product : null}
             captured={fmtDate(lead.created_at)}
             documentCount={
-              cisDocuments.filter(
-                (doc) => doc.submittedAt || doc.statementsReceivedAt,
-              ).length + bankStatements.length
+              cisDocuments.filter((doc) => doc.statementsReceivedAt).length +
+              bankStatements.length
             }
             declarationCount={declarations.length}
           />
@@ -499,39 +487,11 @@ export default async function LeadDetailPage({
                     >
                       <dl className="grid grid-cols-2 gap-2">
                         <Field
-                          label="UTR"
-                          value={
-                            <Badge
-                              variant={d.utrProvided ? "default" : "secondary"}
-                            >
-                              {d.utrProvided ? "Provided" : "Not provided"}
-                            </Badge>
-                          }
-                        />
-                        <Field
-                          label="NI number"
-                          value={
-                            <Badge
-                              variant={d.niProvided ? "default" : "secondary"}
-                            >
-                              {d.niProvided ? "Provided" : "Not provided"}
-                            </Badge>
-                          }
-                        />
-                        <Field
-                          label="Submitted"
-                          value={fmtDate(d.submittedAt)}
-                        />
-                        {/* Separate from "Submitted": this stamps when files-only statements
-                        arrived via the in-calculator step, which does not claim the token
-                        and never touches submitted_at. Lets an operator tell a files-only
-                        upload apart from a full identity-bearing submission (spec §4.5). */}
-                        <Field
                           label="Documents received"
                           value={fmtDate(d.statementsReceivedAt)}
                         />
                         <Field
-                          label="Expires"
+                          label="Link expires"
                           value={fmtDate(d.tokenExpiresAt)}
                         />
                       </dl>
@@ -615,8 +575,6 @@ export default async function LeadDetailPage({
                             label="Uploaded"
                             value={fmtDate(b.uploaded_at)}
                           />
-                          <Field label="From" value={fmt(b.period_start)} />
-                          <Field label="To" value={fmt(b.period_end)} />
                         </dl>
                         {files.length > 0 ? (
                           <div className="mt-2 flex flex-wrap gap-2">

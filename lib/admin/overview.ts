@@ -150,11 +150,10 @@ function toLeadIdSet(data: unknown, error: unknown): Set<string> | null {
 /**
  * Leads that have sent us CIS documents. A cis_documents row exists from the moment a
  * link is minted, so a marker is what proves the customer uploaded anything — and there
- * are TWO: `submitted_at` (the identity-bearing submission) and `statements_received_at`
- * (the in-calculator files-only step). Either counts.
+ * is recorded in `statements_received_at` by every upload door.
  *
  * Exported (rather than kept module-private like its siblings below) so
- * overview.test.ts can exercise this hand-written `.or()` filter directly, instead of
+ * overview.test.ts can exercise the receipt filter directly, instead of
  * threading a queued result through the whole `getOverview()` aggregate.
  */
 export async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
@@ -163,7 +162,7 @@ export async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
       .from("cis_documents")
       .select("lead_id")
       .not("lead_id", "is", null)
-      .or("submitted_at.not.is.null,statements_received_at.not.is.null")
+      .not("statements_received_at", "is", null)
       .range(0, DEFAULT_ROW_CAP - 1);
     return toLeadIdSet(data, error);
   } catch {

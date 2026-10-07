@@ -130,7 +130,7 @@ export async function POST(request: Request) {
   // the caller already knows what they sent — so no 400, no distinct message.
   if (!token) return noProgress();
 
-  // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`, so a
+  // `findLeadForUnexpiredToken` deliberately ignores `identity_claimed`, so a
   // subbie who has already submitted their CIS identity still gets an answer —
   // they are the likeliest person to be watching.
   const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);

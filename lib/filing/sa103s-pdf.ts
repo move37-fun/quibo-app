@@ -62,12 +62,10 @@ import {
   SA103S_BUSINESS_STARTED_TICKS,
   SA103S_DESCRIPTION_FIELD,
   SA103S_NAME_FIELD,
-  SA103S_UTR_COMB,
   SA110_CLASS4_NIC_COMB,
   SA110_NAME_FIELD,
   SA110_TOTAL_TAX_DUE_COMB,
   SA110_TOTAL_TAX_OVERPAID_COMB,
-  SA110_UTR_COMB,
   type Sa100Tr2DrawnQuestionKey,
   type Sa110MoneyComb,
 } from "@/config/hmrc-pdf-layout";
@@ -540,14 +538,8 @@ export async function fillPreparedReturnPdf(
   if (form) {
     form.fill({
       // The name is filled either way — without it the return reaches HMRC unattributed. Only
-      // the UTR and NI number are withheld, and only when we do not hold them.
+      // the UTR and NI number are always left blank for the customer to complete.
       [SA100_FIELD_NAMES.fullName]: issueAddressValue(prepared),
-      ...(printed
-        ? {
-            [SA100_FIELD_NAMES.utr]: printed.utr,
-            [SA100_FIELD_NAMES.nino]: printed.nino,
-          }
-        : {}),
     });
     form.flatten();
   }
@@ -671,8 +663,6 @@ export async function fillPreparedReturnPdf(
     // the whole block is printed-route-only. On the handwritten route these cells stay empty and
     // the cover sheet names each one — box 2, boxes 5Q/6Q and box 7 are all on its list.
     if (headerPage && printed) {
-      drawComb(headerPage, printed.utr, SA103S_UTR_COMB);
-
       // Box 2 — postcode of the business address. Grouped 4+4, so the value is padded per group
       // rather than right-aligned across all eight cells; see postcodeCombChars.
       drawComb(
@@ -819,9 +809,6 @@ async function fillSa110(
   // Identity header, so the supplementary pages are attributable. The UTR is withheld on the
   // handwritten route like every other identifier — the subbie writes it here too.
   drawTextField(tc1, [prepared.sa100.fullName], SA110_NAME_FIELD);
-  if (prepared.sa100.identifiers === "printed") {
-    drawComb(tc1, prepared.sa100.utr, SA110_UTR_COMB);
-  }
 
   // Box 4 — Class 4 NICs due. Always present: any profit above the Class 4 threshold produces
   // one, and a profit below it produces zero, which is skipped like any other zero.

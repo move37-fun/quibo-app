@@ -10,11 +10,8 @@ import {
   type FileLike,
   isNonEmptyText,
   isValidDob,
-  isValidNino,
   isValidPostcode,
   isValidUkPhone,
-  isValidUtr,
-  normalizeNino,
   normalizePostcode,
   sanitizeFilename,
   validateStatementFiles,
@@ -36,32 +33,6 @@ const isoYearsAgo = (years: number): string => {
   d.setUTCFullYear(d.getUTCFullYear() - years);
   return d.toISOString().slice(0, 10);
 };
-
-describe("isValidUtr", () => {
-  it("accepts exactly 10 digits (trimming surrounding space)", () => {
-    expect(isValidUtr("1234567890")).toBe(true);
-    expect(isValidUtr("  1234567890 ")).toBe(true);
-  });
-  it("rejects the wrong length or non-digits", () => {
-    expect(isValidUtr("123456789")).toBe(false); // 9
-    expect(isValidUtr("12345678901")).toBe(false); // 11
-    expect(isValidUtr("12345 6789")).toBe(false);
-    expect(isValidUtr("abcdefghij")).toBe(false);
-  });
-});
-
-describe("isValidNino / normalizeNino", () => {
-  it("accepts a well-formed NINO regardless of spacing/case", () => {
-    expect(isValidNino("QQ123456C")).toBe(true);
-    expect(isValidNino("qq 12 34 56 c")).toBe(true);
-    expect(normalizeNino("qq 12 34 56 c")).toBe("QQ123456C");
-  });
-  it("rejects a bad suffix or shape", () => {
-    expect(isValidNino("QQ123456E")).toBe(false); // suffix must be A–D
-    expect(isValidNino("Q1234567C")).toBe(false); // one letter prefix
-    expect(isValidNino("QQ12345C")).toBe(false); // 5 digits
-  });
-});
 
 describe("sanitizeFilename", () => {
   it("strips directory components and path traversal", () => {

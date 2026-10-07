@@ -10,7 +10,7 @@
  * This module handles tax-identity PII. It must run server-side only (it reads the
  * service-role client and the encryption key) and must NEVER log UTR, NI, file
  * contents, or the encryption key. Encryption runs inside Postgres via the
- * save_cis_documents_pii RPC (pgp_sym_encrypt) — see the migration.
+ * save_cis_document_identity RPC (pgp_sym_encrypt) — see the migration.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -19,11 +19,8 @@ import { kickOffCisStatementPipeline } from "@/lib/cis-documents/pipeline-kickof
 import {
   isNonEmptyText,
   isValidDob,
-  isValidNino,
   isValidPostcode,
   isValidUkPhone,
-  isValidUtr,
-  normalizeNino,
   normalizePostcode,
   sanitizeFilename,
   validateStatementFiles,
@@ -114,8 +111,6 @@ export type ResolveTokenResult =
 
 export interface SubmitInput {
   token: string;
-  utr: string;
-  ni: string;
   // SA100 page TR 1 personal details — return-quality identity, captured fresh (not
   // reused from the marketing lead). All PII, encrypted server-side via the RPC.
   fullName: string;
@@ -201,7 +196,7 @@ export interface CisDocumentStore {
    * Record a files-only statement batch for a lead, from the in-calculator step.
    *
    * ⚠️ MUST NOT CLAIM THE TOKEN. It stamps `statements_received_at`, never
-   * `submitted_at`, so `resolveToken` still reports `valid` afterwards and the
+   * `identity_claimed`, so `resolveToken` still reports `valid` afterwards and the
    * subbie's emailed link keeps opening both the CIS submission and the repeatable
    * bank-statement door. It never writes the identity columns.
    */
@@ -219,7 +214,7 @@ export interface CisDocumentStore {
    * Added 10 Sep 2026, when the tokenised page stopped leading with the
    * identity-bearing form: a subbie sent there straight after capture has no session
    * id, and identity now waits until prepare-return. Stamps `statements_received_at`
-   * and NEVER `submitted_at`, so the link keeps working.
+   * and NEVER `identity_claimed`, so the link keeps working.
    */
   recordStatementsByToken(
     input: RecordStatementsByTokenInput,
@@ -234,7 +229,7 @@ export interface CisDocumentStore {
    * mint and the single-use claim, rather than being re-implemented by a second
    * store that would drift about expiry.
    *
-   * DELIBERATELY IGNORES `submitted_at`, which is the one way this differs from
+   * DELIBERATELY IGNORES `identity_claimed`, which is the one way this differs from
    * resolveToken. Single-use is a property of the CIS submission (it carries UTR /
    * NI / DOB and is claimed atomically), NOT of the link. Bank statements are
    * explicitly repeatable — one batch per account, many rows per lead — so burning
@@ -242,7 +237,7 @@ export interface CisDocumentStore {
    * could come back through. Expiry is what bounds this one; see the scope note on
    * `upload_link_generated` in lib/admin/audit.ts, which a leaked link now widens.
    *
-   * DOES honour revocation, unlike `submitted_at` above — the two are ignored for
+   * DOES honour revocation, unlike `identity_claimed` above — the two are ignored for
    * opposite reasons. Revocation is staff withdrawing the link altogether (the
    * off-switch the 90-day TTL depends on), so it must close every door the token
    * opens, this one included, or "revoke" would only stop the CIS submission and
@@ -259,7 +254,7 @@ export interface CisDocumentStore {
    * or null when there is not one.
    *
    * Honours `revoked_at` and `token_expires_at` and DELIBERATELY IGNORES
-   * `submitted_at`, exactly as its sibling does and for the same reason: the CIS
+   * `identity_claimed`, exactly as its sibling does and for the same reason: the CIS
    * submission being single-use must not close the repeatable bank-statement door,
    * and a subbie who already submitted is precisely the person trying to get back
    * in.
@@ -293,10 +288,6 @@ const INVALID_TOKEN_MESSAGE =
 
 /** Server-side shape validation shared by both implementations (never trusts the client). */
 function validateSubmission(input: SubmitInput): string | null {
-  if (!isValidUtr(input.utr))
-    return "That UTR doesn't look right. It should be 10 digits.";
-  if (!isValidNino(input.ni))
-    return "That National Insurance number doesn't look right.";
   if (!isNonEmptyText(input.fullName)) return "Please enter your full name.";
   if (!isValidDob(input.dateOfBirth))
     return "Please enter a valid date of birth.";
@@ -373,8 +364,8 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
 
   /**
    * Stub tokens never expire, so a known token always resolves — used or not — UNLESS
-   * revoked. Revocation DOES gate this path, unlike `submitted_at`: the two ignore
-   * different things for different reasons. `submitted_at` is skipped because the CIS
+   * revoked. Revocation DOES gate this path, unlike `identity_claimed`: the two ignore
+   * different things for different reasons. `identity_claimed` is skipped because the CIS
    * submission being single-use must not close the door on the (separate, repeatable)
    * bank-statement upload. Revocation is the opposite case — staff withdrawing the link
    * entirely — so it must close every door the token opens, this one included, or
@@ -507,7 +498,7 @@ export class MemoryCisDocumentStore implements CisDocumentStore {
       };
     }
 
-    // ⛔ `used` IS DELIBERATELY NOT SET. That flag stands in for `submitted_at`, which
+    // ⛔ `used` IS DELIBERATELY NOT SET. That flag stands in for `identity_claimed`, which
     // only the identity-bearing submission claims — a files-only upload must leave the
     // subbie's own link working, and the stub has to agree with the column it models or
     // a dev session would see the link die after an upload that never spent it.
@@ -592,10 +583,10 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
   async resolveToken(token: string): Promise<ResolveTokenResult> {
     if (!token) return { status: "not_found" };
 
-    // Explicit non-PII columns only — the utr_encrypted / ni_encrypted bytea is never read.
+    // Lifecycle metadata only; no encrypted identity fields are read.
     const { data, error } = await this.client
       .from("cis_documents")
-      .select("token_expires_at, submitted_at, revoked_at")
+      .select("token_expires_at, identity_claimed, revoked_at")
       .eq("upload_token", token)
       .maybeSingle();
 
@@ -607,7 +598,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // A revoked token is reported exactly like an elapsed expiry — no new status —
     // so the customer sees the same friendly "expired" panel either way.
     if (data.revoked_at) return { status: "expired" };
-    if (data.submitted_at) return { status: "used" };
+    if (data.identity_claimed) return { status: "used" };
     if (new Date(data.token_expires_at).getTime() <= Date.now())
       return { status: "expired" };
     return { status: "valid" };
@@ -633,8 +624,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       return null;
     }
     if (!data?.lead_id) return null;
-    // NB: `submitted_at` is deliberately not consulted — see the interface docblock.
-    // `revoked_at` IS consulted, unlike `submitted_at`: revocation must close the
+    // NB: `identity_claimed` is deliberately not consulted — see the interface docblock.
+    // `revoked_at` IS consulted, unlike `identity_claimed`: revocation must close the
     // bank-statement door too, or it would only half withdraw the link.
     if (data.revoked_at) return null;
     if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
@@ -644,7 +635,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
   /**
    * The inverse lookup: the most recently minted live token for a lead. Mirrors
    * `findLeadForUnexpiredToken`'s failure posture (message-only logging, null for
-   * every "can't answer" case) and deliberately does not consult `submitted_at` —
+   * every "can't answer" case) and deliberately does not consult `identity_claimed` —
    * see the interface docblock.
    */
   async findActiveTokenForLead(leadId: string): Promise<string | null> {
@@ -664,7 +655,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       return null;
     }
     if (!data?.upload_token) return null;
-    // `submitted_at` is deliberately not consulted; `revoked_at` is.
+    // `identity_claimed` is deliberately not consulted; `revoked_at` is.
     if (data.revoked_at) return null;
     if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
     return String(data.upload_token);
@@ -706,7 +697,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
 
     // Pre-check the token: fail fast and get lead_id for the storage prefix, and avoid
     // uploading files against a token the RPC would reject anyway. The RPC's WHERE
-    // clause (revoked_at is null and submitted_at is null and token_expires_at > now())
+    // clause (revoked_at is null and identity_claimed = false and token_expires_at > now())
     // is still the AUTHORITATIVE guard — this is a fast path, not the only check.
     //
     // `files` is projected here, and NOT in a second read, because the append below
@@ -715,7 +706,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // window recordStatements has, documented as a known limit there.
     const { data: row, error: lookupError } = await this.client
       .from("cis_documents")
-      .select("lead_id, token_expires_at, submitted_at, revoked_at, files")
+      .select("lead_id, token_expires_at, identity_claimed, revoked_at, files")
       .eq("upload_token", input.token)
       .maybeSingle();
     if (lookupError) {
@@ -728,7 +719,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     if (
       !row?.lead_id ||
       row.revoked_at ||
-      row.submitted_at ||
+      row.identity_claimed ||
       new Date(row.token_expires_at).getTime() <= Date.now()
     ) {
       return { ok: false, error: INVALID_TOKEN_MESSAGE };
@@ -744,7 +735,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     });
     if (!written.ok) return written;
 
-    // Encrypt UTR/NI + the SA100 identity fields and atomically claim the token, in
+    // Encrypt the remaining identity fields and atomically claim the token, in
     // Postgres. Values are trimmed/normalised here; p_key and all PII args are never
     // logged.
     //
@@ -757,11 +748,9 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // keeps the schema quiet and stores nothing. Drop it in a dedicated migration if the
     // column is ever tidied up.
     const { error: rpcError } = await this.client.rpc(
-      "save_cis_documents_pii",
+      "save_cis_document_identity",
       {
         p_token: input.token,
-        p_utr: input.utr.trim(),
-        p_ni: normalizeNino(input.ni),
         p_full_name: input.fullName.trim(),
         p_date_of_birth: input.dateOfBirth.trim(),
         p_address: input.address.trim(),
@@ -777,7 +766,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       if (rpcError.message.includes("cis_upload_invalid_token")) {
         return { ok: false, error: INVALID_TOKEN_MESSAGE };
       }
-      console.error("[cis] save_cis_documents_pii failed");
+      console.error("[cis] save_cis_document_identity failed");
       return {
         ok: false,
         error: "Could not save your details. Please try again.",
@@ -891,7 +880,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
    * so the rationale expired and this is the consistent door, not a second one.
    *
    * ⛔ IT DOES NOT SPEND THE TOKEN. `statements_received_at` is stamped and
-   * `submitted_at` is left alone, exactly as the session variant does, so the subbie's
+   * `identity_claimed` is left alone, exactly as the session variant does, so the subbie's
    * own link keeps working and they can come back to it.
    *
    * The lead is resolved SERVER-SIDE from the token and no lead id is accepted from the

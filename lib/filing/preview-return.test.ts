@@ -56,8 +56,8 @@ const templates: FilingTemplates = {
  */
 const preparedPreviewFixture = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
 
-const SAMPLE_UTR = SAMPLE_RETURN_INPUT.personal.utr;
-const SAMPLE_NINO = SAMPLE_RETURN_INPUT.personal.nino;
+const SAMPLE_UTR = "1234567890";
+const SAMPLE_NINO = "QQ123456C";
 /** The sample's date of birth as the SA100 box 1 comb would hold it: DDMMYYYY. */
 const SAMPLE_DOB_DIGITS = "07031985";
 

@@ -66,10 +66,12 @@ export class SupabaseFilingDraftStore implements FilingDraftStore {
     values: FilingDraftValues,
     reviewDigest: string | null,
   ): Promise<boolean> {
+    const safeValues = parseFilingDraftValues(values);
+    if (!safeValues) return false;
     const { error } = await this.client.from("filing_drafts").upsert(
       {
         lead_id: leadId,
-        values,
+        values: safeValues,
         review_digest: reviewDigest,
         updated_at: new Date().toISOString(),
         expires_at: expiry(),

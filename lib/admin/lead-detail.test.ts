@@ -55,8 +55,6 @@ const CIS_RAW_ROW = {
   submitted_at: "2026-08-01T00:00:00.000Z",
   consent_at: "2026-08-01T00:00:00.000Z",
   created_at: "2026-08-01T00:00:00.000Z",
-  utr_encrypted: null,
-  ni_encrypted: null,
 };
 const fetchById = vi.fn(
   async (table: string, _id?: string, _select?: string) =>
@@ -607,7 +605,6 @@ describe("getLeadDetail — CIS parse view (Fix 4)", () => {
         profileId: null,
         taxYear: "2025/26",
         source: "questions",
-        submittedAt: "2026-10-01T10:00:00.000Z",
         entries: [
           {
             type: "answer",

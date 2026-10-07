@@ -26,7 +26,7 @@ vi.mock("@/lib/supabase/server", () => ({
         ? {
             select: () => ({
               eq: () => ({
-                or: async () => ({ data: state.rows, error: null }),
+                not: async () => ({ data: state.rows, error: null }),
               }),
             }),
           }

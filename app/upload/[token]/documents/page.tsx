@@ -59,7 +59,7 @@ export default async function DocumentsStepPage({
   if (result.status === "not_found") notFound();
 
   // "Where is my case?" — resolved through `findLeadForUnexpiredToken`, which
-  // deliberately ignores `submitted_at`: the subbie most in need of this rail
+  // deliberately ignores `identity_claimed`: the subbie most in need of this rail
   // is the one who has ALREADY submitted, and resolveToken reports them as
   // `used`.
   const progressLeadId =

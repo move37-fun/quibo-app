@@ -298,12 +298,16 @@ describe("POST /api/prepared-return — with the flow enabled", () => {
     expect(json.html).toContain("Box 9");
   });
 
-  it("rejects a bad UTR with 400", async () => {
+  it("ignores legacy identifiers and leaves them out of the prepared return", async () => {
     state.flag = true;
     const body = validBody();
-    body.personal.utr = "12345"; // not 10 digits
+    body.personal.utr = "12345";
+    body.personal.nino = "AB123456C";
     const res = await POST(post(body));
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.html).not.toContain("12345");
+    expect(json.html).not.toContain("AB123456C");
   });
 
   it("rejects a negative figure with 400", async () => {

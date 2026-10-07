@@ -19,8 +19,7 @@ const state = vi.hoisted(() => ({
     data: [
       {
         upload_token: "tok-secret",
-        submitted_at: "2026-08-19T09:00:00Z",
-        statements_received_at: null,
+        statements_received_at: "2026-08-19T09:00:00Z",
       },
     ] as unknown[] | null,
     error: null as { message: string } | null,
@@ -66,8 +65,8 @@ vi.mock("@/lib/supabase/server", () => ({
         state.calls.push({ name: "eq", args });
         return chain;
       },
-      or: (...args: unknown[]) => {
-        state.calls.push({ name: "or", args });
+      not: (...args: unknown[]) => {
+        state.calls.push({ name: "not", args });
         return chain;
       },
       // The chain terminates on `.order(...)`, so that is what resolves.
@@ -91,8 +90,7 @@ beforeEach(() => {
     data: [
       {
         upload_token: "tok-secret",
-        submitted_at: "2026-08-19T09:00:00Z",
-        statements_received_at: null,
+        statements_received_at: "2026-08-19T09:00:00Z",
       },
     ],
     error: null,
@@ -114,8 +112,7 @@ describe("loadCisArrival", () => {
         {
           id: "doc-1",
           upload_token: "old-token",
-          submitted_at: "2026-08-19T09:00:00Z",
-          statements_received_at: null,
+          statements_received_at: "2026-08-19T09:00:00Z",
           files: [],
           manifest_locked: false,
         },
@@ -145,7 +142,6 @@ describe("loadCisArrival", () => {
       data: [
         {
           upload_token: "tok-secret",
-          submitted_at: null,
           statements_received_at: "2026-09-10T09:00:00Z",
         },
       ],
@@ -158,14 +154,12 @@ describe("loadCisArrival", () => {
     expect(arrival?.files).toHaveLength(1);
   });
 
-  it("asks the database for either marker", async () => {
+  it("asks the database for received documents", async () => {
     await loadCisArrival(LEAD, "viewer-token");
 
     // Hand-written PostgREST strings `tsc` cannot check, so they are asserted.
-    const or = state.calls.find((call) => call.name === "or");
-    expect(or?.args[0]).toBe(
-      "submitted_at.not.is.null,statements_received_at.not.is.null",
-    );
+    const or = state.calls.find((call) => call.name === "not");
+    expect(or?.args).toEqual(["statements_received_at", "is", null]);
     // Ordered on a column that is non-null on every row: both markers are nullable,
     // so ordering on one puts every row of the other kind in an undefined position.
     const order = state.calls.find((call) => call.name === "order");
@@ -177,12 +171,10 @@ describe("loadCisArrival", () => {
       data: [
         {
           upload_token: "tok-a",
-          submitted_at: "2026-09-10T09:00:00Z",
-          statements_received_at: null,
+          statements_received_at: "2026-09-10T09:00:00Z",
         },
         {
           upload_token: "tok-b",
-          submitted_at: null,
           statements_received_at: "2026-08-01T09:00:00Z",
         },
       ],
@@ -233,8 +225,7 @@ describe("loadCisArrival", () => {
       data: [
         {
           upload_token: null,
-          submitted_at: "2026-08-19T09:00:00Z",
-          statements_received_at: null,
+          statements_received_at: "2026-08-19T09:00:00Z",
         },
       ],
       error: null,

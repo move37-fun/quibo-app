@@ -48,7 +48,7 @@ export async function getCisReviewDraft(
     .from("cis_documents")
     .select("id, files, manifest_locked, removal_version")
     .eq("lead_id", leadId)
-    .or("submitted_at.not.is.null,statements_received_at.not.is.null");
+    .not("statements_received_at", "is", null);
   if (error)
     return {
       status: "unavailable",

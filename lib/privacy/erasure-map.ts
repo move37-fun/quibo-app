@@ -80,7 +80,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "table",
     linkedBy: "lead_id",
     disposition: "cascade",
-    why: "UTR/NI (encrypted) and statement metadata. The FILES are separate. See the cis-statements bucket below.",
+    why: "Encrypted personal details and statement metadata. The FILES are separate. See the cis-statements bucket below.",
   },
   {
     name: "bank_statement_uploads",
@@ -247,7 +247,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "storage",
     linkedBy: "object path prefix {lead_id}/",
     disposition: "explicit",
-    why: "Filled return PDFs contain UTR, NINO, address and optional repayment bank details. Expiry cleanup and erasure must remove the Storage object itself.",
+    why: "New return PDFs leave UTR/NI blank; legacy PDFs may contain identity and repayment details. Expiry cleanup and erasure must remove the Storage object itself.",
   },
 
   // ---- Must be retained --------------------------------------------------
