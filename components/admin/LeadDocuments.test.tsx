@@ -179,7 +179,11 @@ it("opens reconciled document actions with a keyboard and retains force confirma
   const dialog = await screen.findByRole("dialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
   expect(confirm).toHaveBeenCalledOnce();
-  expect(within(dialog).getByRole("button", { name: "bank.pdf" })).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", {
+      name: "bank.pdf, opens in a new tab",
+    }),
+  ).toBeTruthy();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(
@@ -305,16 +309,93 @@ it("does not carry a file-opening error into a different document", async () => 
   render(<LeadDocuments batches={[batch]} parsingEnabled={false} />);
   fireEvent.click(screen.getByRole("button", { name: "Details for card.pdf" }));
   const first = await screen.findByRole("dialog");
-  fireEvent.click(within(first).getByRole("button", { name: "card.pdf" }));
-  expect(
-    within(first).getByRole("button", { name: "Allow pop-ups. Retry" }),
-  ).toBeTruthy();
+  fireEvent.click(
+    within(first).getByRole("button", { name: "card.pdf, opens in a new tab" }),
+  );
+  expect(within(first).getByRole("alert")).toBeTruthy();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Details for bank.pdf" }));
   const second = await screen.findByRole("dialog");
-  expect(within(second).getByRole("button", { name: "bank.pdf" })).toBeTruthy();
   expect(
-    within(second).queryByRole("button", { name: "Allow pop-ups. Retry" }),
+    within(second).getByRole("button", {
+      name: "bank.pdf, opens in a new tab",
+    }),
+  ).toBeTruthy();
+  expect(within(second).queryByRole("alert")).toBeNull();
+});
+
+it("shows only the selected document's transactions and links to the entire batch from its modal", async () => {
+  render(
+    <LeadDocuments
+      batches={[
+        {
+          ...batch,
+          transactions: {
+            kind: "ready",
+            rows: [
+              {
+                sourceFileIndex: 0,
+                name: "CARD PURCHASE",
+                merchant: "screwfix",
+                category: "Materials",
+                reasoning: "Building supplies",
+              },
+              {
+                sourceFileIndex: 1,
+                name: "BANK PURCHASE",
+                merchant: "shell",
+                category: "Travel",
+                reasoning: "Fuel supplier",
+              },
+            ],
+          },
+        },
+      ]}
+      parsingEnabled
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Details for card.pdf" }));
+  const dialog = await screen.findByRole("dialog");
+  const table = within(dialog).getByRole("table", {
+    name: "Review every transaction",
+  });
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent),
+  ).toEqual([
+    "Transaction name",
+    "Merchant",
+    "Category assigned by AI",
+    "AI reasoning for the assigned category",
+  ]);
+  expect(within(table).getByText("CARD PURCHASE")).toBeTruthy();
+  expect(within(table).getByText("Building supplies")).toBeTruthy();
+  expect(within(table).queryByText("BANK PURCHASE")).toBeNull();
+  expect(
+    within(dialog)
+      .getByRole("link", { name: "View entire batch" })
+      .getAttribute("href"),
+  ).toBe("/admin/bank-statements/batch-1");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "Details for bank.pdf" }));
+  const second = await screen.findByRole("dialog");
+  expect(
+    within(second).getByRole("button", {
+      name: "bank.pdf, opens in a new tab",
+    }),
+  ).toBeTruthy();
+  expect(
+    within(dialog).queryByRole("button", { name: "View file" }),
   ).toBeNull();
+  expect(
+    within(dialog)
+      .getByRole("button", { name: "bank.pdf, opens in a new tab" })
+      .closest("h2"),
+  ).toBeTruthy();
+  expect(
+    within(dialog).getByText(/resend this document.*parsing/i),
+  ).toBeTruthy();
 });

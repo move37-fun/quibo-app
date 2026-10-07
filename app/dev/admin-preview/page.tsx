@@ -37,7 +37,25 @@ export default function AdminPreviewPage() {
       ],
     },
   ];
+  submissions.push({
+    id: "preview-token-submission",
+    seq: 2,
+    leadId: "preview-lead",
+    profileId: null,
+    taxYear: "2025/26",
+    source: "questions",
+    submittedAt: "2026-10-07T12:00:00Z",
+    entries: [
+      {
+        type: "vehicle",
+        vehicleId: "preview-vehicle",
+        label: "Transit",
+        kind: "van",
+      },
+    ],
+  });
   const activity = buildLeadActivity("preview-lead", {
+    customerName: "Preview lead",
     submissions,
     notes: [
       {

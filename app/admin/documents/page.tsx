@@ -1,7 +1,7 @@
 import { FileText } from "lucide-react";
 import Link from "next/link";
 import { DocumentsTable } from "@/components/admin/DocumentsTable";
-import { documentRowsToBatches } from "@/components/admin/DocumentsView";
+import { loadDocumentBatches } from "@/components/admin/DocumentsView";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { loadAdminDocuments } from "@/lib/admin/documents";
@@ -49,7 +49,7 @@ export default async function Page({
       />
       <DocumentsTable
         key={type ?? "all"}
-        batches={documentRowsToBatches(inventory.rows)}
+        batches={await loadDocumentBatches(inventory.rows)}
         parsingEnabled={AI_PARSE_ENABLED}
         showLead
         initialType={type ?? "all"}

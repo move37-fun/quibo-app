@@ -4,16 +4,19 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildLeadActivity } from "@/lib/admin/lead-activity";
 import type { SubmissionEntry } from "@/lib/question-submissions/store";
+import "../../test/dom-stubs";
 import { LeadActivity } from "./LeadActivity";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const decision: SubmissionEntry = {
@@ -66,6 +69,7 @@ describe("LeadActivity", () => {
   it("consolidates notes, outcomes, filing choices and expandable submission details in chronological order", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const items = buildLeadActivity("lead-1", {
+      customerName: "Riley Smith",
       notes: [
         {
           id: "n1",
@@ -141,8 +145,10 @@ describe("LeadActivity", () => {
     fireEvent.click(within(details).getByText("View 7 recorded items"));
     expect(details.open).toBe(true);
     expect(screen.getByText("Source: questions")).toBeTruthy();
-    expect(screen.getByText("Verified customer")).toBeTruthy();
-    expect(screen.getByText("Upload link or capture")).toBeTruthy();
+    expect(screen.getAllByText("Riley Smith")).toHaveLength(3);
+    expect(screen.getByText("Signed-in customer")).toBeTruthy();
+    expect(screen.getByText("Customer · Via calculator")).toBeTruthy();
+    expect(screen.queryByText("Upload link or capture")).toBeNull();
     expect(screen.getByText("£2,800.00 per month, net of CIS")).toBeTruthy();
     expect(screen.getByText("Answer cleared: Replaced")).toBeTruthy();
     expect(
@@ -175,6 +181,7 @@ describe("LeadActivity", () => {
             kind: "note",
             title: "Lead update",
             actor: "Staff member",
+            actorType: "staff",
             createdAt: null,
             detail: "Called",
           },
@@ -182,5 +189,98 @@ describe("LeadActivity", () => {
       />,
     );
     expect(screen.getByText("Not recorded")).toBeTruthy();
+  });
+  it("finds collapsed answer values, opens matching details, reports counts and clears a no-match search", async () => {
+    const items = buildLeadActivity("lead-1", {
+      customerName: "Riley Smith",
+      notes: [
+        { id: "n1", body: "Called", createdAt: null, authorName: "Alex" },
+      ],
+      auditTrail: [],
+      events: [],
+      submissions: [
+        {
+          id: "s1",
+          source: "questions",
+          profileId: null,
+          submittedAt: "2026-10-02T09:00:00Z",
+          entries,
+        },
+      ],
+    });
+    render(<LeadActivity items={items} />);
+    const search = screen.getByRole("searchbox", { name: "Search activity" });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Showing 2 of 2 activities",
+    );
+    expect(
+      screen.getByText("View 7 recorded items").closest("details")?.open,
+    ).toBe(false);
+    fireEvent.change(search, { target: { value: "TRANSIT riley" } });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Showing 1 of 2 activities",
+    );
+    expect(screen.queryByText("Alex")).toBeNull();
+    await waitFor(() =>
+      expect(
+        screen.getByText("View 7 recorded items").closest("details")?.open,
+      ).toBe(true),
+    );
+    fireEvent.change(search, { target: { value: "nothing-matches" } });
+    expect(
+      screen.getByText("No activity matches your search and filters."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("status").textContent).toBe(
+      "Showing 2 of 2 activities",
+    );
+    expect(search.getAttribute("value")).toBe("");
+  });
+
+  it("uses shadcn calendar popovers, validates reversed date ranges and resets dates", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-07T12:00:00Z"));
+    const items = buildLeadActivity("lead-1", {
+      notes: [
+        {
+          id: "n1",
+          body: "Called",
+          createdAt: "2026-10-02T09:00:00Z",
+          authorName: "Alex",
+        },
+      ],
+      auditTrail: [],
+      events: [],
+      submissions: [],
+    });
+    render(<LeadActivity items={items} />);
+    fireEvent.click(screen.getByRole("button", { name: "From date" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Saturday, 3 October 2026" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "From date" }).textContent,
+    ).toContain("3 Oct 2026");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Thursday, 1 October 2026" }),
+      ).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "To date" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Thursday, 1 October 2026" }),
+    );
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Start date must be on or before end date.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "From date" }).textContent,
+    ).toContain("Pick a date");
+    expect(
+      screen.getByRole("button", { name: "To date" }).textContent,
+    ).toContain("Pick a date");
+    expect(screen.getByText("Alex")).toBeTruthy();
   });
 });

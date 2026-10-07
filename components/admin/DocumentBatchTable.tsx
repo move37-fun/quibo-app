@@ -12,6 +12,7 @@ import { FileLink } from "@/components/admin/FileLink";
 import type { DocumentBatch } from "@/components/admin/LeadDocuments";
 import type { ParseRowView } from "@/components/admin/ParseRunner";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { TableBody, TableCell, TableRow } from "@/components/ui/table";
 import type { DocumentType } from "@/lib/documents/types";
@@ -63,11 +64,24 @@ export function DocumentBatchTable({
             <Fragment key={id}>
               <TableRow className="bg-muted/50 hover:bg-muted/50">
                 <TableCell colSpan={showLead ? 11 : 10}>
-                  <h3 className="flex items-center gap-2 font-medium">
-                    <Icon className="size-4" aria-hidden />
-                    {label}
-                    <Badge variant="secondary">{categoryRows.length}</Badge>
-                  </h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="flex items-center gap-2 font-medium">
+                      <Icon className="size-4" aria-hidden />
+                      {label}
+                      <Badge variant="secondary">{categoryRows.length}</Badge>
+                    </h3>
+                    {batch.kind === "statement" ? (
+                      <Button
+                        render={
+                          <Link href={`/admin/bank-statements/${batch.id}`} />
+                        }
+                        variant="outline"
+                        size="sm"
+                      >
+                        Review every transaction
+                      </Button>
+                    ) : null}
+                  </div>
                 </TableCell>
               </TableRow>
               {categoryRows.map((row) => {

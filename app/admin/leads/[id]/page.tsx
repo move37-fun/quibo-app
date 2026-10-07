@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { notFound } from "next/navigation";
 import { ChatThread } from "@/components/admin/ChatThread";
-import { documentRowsToBatches } from "@/components/admin/DocumentsView";
+import { loadDocumentBatches } from "@/components/admin/DocumentsView";
 import { LeadActivity } from "@/components/admin/LeadActivity";
 import { LeadAnswers } from "@/components/admin/LeadAnswers";
 import LeadDetailTabs from "@/components/admin/LeadDetailTabs";
@@ -158,6 +158,7 @@ export default async function LeadDetailPage({
   // Resolve owner ids to display names once, server-side.
   const owners = admins.map((a) => ({ id: a.id, name: displayNameFor(a) }));
   const activity = buildLeadActivity(id, {
+    customerName: typeof lead.name === "string" ? lead.name : null,
     notes,
     auditTrail,
     events,
@@ -178,7 +179,7 @@ export default async function LeadDetailPage({
   let documentsUnavailable = false;
   let documentBatches: DocumentBatch[] = [];
   try {
-    documentBatches = documentRowsToBatches(
+    documentBatches = await loadDocumentBatches(
       await loadAllAdminDocumentsForLead(String(lead.id)),
     );
   } catch {

@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import type { DocumentTransactionReview } from "@/lib/admin/document-transactions";
 import type { BankFile } from "@/lib/admin/lead-detail";
 import type { ParseFileView } from "@/lib/admin/parse-view";
 import type { DocumentType } from "@/lib/documents/types";
@@ -28,6 +29,7 @@ export interface DocumentBatch {
   parse: { files: ParseFileView[]; readFailed: boolean } | null;
   categorization: string;
   actions: ReactNode;
+  transactions?: DocumentTransactionReview;
   canonical?: boolean;
   leadId?: string | null;
   leadName?: string;

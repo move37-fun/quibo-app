@@ -3,12 +3,28 @@ import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import type { DocumentBatch } from "@/components/admin/DocumentsTable";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
+import { loadDocumentTransactions } from "@/lib/admin/document-transactions-load";
 import type { DocumentTableRow } from "@/lib/admin/documents";
 import {
   type BankFile,
   categorizeDisabledReason,
 } from "@/lib/admin/lead-detail";
 import type { ParseFileView } from "@/lib/admin/parse-view";
+
+/** Preserve the transaction inspector introduced on develop for both shared views. */
+export async function loadDocumentBatches(
+  rows: readonly DocumentTableRow[],
+): Promise<DocumentBatch[]> {
+  return Promise.all(
+    documentRowsToBatches(rows).map(async (batch) => ({
+      ...batch,
+      transactions:
+        batch.kind === "statement"
+          ? await loadDocumentTransactions(batch.id)
+          : undefined,
+    })),
+  );
+}
 
 /** Group display metadata while preserving the exact indices used by existing parse routes. */
 export function documentRowsToBatches(
