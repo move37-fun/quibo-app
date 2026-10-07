@@ -180,19 +180,18 @@ export default async function LeadDetailPage({
   );
   const liveUploadLinks = liveLinks.length;
 
-  // Transaction details belong to Documents only; narrow the existing review before serialising.
+  // Tabs switch locally with replaceState, so Documents must receive its data
+  // even when the initial server render opens Overview or another tab.
   const transactionReviews = new Map(
-    activeTab === "documents"
-      ? await Promise.all(
-          bankStatements.map(
-            async (batch) =>
-              [
-                String(batch.id),
-                await loadDocumentTransactions(String(batch.id)),
-              ] as const,
-          ),
-        )
-      : [],
+    await Promise.all(
+      bankStatements.map(
+        async (batch) =>
+          [
+            String(batch.id),
+            await loadDocumentTransactions(String(batch.id)),
+          ] as const,
+      ),
+    ),
   );
   // No upload tokens or full transcriptions cross this client boundary.
   const documentBatches: DocumentBatch[] = [

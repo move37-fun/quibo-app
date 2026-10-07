@@ -19,6 +19,8 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
+- **Gating server-loaded tab data on the initial `?tab` query** — `LeadDetailTabs` switches locally using `history.replaceState`, which does not reload server props. Load data needed by mounted tab content on every initial render, or explicitly introduce server navigation; test Overview → Documents → modal, not just a direct Documents URL.
+
 - **Replacing requested modal transaction details with a link to batch review** — that loses the selected-document context and hides the AI reasoning. Render the table inside the modal, filter by the authoritative source file index, and show model proposals rather than relabelling staff overrides as AI decisions. Inspection must include reconciled documents in blocked families without opening batch processing gates. File access belongs on the modal header filename, with hover/focus underline and a new-tab icon; keep the document-list filename free of underlining.
 
 - **Adding CIS file-size/type columns without tracing the admin reader** — `listCisFiles` must preserve manifest metadata and read storage-object metadata for historical uploads. Verify both sources; upload persistence alone cannot prove a displayed size.
