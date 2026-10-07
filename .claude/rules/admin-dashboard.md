@@ -19,6 +19,8 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
+- **Statement review is view-only.** Keep merchant expansion, source-file access, category decisions and reasoning; do not restore the Correct it column, category overrides or merchant-confirmation writes. Historical proposals and audit records remain readable.
+
 - **Using a shadcn Input with `type="date"` for date filters** — the calendar stays browser-native and does not follow the design system. Use the shared shadcn `DatePicker` (Button + Popover + Calendar) for From/To dates and other date selection; use shadcn components consistently for admin controls.
 
 - **Gating server-loaded tab data on the initial `?tab` query** — `LeadDetailTabs` switches locally using `history.replaceState`, which does not reload server props. Load data needed by mounted tab content on every initial render, or explicitly introduce server navigation; test Overview → Documents → modal, not just a direct Documents URL.
