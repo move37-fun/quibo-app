@@ -160,25 +160,6 @@ vi.mock("@/lib/cis-documents/store", () => ({
   }),
 }));
 
-// The TR2 refusal record. `ok` drives the "a store failure must not change the
-// customer's response" test below.
-const refusalState = vi.hoisted(() => ({ ok: true }));
-// Declares its parameter so `mock.calls[0][0]` is indexable — a no-arg vi.fn()
-// infers a zero-length tuple and every assertion on the recorded input fails to
-// compile rather than failing to pass.
-const recordRefusal = vi.hoisted(() =>
-  vi.fn(
-    async (_input: {
-      leadId: string | null;
-      taxYear: string;
-      blockedKeys: readonly string[];
-    }) => refusalState.ok,
-  ),
-);
-vi.mock("@/lib/filing/refusal-store", () => ({
-  getRefusalStore: () => ({ recordRefusal }),
-}));
-
 import {
   DECLARATION_STATEMENT_IDS,
   DECLARATION_VERSION,
@@ -205,7 +186,7 @@ function post(body: unknown): Request {
 }
 
 /**
- * The nine TR2 answers, in the only shape this flow supports: Self-employment Yes (the pack
+ * Default fixture answers: Self-employment Yes (the pack
  * encloses one SA103S) and every other question No. Overrides let a test flip one answer.
  */
 function supplementaryPages(overrides: Record<string, unknown> = {}) {
@@ -655,10 +636,6 @@ describe("POST /api/prepared-return — the nine TR2 questions", () => {
     return body;
   };
 
-  /** The `error` string off a JSON response. */
-  const errorOf = async (res: Response) =>
-    ((await res.json()) as { error?: string }).error ?? "";
-
   it("prepares the return when only Self-employment is Yes", async () => {
     // The supported case, asserted first so the refusals below can't pass merely
     // because everything is being refused.
@@ -668,45 +645,23 @@ describe("POST /api/prepared-return — the nine TR2 questions", () => {
     ).toBe(true);
   });
 
-  it("REFUSES a subbie with employment income, rather than warning", async () => {
-    // Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no
-    // at this stage we cannot proceed. (We can add these later)." Not "warn and
-    // continue" — a subbie with a PAYE job needs SA102 Employment pages this flow
-    // does not produce, so the pack would be incomplete however loudly we warned.
+  it.each([
+    { employment: true },
+    { partnership: true },
+    { ukProperty: true },
+    { foreign: true },
+    { trusts: true },
+    { capitalGains: true },
+    { residence: true },
+    { additionalInformation: true },
+    { selfEmployment: false },
+    { employment: true, ukProperty: true },
+  ])("prepares answered TR2 combinations: %j", async (answers) => {
     state.flag = true;
-    const res = await POST(post(withAnswers({ employment: true })));
-    expect(res.status).toBe(400);
-  });
-
-  it("names the question that blocked the return", async () => {
-    // The refusal is a dead end for a real person mid-flow, so it has to say
-    // which answer stopped it — "something went wrong" would leave them toggling
-    // answers until the form let them through, which is the worst possible way
-    // for a subbie to discover that lying makes the software work.
-    state.flag = true;
-    const message = await errorOf(
-      await POST(post(withAnswers({ ukProperty: true }))),
-    );
-    expect(message).toContain("UK property");
-  });
-
-  it("gives the subbie a way to reach us", async () => {
-    // An ops route, for the same reason: they still have a return to file and we
-    // have just told them we cannot prepare it.
-    state.flag = true;
-    const message = await errorOf(
-      await POST(post(withAnswers({ capitalGains: true }))),
-    );
-    expect(message).toContain("hello@quibo.co.uk");
-  });
-
-  it("refuses a return that denies self-employment", async () => {
-    // The pack encloses an SA103S. A "No" here means the subbie is on the wrong
-    // route entirely, and enclosing self-employment pages for someone who just
-    // said they were not self-employed is its own false statement.
-    state.flag = true;
-    const res = await POST(post(withAnswers({ selfEmployment: false })));
-    expect(res.status).toBe(400);
+    const res = await POST(post(withAnswers(answers)));
+    expect(res.status).toBe(200);
+    const { html } = await res.json();
+    expect(html).toContain("Jordan Reyes");
   });
 
   it("rejects an UNANSWERED question rather than reading it as No", async () => {
@@ -739,19 +694,19 @@ describe("POST /api/prepared-return — the nine TR2 questions", () => {
     expect((await POST(post(body))).status).toBe(400);
   });
 
-  it("refuses BEFORE it would have produced a PDF", async () => {
-    // The refusal has to hold on the customer's actual path, not only the HTML
-    // one — this is the branch that hands over a signable document.
+  it("produces a PDF when additional supplementary pages are needed", async () => {
     state.flag = true;
     const res = await POST(
       new Request("http://localhost/api/prepared-return?format=pdf", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(withAnswers({ foreign: true })),
+        body: JSON.stringify(withAnswers({ foreign: true, employment: true })),
       }),
     );
-    expect(res.status).toBe(400);
-    expect(res.headers.get("content-type")).not.toContain("application/pdf");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("application/pdf");
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
   });
 });
 
@@ -916,13 +871,13 @@ describe.each(["pdf", "boxes"] as const)(
       expect((await send(body)).status).toBe(400);
     });
 
-    it("400s on a Yes to a supplementary page we don't prepare", async () => {
+    it("prepares figures when additional supplementary pages are needed", async () => {
       state.flag = true;
       const body = validBody();
       body.personal.supplementaryPages = supplementaryPages({
         ukProperty: true,
       });
-      expect((await send(body)).status).toBe(400);
+      expect((await send(body)).status).toBe(200);
     });
 
     it("400s on an unconfirmed declaration", async () => {
@@ -1696,93 +1651,6 @@ describe("POST /api/prepared-return — the token figure source", () => {
       boxesPost({ ...body, ownership: { kind: "token", token: "tok_live" } }),
     );
     expect(res.status).toBe(200);
-  });
-});
-
-/**
- * A refusal used to leave no trace: we did not know it had happened, let alone
- * which question caused it. Aaron's use for the record (2026-08-10) is the count
- * by blocking question — the signal for which return segment to build next.
- */
-describe("POST /api/prepared-return — recording a TR2 refusal", () => {
-  // beforeEach, NOT afterEach: the TR2 describe block above exercises real
-  // refusals too, so its calls are already on the spy by the time this block
-  // starts. Clearing after each of MY tests would never remove them.
-  beforeEach(() => {
-    recordRefusal.mockClear();
-    refusalState.ok = true;
-  });
-
-  /** The valid payload with TR2 answers replaced. */
-  function blockedBody(overrides: Record<string, unknown>) {
-    const body = validBody();
-    body.personal.supplementaryPages = supplementaryPages(overrides);
-    return body;
-  }
-
-  it("records the blocking questions as KEYS, not printed labels", async () => {
-    state.flag = true;
-    const res = await POST(
-      post({ ...blockedBody({ ukProperty: true, capitalGains: true }) }),
-    );
-
-    expect(res.status).toBe(400);
-    expect(recordRefusal).toHaveBeenCalledTimes(1);
-    expect(recordRefusal.mock.calls[0][0]).toMatchObject({
-      blockedKeys: ["ukProperty", "capitalGains"],
-      taxYear: "2025/26",
-    });
-  });
-
-  it("attributes the refusal to the lead when the calculator sent one", async () => {
-    state.flag = true;
-    await POST(
-      post({ ...blockedBody({ employment: true }), leadId: "lead-abc" }),
-    );
-
-    expect(recordRefusal.mock.calls[0][0]).toMatchObject({
-      leadId: "lead-abc",
-    });
-  });
-
-  // Reaching this step without capturing is allowed, so a null lead is an
-  // ordinary outcome and must still produce a row — the count by question is
-  // the point, and dropping anonymous refusals would bias it.
-  it("still records a refusal with no lead at all", async () => {
-    state.flag = true;
-    await POST(post(blockedBody({ trusts: true })));
-
-    expect(recordRefusal).toHaveBeenCalledTimes(1);
-    expect(recordRefusal.mock.calls[0][0]).toMatchObject({ leadId: null });
-  });
-
-  // The refusal is already correct and decided. Failing to write our own
-  // analytics must not turn a clear 400 into a 500 for someone who cannot use
-  // this flow anyway.
-  it("answers identically when the store fails", async () => {
-    state.flag = true;
-    refusalState.ok = false;
-    const res = await POST(post(blockedBody({ employment: true })));
-
-    expect(res.status).toBe(400);
-    // Aaron's reviewed wording as of 2026-08-18. What matters here is that the
-    // refusal is BYTE-IDENTICAL whether or not the analytics write succeeded, so
-    // this asserts the message is the real one rather than a fallback — the exact
-    // phrasing is pinned in lib/filing/sa103s-return.test.ts.
-    const { error } = (await res.json()) as { error: string };
-    expect(error).toMatch(/standard CIS service doesn't currently cover/i);
-    // Still names the blocking answer. Aaron's wording does not, so this is the
-    // sentence we add to it — without it the subbie cannot tell anyone what the
-    // actual problem is.
-    expect(error).toMatch(/because of your answer to: Employment/);
-  });
-
-  it("records NOTHING when the return is preparable", async () => {
-    state.flag = true;
-    const res = await POST(post(validBody()));
-
-    expect(res.status).toBe(200);
-    expect(recordRefusal).not.toHaveBeenCalled();
   });
 });
 

@@ -35,7 +35,6 @@ import {
   type Sa103sFigures,
 } from "@/config/hmrc-boxes";
 import {
-  SA100_TR2_QUESTIONS,
   SA103S_LAYOUT_SIGNED_OFF_BOXES,
   type Sa100Tr2QuestionKey,
 } from "@/config/hmrc-pdf-layout";
@@ -102,119 +101,10 @@ export interface FilingTradingPeriod {
  * interface: adding a question to `SA100_TR2_QUESTIONS` becomes a compile error at every
  * construction site, which is the only way a new question cannot be silently left unanswered.
  *
- * WHY THESE ARE ASKED AT ALL. PR #213 answered them for the subbie — "No" to everything except
- * Self-employment — because Aaron said on 5 Aug 2026 that a blank question risks the return
- * being queried. He overruled that on 6 Aug 2026 once the consequence was put to him: "We need
- * to ask the client and anything other than a no at this stage we cannot proceed. (We can add
- * these later)." A blanket No is a statement the subbie never made, on a return they sign —
- * and for anyone with a PAYE job alongside their CIS work, question 1 is truthfully Yes and
- * needs SA102 pages this flow does not produce. Same shape as the 5Q/6Q trap: an unanswered
- * question and a defaulted answer are different things on a signed form.
+ * Answers must reflect the customer's circumstances. The supplied SA100/SA103S pack
+ * does not include other income schedules; the customer completes those before filing.
  */
 export type FilingSupplementaryPages = Record<Sa100Tr2QuestionKey, boolean>;
-
-/**
- * The TR2 answers that make a return we CANNOT produce, named as the form names them — empty
- * when the return is supported.
- *
- * This is a STOP condition, not a warning. Aaron's words are "we cannot proceed", so the route
- * refuses rather than generating a return with pages missing. Exactly one answer set is
- * supported: Self-employment Yes (the pack encloses one SA103S) and every other question No.
- *
- * A "No" to Self-employment blocks too, and that is not symmetry for its own sake: this flow
- * encloses self-employment pages, so a No means the subbie is on the wrong route entirely and
- * we would be enclosing SA103S for someone who just told us they were not self-employed.
- *
- * Returned in the form's own question order so the message reads down the page the subbie is
- * looking at, rather than in whatever order the object happened to be built.
- */
-function unsupportedSupplementaryQuestions(answers: FilingSupplementaryPages) {
-  return SA100_TR2_QUESTIONS.filter(({ key }) =>
-    key === "selfEmployment" ? !answers[key] : answers[key],
-  );
-}
-
-export function unsupportedSupplementaryPages(
-  answers: FilingSupplementaryPages,
-): readonly string[] {
-  return unsupportedSupplementaryQuestions(answers).map(({ label }) => label);
-}
-
-/**
- * The same blocking questions as STABLE KEYS rather than printed labels.
- *
- * Labels are HMRC's form wording and are what the customer must read; keys are
- * what we RECORD. Aaron's reason for recording them at all (2026-08-10) is that
- * the count by blocking question is the build-priority signal for which return
- * segment to add next — and a count grouped by a label would re-bucket itself
- * the moment HMRC rewords a question or we re-word it for them.
- *
- * Derived from the SAME filter as the labels, so the two can never disagree
- * about which questions blocked a return.
- */
-export function unsupportedSupplementaryPageKeys(
-  answers: FilingSupplementaryPages,
-): readonly Sa100Tr2QuestionKey[] {
-  return unsupportedSupplementaryQuestions(answers).map(({ key }) => key);
-}
-
-/**
- * Where a subbie whose return we cannot prepare should go next. Repeated in the site's legal
- * pages rather than shared from a constant, so it is spelled out here too rather than imported
- * from a page component.
- */
-const OPS_CONTACT_EMAIL = "hello@quibo.co.uk";
-
-/**
- * The customer-facing refusal, given the labels `unsupportedSupplementaryPages` returned.
- *
- * ONE wording, used by both the client form and the API route, so the two cannot drift into
- * telling the same subbie different things. It has four jobs, and each is load-bearing:
- * name the answer that blocked the return (otherwise they cannot tell what to fix), offer the
- * manual route in Aaron's reviewed words, give an actual address to send details to (this is a
- * dead end mid-flow for someone who still has a return to file), and say plainly not to change
- * the answers — because the one thing a refusal without that sentence teaches is that answering
- * "No" makes the software work.
- *
- * ⚠️ THE OFFER IS DELIBERATELY CONDITIONAL, AND THE WORD "FREE" MUST NOT APPEAR.
- *
- * Aaron supplied this wording on 2026-08-18, and what it does NOT say is the point of it:
- *   "Your tax return needs some additional information that our standard CIS service doesn't
- *    currently cover. We may still be able to help you complete your return manually. Send us
- *    your details and we'll review what's needed and confirm whether we can help"
- *
- * It commits us to REVIEWING and confirming, never to preparing anything, and it is silent on
- * price. Both silences are correct:
- *
- *  - He expects some segments never to be built. His build ruling the same day was "Flat no
- *    for; 3,5,6,7 and 8" — partnership, foreign, trusts, capital gains and residence are a
- *    permanent no whatever the volume — so a promise to prepare would be one we could not keep
- *    for most of the people who read this.
- *  - His earlier aside, "we offer to prepare for free if they wait while we build the segment"
- *    (2026-08-10), was a suggestion in passing and NOT the reviewed copy. Free preparation is a
- *    cost and a promise, which makes it Rich's decision rather than the accountant's. Do not
- *    add it here on the strength of that line; a test pins its absence.
- */
-export function unsupportedSupplementaryPagesMessage(
-  unsupported: readonly string[],
-): string {
-  return (
-    // His first sentence, verbatim. Note it says the SERVICE does not cover this, not that we
-    // cannot help — the difference is the whole offer.
-    "Your tax return needs some additional information that our standard CIS service doesn't " +
-    "currently cover. " +
-    // Ours, and necessary: his wording never names the blocking answer, and without it the
-    // subbie cannot tell us — or an accountant — what the actual problem is.
-    `That's because of your answer to: ${unsupported.join(", ")}. ` +
-    // His second and third sentences, verbatim, with the address appended because "send us your
-    // details" is an instruction with no route in his copy.
-    "We may still be able to help you complete your return manually. Send us your details and " +
-    `we'll review what's needed and confirm whether we can help: email ${OPS_CONTACT_EMAIL}. ` +
-    // Predates the offer and outlives it. A softer refusal that dangles help is exactly the
-    // screen that teaches people to answer No until the software relents.
-    "Don't change your answers to get past this: they need to be true on the return you sign."
-  );
-}
 
 /**
  * Whether the taxpayer's identifying details are PRINTED by us or left blank for them to write
@@ -299,10 +189,8 @@ export type FilingPersonalDetails =
    * derived from 6Q, so a route that does not ask them cannot print either. They join the
    * handwriting list on the cover sheet.
    *
-   * The TR2 answers are absent for exactly the same reason, and this route is where the STOP
-   * condition has to be copy rather than code: nothing server-side can refuse a Yes the subbie
-   * writes in by hand, so HANDWRITTEN_POST_CHECKLIST carries it as an instruction to stop and
-   * contact us.
+   * TR2 answers are also completed by hand. The checklist explains how to obtain and
+   * include additional schedules without blocking the download.
    */
   | (FilingCommonDetails & { identifiers: "handwritten" });
 
@@ -487,6 +375,7 @@ export const POST_CHECKLIST: readonly string[] = [
   // close the tab and HMRC's own guidance sheet is dropped from the PDF, so this has to travel
   // with the paper.
   "On page TR 2 we have filled in the answers you gave us. Check each one still reads the way you meant it.",
+  "This pack supplies SA100 and SA103S only. Before you post, obtain, complete and include any supplementary pages required by your answers on TR 2. Other income is not calculated in this pack.",
   "Sign the declaration at box 22 on page TR 8.",
   "Write the date you post it next to your signature.",
   "Write your UTR and National Insurance number on page TR 1. Add your UTR to the page headers. Check your name, address and date of birth are right.",
@@ -504,12 +393,8 @@ export const POST_CHECKLIST: readonly string[] = [
  * moment the tab closes and HMRC's own guidance sheet is dropped from the PDF, so this is the
  * only instruction that travels with the paper.
  *
- * The TR 2 item carries a STOP condition rather than an instruction, and that is the one line
- * here doing safety work. On the printed route the API refuses to build a return we cannot
- * support; on this route the subbie fills TR 2 in themselves, so nothing server-side can catch
- * a Yes. Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no at this
- * stage we cannot proceed." Without this line they would post a return whose supplementary
- * pages are missing, which HMRC queries months later.
+ * Customers complete TR2 themselves and include any additional schedules their answers
+ * require. The download remains available regardless of return type.
  */
 export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
   // Same first line as POST_CHECKLIST, and it matters MORE here: this route asks the
@@ -527,7 +412,7 @@ export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
   "Page SES 1: boxes 5Q and 6Q: mark No if you did not start or cease in the year; otherwise mark Yes and enter the start date in box 5 or final trading date in box 6. Box 7: write 05 04 2026, or your final trading date if you ceased.",
   "Page TR 6, boxes 4 to 7: bank name, account holder, sort code and account number. Leave blank and HMRC send a cheque instead.",
   "Page TR 2: question 2 is already answered Yes. Put an X in 'No' against the other eight questions.",
-  "BEFORE YOU POST: if any TR 2 question other than question 2 is truthfully Yes for you (a PAYE job, partnership, property, foreign income, a trust, capital gains, or living abroad), stop and contact us. Your return needs pages this pack does not include.",
+  "This pack supplies SA100 and SA103S only. Before you post, obtain, complete and include any supplementary pages required by your answers on TR 2. Other income is not calculated in this pack.",
   "Check every figure against your own records. You are responsible for what you send.",
   "Sign the declaration at box 22 on page TR 8 and write the date you post it beside your signature.",
   "Keep a copy before you post it.",

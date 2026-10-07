@@ -1,7 +1,7 @@
 # Admin records removal and shared documents
 
 Date: 7 October 2026
-Status: Design approved in conversation; written specification awaiting review.
+Status: Written specification approved by the user on 7 October 2026.
 Branch: `feature/admin-dashboard-documents`
 
 ## Intent and agreed scope

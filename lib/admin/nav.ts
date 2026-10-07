@@ -67,11 +67,6 @@ export const ADMIN_NAV_RECORDS: NavGroup = {
       icon: FileCheck2,
     },
     {
-      label: "Blocked returns",
-      href: "/admin/tr2-refusals",
-      icon: FileCheck2,
-    },
-    {
       label: "Contact enquiries",
       href: "/admin/contact-enquiries",
       icon: Mail,
