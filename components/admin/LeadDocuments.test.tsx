@@ -318,7 +318,7 @@ it("does not carry a file-opening error into a different document", async () => 
   expect(within(second).queryByRole("alert")).toBeNull();
 });
 
-it("shows only the selected document's transactions inside its modal and focuses the table from the action", async () => {
+it("shows only the selected document's transactions and links to the entire batch from its modal", async () => {
   render(
     <LeadDocuments
       batches={[
@@ -366,16 +366,53 @@ it("shows only the selected document's transactions inside its modal and focuses
   expect(within(table).getByText("CARD PURCHASE")).toBeTruthy();
   expect(within(table).getByText("Building supplies")).toBeTruthy();
   expect(within(table).queryByText("BANK PURCHASE")).toBeNull();
-  fireEvent.click(
-    within(dialog).getByRole("button", { name: "Review every transaction" }),
-  );
-  expect(document.activeElement?.textContent).toBe("Review every transaction");
+  expect(
+    within(dialog)
+      .getByRole("link", { name: "View entire batch" })
+      .getAttribute("href"),
+  ).toBe("/admin/bank-statements/batch-1");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
   const next = await screen.findByRole("dialog");
   expect(within(next).getByText("BANK PURCHASE")).toBeTruthy();
   expect(within(next).queryByText("CARD PURCHASE")).toBeNull();
+});
+
+it("keeps batch review links beside statement headings and never links CIS uploads to statement review", async () => {
+  render(
+    <LeadDocuments
+      batches={[
+        batch,
+        { ...batch, id: "batch-2", files: [batch.files[1]], parse: null },
+        {
+          ...batch,
+          id: "cis-1",
+          kind: "cis",
+          files: [{ name: "cis.pdf", path: "lead/cis.pdf" }],
+          parse: null,
+        },
+      ]}
+      parsingEnabled={false}
+    />,
+  );
+  const links = screen.getAllByRole("link", {
+    name: "Review every transaction",
+  });
+  expect(links.map((link) => link.getAttribute("href"))).toEqual([
+    "/admin/bank-statements/batch-1",
+    "/admin/bank-statements/batch-1",
+    "/admin/bank-statements/batch-2",
+  ]);
+  for (const link of links) {
+    expect(link.closest("tr")?.querySelector("h3")).toBeTruthy();
+  }
+  fireEvent.click(screen.getByRole("button", { name: "cis.pdf" }));
+  expect(
+    within(await screen.findByRole("dialog")).queryByRole("link", {
+      name: "View entire batch",
+    }),
+  ).toBeNull();
 });
 
 it("opens the file from the modal heading and removes the separate file action", async () => {

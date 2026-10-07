@@ -1,6 +1,7 @@
 "use client";
 
-import { type ReactNode, type RefObject, useRef } from "react";
+import Link from "next/link";
+import type { ReactNode, RefObject } from "react";
 import { DocumentTransactions } from "@/components/admin/DocumentTransactions";
 import { FileLink } from "@/components/admin/FileLink";
 import type { DocumentBatch } from "@/components/admin/LeadDocuments";
@@ -54,7 +55,6 @@ export function DocumentDetails({
   const metadata = batch.files.find((entry) => entry.path === file.path);
   const type = documentType(metadata?.type, file.name);
   const size = documentSize(metadata?.size);
-  const transactionHeading = useRef<HTMLHeadingElement>(null);
 
   return (
     <DialogContent
@@ -146,20 +146,13 @@ export function DocumentDetails({
           ) : null}
           {batch.actions}
           {batch.kind !== "cis" ? (
-            <ActionRow description="Jump to this document's transaction review below.">
+            <ActionRow description="Open the full statement review to inspect transactions and AI categorisation across every document in this upload.">
               <Button
-                type="button"
+                render={<Link href={`/admin/bank-statements/${batch.id}`} />}
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  transactionHeading.current?.scrollIntoView?.({
-                    block: "start",
-                    behavior: "smooth",
-                  });
-                  transactionHeading.current?.focus({ preventScroll: true });
-                }}
               >
-                Review every transaction
+                View entire batch
               </Button>
             </ActionRow>
           ) : null}
@@ -178,13 +171,7 @@ export function DocumentDetails({
         className="min-w-0 space-y-3 border-t pt-4"
         aria-label="Document transactions"
       >
-        <h3
-          ref={transactionHeading}
-          tabIndex={-1}
-          className="scroll-mt-4 rounded-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Review every transaction
-        </h3>
+        <h3 className="font-medium">Review every transaction</h3>
         {batch.kind !== "cis" ? (
           <p className="text-sm text-muted-foreground">
             Transactions from this document only. Original AI decisions are
