@@ -58,7 +58,7 @@ export function DocumentDetails({
 
   return (
     <DialogContent
-      className="max-h-[85dvh] overflow-y-auto sm:max-w-4xl"
+      className="max-h-[85dvh] overflow-y-auto [scrollbar-width:none] sm:max-w-4xl [&::-webkit-scrollbar]:hidden"
       finalFocus={finalFocus}
       keepMounted
     >
