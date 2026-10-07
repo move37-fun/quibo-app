@@ -395,6 +395,10 @@ corpus's 24 PDFs are a **parser** fixture for a pre-launch dry run, not somethin
 
 ## Traps
 
+- **Putting payment-selection guidance above View payments** — the instruction belongs to the expanded table. **Do instead:** render it inside the payment panel, after its top divider and before the table, and keep it hidden while the panel is closed.
+
+- **Moving Payments before Categories and also above the work-payment question** — the merchant's work decision should remain first. **Do instead:** keep “Were these payments for work?” above the View payments disclosure, then show Category below Payments; assert both relationships in the layout regression.
+
 Moved out of CLAUDE.md's running corrections list, then out of document-intake.md, so they load
 with the code they concern. Append a new one here when it belongs to this area.
 
@@ -596,6 +600,10 @@ with the code they concern. Append a new one here when it belongs to this area.
   not a runtime figure to notice is wrong.
 
 > The recompute/second-check traps live in [recompute.md](recompute.md).
+
+- **Leaving blank space below merchant names** — Questions merchant headers show a
+  muted payment count directly below the name with a 2px gap, including van merchants.
+  Count the group’s statement lines and use singular “payment” for one.
 
 ## Stage detail
 

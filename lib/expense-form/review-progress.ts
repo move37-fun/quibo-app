@@ -57,7 +57,9 @@ export function reviewProgress(
     runnerQuestionCount: below.size,
     hasRequiredActions:
       unfinishedCards.length > 0 ||
-      requiredQuestions.length > 0 ||
+      // The CIS confirmation owns these questions and has its own blocking
+      // reason. Counting them here left a completed cost review blocked.
+      requiredQuestions.some((question) => !elsewhere.has(question.id)) ||
       below.size > 0,
   };
 }

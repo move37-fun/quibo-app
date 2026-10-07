@@ -222,12 +222,7 @@ export function ReviewSummaryRail({
             />
           </div>
         </div>
-        <Button
-          className="mt-5 w-full"
-          size="lg"
-          disabled={cannotContinue}
-          onClick={onConfirm}
-        >
+        <Button className="mt-5 w-full" size="lg" onClick={onConfirm}>
           Confirm answers
         </Button>
         {cannotContinue ? (

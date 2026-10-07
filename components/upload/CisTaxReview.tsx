@@ -3,6 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
 import { CurrencyInput } from "@/components/dashboard/CurrencyInput";
+import {
+  type FormIssue,
+  FormValidationField,
+  useFormValidation,
+} from "@/components/dashboard/QuestionsFormNavigation";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
@@ -31,6 +36,11 @@ export function CisTaxReview({ token }: { token: string }) {
   const [materials, setMaterials] = useState("");
   const [claimMaterials, setClaimMaterials] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedFigures, setSavedFigures] = useState<Pick<
+    Draft,
+    "grossPence" | "deductedPence" | "materialsPence" | "claimMaterials"
+  > | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Declared with the other hooks, above this component's four early returns:
   // a `useId` below them would not run on the `not_required`/`waiting` paths.
@@ -68,6 +78,7 @@ export function CisTaxReview({ token }: { token: string }) {
         setDeducted(poundsText(body.draft.deductedPence));
         setMaterials(poundsText(body.draft.materialsPence));
         setSaved(body.draft.confirmed);
+        setSavedFigures(body.draft);
         // ⛔ SEEDED FROM THE SERVER, not left false. Without this the lock
         // below would last until the page was reloaded and no longer: a
         // subbie who came back would find the claim they made silently
@@ -82,8 +93,6 @@ export function CisTaxReview({ token }: { token: string }) {
     };
   }, [token]);
 
-  // CisFiguresSummary owns the waiting and unavailable notices on this page.
-  if (draft?.status !== "ready") return null;
   const grossPence = parseAmountToPence(gross);
   const deductedPence = parseAmountToPence(deducted);
   const materialsPence = parseAmountToPence(materials);
@@ -95,26 +104,85 @@ export function CisTaxReview({ token }: { token: string }) {
     deductedPence <= grossPence &&
     materialsPence !== null &&
     materialsPence >= 0;
+  const changed =
+    savedFigures !== null &&
+    (grossPence !== savedFigures.grossPence ||
+      deductedPence !== savedFigures.deductedPence ||
+      materialsPence !== savedFigures.materialsPence ||
+      claimMaterials !== savedFigures.claimMaterials);
+  const validation = useFormValidation(() => {
+    if (draft?.status !== "ready") return [];
+    const issues: FormIssue[] = [];
+    if (grossPence === null || grossPence <= 0)
+      issues.push({
+        target: "validation-cis-gross",
+        message: "Enter gross CIS income greater than £0.",
+      });
+    if (
+      deductedPence === null ||
+      deductedPence < 0 ||
+      (grossPence !== null && deductedPence > grossPence)
+    )
+      issues.push({
+        target: "validation-cis-deducted",
+        message: "Enter CIS deductions between £0 and your gross income.",
+      });
+    if (materialsPence === null || materialsPence < 0)
+      issues.push({
+        target: "validation-cis-materials",
+        message: "Enter materials of £0 or more.",
+      });
+    if (saving)
+      issues.push({
+        target: "validation-cis-confirm",
+        message:
+          "Your CIS figures are still saving. Wait before continuing to Form.",
+      });
+    else if (error)
+      issues.push({ target: "validation-cis-confirm", message: error });
+    else if (!saved || changed)
+      issues.push({
+        target: "validation-cis-confirm",
+        message: "Confirm your CIS figures before continuing to Form.",
+      });
+    return issues;
+  });
+
+  // CisFiguresSummary owns the waiting and unavailable notices on this page.
+  if (draft?.status !== "ready") return null;
   const submit = async () => {
-    if (!validFigures) return;
+    if (!validFigures || saving) return;
     setError(null);
-    const response = await fetch("/api/upload/cis-review", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        token,
+    setSaving(true);
+    try {
+      const response = await fetch("/api/upload/cis-review", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          token,
+          grossPence,
+          deductedPence,
+          materialsPence,
+          claimMaterials,
+        }),
+      });
+      if (!response.ok) {
+        setError("We couldn’t save your confirmation. Please try again.");
+        return;
+      }
+      setSaved(true);
+      setSavedFigures({
         grossPence,
         deductedPence,
         materialsPence,
         claimMaterials,
-      }),
-    });
-    if (!response.ok) {
+      });
+      router.refresh();
+    } catch {
       setError("We couldn’t save your confirmation. Please try again.");
-      return;
+    } finally {
+      setSaving(false);
     }
-    setSaved(true);
-    router.refresh();
   };
   return (
     <section
@@ -135,39 +203,60 @@ export function CisTaxReview({ token }: { token: string }) {
         </p>
       )}
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <div className="text-sm">
-          <label htmlFor="cis-gross-pence">Gross income</label>
-          <div className="mt-1">
-            <CurrencyInput
-              id="cis-gross-pence"
-              inputMode="decimal"
-              value={gross}
-              onChange={(event) => setGross(event.target.value)}
-            />
+        <FormValidationField id="validation-cis-gross">
+          <div className="text-sm">
+            <label htmlFor="cis-gross-pence">Gross income</label>
+            <div className="mt-1">
+              <CurrencyInput
+                id="cis-gross-pence"
+                inputMode="decimal"
+                value={gross}
+                aria-invalid={
+                  validation?.issues.some(
+                    (issue) => issue.target === "validation-cis-gross",
+                  ) || undefined
+                }
+                onChange={(event) => setGross(event.target.value)}
+              />
+            </div>
           </div>
-        </div>
-        <div className="text-sm">
-          <label htmlFor="cis-deducted-pence">CIS deducted</label>
-          <div className="mt-1">
-            <CurrencyInput
-              id="cis-deducted-pence"
-              inputMode="decimal"
-              value={deducted}
-              onChange={(event) => setDeducted(event.target.value)}
-            />
+        </FormValidationField>
+        <FormValidationField id="validation-cis-deducted">
+          <div className="text-sm">
+            <label htmlFor="cis-deducted-pence">CIS deducted</label>
+            <div className="mt-1">
+              <CurrencyInput
+                id="cis-deducted-pence"
+                inputMode="decimal"
+                value={deducted}
+                aria-invalid={
+                  validation?.issues.some(
+                    (issue) => issue.target === "validation-cis-deducted",
+                  ) || undefined
+                }
+                onChange={(event) => setDeducted(event.target.value)}
+              />
+            </div>
           </div>
-        </div>
-        <div className="text-sm">
-          <label htmlFor="cis-materials-pence">Materials shown</label>
-          <div className="mt-1">
-            <CurrencyInput
-              id="cis-materials-pence"
-              inputMode="decimal"
-              value={materials}
-              onChange={(event) => setMaterials(event.target.value)}
-            />
+        </FormValidationField>
+        <FormValidationField id="validation-cis-materials">
+          <div className="text-sm">
+            <label htmlFor="cis-materials-pence">Materials shown</label>
+            <div className="mt-1">
+              <CurrencyInput
+                id="cis-materials-pence"
+                inputMode="decimal"
+                value={materials}
+                aria-invalid={
+                  validation?.issues.some(
+                    (issue) => issue.target === "validation-cis-materials",
+                  ) || undefined
+                }
+                onChange={(event) => setMaterials(event.target.value)}
+              />
+            </div>
           </div>
-        </div>
+        </FormValidationField>
       </div>
       {/* htmlFor rather than a wrapping `<label>`: Base UI's Checkbox renders
           a `<button role="checkbox">`, which a wrapping label cannot forward a
@@ -193,7 +282,7 @@ export function CisTaxReview({ token }: { token: string }) {
         <Checkbox
           id={claimMaterialsId}
           checked={claimMaterials}
-          disabled={saved && claimMaterials}
+          disabled={saving || (saved && claimMaterials)}
           onCheckedChange={(v) => setClaimMaterials(v === true)}
         />
         <Label
@@ -225,20 +314,22 @@ export function CisTaxReview({ token }: { token: string }) {
           </p>
         )
       )}
-      {!saved ? (
-        <Button
-          className="mt-4"
-          disabled={!validFigures}
-          onClick={() => void submit()}
-        >
-          Confirm CIS figures
-        </Button>
-      ) : (
-        <p className="mt-4 text-sm font-medium" role="status">
-          CIS figures confirmed. You can still change your answers before
-          authorising.
-        </p>
-      )}
+      <FormValidationField id="validation-cis-confirm">
+        {!saved || changed || error ? (
+          <Button
+            className="mt-4"
+            disabled={!validFigures || saving}
+            onClick={() => void submit()}
+          >
+            Confirm CIS figures
+          </Button>
+        ) : (
+          <p className="mt-4 text-sm font-medium" role="status">
+            CIS figures confirmed. You can still change your answers before
+            authorising.
+          </p>
+        )}
+      </FormValidationField>
       {error && (
         <p className="text-destructive mt-2 text-sm" role="alert">
           {error}

@@ -27,7 +27,7 @@ import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
  */
 
 /**
- * ⚠️ `/upload/[token]/bank` IS NOT HERE because it no longer has a body shell, not
+ * ⚠️ `/upload/[token]/bank` and `/review` ARE NOT HERE because it no longer has a body shell, not
  * because width stopped mattering: it is a pure forwarder to the one Documents page.
  *
  * ⚠️ `components/upload/CisStepBody.tsx` IS here, and is the reason this list was
@@ -38,7 +38,6 @@ import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
  * FILES THAT OWN A SHELL.
  */
 const SHELL_OWNERS = [
-  "app/upload/[token]/review/page.tsx",
   "app/upload/[token]/questions/page.tsx",
   "app/upload/[token]/return/page.tsx",
   "components/upload/CisStepBody.tsx",

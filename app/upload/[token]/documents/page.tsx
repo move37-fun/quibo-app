@@ -126,8 +126,8 @@ export default async function DocumentsStepPage({
         },
       )
     : null;
-  const reviewHref =
-    stepPathFor("ai_review", token, {
+  const nextHref =
+    stepPathFor("questions", token, {
       stepped: true,
       formReachable: PAPER_POST_FLOW_ENABLED,
     }) ?? undefined;
@@ -154,7 +154,7 @@ export default async function DocumentsStepPage({
           !artifacts.cisDocumentsReceived
         }
         taxYear={taxYear}
-        reviewHref={reviewHref}
+        nextHref={nextHref}
         documentUploadHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
       />
 

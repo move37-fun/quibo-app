@@ -306,8 +306,8 @@ export function stepPathFor(
     case "documents":
       return options.stepped ? `/upload/${t}/documents` : `/upload/${t}`;
     case "ai_review":
-      // A wait with nothing to open until the stepped journey gives it a page.
-      return options.stepped ? `/upload/${t}/review` : null;
+      // Keep the internal processing stage while sharing the Documents page.
+      return `${options.stepped ? `/upload/${t}/documents` : `/upload/${t}`}#ai-review`;
     case "questions":
       return `/upload/${t}/questions`;
     case "form":
@@ -452,9 +452,13 @@ export function journeyStationsFrom(
   if (knowledge.kind === "unreadable") return null;
   if (!position) return null;
 
-  const stations = JOURNEY_STATIONS;
+  const stations = JOURNEY_STATIONS.filter(
+    (station) => station !== "ai_review",
+  );
+  const visiblePosition = position === "ai_review" ? "documents" : position;
+  const visibleHere = options.here === "ai_review" ? "documents" : options.here;
 
-  const raw = stations.indexOf(position);
+  const raw = stations.indexOf(visiblePosition);
   const lastReachable = options.formReachable
     ? stations.length - 1
     : stations.indexOf("questions");
@@ -463,7 +467,7 @@ export function journeyStationsFrom(
   // Same clamp, same reason: a `here` we are not drawing (the form, with the
   // form closed) falls back to the reached position rather than marking
   // nothing current.
-  const rawHere = options.here ? stations.indexOf(options.here) : -1;
+  const rawHere = visibleHere ? stations.indexOf(visibleHere) : -1;
   const current = rawHere === -1 ? reached : Math.min(rawHere, lastReachable);
 
   return stations.map((station, i) => ({

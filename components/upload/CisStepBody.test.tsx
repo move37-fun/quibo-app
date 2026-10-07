@@ -56,7 +56,7 @@ const base = {
   token: "tok",
   status: "valid" as const,
   stations: null,
-  reviewHref: "/upload/tok/review",
+  nextHref: "/upload/tok/questions",
 };
 
 describe("CisStepBody", () => {
@@ -65,12 +65,12 @@ describe("CisStepBody", () => {
     expect(screen.getByRole("group", { name: "Document upload" })).toBeTruthy();
   });
 
-  it("passes the token and review destination to the document manager", () => {
+  it("passes the token and Questions destination to the document manager", () => {
     render(<CisStepBody {...base} statementBatchReceived />);
     const card = screen.getByRole("group", { name: "Document upload" });
     expect(card.getAttribute("data-token")).toBe("tok");
     expect(card.getAttribute("data-presentation")).toBe("documents");
-    expect(card.getAttribute("data-next")).toBe("/upload/tok/review");
+    expect(card.getAttribute("data-next")).toBe("/upload/tok/questions");
   });
 
   it("does not render a second completion action outside the card", () => {

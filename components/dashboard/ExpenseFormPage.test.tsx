@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import {
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -22,6 +23,7 @@ import {
 import type { Answer, AnswerDraft } from "@/lib/live-questions/types";
 import { chooseSelectOption } from "@/test/select-option";
 import { ExpenseFormPage, statementSweepCards } from "./ExpenseFormPage";
+import { QuestionsFormNavigation } from "./QuestionsFormNavigation";
 
 // LiveQuestionsFlow's own pattern: there is no router in jsdom, so a spy
 // stands in for the App Router's re-derivation.
@@ -188,6 +190,101 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("intercepts the journey Form link and focuses an unfinished answer", async () => {
+    const proposals = twoMaterialsProposals();
+    const blocked = vi.fn();
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    render(
+      <QuestionsFormNavigation formHref="/upload/tok/return">
+        <a
+          href="/upload/tok/return"
+          onClick={(event) => {
+            blocked(event.defaultPrevented);
+            event.preventDefault();
+          }}
+        >
+          Form
+        </a>
+        <ExpenseFormPage
+          ownership={{ kind: "token", token: "tok" }}
+          presentation="review"
+          form={buildExpenseForm({
+            proposals,
+            answers: [],
+            taxYear: "2025/26",
+          })}
+          nextStepHref="/upload/tok/return"
+        />
+      </QuestionsFormNavigation>,
+    );
+    await userEvent.click(screen.getByRole("link", { name: "Form" }));
+    expect(blocked).toHaveBeenCalledWith(true);
+    expect(push).not.toHaveBeenCalled();
+    await waitFor(() => expect(scroll).toHaveBeenCalled());
+    const invalid = document.getElementById(
+      "validation-travis-perkins-business_use",
+    );
+    await waitFor(() =>
+      expect(invalid?.contains(document.activeElement)).toBe(true),
+    );
+    expect(screen.getByRole("alert").textContent).toContain("TRAVIS PERKINS");
+    vi.restoreAllMocks();
+  });
+  it("places work choices above Payments, expanded guidance before its table, and Category below", async () => {
+    const proposals = twoMaterialsProposals();
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        presentation="review"
+        form={buildExpenseForm({ proposals, answers: [], taxYear: "2025/26" })}
+        ledgerRows={buildLedger(
+          proposals.map((proposal) => proposal.group),
+          new Map(
+            proposals.map((proposal) => [proposal.group.merchantKey, proposal]),
+          ),
+          new Map(),
+        )}
+      />,
+    );
+    const payments = screen.getByRole("button", {
+      name: /View 1 payment from TRAVIS PERKINS/,
+    });
+    const category = screen.getByRole("combobox", {
+      name: "Category for TRAVIS PERKINS",
+    });
+    const workChoice = within(
+      payments.closest('[data-slot="expense-card"]') as HTMLElement,
+    ).getByRole("radio", { name: "All work" });
+    expect(
+      workChoice.compareDocumentPosition(payments) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      payments.compareDocumentPosition(category) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Tick each payment that was wholly for work."),
+    ).toBeNull();
+    await userEvent.click(payments);
+    const guidance = screen.getByText(
+      "Tick each payment that was wholly for work.",
+    );
+    const panel = guidance.closest('[data-slot="collapsible-content"]');
+    expect(panel?.classList.contains("border-t")).toBe(true);
+    expect(panel?.contains(payments)).toBe(false);
+    expect(
+      payments.compareDocumentPosition(guidance) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const table = panel?.querySelector("table");
+    expect(table).toBeTruthy();
+    expect(
+      guidance.compareDocumentPosition(table as Node) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
   it("automatically applies the default phone share to all bills and keeps it editable", async () => {
     const proposals = specimenProposals().filter(
       (proposal) => proposal.group.merchantKey === "phone",
@@ -521,6 +618,34 @@ describe("ExpenseFormPage", () => {
     ).toBeNull();
   });
 
+  it("shows and highlights van payments when no separate setup gate is supplied", async () => {
+    const built = form();
+    const vanCard = built.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    ) as (typeof built.cards)[number];
+    const confirmation = vanCard.fields.find((field) =>
+      field.id.startsWith("motor_confirm:"),
+    );
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={built}
+        presentation="review"
+      />,
+    );
+    expect(
+      screen.getByRole("region", { name: "Shell vehicle costs" }),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Confirm answers" }),
+    );
+    expect(
+      document
+        .getElementById(`validation-${vanCard.id}-${confirmation?.id}`)
+        ?.getAttribute("data-form-invalid"),
+    ).toBe("true");
+  });
+
   it("saves the fixed van method without showing follow-up questions", async () => {
     render(
       <ExpenseFormPage
@@ -792,7 +917,9 @@ describe("ExpenseFormPage", () => {
     expect(destination.getAttribute("href")).toBe("#review-professional_fees");
 
     await userEvent.type(screen.getByRole("searchbox"), "no matching merchant");
-    expect(document.getElementById("review-professional_fees")).toBeNull();
+    expect(document.getElementById("review-professional_fees")?.hidden).toBe(
+      true,
+    );
     await userEvent.click(destination);
 
     const group = document.getElementById("review-professional_fees");
@@ -804,7 +931,7 @@ describe("ExpenseFormPage", () => {
     expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
   });
 
-  it("shows the missing-answer count beside a disabled review confirmation", () => {
+  it("reveals and highlights unfinished merchants when review confirmation is clicked", async () => {
     render(
       <ExpenseFormPage
         ownership={{ kind: "token", token: "tok" }}
@@ -818,7 +945,15 @@ describe("ExpenseFormPage", () => {
     });
     expect(
       within(summary).getByRole("button", { name: "Confirm answers" }),
-    ).toHaveProperty("disabled", true);
+    ).toHaveProperty("disabled", false);
+    await userEvent.click(
+      within(summary).getByRole("button", { name: "Confirm answers" }),
+    );
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert").textContent).toMatch(/Form/);
+    expect(
+      document.querySelectorAll('[data-form-invalid="true"]').length,
+    ).toBeGreaterThan(0);
     expect(within(summary).getByRole("status").textContent).toMatch(
       /merchants? still need(s)? an answer/,
     );
@@ -865,7 +1000,7 @@ describe("ExpenseFormPage", () => {
     );
     expect(
       within(summary).getByRole("button", { name: "Confirm answers" }),
-    ).toHaveProperty("disabled", true);
+    ).toHaveProperty("disabled", false);
   });
 
   it("blocks continuation when a previously sorted merchant has an unsaved correction", async () => {
@@ -896,7 +1031,7 @@ describe("ExpenseFormPage", () => {
     });
     await userEvent.clear(input);
     await userEvent.type(input, "25");
-    expect(confirm).toHaveProperty("disabled", true);
+    expect(confirm).toHaveProperty("disabled", false);
     expect(screen.getByRole("button", { name: "Not sorted (1)" })).toBeTruthy();
     expect(screen.getByRole("status").textContent).toContain(
       "Finish and save your changes",
@@ -908,9 +1043,157 @@ describe("ExpenseFormPage", () => {
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain("couldn't save"),
     );
-    expect(confirm).toHaveProperty("disabled", true);
+    expect(confirm).toHaveProperty("disabled", false);
     await userEvent.click(confirm);
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("blocks an invalid edit to an already saved phone percentage", async () => {
+    const saved = buildExpenseForm({
+      proposals: specimenProposals().filter(
+        (p) => p.group.merchantKey === "phone",
+      ),
+      answers: specimenAnswers(),
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    saved.cards = saved.cards.filter((card) =>
+      card.groups.some((group) => group.merchantKey === "phone"),
+    );
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={saved}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+    fireEvent.change(
+      screen.getByRole("spinbutton", {
+        name: "How much of each bill is for work?",
+      }),
+      { target: { value: "101" } },
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Not sorted (0)" }),
+    );
+    expect(
+      screen.queryByRole("spinbutton", {
+        name: "How much of each bill is for work?",
+      }),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Confirm answers" }),
+    );
+    expect(push).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        "You cannot continue to Form yet. Fix the highlighted answers below.",
+      ).parentElement?.textContent,
+    ).toContain(FORM_COPY.workShareOutOfRange);
+    expect(document.querySelector('[data-form-invalid="true"]')).toBeTruthy();
+    expect(
+      screen.getByRole("spinbutton", {
+        name: "How much of each bill is for work?",
+      }),
+    ).toHaveProperty("value", "101");
+  });
+
+  it("allows continuation after a merchant payment selection saves", async () => {
+    const saved = buildExpenseForm({
+      proposals: twoMaterialsProposals().slice(0, 1),
+      answers: [],
+      taxYear: "2025/26",
+    });
+    saved.cards = saved.cards.filter((card) => card.groups.length > 0);
+    const { rerender } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={saved}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "All work" }));
+    await waitFor(() => expect(refresh).toHaveBeenCalled());
+    const answer = JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))
+      .answer as Answer;
+    const complete = buildExpenseForm({
+      proposals: twoMaterialsProposals().slice(0, 1),
+      answers: [answer],
+      taxYear: "2025/26",
+    });
+    complete.cards = complete.cards.filter((card) => card.groups.length > 0);
+    rerender(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={complete}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Confirm answers" }),
+    );
+    expect(push).toHaveBeenCalledWith("/upload/tok/return");
+  });
+
+  it("retains a failed van autosave when Van costs is collapsed", async () => {
+    const complete = buildExpenseForm({
+      proposals: [],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    complete.cards = [];
+    render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={complete}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+        vanSetup={{
+          van: SPECIMEN_VAN,
+          decided: true,
+          privateUsePercent: 20,
+          details: {
+            questionId: `van_details:${SPECIMEN_VAN.id}`,
+            kind: "van_details",
+            vehicleId: SPECIMEN_VAN.id,
+            onFinance: true,
+            financeProvider: "Van finance",
+            boughtMonth: null,
+            purchasePence: null,
+          },
+          taxYear: "2025/26",
+        }}
+      />,
+    );
+    const van = document.getElementById("review-van") as HTMLElement;
+    const trigger = van.querySelector("[data-category-trigger]") as HTMLElement;
+    if (!trigger.hasAttribute("data-panel-open"))
+      await userEvent.click(trigger);
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response("failed", { status: 500 }),
+    );
+    const percentage = within(van).getByRole("spinbutton");
+    fireEvent.change(percentage, { target: { value: "50" } });
+    fireEvent.blur(percentage);
+    await waitFor(() =>
+      expect(
+        within(van).getByRole("button", { name: "Retry van details" }),
+      ).toBeTruthy(),
+    );
+    await userEvent.click(trigger);
+    expect(trigger.hasAttribute("data-panel-open")).toBe(false);
+    expect(van.contains(percentage)).toBe(true);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Confirm answers" }),
+    );
+    expect(push).not.toHaveBeenCalled();
+    expect(
+      screen.getByRole("button", { name: "Retry van details" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("spinbutton")).toHaveProperty("value", "50");
   });
 
   it("takes a complete review straight to the Form step", async () => {
@@ -984,7 +1267,7 @@ describe("ExpenseFormPage", () => {
     );
 
     const button = screen.getByRole("button", { name: "Confirm answers" });
-    expect(button).toHaveProperty("disabled", true);
+    expect(button).toHaveProperty("disabled", false);
     await userEvent.click(button);
     expect(push).not.toHaveBeenCalled();
   });

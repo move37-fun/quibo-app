@@ -46,6 +46,10 @@ import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import { ManualVanCorrectionNotice } from "@/components/dashboard/ManualVanCorrectionNotice";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
+import {
+  FormValidationField,
+  QuestionsFormNavigation,
+} from "@/components/dashboard/QuestionsFormNavigation";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
 import { Footer } from "@/components/site/Footer";
@@ -168,7 +172,7 @@ export default async function TokenQuestionsPage({
   if (artifacts?.aiReviewComplete !== true) {
     redirect(
       TOKEN_JOURNEY_STEPPED
-        ? `/upload/${encodeURIComponent(token)}/${artifacts?.statementBatchCount === 0 ? "documents" : "review"}`
+        ? `/upload/${encodeURIComponent(token)}/documents${artifacts?.statementBatchCount === 0 ? "" : "#ai-review"}`
         : `/upload/${encodeURIComponent(token)}`,
     );
   }
@@ -341,12 +345,28 @@ export default async function TokenQuestionsPage({
     !reviewProgress(
       surface.expenseForm,
       surface.questions,
-      surface.remainingRunnerQuestions,
+      visibleRunnerQuestions,
+      surface.remainingRunnerQuestions.filter(
+        (question) =>
+          !visibleRunnerQuestions.some((visible) => visible.id === question.id),
+      ),
     ).hasRequiredActions &&
     !staleManualVanCost &&
+    (vanSetup?.ready ?? false) &&
     (cisDraft?.status === "not_required" ||
       (cisDraft?.status === "ready" && cisDraft.confirmed));
-  const stations = stationsFor(formReady);
+  const formHref =
+    TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED
+      ? `/upload/${encodeURIComponent(token)}/return`
+      : undefined;
+  // Form remains actionable here so an unfinished customer gets validation
+  // feedback rather than an inert rail. The server still guards the route.
+  const stations =
+    stationsFor(formReady)?.map((station) =>
+      station.station === "form" && formHref
+        ? { ...station, nav: { kind: "href" as const, href: formHref } }
+        : station,
+    ) ?? null;
 
   const ownership: AnswerOwnership = { kind: "token", token };
 
@@ -384,67 +404,70 @@ export default async function TokenQuestionsPage({
       ownership={{ kind: "token", token }}
       reviewHref={
         TOKEN_JOURNEY_STEPPED
-          ? `/upload/${encodeURIComponent(token)}/review`
-          : `/upload/${encodeURIComponent(token)}`
+          ? `/upload/${encodeURIComponent(token)}/documents#ai-review`
+          : `/upload/${encodeURIComponent(token)}#ai-review`
       }
     >
-      <main className="relative min-h-dvh overflow-x-clip">
-        <div
-          aria-hidden
-          className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
-        />
-        <Navbar />
-
-        <section className={PAGE_SHELL}>
-          <JourneyStepHeader
-            header={header}
-            stations={stations}
-            step="Questions"
-            title="Check what we found"
-            description="Nothing is lost if you stop. Come back to this link any time."
-            detail={
-              loaded.kind === "ready" ? (
-                <p>
-                  From the {loaded.fileCount} statements you sent on{" "}
-                  {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "long",
-                    year: "numeric",
-                  })}
-                  .
-                </p>
-              ) : null
-            }
+      <QuestionsFormNavigation formHref={formHref}>
+        <main className="relative min-h-dvh overflow-x-clip">
+          <div
+            aria-hidden
+            className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
           />
+          <Navbar />
 
-          {failed ? (
-            <LoadFailureNotice />
-          ) : !taxYear || !surface ? (
-            // No tax year on the lead — see the refusal above. Nothing here is
-            // answerable, so the page says so rather than asking questions whose
-            // answers the route would refuse to store.
-            <LoadFailureNotice />
-          ) : (
-            <>
-              {cisDraft ? <CisFiguresSummary draft={cisDraft} /> : null}
-              <CisTaxReview token={token} />
-              <MissingMerchantsNotice
-                missingMerchantKeys={
-                  loaded.kind === "ready" ? loaded.missingMerchantKeys : []
-                }
-              />
-              {/* Task 5 of the 2026-09-15 "partial categorisation" plan: the
+          <section className={PAGE_SHELL}>
+            <JourneyStepHeader
+              header={header}
+              stations={stations}
+              step="Questions"
+              title="Check what we found"
+              description="Nothing is lost if you stop. Come back to this link any time."
+              detail={
+                loaded.kind === "ready" ? (
+                  <p>
+                    From the {loaded.fileCount} statements you sent on{" "}
+                    {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })}
+                    .
+                  </p>
+                ) : null
+              }
+            />
+
+            {failed ? (
+              <LoadFailureNotice />
+            ) : !taxYear || !surface ? (
+              // No tax year on the lead — see the refusal above. Nothing here is
+              // answerable, so the page says so rather than asking questions whose
+              // answers the route would refuse to store.
+              <LoadFailureNotice />
+            ) : (
+              <>
+                {cisDraft ? <CisFiguresSummary draft={cisDraft} /> : null}
+                <FormValidationField id="cis-review-validation">
+                  <CisTaxReview token={token} />
+                </FormValidationField>
+                <MissingMerchantsNotice
+                  missingMerchantKeys={
+                    loaded.kind === "ready" ? loaded.missingMerchantKeys : []
+                  }
+                />
+                {/* Task 5 of the 2026-09-15 "partial categorisation" plan: the
                 other half of Task 2's decision to categorise a usable family
                 alone. Sends the subbie back to the token's own bank-statement
                 door, which accepts both families. */}
-              <BlockedDocumentsNotice
-                blockedFamilies={
-                  loaded.kind === "ready" ? loaded.blockedFamilies : []
-                }
-                reviewHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
-              />
+                <BlockedDocumentsNotice
+                  blockedFamilies={
+                    loaded.kind === "ready" ? loaded.blockedFamilies : []
+                  }
+                  reviewHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
+                />
 
-              {/*
+                {/*
               ⛔ THIS PASSED `batchId={null}` UNTIL 22 SEP 2026, AND THE
               REVERSAL IS DELIBERATE. The reasoning for the null was that
               /api/dashboard/documents/file-url was SESSION-gated, this page
@@ -462,171 +485,128 @@ export default async function TokenQuestionsPage({
               full argument, and everything that did NOT loosen with it, lives
               on the route.
             */}
-              <StatementOpenerProvider
-                ownership={{ kind: "token", token }}
-                batchId={loaded.kind === "ready" ? loaded.batchId : null}
-                fileNames={loaded.kind === "ready" ? loaded.fileNames : []}
-                sourceBatches={
-                  loaded.kind === "ready" ? loaded.sourceBatches : []
-                }
-                fileFamilies={
-                  loaded.kind === "ready" ? loaded.fileFamilies : []
-                }
-              >
-                <section
-                  id="expense-review"
-                  className="mt-6"
-                  aria-label="Review your work costs"
+                <StatementOpenerProvider
+                  ownership={{ kind: "token", token }}
+                  batchId={loaded.kind === "ready" ? loaded.batchId : null}
+                  fileNames={loaded.kind === "ready" ? loaded.fileNames : []}
+                  sourceBatches={
+                    loaded.kind === "ready" ? loaded.sourceBatches : []
+                  }
+                  fileFamilies={
+                    loaded.kind === "ready" ? loaded.fileFamilies : []
+                  }
                 >
-                  <ExpenseFormPage
-                    ownership={ownership}
-                    form={surface.expenseForm}
-                    proposals={proposals}
-                    applied={applied ?? undefined}
-                    ledgerRows={ledgerRows}
-                    presentation="review"
-                    vanSetup={vanSetup ? { ...vanSetup, taxYear } : undefined}
-                    vanQuestions={surface.vanRunnerQuestions}
-                    nextStepHref={
-                      formReady &&
-                      !staleManualVanCost &&
-                      TOKEN_JOURNEY_STEPPED &&
-                      PAPER_POST_FLOW_ENABLED
-                        ? `/upload/${token}/return`
-                        : undefined
-                    }
-                    manualVanEligible={manualVanEligible(
-                      knownVehicles as NonNullable<typeof knownVehicles>,
-                      methodsFromAnswers(surface.scopedAnswers),
-                    )}
-                    requiredQuestions={surface.questions}
-                    remainingQuestions={visibleRunnerQuestions}
-                    externallyHandledQuestions={surface.remainingRunnerQuestions.filter(
-                      (question) =>
-                        !visibleRunnerQuestions.some(
-                          (visible) => visible.id === question.id,
-                        ),
-                    )}
-                    continuationBlockedReason={
-                      staleManualVanCost
-                        ? "Correct the added van costs above before continuing."
-                        : loaded.kind !== "ready" && loaded.kind !== "none"
-                          ? "We are still reading your statements."
-                          : cisDraft?.status === "waiting"
-                            ? "Your CIS figures are still being checked above."
-                            : cisDraft?.status === "ready" &&
-                                !cisDraft.confirmed
-                              ? "Check and confirm your CIS figures above."
-                              : !cisDraft
-                                ? "We couldn't check your CIS figures. Refresh the page to try again."
-                                : undefined
-                    }
-                    vanPurchasePence={vanPurchaseClaimPence(
-                      surface.scopedAnswers,
-                      taxYear,
-                    )}
-                    financeProvider={financeProvider}
-                  />
-                </section>
-
-                {staleManualVanCost ? <ManualVanCorrectionNotice /> : null}
-                {visibleRunnerQuestions.length > 0 ? (
                   <section
-                    className="mt-8 space-y-3"
-                    aria-label="Other questions about your return"
+                    id="expense-review"
+                    className="mt-6"
+                    aria-label="Review your work costs"
                   >
-                    <h2 className="text-xl font-semibold">
-                      A few more things about your return
-                    </h2>
-                    <LiveQuestionsFlow
+                    <ExpenseFormPage
                       ownership={ownership}
-                      initialQuestions={visibleRunnerQuestions}
+                      form={surface.expenseForm}
+                      proposals={proposals}
+                      applied={applied ?? undefined}
+                      ledgerRows={ledgerRows}
+                      presentation="review"
+                      vanSetup={vanSetup ? { ...vanSetup, taxYear } : undefined}
+                      vanQuestions={surface.vanRunnerQuestions}
+                      nextStepHref={
+                        formReady &&
+                        !staleManualVanCost &&
+                        TOKEN_JOURNEY_STEPPED &&
+                        PAPER_POST_FLOW_ENABLED
+                          ? `/upload/${token}/return`
+                          : undefined
+                      }
+                      manualVanEligible={manualVanEligible(
+                        knownVehicles as NonNullable<typeof knownVehicles>,
+                        methodsFromAnswers(surface.scopedAnswers),
+                      )}
+                      requiredQuestions={surface.questions}
+                      remainingQuestions={visibleRunnerQuestions}
+                      externallyHandledQuestions={surface.remainingRunnerQuestions.filter(
+                        (question) =>
+                          !visibleRunnerQuestions.some(
+                            (visible) => visible.id === question.id,
+                          ),
+                      )}
+                      continuationBlockedReason={
+                        staleManualVanCost
+                          ? "Correct the added van costs above before continuing."
+                          : loaded.kind !== "ready" && loaded.kind !== "none"
+                            ? "We are still reading your statements."
+                            : cisDraft?.status === "waiting"
+                              ? "Your CIS figures are still being checked above."
+                              : cisDraft?.status === "ready" &&
+                                  !cisDraft.confirmed
+                                ? "Check and confirm your CIS figures above."
+                                : !cisDraft
+                                  ? "We couldn't check your CIS figures. Refresh the page to try again."
+                                  : undefined
+                      }
+                      vanPurchasePence={vanPurchaseClaimPence(
+                        surface.scopedAnswers,
+                        taxYear,
+                      )}
+                      financeProvider={financeProvider}
                     />
                   </section>
-                ) : null}
-              </StatementOpenerProvider>
 
-              {/*
-              THE ENDING. Everything asked has been answered, so this is where
-              the token journey hands over — and WHERE IT HANDS OVER TO depends
-              on which world we are in.
-
-              ⚠️ THE FIGURE AND THE AUTHORISE CONTROL MOVED HERE, THEY ARE NOT
-              MISSING. Until Stage 4 this comment said producing a refund figure
-              and authorising it were "none of which this surface builds yet",
-              and the panel offered a sign-in because the dashboard was the only
-              door to a price. Both now exist on the link itself:
-              `/upload/<token>/return` shows the stamped preview, takes a card
-              and authorises, with no session anywhere. So in the stepped world
-              the ending is a Next to that step, and the sign-in panel would be
-              a second door to a journey that no longer needs one.
-
-              ⛔ NOT A SECOND "IS IT FINISHED" CHECK — AND THE TWO GATES COINCIDE
-              ON *OUTSTANDING*, NOT ON *READINESS*. This branch stays on
-              `surface.questions.length === 0`, which is `buildQuestions` over
-              the SCOPED answers — the same derivation the return page's own gate
-              runs through `caseFigureFrom`'s `applied.outstanding`, over the
-              same lead-scoped artefacts. That is all they share.
-              `loadCaseFigure` has outcomes this page never sees, and
-              `awaiting_processing` is a REACHABLE one rather than a rarity:
-              `loadCaseProposals` reports it while a batch is uncategorised or
-              nothing reconciled, this page carries on with `proposals = []`, and
-              a subbie who has answered the unconditional questions then takes
-              this very branch. They press Next and land on "We're still reading
-              your statements", which for a batch whose parses all failed is
-              where they stay. So the sentence below NAMES THE STEP and does not
-              promise the return — the promise was the defect (16 Sep 2026).
-
-              Gating the button on outstanding-ness is still right: anything
-              narrower would offer a Next the destination bounces straight back
-              here, and anything wider would withhold one it would have accepted.
-
-              ⛔ BOTH FLAGS, NEVER THE JOURNEY ONE ALONE. `/upload/<token>/return`
-              gates on `TOKEN_JOURNEY_STEPPED`, `PAPER_POST_FLOW_ENABLED` and the
-              taxonomy; the taxonomy already 404s this page, so the pair below is
-              what the destination actually needs. On the journey flag alone,
-              closing the default-closed paper-post flag sent a FINISHED subbie
-              from their only link to a hard 404, with the sign-in panel
-              suppressed as well. The rail had the pairing right all along
-              (`formReachable: PAPER_POST_FLOW_ENABLED`), which is exactly how it
-              came to be missed here.
-
-              With either flag off, `/upload/<token>/return` does not answer, so
-              the panel stays exactly as it was: the sign-in is then genuinely
-              the only door onward.
-            */}
-
-              {formReady && !staleManualVanCost ? (
-                TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
-                  <div className="mt-10 text-center">
-                    <p className="text-muted-foreground mx-auto max-w-sm text-sm">
-                      That&apos;s everything we needed from you. The last step
-                      is your Self Assessment return.
-                    </p>
-                    <Button
-                      className="mt-5"
-                      render={
-                        <a
-                          href={`/upload/${encodeURIComponent(token)}/return`}
+                  {staleManualVanCost ? <ManualVanCorrectionNotice /> : null}
+                  {visibleRunnerQuestions.length > 0 ? (
+                    <FormValidationField id="return-questions">
+                      <section
+                        className="mt-8 space-y-3"
+                        aria-label="Other questions about your return"
+                      >
+                        <h2 className="text-xl font-semibold">
+                          A few more things about your return
+                        </h2>
+                        <LiveQuestionsFlow
+                          ownership={ownership}
+                          initialQuestions={visibleRunnerQuestions}
                         />
-                      }
-                    >
-                      Next: your return
-                    </Button>
-                  </div>
-                ) : (
-                  <NextStepsPanel
-                    token={token}
-                    accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
-                  />
-                )
-              ) : null}
-            </>
-          )}
-        </section>
+                      </section>
+                    </FormValidationField>
+                  ) : null}
+                </StatementOpenerProvider>
 
-        <Footer />
-      </main>
+                {/* Confirm answers and the sidebar still open Form. The footer links
+                    back to the persistent review status on Documents. Preserve
+                    the legacy sign-in panel while the token close is disabled. */}
+
+                {formReady && !staleManualVanCost ? (
+                  TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
+                    <div className="mt-10 text-center">
+                      <p className="text-muted-foreground mx-auto max-w-sm text-sm">
+                        You can revisit your documents and AI review here.
+                        Confirm your answers above to continue to Form.
+                      </p>
+                      <Button
+                        className="mt-5"
+                        render={
+                          <a
+                            href={`/upload/${encodeURIComponent(token)}/documents#ai-review`}
+                          />
+                        }
+                      >
+                        View AI review
+                      </Button>
+                    </div>
+                  ) : (
+                    <NextStepsPanel
+                      token={token}
+                      accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+                    />
+                  )
+                ) : null}
+              </>
+            )}
+          </section>
+
+          <Footer />
+        </main>
+      </QuestionsFormNavigation>
     </QuestionsReviewGate>
   );
 }

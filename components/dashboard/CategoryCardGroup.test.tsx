@@ -222,7 +222,7 @@ describe("CategoryCardGroup", () => {
     expect(screen.queryByText("Card")).toBeNull();
   });
 
-  it("omits badges and duplicate payment counts from merchant headings", () => {
+  it("shows payment counts without badges in merchant headings", () => {
     render(
       <CategoryCardGroup
         title="Materials"
@@ -240,7 +240,7 @@ describe("CategoryCardGroup", () => {
     expect(headings).toHaveLength(2);
     for (const heading of headings) {
       expect(heading.querySelector('[data-slot="badge"]')).toBeNull();
-      expect(heading.textContent).not.toMatch(/\d+ payments?/);
+      expect(heading.textContent).toMatch(/1 payment/);
     }
     expect(
       screen.getAllByRole("button", { name: /^View \d+ payments? from/ }),
@@ -339,7 +339,13 @@ describe("CategoryCardGroup", () => {
     expect(reviewHeader?.contains(merchantHeader)).toBe(true);
     expect(reviewHeader?.classList.contains("flex-col")).toBe(true);
     expect(merchantHeader?.classList.contains("sm:flex-row")).toBe(true);
-    const answersAndCategory = reviewHeader?.children.item(1)?.children.item(0);
+    expect(
+      within(merchantHeader as HTMLElement)
+        .getByText("1 payment")
+        .classList.contains("text-muted-foreground"),
+    ).toBe(true);
+    const answersAndCategory =
+      reviewHeader?.lastElementChild?.firstElementChild;
     expect(answersAndCategory?.classList.contains("flex-col")).toBe(true);
     expect(
       within(reviewHeader as HTMLElement).getByRole("radio", {
@@ -352,12 +358,12 @@ describe("CategoryCardGroup", () => {
       }),
     ).toBeTruthy();
     expect(merchantHeader?.contains(payments)).toBe(false);
-    expect(reviewHeader?.contains(payments)).toBe(false);
+    expect(reviewHeader?.contains(payments)).toBe(true);
     expect(payments.closest('[data-slot="expense-card"]')).toBeTruthy();
     expect(
-      payments.compareDocumentPosition(
-        screen.getByRole("radio", { name: "All work" }),
-      ) & Node.DOCUMENT_POSITION_PRECEDING,
+      screen
+        .getByRole("radio", { name: "All work" })
+        .compareDocumentPosition(payments) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const category = screen.getByRole("button", { name: /^Materials,/ });
     expect(category.getAttribute("aria-expanded")).toBe("true");

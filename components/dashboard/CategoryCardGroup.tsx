@@ -35,6 +35,10 @@ import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
 import { MerchantAmountSummary } from "./MerchantAmountSummary";
 import { PaymentSelectionNotice } from "./PaymentSelection";
+import {
+  FormValidationField,
+  useFormNavigation,
+} from "./QuestionsFormNavigation";
 
 const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
   tools_and_equipment:
@@ -95,6 +99,7 @@ export interface CategoryCardGroupProps {
   title: string;
   description?: string;
   cards: readonly ExpenseCard[];
+  visibleCardIds?: ReadonlySet<string>;
   reviewGroupId?: ReviewCostGroupId;
   summary?: ReviewGroupSummary;
   vanPurchasePence?: number;
@@ -126,6 +131,7 @@ export function CategoryCardGroup({
   title,
   description,
   cards,
+  visibleCardIds,
   reviewGroupId,
   summary,
   vanPurchasePence = 0,
@@ -150,6 +156,18 @@ export function CategoryCardGroup({
 }: CategoryCardGroupProps) {
   // Starts open when the category still has something to answer, so a
   // subbie lands straight in the cards that need them.
+  const validation = useFormNavigation();
+  const hasValidationErrors = validation?.issues.some(
+    (issue) =>
+      cards.some(
+        (card) =>
+          issue.target === `validation-card-${card.id}` ||
+          issue.target.startsWith(`validation-${card.id}-`),
+      ) ||
+      (reviewGroupId === "van" &&
+        (issue.target.startsWith("validation-van-") ||
+          issue.target === "review-van")),
+  );
   const [open, setOpen] = useState(
     () =>
       initiallyOpen ??
@@ -274,28 +292,30 @@ export function CategoryCardGroup({
     openPayments: () => void,
     merchantHeading?: React.ReactNode,
   ) => (
-    <ExpenseCardView
-      key={card.id}
-      card={card}
-      values={valuesFor(card)}
-      onChange={(fieldId, value) => onChange(card, fieldId, value)}
-      onSave={onSave}
-      onSavePair={onSavePair}
-      ledgerRows={ledgerRows}
-      onSaveDispositions={onSaveDispositions}
-      ownership={ownership}
-      paymentSelection={paymentSelection}
-      showSelectionInstruction={!hasPaymentSelection}
-      showQuestionBelowHint={!vehicleQuestionsHere}
-      financeProvider={financeProvider}
-      // Outside review mode, a vehicle title can distinguish the vehicle from
-      // a generic group title. Review mode supplies the Van costs heading.
-      hideTitle={card.title === title}
-      compact={Boolean(reviewGroupId)}
-      paymentDisclosureOpen={paymentDisclosureOpen}
-      onRequestOpenPayments={openPayments}
-      merchantHeading={merchantHeading}
-    />
+    <FormValidationField id={`validation-card-${card.id}`}>
+      <ExpenseCardView
+        key={card.id}
+        card={card}
+        values={valuesFor(card)}
+        onChange={(fieldId, value) => onChange(card, fieldId, value)}
+        onSave={onSave}
+        onSavePair={onSavePair}
+        ledgerRows={ledgerRows}
+        onSaveDispositions={onSaveDispositions}
+        ownership={ownership}
+        paymentSelection={paymentSelection}
+        showSelectionInstruction={!hasPaymentSelection}
+        showQuestionBelowHint={!vehicleQuestionsHere}
+        financeProvider={financeProvider}
+        // Outside review mode, a vehicle title can distinguish the vehicle from
+        // a generic group title. Review mode supplies the Van costs heading.
+        hideTitle={card.title === title}
+        compact={Boolean(reviewGroupId)}
+        paymentDisclosureOpen={paymentDisclosureOpen}
+        onRequestOpenPayments={openPayments}
+        merchantHeading={merchantHeading}
+      />
+    </FormValidationField>
   );
 
   return (
@@ -304,10 +324,10 @@ export function CategoryCardGroup({
     // line of text rather than an object a subbie acts on. Border and radius
     // group the work without raising this surface above the nested rows.
     <Collapsible
-      open={forceOpen || open}
+      open={forceOpen || open || hasValidationErrors}
       onOpenChange={setOpen}
       data-slot="category-group"
-      className="bg-card border-border overflow-hidden rounded-xl border"
+      className={`bg-card overflow-hidden rounded-xl border ${hasValidationErrors ? "border-destructive" : "border-border"}`}
     >
       {/* ⛔ `group` IS LOAD-BEARING. Base UI stamps `data-panel-open` on the
           TRIGGER, never on the icon inside it, so a bare
@@ -431,7 +451,10 @@ export function CategoryCardGroup({
           </Popover>
         ) : null}
       </div>
-      <CollapsibleContent className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3">
+      <CollapsibleContent
+        keepMounted={Boolean(reviewGroupId)}
+        className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3"
+      >
         {gate}
         {showDetails ? (
           <>
@@ -458,7 +481,13 @@ export function CategoryCardGroup({
               </p>
             ) : null}
             {cards.map((card, index) => (
-              <div key={card.id} className="space-y-4">
+              <div
+                key={card.id}
+                hidden={
+                  visibleCardIds !== undefined && !visibleCardIds.has(card.id)
+                }
+                className="space-y-4"
+              >
                 {index === firstFoodIndex && !excluded ? (
                   <Alert role="note">
                     <Info aria-hidden="true" />
@@ -599,6 +628,10 @@ function MerchantSection({
   // `additional_expenses` carve-out `ExpenseCardView` makes does not apply.
   const outstanding = card.status === "needs_answer";
 
+  const paymentCount = card.groups.reduce(
+    (count, group) => count + group.lines.length,
+    0,
+  );
   if (review) {
     const merchantHeading = (
       <div
@@ -607,9 +640,12 @@ function MerchantSection({
         className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4"
       >
         {/* The merchant summary gets a full row above the answer controls. */}
-        <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <span className="min-w-0 text-base font-semibold leading-snug break-words">
             {name}
+          </span>
+          <span className="text-muted-foreground text-xs">
+            {paymentCount} {paymentCount === 1 ? "payment" : "payments"}
           </span>
         </div>
         <span className="flex min-w-0 flex-col items-end">

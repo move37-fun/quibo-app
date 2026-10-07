@@ -10,6 +10,14 @@ import {
   useState,
 } from "react";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
+import {
+  type FormIssue,
+  FormValidationField,
+  FormValidationScope,
+  QuestionsFormNavigation,
+  useFormNavigation,
+  useFormValidation,
+} from "@/components/dashboard/QuestionsFormNavigation";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -24,6 +32,7 @@ import type { DispositionEdit } from "@/lib/dispositions/store";
 import type { Proposal } from "@/lib/expense-categorize/types";
 import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
 import { excludedReviewSummary } from "@/lib/expense-form/excluded-review-summary";
+import { visibleCardFields } from "@/lib/expense-form/fields";
 import {
   REVIEW_COST_GROUPS,
   type ReviewCostGroupId,
@@ -240,7 +249,18 @@ function isAlwaysOpen(card: ExpenseCard): boolean {
   return card.id === ALWAYS_OPEN_CARD_ID;
 }
 
-export function ExpenseFormPage({
+export function ExpenseFormPage(props: ExpenseFormPageProps) {
+  const navigation = useFormNavigation();
+  return navigation ? (
+    <ExpenseFormBody {...props} />
+  ) : (
+    <QuestionsFormNavigation>
+      <ExpenseFormBody {...props} />
+    </QuestionsFormNavigation>
+  );
+}
+
+function ExpenseFormBody({
   ownership,
   form,
   proposals,
@@ -702,6 +722,99 @@ export function ExpenseFormPage({
     : null;
   const sweepCard = revisitingLast ? previousSweepCard : normalSweepCard;
 
+  const formNavigation = useFormValidation(() => {
+    if (presentation !== "review") return [];
+    const issues: FormIssue[] = [];
+    const revealCard = (card: ExpenseCard) => () =>
+      isAiExcludedCard(card)
+        ? revealExcluded(card.id)
+        : revealGroup(reviewGroupForCard(card), card.id);
+    for (const card of form.cards) {
+      const fields = visibleCardFields(card.fields, valuesFor(card));
+      const missing = fields.filter(
+        (field) =>
+          field.questionId !== null &&
+          (dirtyKeys.has(`${card.id}:${field.id}`) ||
+            (!isAlwaysOpen(card) &&
+              card.status === "needs_answer" &&
+              field.answer === null)),
+      );
+      for (const field of missing) {
+        issues.push({
+          target: `validation-${card.id}-${field.id}`,
+          message: `Answer “${field.label}” for ${card.merchants.join(", ") || card.title}.`,
+          reveal: revealCard(card),
+        });
+      }
+      if (
+        !isAlwaysOpen(card) &&
+        card.status === "needs_answer" &&
+        missing.length === 0 &&
+        !card.askedBelow
+      ) {
+        issues.push({
+          target: `validation-card-${card.id}`,
+          message: `Check the work payments for ${card.merchants.join(", ") || card.title}.`,
+          reveal: revealCard(card),
+        });
+      }
+    }
+    const elsewhere = new Set(
+      externallyHandledQuestions.map((question) => question.id),
+    );
+    const reachable = new Set(
+      form.cards.flatMap((card) =>
+        card.fields.map((field) => field.questionId),
+      ),
+    );
+    const questions = new Map(
+      [...requiredQuestions, ...remainingQuestions].map((question) => [
+        question.id,
+        question,
+      ]),
+    );
+    for (const question of questions.values()) {
+      if (elsewhere.has(question.id) || reachable.has(question.id)) continue;
+      const inVan = vanQuestions.some((item) => item.id === question.id);
+      const labels: Partial<Record<Question["kind"], string>> = {
+        turnover_declared: "your turnover and CIS deducted",
+        cis_materials_declared: "the materials shown on your CIS statements",
+        disposal_proceeds: "whether you sold any business equipment",
+        disposal_asset_kind: "what business equipment you sold",
+        vehicle_roster: "whether you use a van for work",
+        motor_method: "your vehicle expense method",
+        vehicle_private_use: "your vehicle's work-use percentage",
+        stays_away: "whether you stayed away for work",
+      };
+      issues.push({
+        target: inVan
+          ? "validation-van-followups"
+          : question.kind === "stays_away"
+            ? "validation-stays-away"
+            : "return-questions",
+        message: `Answer the question about ${labels[question.kind] ?? question.kind.replaceAll("_", " ")}.`,
+        reveal: inVan
+          ? () => revealGroup("van")
+          : question.kind === "stays_away"
+            ? () => revealGroup("travel_and_accommodation")
+            : undefined,
+      });
+    }
+    if (continuationBlockedReason)
+      issues.push({
+        target: "cis-review-validation",
+        message: continuationBlockedReason,
+      });
+    if (pendingSaves > 0)
+      issues.push({
+        target: "expense-review",
+        message:
+          "Your answers are still saving. Wait for them to finish before continuing to Form.",
+      });
+    if (error) issues.push({ target: "expense-review", message: error });
+    return issues;
+  });
+
   if (presentation === "sweep") {
     if (!sweepCard) return null;
     const position = Math.max(1, sweepTotal - sweepCards.length + 1);
@@ -1055,90 +1168,108 @@ export function ExpenseFormPage({
             missing. Merchants left out as personal spending are sorted.
           </p>
           <div ref={cardsRef} className="space-y-4">
-            {visibleCategories.length ? (
-              visibleCategories.map((group) => (
+            {allReviewGroups.map((group) => {
+              const visible = visibleCategories.find(
+                (candidate) => candidate.id === group.id,
+              );
+              return (
                 <div
                   key={group.id}
+                  hidden={!visible}
                   id={`review-${group.id}`}
                   data-testid="review-group"
                   className="scroll-mt-6"
                 >
-                  <CategoryCardGroup
-                    title={group.title}
-                    cards={group.cards}
-                    reviewGroupId={group.id}
-                    summary={groupSummaries.find(
-                      (item) => item.id === group.id,
-                    )}
-                    vanPurchasePence={group.id === "van" ? vanPurchasePence : 0}
-                    manualCosts={group.manualCosts}
-                    forceOpen={revealTarget?.groupId === group.id}
-                    revealCardId={revealTarget?.cardId}
-                    valuesFor={valuesFor}
-                    onChange={handleChange}
-                    onSave={handleSave}
-                    onSavePair={(confirm, amount) =>
-                      void handleSavePair(confirm, amount)
-                    }
-                    ledgerRows={ledgerRows}
-                    onSaveDispositions={onSaveDispositions}
-                    ownership={ownership}
-                    paymentSelection
-                    financeProvider={financeProvider}
-                    vehicleQuestionsHere={
-                      group.id === "van" && vanQuestions.length > 0
-                    }
-                    initiallyOpen={
-                      group.id === "van" ||
-                      group.id === "travel_and_accommodation"
-                        ? true
-                        : undefined
-                    }
-                    gate={
-                      group.id === "van" && vanSetup ? (
-                        <div className="space-y-5">
-                          <VanSetup
-                            ownership={ownership}
-                            {...vanSetup}
-                            embedded
-                            onUsesVanChange={setUsesVanDraft}
-                          />
-                          {usesVanDraft === true && vanQuestions.length > 0 ? (
-                            <LiveQuestionsFlow
+                  <FormValidationScope reveal={() => revealGroup(group.id)}>
+                    <CategoryCardGroup
+                      title={group.title}
+                      cards={group.cards}
+                      visibleCardIds={
+                        new Set(visible?.cards.map((card) => card.id))
+                      }
+                      reviewGroupId={group.id}
+                      summary={groupSummaries.find(
+                        (item) => item.id === group.id,
+                      )}
+                      vanPurchasePence={
+                        group.id === "van" ? vanPurchasePence : 0
+                      }
+                      manualCosts={visible?.manualCosts ?? []}
+                      forceOpen={revealTarget?.groupId === group.id}
+                      revealCardId={revealTarget?.cardId}
+                      valuesFor={valuesFor}
+                      onChange={handleChange}
+                      onSave={handleSave}
+                      onSavePair={(confirm, amount) =>
+                        void handleSavePair(confirm, amount)
+                      }
+                      ledgerRows={ledgerRows}
+                      onSaveDispositions={onSaveDispositions}
+                      ownership={ownership}
+                      paymentSelection
+                      financeProvider={financeProvider}
+                      vehicleQuestionsHere={
+                        group.id === "van" && vanQuestions.length > 0
+                      }
+                      initiallyOpen={
+                        group.id === "van" ||
+                        group.id === "travel_and_accommodation"
+                          ? true
+                          : undefined
+                      }
+                      gate={
+                        group.id === "van" && vanSetup ? (
+                          <div className="space-y-5">
+                            <VanSetup
                               ownership={ownership}
-                              initialQuestions={vanQuestions}
+                              {...vanSetup}
                               embedded
-                              autoSaveVanMethod
+                              onUsesVanChange={setUsesVanDraft}
+                              onValidationReveal={() => revealGroup("van")}
                             />
-                          ) : null}
-                        </div>
-                      ) : group.id === "travel_and_accommodation" &&
-                        form.stayAwayRelevant ? (
-                        <StayAwayQuestion
-                          value={form.staysAway ?? null}
-                          embedded
-                          onChosenChange={setStaysAwayDraft}
-                          onSave={(staysAway) =>
-                            handleSave({
-                              questionId: "stays_away",
-                              kind: "stays_away",
-                              staysAway,
-                            })
-                          }
-                        />
-                      ) : undefined
-                    }
-                    showDetails={
-                      group.id === "van"
-                        ? usesVanDraft === true
-                        : group.id === "travel_and_accommodation"
-                          ? staysAwayDraft === true
-                          : true
-                    }
-                  />
+                            {usesVanDraft === true &&
+                            vanQuestions.length > 0 ? (
+                              <FormValidationField id="validation-van-followups">
+                                <LiveQuestionsFlow
+                                  ownership={ownership}
+                                  initialQuestions={vanQuestions}
+                                  embedded
+                                  autoSaveVanMethod
+                                />
+                              </FormValidationField>
+                            ) : null}
+                          </div>
+                        ) : group.id === "travel_and_accommodation" &&
+                          form.stayAwayRelevant ? (
+                          <FormValidationField id="validation-stays-away">
+                            <StayAwayQuestion
+                              value={form.staysAway ?? null}
+                              embedded
+                              onChosenChange={setStaysAwayDraft}
+                              onSave={(staysAway) =>
+                                handleSave({
+                                  questionId: "stays_away",
+                                  kind: "stays_away",
+                                  staysAway,
+                                })
+                              }
+                            />
+                          </FormValidationField>
+                        ) : undefined
+                      }
+                      showDetails={
+                        group.id === "van"
+                          ? vanSetup === undefined || usesVanDraft === true
+                          : group.id === "travel_and_accommodation"
+                            ? staysAwayDraft === true
+                            : true
+                      }
+                    />
+                  </FormValidationScope>
                 </div>
-              ))
-            ) : (
+              );
+            })}
+            {visibleCategories.length === 0 ? (
               <div className="border-border bg-card rounded-2xl border p-6 text-sm">
                 <p>Nothing matches. Clear the search or choose All.</p>
                 <Button
@@ -1154,7 +1285,7 @@ export function ExpenseFormPage({
                   Clear filters
                 </Button>
               </div>
-            )}
+            ) : null}
           </div>
           {otherCostsCard && anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
@@ -1192,8 +1323,9 @@ export function ExpenseFormPage({
               />
             </div>
           ) : null}
-          {excludedCategories.length > 0 ? (
+          {allExcludedCategories.length > 0 ? (
             <Collapsible
+              hidden={excludedCategories.length === 0}
               id="review-excluded"
               open={excludedOpen}
               onOpenChange={setExcludedOpen}
@@ -1222,33 +1354,52 @@ export function ExpenseFormPage({
                   </span>
                 ) : null}
               </div>
-              <CollapsibleContent className="space-y-4 pt-4">
+              <CollapsibleContent keepMounted className="space-y-4 pt-4">
                 <p className="text-muted-foreground text-sm">
                   If we left out a work payment, open it here and put it right.
                 </p>
-                {excludedCategories.map((group) => (
-                  <CategoryCardGroup
+                {allExcludedCategories.map((group) => (
+                  <div
                     key={group.id}
-                    title={group.title}
-                    description={group.description}
-                    cards={group.cards}
-                    reviewGroupId="other"
-                    excluded
-                    excludedRows={excludedSummary?.rows.filter(
-                      (row) => row.reasonId === group.id,
-                    )}
-                    valuesFor={valuesFor}
-                    onChange={handleChange}
-                    onSave={(draft) => void handleSave(draft)}
-                    onSavePair={(confirm, amount) =>
-                      void handleSavePair(confirm, amount)
+                    hidden={
+                      !excludedCategories.some(
+                        (candidate) => candidate.id === group.id,
+                      )
                     }
-                    ledgerRows={ledgerRows}
-                    onSaveDispositions={onSaveDispositions}
-                    ownership={ownership}
-                    paymentSelection
-                    financeProvider={financeProvider}
-                  />
+                  >
+                    <FormValidationScope
+                      reveal={() => revealExcluded(group.cards[0].id)}
+                    >
+                      <CategoryCardGroup
+                        title={group.title}
+                        description={group.description}
+                        cards={group.cards}
+                        visibleCardIds={
+                          new Set(
+                            excludedCategories
+                              .find((candidate) => candidate.id === group.id)
+                              ?.cards.map((card) => card.id),
+                          )
+                        }
+                        reviewGroupId="other"
+                        excluded
+                        excludedRows={excludedSummary?.rows.filter(
+                          (row) => row.reasonId === group.id,
+                        )}
+                        valuesFor={valuesFor}
+                        onChange={handleChange}
+                        onSave={(draft) => void handleSave(draft)}
+                        onSavePair={(confirm, amount) =>
+                          void handleSavePair(confirm, amount)
+                        }
+                        ledgerRows={ledgerRows}
+                        onSaveDispositions={onSaveDispositions}
+                        ownership={ownership}
+                        paymentSelection
+                        financeProvider={financeProvider}
+                      />
+                    </FormValidationScope>
+                  </div>
                 ))}
               </CollapsibleContent>
             </Collapsible>
@@ -1264,6 +1415,7 @@ export function ExpenseFormPage({
           groups={allReviewGroups}
           groupSummaries={groupSummaries}
           onConfirm={() => {
+            if (!formNavigation?.validate()) return;
             if (hasRequiredActions || blockedReason) return;
             if (nextStepHref) {
               router.push(nextStepHref);

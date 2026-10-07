@@ -1,235 +1,23 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
-import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
-import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
-import { Footer } from "@/components/site/Footer";
-import { Navbar } from "@/components/site/Navbar";
-import { ParseProgressList } from "@/components/upload/ParseProgressList";
-import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
-import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
-import { normalizeE164 } from "@/lib/admin/phone";
-import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { recordStationVisit } from "@/lib/events/station-visit";
-import { loadJourneyHeader } from "@/lib/journey/header";
-import {
-  furthestPosition,
-  journeyStationsFrom,
-  positionFromArtifacts,
-  stepPathFor,
-} from "@/lib/journey/stations";
-import { redirectTargetForStep } from "@/lib/journey/step-guard";
-import { getLeadStore } from "@/lib/leads/store";
 
-// Per-token live state (validity / parse progress) — must never be cached.
 export const dynamic = "force-dynamic";
-
 export const metadata: Metadata = {
-  title: "Reading your statements | Quibo",
-  description:
-    "We're reading the statements you sent and sorting them into categories.",
-  // The URL IS the credential. No public/shared link should be indexed.
+  title: "Documents | Quibo",
   robots: { index: false, follow: false },
 };
 
-/**
- * The AI review station of the STEPPED tokenised journey.
- *
- * TASK 6, 15 SEP 2026. Before this route existed, "N places ready for you to
- * check" — the categorise line inside `ParseProgressList` — was the last thing
- * that ever happened on this screen while a subbie waited: nothing told them to
- * press on, and the auto-advance effect that used to send them to /questions on
- * its own read `done` for the whole of the common returning state, which made
- * both document steps' own onward links visible no-ops (see the removal note
- * on `ParseProgressList.tsx`). This page is the wait itself, made into a place,
- * with its own path to answer questions. Van setup now belongs to Questions.
- *
- * ⛔ GATED ON THE FLAG, FIRST, BEFORE ANY OTHER WORK. Reachable directly, not
- * only via the redirector at `/upload/[token]`, so it must 404 the same way its
- * sibling stations already do while the flag is off — the route exists in the
- * tree either way, and only the flag decides whether it answers.
- */
+/** Keep existing private review links working without recording another visit. */
 export default async function ReviewStepPage({
   params,
 }: {
   params: Promise<{ token: string }>;
 }) {
   if (!TOKEN_JOURNEY_STEPPED) notFound();
-
   const { token } = await params;
   const result = await getCisDocumentStore().resolveToken(token);
-
-  // A guessed/bogus token should look like a page that doesn't exist.
   if (result.status === "not_found") notFound();
-
-  // "Where is my case?" — resolved through `findLeadForUnexpiredToken`, which
-  // deliberately ignores `identity_claimed`: a subbie reaching the review step has
-  // almost always already spent the CIS half.
-  const progressLeadId =
-    result.status === "expired"
-      ? null
-      : await getCisDocumentStore().findLeadForUnexpiredToken(token);
-
-  const artifacts = progressLeadId
-    ? await loadCaseArtefacts(progressLeadId)
-    : null;
-  // Null without a lead (an expired token): nobody to greet, no figure to quote.
-  const header = progressLeadId
-    ? await loadJourneyHeader(progressLeadId)
-    : null;
-  const taxYear = progressLeadId
-    ? await getLeadStore().taxYearFor(progressLeadId)
-    : null;
-
-  let canTextWhenReady = false;
-  if (progressLeadId) {
-    try {
-      canTextWhenReady = Boolean(
-        normalizeE164(await getLeadStore().mobileFor(progressLeadId)),
-      );
-    } catch (error) {
-      console.error(
-        "[review] mobile lookup threw",
-        error instanceof Error ? error.message : "unknown error",
-      );
-    }
-  }
-
-  // ⛔ NAVIGATION RULE: a request for a station AHEAD of the subbie's actual
-  // position redirects to where they really are; one BEHIND it is served,
-  // because going back (sending another statement later) is legitimate.
-  // `TOKEN_JOURNEY_STEPPED` is already guaranteed true here (the guard at the
-  // top of this function already 404s otherwise), so only `artifacts` gates
-  // this. `redirect()` throws `NEXT_REDIRECT` and must stay outside any
-  // try/catch — there is none here.
-  if (artifacts) {
-    const target = redirectTargetForStep(
-      "ai_review",
-      positionFromArtifacts(artifacts),
-      token,
-    );
-    if (target) redirect(target);
-  }
-
-  // Records that the step was opened, which no artefact can show. BELOW the
-  // redirect check (FIX 2, 15 Sep 2026), not before it as this used to be:
-  // `redirect()` throws, so recording first would still have written an
-  // `ai_review` visit for a request the guard immediately bounced away,
-  // inflating the drop-off metric this call exists to produce in the
-  // direction that looks like success.
-  if (progressLeadId) await recordStationVisit(progressLeadId, "ai_review");
-
-  const knowledge = progressLeadId
-    ? artifacts
-      ? ({ kind: "known", artifacts } as const)
-      : ({ kind: "unreadable" } as const)
-    : ({ kind: "no_lead" } as const);
-  // THE PAGE PARTICIPATES, exactly as the document station pages do.
-  // `furthestPosition` takes the later of the two, so the rail never walks
-  // backwards for a subbie whose artefacts are already ahead.
-  const stations = artifacts
-    ? journeyStationsFrom(
-        knowledge,
-        furthestPosition("ai_review", positionFromArtifacts(artifacts)),
-        {
-          formReachable: PAPER_POST_FLOW_ENABLED,
-          stepped: true,
-          // The page you are ON. The position above stays the furthest the case
-          // has reached, so the rail is still monotone; this is what stops it
-          // lighting a station you are not standing on.
-          here: "ai_review",
-          nav: { kind: "token", token, here: "ai_review" },
-        },
-      )
-    : null;
-
-  return (
-    <main className="relative min-h-dvh overflow-hidden">
-      {/* Signature glow — anchored to the very top, behind the navbar. */}
-      <div
-        aria-hidden
-        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
-      />
-
-      <Navbar />
-
-      {/* One measure across every step of this journey; the reasoning for the
-          value lives on the constant. */}
-      <section className={JOURNEY_PAGE_SHELL}>
-        {/* Keep this noun phrase accurate before reading, during parsing, and
-            after the review has finished. The row details show actual progress. */}
-        <JourneyStepHeader
-          header={header}
-          stations={stations}
-          step="AI review"
-          title="Your statements"
-          description="Our AI reads what you sent and groups payments for you to check before anything goes on your return."
-          detail={
-            result.status !== "expired" ? (
-              <p>
-                Nothing is lost if you stop. Come back to this link any time.
-              </p>
-            ) : null
-          }
-        />
-
-        {result.status === "expired" ? (
-          <div className="border-border bg-card rounded-3xl border p-8 text-center shadow-sm shadow-black/5">
-            <h2 className="text-xl font-bold">This link has expired</h2>
-            <p className="text-muted-foreground mx-auto mt-2 max-w-sm text-sm">
-              For your security, upload links last {UPLOAD_TOKEN_TTL_DAYS} days.
-            </p>
-            {/* A plain anchor, never <Link>: the path is a credential. */}
-            <p className="text-muted-foreground mx-auto mt-4 max-w-sm text-sm">
-              <a href="/contact" className="underline">
-                Get in touch
-              </a>{" "}
-              and we will sort it out.
-            </p>
-          </div>
-        ) : (
-          <div className="mb-10">
-            <ParseProgressList
-              token={token}
-              presentation="destination"
-              taxYear={taxYear}
-              showAddMore
-              showSorting
-              documentUploadHref={`/upload/${encodeURIComponent(token)}/documents#bank-statements`}
-              nextHref={
-                stepPathFor("questions", token, {
-                  stepped: true,
-                  formReachable: PAPER_POST_FLOW_ENABLED,
-                }) ?? `/upload/${encodeURIComponent(token)}/questions`
-              }
-            />
-          </div>
-        )}
-
-        {/*
-          ⛔ THE "CLOSE THIS PAGE" LINE IS LOAD-BEARING COPY, NOT REASSURANCE
-          FILLER. The decision not to email a subbie when their parse finishes
-          (spec, "Decisions taken") is only defensible because this page tells
-          them plainly that leaving is safe. As body copy, not a footnote: it
-          is the one thing standing in for the email that was deliberately not
-          sent.
-
-          ⚠️ FIX 6, 15 Sep 2026: it used to promise their link "lands right
-          back here", which was false the moment proposals existed — the
-          index redirector (`/upload/[token]`) sends a subbie whose position
-          has moved on to `/questions` instead, not back to this exact page.
-          The wording below makes the weaker, always-true claim instead: the
-          link always resolves to wherever the case has actually got to.
-        */}
-        <p className="text-muted-foreground mt-5 text-center text-sm leading-relaxed">
-          {canTextWhenReady
-            ? "We’ll text you when it’s ready. You can close this page and come back whenever you like."
-            : "You can close this page and come back whenever you like: your link always takes you to wherever your case has got to."}
-        </p>
-      </section>
-
-      <Footer />
-    </main>
-  );
+  redirect(`/upload/${encodeURIComponent(token)}/documents#ai-review`);
 }

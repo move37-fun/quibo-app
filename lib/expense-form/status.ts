@@ -173,10 +173,9 @@ export function cardStatusFor(input: StatusInput): StatusResult {
     };
   }
 
-  // The one-van payment table starts entirely unticked. Once the vehicle
-  // questions are answered there is no merchant question to confirm a zero;
-  // leave the card visible as excluded until a payment is selected.
-  if (input.ownsVehicleRoster && input.merchantKeys.length > 0) {
+  // Once vehicle questions are answered, unticked or absent statement payments
+  // mean zero costs. An empty vehicle card must not invent another question.
+  if (input.ownsVehicleRoster) {
     return {
       status: "excluded",
       claimablePence: null,

@@ -151,13 +151,13 @@ describe("/upload/[token]/documents", () => {
     expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
   });
 
-  it("points the one card at review and reports persisted bank statements", async () => {
+  it("points the one card at Questions and reports persisted bank statements", async () => {
     state.stepped = true;
     if (state.artefacts) state.artefacts.statementBatchCount = 1;
     state.bankReceived = true;
     const { container } = await renderPage("tok");
     const card = within(container).getByTestId("document-upload-card");
-    expect(card.getAttribute("data-review-href")).toBe("/upload/tok/review");
+    expect(card.getAttribute("data-review-href")).toBe("/upload/tok/questions");
     expect(card.getAttribute("data-presentation")).toBe("documents");
   });
 

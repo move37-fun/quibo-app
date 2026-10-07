@@ -315,6 +315,18 @@ A local implementation review found that the final pages still gated paid downlo
 
 The review also identified a duplicate-charge path: an older pending payment could be hidden by a newer saved mandate, and per-payment Stripe idempotency keys did not serialize different cards for the same purchase. The charge helper now atomically reserves the lead's purchase before Stripe, using migration `20261006190000`. Unknown responses retain that reservation. A second review caught the resulting timeout recovery gap; a bounded replay on the same payment/key and validated signed-webhook binding now recover it without releasing the purchase claim. Real in-memory store integration tests cover both a pre-send connection failure and a successful Stripe charge with a lost response. The current rule and 23-hour reconciliation limit live in `.claude/rules/billing.md`. These were branch-review findings, not production incidents; no shared migration or real payment was run.
 
+## 7 Oct 2026: merchant work choices precede the payment disclosure
+
+Gabriel clarified that View payments belongs below “Were these payments for work?” on merchant cards. The earlier Payments-before-Categories change also moved Payments above the work question. The order is now work choices, Payments, then Category, with regression assertions for both relationships.
+
+Gabriel also clarified that “Tick each payment that was wholly for work.” belongs between the expanded payment panel's divider and its table. It now renders inside that panel, below View payments, and stays hidden when the panel is closed. The regression opens Payments and asserts the panel membership and guidance-before-table order.
+
+## 7 Oct 2026: merchant payment counts and spacing
+
+Gabriel requested payment counts under merchant names, matching the muted
+merchant counts under category names, then asked to reduce the gap. Ordinary
+and van merchant headings now show singular/plural payment counts with a
+2px gap. Desktop and mobile browser checks confirm the spacing.
 
 ## 7 Oct 2026: Activity date filters must use the shadcn date picker
 

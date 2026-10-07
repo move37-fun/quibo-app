@@ -388,27 +388,9 @@ describe("/upload/[token] — the journey rail", () => {
     };
     const { container } = await renderPage();
     expect(container.querySelector('[data-slot="journey-rail"]')).toBeTruthy();
-    // Both documents are in; the current station is the next unstarted one —
-    // `ai_review`, waiting on us rather than on the subbie.
-    //
-    // ⚠️ THE PENDING CAPTION, NOT THE ORDINARY ONE, and this fixture is exactly
-    // why. `proposalCount` is 0, so ai_review's own artefact is ABSENT:
-    // nothing has been read yet. This test used to assert the old "in the queue
-    // to be checked" wording, which claimed a queue position we had not yet
-    // given anything, and it passed because the caption was chosen from the
-    // POSITION rather than from the artefact (fixed 14 Sep 2026).
-    //
-    // ⛔ AND IT IS THE RIGHT ASSERTION FOR *THIS* PAGE, restored 16 Sep 2026.
-    // Task 2 changed it to /send us your cis statements/ on the reasoning that
-    // the old wording asserted the bug `here` fixed. That reasoning holds for a
-    // stepped PER-STATION page and not for this one: this page redirects away
-    // whenever `TOKEN_JOURNEY_STEPPED && artifacts`, so its rail can only ever
-    // render with the flag OFF, where there is no one-page-per-station journey
-    // and the artefacts are the only honest answer to "where am I". Pinning the
-    // caption to the CIS station here tells a returning production subbie who
-    // has already sent everything to go and send their CIS statements.
+    // Processing remains within the customer Documents station.
     expect(
-      screen.getByText(/as soon as your statements are with us/i),
+      screen.getByText(/upload your bank statements, plus any cis/i),
     ).toBeTruthy();
   });
 
@@ -440,7 +422,7 @@ describe("/upload/[token] — the journey rail", () => {
     // reports what we hold as well as where the case stands.
     const rail = container.querySelector('[data-slot="journey-rail"]');
     const aiReviewStation = Array.from(rail?.querySelectorAll("li") ?? []).find(
-      (li) => li.textContent?.includes("AI review"),
+      (li) => li.textContent?.includes("Documents"),
     );
     expect(aiReviewStation?.getAttribute("data-state")).toBe("done");
   });

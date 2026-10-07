@@ -60,8 +60,7 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
  * onward destination; successful uploads stay on this page so another account
  * or document family can be sent before continuing.
  *
- * `reviewHref` takes precedence when the stepped review route exists.
- * `nextHref` supplies the onward destination in the unstepped journey.
+ * `nextHref` supplies the Questions destination once automatic review finishes.
  *
  * Deriving either from a `stepped` boolean here would put a second copy of the
  * journey's shape in a presentation component, which is exactly what
@@ -73,7 +72,6 @@ export function CisStepBody({
   stations,
   taxYear = null,
   initiallyEmpty = false,
-  reviewHref,
   nextHref,
   documentUploadHref,
   header = null,
@@ -98,7 +96,6 @@ export function CisStepBody({
   statementBatchReceived?: boolean;
   taxYear?: string | null;
   initiallyEmpty?: boolean;
-  reviewHref?: string;
   nextHref?: string | null;
   documentUploadHref?: string;
 }) {
@@ -133,14 +130,14 @@ export function CisStepBody({
           />
         ) : (
           <div id="bank-statements" className="scroll-mt-4 mb-10">
-            {/* The same account manager is used on AI Review, including additions. */}
+            {/* Documents combines the upload manager with persistent AI review status. */}
             <ParseProgressList
               token={token}
               presentation="documents"
               initiallyEmpty={initiallyEmpty}
               taxYear={taxYear}
               showAddMore
-              nextHref={reviewHref ?? nextHref}
+              nextHref={nextHref}
               documentUploadHref={documentUploadHref}
             />
           </div>
