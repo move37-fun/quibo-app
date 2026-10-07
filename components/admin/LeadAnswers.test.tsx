@@ -92,7 +92,7 @@ afterEach(() => {
 });
 
 describe("LeadAnswers", () => {
-  it("renders captured pounds at their original scale in current answers and history", () => {
+  it("renders captured pounds at their original scale in current answers", () => {
     const submissions = [
       submission("submission-1", "2026-10-07T12:00:00.000Z", [
         ...captureAnswersFor({
@@ -118,7 +118,7 @@ describe("LeadAnswers", () => {
       "£0.00 per year",
       "£19.99",
     ]) {
-      expect(screen.getAllByText(expected)).toHaveLength(2);
+      expect(screen.getAllByText(expected)).toHaveLength(1);
     }
     expect(screen.queryByText("£28.00 per month, net of CIS")).toBeNull();
     // Statement transactions already store pence and retain their own scale.
@@ -197,54 +197,7 @@ describe("LeadAnswers", () => {
     ).toBeTruthy();
   });
 
-  it("keeps history newest first and renders duplicate line entries without duplicate-key warnings", () => {
-    const duplicateDisposition = {
-      type: "disposition" as const,
-      lineKey: "line:same",
-      batchId: "batch-1",
-      merchantKey: "screwfix",
-      category: "tools_and_equipment",
-      workUsePercent: 100,
-      exclusionReason: null,
-      decidedBy: "line" as const,
-      ruleVersion: "3.3",
-    };
-    const submissions = [
-      submission("submission-1", "2025-04-01T12:00:00.000Z", [
-        {
-          type: "capture",
-          questionId: "email",
-          value: "old@example.com",
-          prompt: "Email",
-          questionVersion: null,
-        },
-      ]),
-      submission("submission-2", "2025-04-02T12:00:00.000Z", [
-        duplicateDisposition,
-        duplicateDisposition,
-      ]),
-    ];
-    const error = vi.spyOn(console, "error").mockImplementation(() => {});
-    const { container } = render(
-      <LeadAnswers data={CURRENT} submissions={submissions} />,
-    );
-
-    const history = screen
-      .getByRole("heading", { name: "Submission history" })
-      .closest('[data-slot="card"]');
-    const entries = within(history as HTMLElement).getAllByRole("listitem");
-    expect(entries).toHaveLength(2);
-    expect(entries[0].querySelector("time")?.getAttribute("dateTime")).toBe(
-      "2025-04-02T12:00:00.000Z",
-    );
-    expect(within(entries[0]).getAllByText(/Payment decision/)).toHaveLength(2);
-    expect(container.textContent).toContain("upload link or capture");
-    expect(error.mock.calls.flat().join(" ")).not.toMatch(
-      /same key|unique key/i,
-    );
-  });
-
-  it("keeps readable history when current answer data is unavailable", () => {
+  it("keeps capture answers and points to Activity when current answer data is unavailable", () => {
     const submissions = [
       submission("submission-1", "2025-04-01T12:00:00.000Z", [
         {
@@ -269,9 +222,10 @@ describe("LeadAnswers", () => {
     expect(
       screen.getByText(/Current answers could not be loaded/i),
     ).toBeTruthy();
-    expect(screen.getAllByText("lead@example.com")).toHaveLength(2);
+    expect(screen.getAllByText("lead@example.com")).toHaveLength(1);
     expect(
-      screen.getByRole("heading", { name: "Submission history" }),
-    ).toBeTruthy();
+      screen.queryByRole("heading", { name: "Submission history" }),
+    ).toBeNull();
+    expect(screen.getByRole("status").textContent).toContain("Activity tab");
   });
 });

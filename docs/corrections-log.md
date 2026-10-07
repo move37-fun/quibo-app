@@ -1,5 +1,17 @@
 # Corrections log — full narratives
 
+## 7 Oct 2026: Transaction modal failed after switching from Overview
+
+Gabriel reported "Couldn't load transaction details" when opening a document modal. The server page loaded transaction reviews only for an initial `?tab=documents` request, but `LeadDetailTabs` changes local state and calls `history.replaceState` without reloading server props. Starting on Overview and clicking Documents therefore passed undefined review data into every statement modal. A regression test renders the real server page's tab subtree, clicks Documents and opens a file; it reproduced the missing transaction row before the fix. Transaction reviews now load with the document list regardless of the initial tab, preserving local tab switching and narrow display-only client props. Read failures still remain distinct from missing or empty transaction data.
+
+## 7 Oct 2026: Document transaction review belonged inside the modal
+
+Gabriel clarified that the requested document modal must display transaction details directly, rather than link to the separate batch review screen. The modal now contains the four requested columns, filtered by source document index, and buttons with explanations for file viewing, reparsing, categorisation and jumping to the table. Filename underlining is removed from the document list. Gabriel subsequently requested file viewing through the modal header: its filename underlines and reveals an external-link icon on hover or keyboard focus, opens the audited original file in a new tab, and replaces the separate View file button. The filename remains stable during opening and errors. Original model proposals remain distinct from later staff overrides. Review caught two reader edge cases: malformed saved parses can throw, and the existing batch reader omits blocked statement families. A dedicated read-only admin reader catches unavailable data and inspects every individually reconciled document, preserving pending/held file states without changing categorisation or claim gates. Regression tests cover source indices, original AI reasoning, blocked-family visibility and malformed reads.
+
+## 7 Oct 2026: CIS file sizes missing from the admin Documents table
+
+Gabriel reported empty CIS file sizes after the document table redesign. Uploads already store `size` and `type` in `cis_documents.files`, but `listCisFiles` returned only `name` and `path`; its historical storage-listing fallback also dropped object metadata. The table therefore received no size even when one existed. Preserve only the approved display metadata from the manifest, and read `metadata.size` and `metadata.mimetype` from storage for historical flat uploads. Keep manifest ordering and the locked-empty-manifest guard unchanged. Regression tests cover both sources, missing metadata, zero bytes, and the guard. The scoped trap is recorded in `.claude/rules/admin-dashboard.md`.
+
 ## 7 Oct 2026: Admin capture amounts displayed at one hundredth of their value
 
 Gabriel reported that the staging lead Answers tab showed £28.00 per month for a £2,800 calculator answer. `captureAnswersFor` stores monetary capture values in pounds with GBP units, but `LeadAnswers.describeEntry` passed them directly to `formatPence`. Both the latest capture summary and submission history used that formatter. Convert capture pounds to rounded integer pence at the display boundary; leave saved answers and the statement/live-question pence formatters intact. A regression test using the real capture producer covers £2,800 monthly pay, decimal yearly expenses, zero assets and plain GBP in both presentations, alongside an unchanged statement amount. The trap is recorded in `.claude/rules/admin-dashboard.md`.
@@ -315,3 +327,7 @@ Gabriel requested payment counts under merchant names, matching the muted
 merchant counts under category names, then asked to reduce the gap. Ordinary
 and van merchant headings now show singular/plural payment counts with a
 2px gap. Desktop and mobile browser checks confirm the spacing.
+
+## 7 Oct 2026: Activity date filters must use the shadcn date picker
+
+Gabriel pointed out that From/To filters used native browser date controls despite the app's shadcn component requirement. Replaced `Input type="date"` with the existing shared `DatePicker` (shadcn Button, Popover and Calendar), preserving ISO filter values, inclusive UK dates, date validation and reset. The scoped admin rule now requires the shared date picker and consistent shadcn controls.

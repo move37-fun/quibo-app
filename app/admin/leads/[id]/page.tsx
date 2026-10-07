@@ -12,44 +12,38 @@ import {
   CreditCard,
   FileCheck2,
   FileText,
-  Landmark,
+  Link2,
   MessageCircle,
   NotebookPen,
   ShieldCheck,
   User,
 } from "lucide-react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
-import { FileLink } from "@/components/admin/FileLink";
+import { LeadActivity } from "@/components/admin/LeadActivity";
 import { LeadAnswers } from "@/components/admin/LeadAnswers";
 import LeadDetailTabs from "@/components/admin/LeadDetailTabs";
+import {
+  type DocumentBatch,
+  LeadDocuments,
+} from "@/components/admin/LeadDocuments";
 import { LeadJourneyCard } from "@/components/admin/LeadJourneyCard";
 import { LeadNotes } from "@/components/admin/LeadNotes";
 import { LeadProfilePanel } from "@/components/admin/LeadProfilePanel";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
-import { ParseRunner } from "@/components/admin/ParseRunner";
 import { SectionTitle } from "@/components/admin/SectionTitle";
-import { StatementParseRunner } from "@/components/admin/StatementParseRunner";
 import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { WhatsAppOptInControl } from "@/components/admin/WhatsAppOptInControl";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Timeline,
-  TimelineContent,
-  TimelineDot,
-  TimelineHeading,
-  TimelineItem,
-  TimelineLine,
-} from "@/components/ui/timeline";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { displayNameFor } from "@/lib/admin/display-name";
+import { loadDocumentTransactions } from "@/lib/admin/document-transactions-load";
 import { buildLeadActivity } from "@/lib/admin/lead-activity";
 import { loadAdminLeadAnswers } from "@/lib/admin/lead-answers-data";
 import {
@@ -170,6 +164,7 @@ export default async function LeadDetailPage({
   // Resolve owner ids to display names once, server-side.
   const owners = admins.map((a) => ({ id: a.id, name: displayNameFor(a) }));
   const activity = buildLeadActivity(id, {
+    customerName: typeof lead.name === "string" ? lead.name : null,
     notes,
     auditTrail,
     events,
@@ -178,12 +173,78 @@ export default async function LeadDetailPage({
 
   // Identity uploads consume a link; files-only uploads keep it usable.
   const now = Date.now();
-  const liveUploadLinks = cisDocuments.filter(
+  const liveLinks = cisDocuments.filter(
     (d) =>
       !d.identityClaimed &&
       d.tokenExpiresAt !== null &&
       new Date(d.tokenExpiresAt).getTime() > now,
-  ).length;
+  );
+  const liveUploadLinks = liveLinks.length;
+
+  // Tabs switch locally with replaceState, so Documents must receive its data
+  // even when the initial server render opens Overview or another tab.
+  const transactionReviews = new Map(
+    await Promise.all(
+      bankStatements.map(
+        async (batch) =>
+          [
+            String(batch.id),
+            await loadDocumentTransactions(String(batch.id)),
+          ] as const,
+      ),
+    ),
+  );
+  // No upload tokens or full transcriptions cross this client boundary.
+  const documentBatches: DocumentBatch[] = [
+    ...cisDocuments.map(
+      (doc): DocumentBatch => ({
+        id: doc.id,
+        kind: "cis",
+        receivedAt: doc.statementsReceivedAt,
+        files: doc.files,
+        parse: doc.parse,
+        categorization: "CIS statement (not expense categorisation)",
+        actions: null,
+      }),
+    ),
+    ...bankStatements.map((batch): DocumentBatch => {
+      const parse = bankParse.find(
+        (entry) => entry.batchId === String(batch.id),
+      );
+      return {
+        id: String(batch.id),
+        kind: "statement",
+        receivedAt: (batch.uploaded_at as string | null) ?? null,
+        account: fmt(batch.account_label),
+        files: Array.isArray(batch.files) ? (batch.files as BankFile[]) : [],
+        parse: parse ?? null,
+        categorization:
+          !parse || parse.proposalReadFailed
+            ? "Couldn't load categorisation"
+            : parse.alreadyCategorized
+              ? "Categorisation attempted (batch)"
+              : "Not categorised",
+        transactions: transactionReviews.get(String(batch.id)),
+        actions: (
+          <>
+            {EXPENSE_CATEGORIZE_ENABLED &&
+            EXPENSE_TAXONOMY_SIGNED_OFF &&
+            parse ? (
+              <CategorizeButton
+                batchId={parse.batchId}
+                disabledReason={categorizeDisabledReason(
+                  parse,
+                  (lead.tax_year as string | null | undefined) ?? null,
+                )}
+                alreadyCategorized={parse.alreadyCategorized}
+                appearance="document"
+              />
+            ) : null}
+          </>
+        ),
+      };
+    }),
+  ];
 
   return (
     <div className="space-y-6">
@@ -461,178 +522,48 @@ export default async function LeadDetailPage({
           </TabsContent>
 
           <TabsContent value="documents" className="grid gap-4 2xl:grid-cols-2">
-            {/* CIS documents — plus the mint, since the row it creates lands in this card. */}
-            <Card>
+            {/* Link management is separate from document processing. */}
+            <Card className="2xl:col-span-2">
               <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <SectionTitle icon={FileText} count={cisDocuments.length}>
-                    CIS documents
-                  </SectionTitle>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <SectionTitle icon={Link2}>Links</SectionTitle>
                   <UploadLinkButton
                     leadId={String(lead.id)}
                     liveLinks={liveUploadLinks}
                   />
                 </div>
               </CardHeader>
-              <CardContent className="space-y-3">
-                {cisDocuments.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No CIS documents.
-                  </p>
-                ) : (
-                  cisDocuments.map((d) => (
-                    <div
-                      key={d.id}
-                      className="rounded-md border border-border p-3"
-                    >
-                      <dl className="grid grid-cols-2 gap-2">
-                        <Field
-                          label="Documents received"
-                          value={fmtDate(d.statementsReceivedAt)}
-                        />
-                        <Field
-                          label="Link expires"
-                          value={fmtDate(d.tokenExpiresAt)}
-                        />
-                      </dl>
-                      {d.files.length > 0 ? (
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {d.files.map((f) => (
-                            <FileLink
-                              key={f.path}
-                              bucket="cis-statements"
-                              path={f.path}
-                              name={f.name}
-                            />
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          No files.
-                        </p>
-                      )}
-                      {/* The parse trigger renders ONLY while the transport is enabled: the
-                      route 404s when AI_PARSE_ENABLED is unset, so a visible control
-                      would assert a capability this environment lacks. Same gate as the
-                      Bank statements card above — one flag, one disclosure decision, now
-                      two routes. ALSO requires something to show: a minted-but-unclaimed
-                      upload link has files: [] and readFailed: false, which is 46 of 47
-                      cis_documents rows on quibo-live — rendering the runner's border,
-                      divider and "AI parse" label there is noise on nearly every real row. */}
-                      {AI_PARSE_ENABLED &&
-                      d.parse &&
-                      (d.parse.files.length > 0 || d.parse.readFailed) ? (
-                        <ParseRunner
-                          endpoint={`/api/admin/cis-documents/${d.id}/parse`}
-                          files={d.parse.files}
-                          readFailed={d.parse.readFailed}
-                        />
-                      ) : null}
-                    </div>
-                  ))
-                )}
-              </CardContent>
+              {liveUploadLinks > 0 ? (
+                <CardContent>
+                  <dl className="flex flex-wrap gap-4">
+                    {liveLinks.map((doc, index) => (
+                      <Field
+                        key={doc.id}
+                        label={
+                          liveUploadLinks === 1
+                            ? "Upload link expires"
+                            : `Link ${index + 1} expires`
+                        }
+                        value={fmtDate(doc.tokenExpiresAt)}
+                      />
+                    ))}
+                  </dl>
+                </CardContent>
+              ) : null}
             </Card>
-
-            {/* Bank statements */}
-            <Card>
+            <Card className="2xl:col-span-2">
               <CardHeader>
-                <SectionTitle icon={Landmark} count={bankStatements.length}>
-                  Bank statements
-                </SectionTitle>
+                <SectionTitle icon={FileText}>Documents</SectionTitle>
+                <p className="text-sm text-muted-foreground">
+                  CIS, bank and credit card statements. Select a document to
+                  review its AI processing and available actions.
+                </p>
               </CardHeader>
-              <CardContent className="space-y-3">
-                {bankStatements.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No bank statements.
-                  </p>
-                ) : (
-                  bankStatements.map((b) => {
-                    const files = Array.isArray(b.files)
-                      ? (b.files as BankFile[])
-                      : [];
-                    const parse = bankParse.find(
-                      (p) => p.batchId === String(b.id),
-                    );
-                    // Models every always-refuse path the categorise route checks
-                    // (tax year, parse read failure, unreconciled files) — see
-                    // categorizeDisabledReason's own header for what's deliberately
-                    // left out (no_money_out, which needs line-item data this page
-                    // doesn't have).
-                    const categorizeDisabledReasonForBatch =
-                      categorizeDisabledReason(
-                        parse,
-                        (lead.tax_year as string | null | undefined) ?? null,
-                      );
-                    return (
-                      <div
-                        key={String(b.id)}
-                        className="rounded-md border border-border p-3"
-                      >
-                        <dl className="grid grid-cols-2 gap-2">
-                          <Field label="Account" value={fmt(b.account_label)} />
-                          <Field
-                            label="Uploaded"
-                            value={fmtDate(b.uploaded_at)}
-                          />
-                        </dl>
-                        {files.length > 0 ? (
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            {files.map((f, i) =>
-                              f.path ? (
-                                <FileLink
-                                  key={f.path}
-                                  bucket="bank-statements"
-                                  path={f.path}
-                                  name={f.name ?? `File ${i + 1}`}
-                                />
-                              ) : null,
-                            )}
-                          </div>
-                        ) : (
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            No files.
-                          </p>
-                        )}
-                        {/* The parse trigger renders ONLY while the transport is enabled:
-                        both routes 404 when AI_PARSE_ENABLED is unset, so a visible
-                        control would assert a capability this environment lacks. */}
-                        {AI_PARSE_ENABLED && parse ? (
-                          <StatementParseRunner
-                            batchId={parse.batchId}
-                            files={parse.files}
-                            readFailed={parse.readFailed}
-                          />
-                        ) : null}
-                        {/* Same reasoning, separate gate: EXPENSE_CATEGORIZE_ENABLED and
-                        EXPENSE_TAXONOMY_SIGNED_OFF are the route's OWN two 404 checks
-                        (step 2), distinct from AI_PARSE_ENABLED — enabling parse must
-                        never look like it also enabled this second, distinct
-                        narrative disclosure. */}
-                        {EXPENSE_CATEGORIZE_ENABLED &&
-                        EXPENSE_TAXONOMY_SIGNED_OFF &&
-                        parse ? (
-                          <CategorizeButton
-                            batchId={parse.batchId}
-                            disabledReason={categorizeDisabledReasonForBatch}
-                            alreadyCategorized={parse.alreadyCategorized}
-                          />
-                        ) : null}
-                        {/* The way in to the line-by-line review. Deliberately NOT gated
-                        on either AI flag: the page reads stored rows and sends
-                        nothing anywhere, and a batch parsed while a flag was on must
-                        stay readable after it is turned off. It handles its own
-                        not-ready and unreadable states. */}
-                        <Link
-                          className="text-sm underline underline-offset-4"
-                          href={`/admin/bank-statements/${b.id}`}
-                        >
-                          Review every transaction &rarr;
-                        </Link>
-                      </div>
-                    );
-                  })
-                )}
+              <CardContent>
+                <LeadDocuments
+                  batches={documentBatches}
+                  parsingEnabled={AI_PARSE_ENABLED}
+                />
               </CardContent>
             </Card>
 
@@ -746,40 +677,7 @@ export default async function LeadDetailPage({
                   leadId={String(lead.id)}
                   maxLength={MAX_NOTE_LENGTH}
                 />
-                {activity.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No key activity has been recorded yet.
-                  </p>
-                ) : (
-                  <Timeline>
-                    {activity.map((item, index) => (
-                      <TimelineItem key={item.id}>
-                        <TimelineDot />
-                        {index < activity.length - 1 && <TimelineLine />}
-                        <TimelineHeading className="flex flex-wrap items-center gap-2">
-                          {item.href ? (
-                            <a href={item.href} className="hover:underline">
-                              {item.title}
-                            </a>
-                          ) : (
-                            item.title
-                          )}
-                          {item.outcome && <StatusBadge value={item.outcome} />}
-                        </TimelineHeading>
-                        <TimelineContent className="space-y-1">
-                          <p>
-                            {item.actor} · {fmtDate(item.createdAt)}
-                          </p>
-                          {item.detail && (
-                            <p className="whitespace-pre-wrap text-foreground">
-                              {item.detail}
-                            </p>
-                          )}
-                        </TimelineContent>
-                      </TimelineItem>
-                    ))}
-                  </Timeline>
-                )}
+                <LeadActivity items={activity} />
               </CardContent>
             </Card>
           </TabsContent>

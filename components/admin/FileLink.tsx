@@ -13,20 +13,23 @@
  * file that isn't there, or giving up on one that is.
  */
 
+import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { AdminBucket } from "@/lib/admin/files";
 
-type FailureKind = "unavailable" | "audit";
+type FailureKind = "unavailable" | "audit" | "popup";
 
 export function FileLink({
   bucket,
   path,
   name,
+  appearance = "button",
 }: {
   bucket: AdminBucket;
   path: string;
   name?: string;
+  appearance?: "button" | "link" | "heading";
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<FailureKind | null>(null);
@@ -34,6 +37,19 @@ export function FileLink({
   async function open() {
     setLoading(true);
     setError(null);
+    // Create the tab within the user gesture; awaiting the URL first triggers popup blockers.
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      setError("popup");
+      setLoading(false);
+      return;
+    }
+    tab.opener = null;
+    // Keep the lead-details URL out of the storage request, as noreferrer did previously.
+    const referrerPolicy = tab.document.createElement("meta");
+    referrerPolicy.name = "referrer";
+    referrerPolicy.content = "no-referrer";
+    tab.document.head.append(referrerPolicy);
     try {
       const res = await fetch("/api/admin/file-url", {
         method: "POST",
@@ -45,11 +61,13 @@ export function FileLink({
         error?: string;
       } | null;
       if (res.ok && data?.url) {
-        window.open(data.url, "_blank", "noopener,noreferrer");
+        tab.location.href = data.url;
       } else {
+        tab.close();
         setError(data?.error === "audit_unavailable" ? "audit" : "unavailable");
       }
     } catch {
+      tab.close();
       setError("unavailable");
     } finally {
       setLoading(false);
@@ -58,22 +76,65 @@ export function FileLink({
 
   const label = loading
     ? "Opening…"
-    : error === "audit"
-      ? "Can't log access. Retry"
-      : error === "unavailable"
-        ? "Unavailable. Retry"
-        : (name ?? "Open file");
+    : error === "popup"
+      ? "Allow pop-ups. Retry"
+      : error === "audit"
+        ? "Can't log access. Retry"
+        : error === "unavailable"
+          ? "Unavailable. Retry"
+          : (name ?? "Open file");
+
+  // Keep the document title stable during opening and failures; the same audited
+  // access flow serves the header, with its new-tab effect exposed to assistive tech.
+  if (appearance === "heading") {
+    return (
+      <span className="inline-flex max-w-full flex-col gap-1">
+        <button
+          type="button"
+          onClick={open}
+          disabled={loading}
+          aria-label={`${name ?? "Open file"}, opens in a new tab`}
+          title="Opens in a new tab"
+          className="group inline-flex max-w-full items-start gap-2 rounded-sm text-left outline-none underline-offset-4 hover:underline focus-visible:underline focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+        >
+          <span className="break-all">{name ?? "Open file"}</span>
+          <ExternalLink
+            aria-hidden
+            className="mt-0.5 size-4 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+          />
+        </button>
+        {loading || error ? (
+          <span
+            role={error ? "alert" : "status"}
+            className={
+              error
+                ? "text-xs font-normal text-destructive"
+                : "text-xs font-normal text-muted-foreground"
+            }
+          >
+            {label}
+          </span>
+        ) : null}
+      </span>
+    );
+  }
 
   return (
     <Button
       type="button"
-      variant="outline"
+      variant={appearance === "link" ? "ghost" : "outline"}
       size="sm"
       onClick={open}
       disabled={loading}
-      className="max-w-full justify-start"
+      className={
+        appearance === "link"
+          ? "h-auto max-w-full justify-start whitespace-normal p-0 text-left underline underline-offset-4"
+          : "max-w-full justify-start"
+      }
     >
-      <span className="truncate">{label}</span>
+      <span className={appearance === "link" ? "break-all" : "truncate"}>
+        {label}
+      </span>
     </Button>
   );
 }

@@ -22,19 +22,18 @@ const body = (value: Record<string, unknown>) =>
     body: JSON.stringify(value),
   });
 
-function fakeDb(source: Record<string, unknown>, latestId = source.id) {
+function fakeDb(source: Record<string, unknown>) {
   const insert = vi.fn().mockResolvedValue({ error: null });
   const from = vi.fn((table: string) =>
     table === "ai_review_labels"
       ? { insert }
       : {
-          select: (columns: string) => {
-            const result = columns === "id" ? { id: latestId } : source;
+          select: () => {
             const query = {
               eq: () => query,
               order: () => query,
               limit: () => query,
-              maybeSingle: async () => ({ data: result, error: null }),
+              maybeSingle: async () => ({ data: source, error: null }),
             };
             return query;
           },
@@ -124,29 +123,7 @@ it("rejects an invented field path", async () => {
   expect(db.insert).not.toHaveBeenCalled();
 });
 
-it("does not label a deterministic deny-list decision as an AI confirmation", async () => {
-  const db = fakeDb({
-    id: ID,
-    lead_id: "lead-1",
-    proposed_by: null,
-    outcome: "never_allowable",
-    category: null,
-  });
-  const response = await POST(
-    body({
-      sourceKind: "merchant_category",
-      sourceRowId: ID,
-      fieldPath: "category",
-      correctValue: "never_allowable",
-      errorType: "confirmed",
-      reviewNote: "Checked this merchant against the document",
-    }),
-  );
-  expect(response.status).toBe(404);
-  expect(db.insert).not.toHaveBeenCalled();
-});
-
-it("records a positive merchant label only for the model's stored category", async () => {
+it("rejects merchant-category writes now that statement review is view-only", async () => {
   const db = fakeDb({
     id: ID,
     lead_id: "lead-1",
@@ -166,61 +143,7 @@ it("records a positive merchant label only for the model's stored category", asy
       reviewNote: "Merchant's invoice confirms materials",
     }),
   );
-  expect(response.status).toBe(201);
-  expect(db.insert).toHaveBeenCalledWith(
-    expect.objectContaining({
-      original_value: "materials",
-      correct_value: "materials",
-      error_type: "confirmed",
-    }),
-  );
-});
-
-it("refuses a stale AI confirmation after a merchant was corrected", async () => {
-  const db = fakeDb(
-    {
-      id: ID,
-      lead_id: "lead-1",
-      batch_id: "batch-1",
-      merchant_key: "merchant-1",
-      proposed_by: null,
-      category: "materials",
-      outcome: "proposed",
-    },
-    "22222222-2222-4222-8222-222222222222",
-  );
-  const response = await POST(
-    body({
-      sourceKind: "merchant_category",
-      sourceRowId: ID,
-      fieldPath: "category",
-      correctValue: "materials",
-      errorType: "confirmed",
-      reviewNote: "Merchant's invoice confirms materials",
-    }),
-  );
-  expect(response.status).toBe(409);
-  expect(db.insert).not.toHaveBeenCalled();
-});
-
-it("refuses to label a human override as the model's answer", async () => {
-  const db = fakeDb({
-    id: ID,
-    lead_id: "lead-1",
-    proposed_by: "admin@example.test",
-    category: "materials",
-    outcome: "proposed",
-  });
-  const response = await POST(
-    body({
-      sourceKind: "merchant_category",
-      sourceRowId: ID,
-      fieldPath: "category",
-      correctValue: "materials",
-      errorType: "confirmed",
-      reviewNote: "Merchant's invoice confirms materials",
-    }),
-  );
-  expect(response.status).toBe(404);
+  expect(response.status).toBe(400);
+  expect(db.from).not.toHaveBeenCalled();
   expect(db.insert).not.toHaveBeenCalled();
 });

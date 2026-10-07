@@ -91,8 +91,7 @@ export function labelFor(status: LineStatus): StatusLabel {
  * ⚠️ NOT "approve these categories". Categorisation only ever produces proposals, and
  * only the customer's answer mints a `Confirmed` — that is what stops a suggested
  * category reaching a tax return unconfirmed. So the next action is never to accept on
- * their behalf; it is to make sure what they are ASKED is right, and then to get them
- * to answer it.
+ * their behalf; this view explains the proposals before the customer answers them.
  */
 export function nextActionsFor(input: {
   notCategorizedCount: number;
@@ -116,12 +115,12 @@ export function nextActionsFor(input: {
 
   if (input.unplaceableCount > 0) {
     actions.push(
-      `${input.unplaceableCount} merchant${input.unplaceableCount === 1 ? "" : "s"} the model could not place. The subbie will be asked about ${input.unplaceableCount === 1 ? "it" : "them"}. No action needed here unless you can correct the category yourself.`,
+      `${input.unplaceableCount} merchant${input.unplaceableCount === 1 ? "" : "s"} the model could not place. The subbie will be asked about ${input.unplaceableCount === 1 ? "it" : "them"}. This table shows stored decisions for inspection.`,
     );
   }
 
   actions.push(
-    "Check the categories below and correct any that are wrong: the subbie is asked about whatever is proposed here.",
+    "Review the categories and reasoning below to understand what AI proposed. The subbie is asked about these proposals.",
   );
   actions.push(
     "Then nudge them to answer their questions. Nothing reaches a return until they do.",

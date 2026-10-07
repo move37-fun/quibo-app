@@ -16,13 +16,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BatchReviewClient } from "@/components/admin/BatchReviewClient";
 import { PageHeader } from "@/components/admin/PageHeader";
-import { CategorizeReviewTable } from "@/components/categorize-review/CategorizeReviewTable";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { nextActionsFor } from "@/lib/categorize-review/labels";
 import { loadBatchReview } from "@/lib/categorize-review/load";
-import { getServiceSupabase } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
@@ -82,22 +79,6 @@ export default async function BatchReviewPage({
   }
 
   const { review } = result;
-  const modelIds = review.groups.flatMap((group) =>
-    group.modelProposalId ? [group.modelProposalId] : [],
-  );
-  const confirmed =
-    modelIds.length > 0
-      ? await getServiceSupabase()
-          ?.from("ai_review_labels")
-          .select("source_row_id")
-          .eq("source_kind", "merchant_category")
-          .eq("error_type", "confirmed")
-          .in("source_row_id", modelIds)
-      : { data: [], error: null };
-  const confirmedModelIds =
-    confirmed && !confirmed.error
-      ? (confirmed.data ?? []).map((row) => row.source_row_id as string)
-      : null;
   const notCategorized = review.groups.filter(
     (g) => g.status.kind === "not_categorised",
   ).length;
@@ -151,25 +132,16 @@ export default async function BatchReviewPage({
           <CardTitle>Every transaction</CardTitle>
         </CardHeader>
         <CardContent>
-          {/*
-            READ-ONLY when the taxonomy is unsigned. Correcting a category means
-            proposing against categories nobody has signed off, which is exactly why
-            the categorise route 404s in that state — and the override route does too,
-            so offering the control here would produce a dropdown that always fails.
-            The table takes no `onOverride` in that case and renders without it.
-          */}
-          {EXPENSE_TAXONOMY_SIGNED_OFF ? (
-            <BatchReviewClient
-              batchId={batchId}
-              review={review}
-              confirmedModelIds={confirmedModelIds}
-              // The same list `loadBatchReview` aligned its statuses with, so a
-              // line's `sourceFileIndex` and this array agree by construction.
-              filePaths={batch.files.map((file) => file.path ?? null)}
-            />
-          ) : (
-            <CategorizeReviewTable review={review} />
-          )}
+          <p className="mb-4 text-sm text-muted-foreground">
+            View-only review of parsed transactions and categorisation
+            decisions. Expand a merchant to inspect its payments and source
+            statements.
+          </p>
+          <BatchReviewClient
+            review={review}
+            // Source indices use the batch's original file order.
+            filePaths={batch.files.map((file) => file.path ?? null)}
+          />
         </CardContent>
       </Card>
     </div>

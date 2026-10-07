@@ -49,7 +49,7 @@ describe("LeadDetailTabs", () => {
     window.history.replaceState(
       {},
       "",
-      "/admin/leads/lead-1?tab=answers#submission-1",
+      "/admin/leads/lead-1?tab=activity#submission-1",
     );
     render(tabContents("answers"));
 

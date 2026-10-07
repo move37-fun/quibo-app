@@ -11,8 +11,8 @@
  * note. No backfill is possible from the database alone, because sizes and types live only
  * on the storage objects.
  *
- * ⚠️ A listed object carries NO MIME type (`StoredFile` is `{name, path}`), so those files
- * come back with `type: ""`. The caller resolves it from the signed-URL response's
+ * Legacy bucket entries may carry display MIME metadata, but this resolver deliberately
+ * returns `type: ""` for them. The caller resolves it from the signed-URL response's
  * content-type and lets `buildStatementBlock` refuse anything unsupported — deliberately
  * no extension-guessing here, which would invent a fact about a customer's document.
  */

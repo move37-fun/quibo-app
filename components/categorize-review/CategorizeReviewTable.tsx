@@ -20,10 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  EXPENSE_CATEGORIES,
-  expenseCategoryById,
-} from "@/config/expense-categories";
+import { expenseCategoryById } from "@/config/expense-categories";
 import { labelFor, type StatusTone } from "@/lib/categorize-review/labels";
 import type {
   CategorizeReview,
@@ -37,9 +34,8 @@ import { cn } from "@/lib/utils";
  *
  * ⚠️ AUDIENCE-AGNOSTIC ON PURPOSE. Admin renders it now; the customer dashboard is
  * planned. Nothing here is staff-only — the wording comes from `labelFor`, which is
- * written for the subbie — and the one thing that differs is `onOverride`: pass it and
- * an edit control appears, omit it and the view is read-only. So exposing this to
- * customers later is a mount, not a rewrite.
+ * written for the subbie. The table is view-only: it exposes decisions and source
+ * transactions without offering category corrections or review-label writes.
  *
  * GROUPED, NOT FLAT, and that is a compliance property rather than a layout taste.
  * Aaron approved per-merchant-group confirmation on 7 Aug 2026 on the condition that
@@ -49,25 +45,9 @@ import { cn } from "@/lib/utils";
  */
 export function CategorizeReviewTable({
   review,
-  onOverride,
-  onConfirmModel,
-  confirmedModelIds = [],
   onOpenSource,
 }: {
   review: CategorizeReview;
-  /**
-   * Correct a merchant's category. Omit for a read-only view.
-   *
-   * Amends the PROPOSAL, never the claim — the customer still confirms whatever is
-   * proposed, which is what keeps a staff member's judgement off a return.
-   */
-  onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
-  onConfirmModel?: (
-    merchantKey: string,
-    modelProposalId: string,
-    value: string,
-  ) => Promise<void>;
-  confirmedModelIds?: readonly string[];
   /**
    * Open the statement a line came from, addressed by its index in the batch's file
    * list. Omit and no source links render.
@@ -205,16 +185,13 @@ export function CategorizeReviewTable({
               <TableHead className="w-24 text-right">Payments</TableHead>
               <TableHead className="w-56">What we concluded</TableHead>
               <TableHead className="w-44">Category</TableHead>
-              {onOverride ? (
-                <TableHead className="w-40">Correct it</TableHead>
-              ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
             {groups.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={onOverride ? 7 : 6}
+                  colSpan={6}
                   className="text-center text-muted-foreground text-sm"
                 >
                   Nothing matches that filter.
@@ -227,14 +204,7 @@ export function CategorizeReviewTable({
                   group={group}
                   expanded={open.has(group.merchantKey)}
                   onToggle={() => toggle(group.merchantKey)}
-                  onOverride={onOverride}
-                  onConfirmModel={onConfirmModel}
-                  modelConfirmed={Boolean(
-                    group.modelProposalId &&
-                      confirmedModelIds.includes(group.modelProposalId),
-                  )}
                   onOpenSource={onOpenSource}
-                  columns={onOverride ? 7 : 6}
                 />
               ))
             )}
@@ -300,22 +270,11 @@ function GroupRows({
   group,
   expanded,
   onToggle,
-  onOverride,
-  onConfirmModel,
-  modelConfirmed,
   onOpenSource,
-  columns,
 }: {
   group: ReviewGroup;
   expanded: boolean;
   onToggle: () => void;
-  onOverride?: (merchantKey: string, next: OverrideRequest) => Promise<void>;
-  onConfirmModel?: (
-    merchantKey: string,
-    modelProposalId: string,
-    value: string,
-  ) => Promise<void>;
-  modelConfirmed: boolean;
   /**
    * Open the statement a line came from, addressed by its index in the batch's file
    * list. Omit and no source links render.
@@ -328,66 +287,12 @@ function GroupRows({
    * resolves the path server-side, refusing a client-supplied one outright.
    */
   onOpenSource?: (fileIndex: number) => Promise<void>;
-  columns: number;
 }) {
-  const [saving, setSaving] = useState(false);
   const label = labelFor(group.status);
-
-  /**
-   * The row's choices, with "revert" offered FIRST and only when it would change
-   * something.
-   *
-   * Offered only for `provenance.kind === "corrected"`: on a `model` row there is
-   * nothing to undo, and on a `restored` row the category already matches the model's,
-   * so the option would be a no-op that still appended a row and still re-stamped the
-   * actor. Hiding it is what keeps the audit trail free of writes that changed nothing.
-   *
-   * The label NAMES the destination rather than saying "revert", because on a
-   * deny-listed row that destination is "never allowable", which is worth reading
-   * before clicking.
-   */
-  const options = [
-    ...(group.provenance.kind === "corrected" && group.modelStatus
-      ? [
-          {
-            value: REVERT_VALUE,
-            label: `Put back to the AI’s answer (${labelFor(group.modelStatus).short})`,
-          },
-        ]
-      : []),
-    ...OVERRIDE_OPTIONS,
-  ];
-
-  async function choose(value: string) {
-    if (!onOverride) return;
-    setSaving(true);
-    try {
-      await onOverride(
-        group.merchantKey,
-        value === REVERT_VALUE
-          ? { outcome: "revert" }
-          : value === "personal"
-            ? { outcome: "personal" }
-            : { outcome: "proposed", category: value },
-      );
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <>
-      {/*
-        The whole row toggles, for the mouse. The chevron BUTTON stays as the
-        keyboard/screen-reader control rather than being replaced by a clickable `<tr>`:
-        this row contains a Select, and `role="button"` on an element wrapping a combobox
-        is invalid ARIA — the row would announce as a button and swallow the dropdown.
-        So the affordance is layered: the button is the semantic toggle, and the row adds
-        a pointer target around it. `onClick` on the row is enough for that; adding
-        tabIndex/onKeyDown would create a SECOND tab stop doing what the button already
-        does. The override cell stops propagation so choosing a category never also
-        collapses the row out from under the click.
-      */}
+      {/* The row is a pointer target; its chevron provides the keyboard toggle. */}
       <TableRow className="cursor-pointer" onClick={onToggle}>
         <TableCell className="align-middle">
           <Button
@@ -461,81 +366,11 @@ function GroupRows({
               group.status.category)
             : "–"}
         </TableCell>
-        {onOverride ? (
-          // Stops the row's toggle: opening the dropdown, or picking from it, must not
-          // also expand or collapse the group. Keyboard use never reaches here (the
-          // Select handles its own keys and its click does not originate on the row).
-          <TableCell
-            className="align-top"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <Select
-              value=""
-              onValueChange={(v) => void choose(String(v))}
-              items={options}
-              disabled={saving}
-            >
-              <SelectTrigger
-                aria-label={`Correct the category for ${group.exampleDescription}`}
-              >
-                <SelectValue placeholder={saving ? "Saving…" : "Change…"} />
-              </SelectTrigger>
-              <SelectContent>
-                {options.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {modelConfirmed ? (
-              <p className="mt-2 text-xs text-muted-foreground">
-                AI answer verified
-              </p>
-            ) : null}
-            {onConfirmModel &&
-            !modelConfirmed &&
-            group.provenance.kind === "model" &&
-            group.modelProposalId &&
-            group.modelStatus &&
-            group.modelStatus.kind !== "never_allowable" ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() =>
-                  void onConfirmModel(
-                    group.merchantKey,
-                    group.modelProposalId as string,
-                    group.modelStatus?.kind === "proposed"
-                      ? group.modelStatus.category
-                      : (group.modelStatus?.kind ?? ""),
-                  )
-                }
-              >
-                Confirm AI answer
-              </Button>
-            ) : null}
-            {group.status.kind === "never_allowable" ? (
-              // ⚠️ THE CONTROL IS OFFERED HERE, and the caption says what for. The
-              // deny list is Aaron's and is not in question; what an override corrects
-              // is a WRONG MATCH, because the list matches narrative substrings —
-              // "national insurance" also matches NATIONAL INSURANCE BROKERS LTD, a
-              // genuine allowable cost. Rewording this to imply the rule itself is
-              // negotiable would invite claiming an actual fine.
-              <p className="mt-1 text-muted-foreground text-xs">
-                Only if the rule matched this merchant in error: the rule itself
-                is a code change.
-              </p>
-            ) : null}
-          </TableCell>
-        ) : null}
       </TableRow>
 
       {expanded ? (
         <TableRow>
-          <TableCell colSpan={columns} className="bg-muted/30">
+          <TableCell colSpan={6} className="bg-muted/30">
             <ul className="flex flex-col gap-1 text-sm">
               {group.lines.map((line) => (
                 <li
@@ -563,28 +398,6 @@ function GroupRows({
     </>
   );
 }
-
-/**
- * The dropdown value meaning "put it back to the AI's answer".
- *
- * Prefixed so it can never collide with an `ExpenseCategoryId`: the same `onValueChange`
- * handles both, and a category called `revert` would otherwise be silently unreachable.
- */
-const REVERT_VALUE = "__revert__";
-
-/** What the table asks its caller to do. Mirrors the route's own verb set. */
-export type OverrideRequest =
-  | { outcome: "proposed"; category: string }
-  | { outcome: "personal" }
-  | { outcome: "revert" };
-
-const OVERRIDE_OPTIONS = [
-  ...EXPENSE_CATEGORIES.map((category) => ({
-    value: category.id,
-    label: category.label,
-  })),
-  { value: "personal", label: "Personal spending" },
-];
 
 /**
  * "Statement" link on one line, opening the document it was transcribed from.
