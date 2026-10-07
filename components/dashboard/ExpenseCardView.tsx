@@ -3110,21 +3110,6 @@ export function ExpenseCardView({
               {sharedAnswerFields}
             </div>
           ) : null}
-          {/* Keep payment guidance above the disclosure so the divider has one
-            consistent gap on either side, directly before the table. */}
-          {compact &&
-          paymentDisclosureOpen &&
-          paymentSelection &&
-          ownership &&
-          excludablePaymentCategory(card.claimCategory) &&
-          (ordinaryMerchantSelection ||
-            merchantRows.some((row) => row.notEditableReason === null)) ? (
-            <p className="text-muted-foreground text-sm">
-              {ordinaryMerchantSelection || usePaymentDecision
-                ? "Tick each payment that was wholly for work."
-                : "Untick anything here that was not for work."}
-            </p>
-          ) : null}
           {compact && paymentCount > 0 && !vehicleMerchantReview ? (
             <>
               <MerchantPaymentButton
@@ -3134,7 +3119,23 @@ export function ExpenseCardView({
                 id={card.id}
               />
               <CollapsibleContent className="border-border border-t pt-4">
-                <div className="flex flex-col gap-4">{paymentDetails}</div>
+                <div className="flex flex-col gap-4">
+                  {paymentDisclosureOpen &&
+                  paymentSelection &&
+                  ownership &&
+                  excludablePaymentCategory(card.claimCategory) &&
+                  (ordinaryMerchantSelection ||
+                    merchantRows.some(
+                      (row) => row.notEditableReason === null,
+                    )) ? (
+                    <p className="text-muted-foreground text-sm">
+                      {ordinaryMerchantSelection || usePaymentDecision
+                        ? "Tick each payment that was wholly for work."
+                        : "Untick anything here that was not for work."}
+                    </p>
+                  ) : null}
+                  {paymentDetails}
+                </div>
               </CollapsibleContent>
             </>
           ) : null}

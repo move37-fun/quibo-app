@@ -231,7 +231,7 @@ describe("ExpenseFormPage", () => {
     expect(screen.getByRole("alert").textContent).toContain("TRAVIS PERKINS");
     vi.restoreAllMocks();
   });
-  it("places work-payment choices above Payments and Category below Payments", () => {
+  it("places work choices above Payments, expanded guidance before its table, and Category below", async () => {
     const proposals = twoMaterialsProposals();
     render(
       <ExpenseFormPage
@@ -262,6 +262,26 @@ describe("ExpenseFormPage", () => {
     ).toBeTruthy();
     expect(
       payments.compareDocumentPosition(category) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      screen.queryByText("Tick each payment that was wholly for work."),
+    ).toBeNull();
+    await userEvent.click(payments);
+    const guidance = screen.getByText(
+      "Tick each payment that was wholly for work.",
+    );
+    const panel = guidance.closest('[data-slot="collapsible-content"]');
+    expect(panel?.classList.contains("border-t")).toBe(true);
+    expect(panel?.contains(payments)).toBe(false);
+    expect(
+      payments.compareDocumentPosition(guidance) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    const table = panel?.querySelector("table");
+    expect(table).toBeTruthy();
+    expect(
+      guidance.compareDocumentPosition(table as Node) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });

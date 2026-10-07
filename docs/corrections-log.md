@@ -306,3 +306,5 @@ The review also identified a duplicate-charge path: an older pending payment cou
 ## 7 Oct 2026: merchant work choices precede the payment disclosure
 
 Gabriel clarified that View payments belongs below “Were these payments for work?” on merchant cards. The earlier Payments-before-Categories change also moved Payments above the work question. The order is now work choices, Payments, then Category, with regression assertions for both relationships.
+
+Gabriel also clarified that “Tick each payment that was wholly for work.” belongs between the expanded payment panel's divider and its table. It now renders inside that panel, below View payments, and stays hidden when the panel is closed. The regression opens Payments and asserts the panel membership and guidance-before-table order.
