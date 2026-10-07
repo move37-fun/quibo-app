@@ -22,6 +22,25 @@ const records: DocumentRecord[] = ["cis", "bank", "credit_card"].map(
 );
 
 describe("DocumentStore", () => {
+  it("searches the full inventory before paginating and sorts without changing processing indices", async () => {
+    const store = new MemoryDocumentStore(records);
+    const page = await store.listPage({
+      search: "2.pdf",
+      sort: "name",
+      ascending: true,
+      offset: 0,
+      limit: 1,
+    });
+    expect(page).toEqual({ rows: [records[2]], total: 1 });
+    expect(page.rows[0].fileIndex).toBe(2);
+    const sorted = await store.listPage({
+      sort: "name",
+      ascending: false,
+      offset: 1,
+      limit: 1,
+    });
+    expect(sorted.rows.map((row) => row.name)).toEqual(["1.pdf"]);
+  });
   it("filters by lead and type with stable original file indices", async () => {
     const store = new MemoryDocumentStore(records);
     expect(await store.getById("absent")).toBeNull();

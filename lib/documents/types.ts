@@ -1,8 +1,14 @@
 /** Supported parsing families. Format (PDF/image) is separate from document type. */
 export type DocumentType = "cis" | "bank" | "credit_card";
 export type DocumentBucket = "cis-statements" | "bank-statements";
+export type DocumentSort =
+  | "name"
+  | "lead_name"
+  | "document_type"
+  | "size_bytes"
+  | "uploaded_at";
 
-/** One private stored file with immutable identity and original processing index. */
+/** One private stored file with immutable identity and its current processing index. */
 export interface DocumentRecord {
   id: string;
   leadId: string | null;

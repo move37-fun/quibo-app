@@ -3,8 +3,9 @@ import type { BankBatchParse } from "@/lib/admin/bank-parse-view";
 import { getAdminSupabase } from "@/lib/admin/data";
 import { summarizeBatchParse } from "@/lib/admin/lead-detail";
 import type { ParseFileView } from "@/lib/admin/parse-view";
+import type { DocumentPageInput } from "@/lib/documents/store";
 import { getDocumentStore } from "@/lib/documents/store";
-import type { DocumentRecord, DocumentType } from "@/lib/documents/types";
+import type { DocumentRecord } from "@/lib/documents/types";
 
 interface BatchMetadata {
   legacyBatchId: string;
@@ -54,12 +55,9 @@ export function projectDocumentRow(
 }
 
 /** Read one canonical page, then derive parse and batch-labelled categorisation evidence. */
-export async function loadAdminDocuments(input: {
-  leadId?: string;
-  type?: DocumentType;
-  offset: number;
-  limit: number;
-}): Promise<{ rows: DocumentTableRow[]; total: number }> {
+export async function loadAdminDocuments(
+  input: DocumentPageInput,
+): Promise<{ rows: DocumentTableRow[]; total: number }> {
   const page = await getDocumentStore().listPage(input);
   if (page.rows.length === 0) return { rows: [], total: page.total };
   const svc = getAdminSupabase();

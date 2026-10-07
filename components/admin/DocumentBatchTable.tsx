@@ -31,6 +31,8 @@ export function DocumentBatchTable({
   uploadDate,
   typeFilter = "all",
   showLead = false,
+  search = "",
+  sort = "uploaded_at:desc",
 }: {
   batch: DocumentBatch;
   rows: ParseRowView[];
@@ -38,6 +40,8 @@ export function DocumentBatchTable({
   uploadDate: string;
   typeFilter?: DocumentType | "all";
   showLead?: boolean;
+  search?: string;
+  sort?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(rows[0]?.index ?? 0);
@@ -52,10 +56,39 @@ export function DocumentBatchTable({
               (entry) => entry.path === file.path,
             );
             if (batch.canonical && !metadata?.documentId) return false;
+            if (
+              search &&
+              !`${file.name} ${batch.leadName ?? ""}`
+                .toLowerCase()
+                .includes(search.toLowerCase())
+            )
+              return false;
             return (
               (batch.kind === "cis"
                 ? "cis"
                 : (metadata?.sourceType ?? "bank")) === id
+            );
+          });
+          // Sorting changes display order only; row.index still addresses the
+          // live processing manifest and remains the value sent to parse routes.
+          categoryRows.sort((a, b) => {
+            const value = (row: ParseRowView) => {
+              const file = batch.files.find(
+                (file) => file.path === row.file.path,
+              );
+              return sort.startsWith("name:")
+                ? row.file.name
+                : sort.startsWith("size_bytes:")
+                  ? (file?.size ?? 0)
+                  : (file?.uploadedAt ?? batch.receivedAt ?? "");
+            };
+            const left = value(a),
+              right = value(b);
+            return (
+              (typeof left === "number" && typeof right === "number"
+                ? left - right
+                : String(left).localeCompare(String(right))) *
+              (sort.endsWith(":asc") ? 1 : -1)
             );
           });
           if (typeFilter !== "all" && typeFilter !== id) return null;

@@ -1,11 +1,14 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import type { DocumentRecord, DocumentType } from "./types";
+import type { DocumentRecord, DocumentSort, DocumentType } from "./types";
 
 export interface DocumentPageInput {
   leadId?: string;
   type?: DocumentType;
+  search?: string;
+  sort?: DocumentSort;
+  ascending?: boolean;
   offset: number;
   limit: number;
 }
@@ -34,6 +37,16 @@ function validatePage(input: DocumentPageInput) {
     !Number.isSafeInteger(input.limit) ||
     input.limit < 1 ||
     input.limit > 500 ||
+    (input.search !== undefined &&
+      (typeof input.search !== "string" || input.search.length > 80)) ||
+    (input.sort !== undefined &&
+      ![
+        "name",
+        "lead_name",
+        "document_type",
+        "size_bytes",
+        "uploaded_at",
+      ].includes(input.sort)) ||
     (input.type !== undefined &&
       !["cis", "bank", "credit_card"].includes(input.type))
   ) {
@@ -62,7 +75,10 @@ function record(row: Record<string, unknown>): DocumentRecord {
 
 /** In-memory adapter uses the same filtering/paging contract for isolated previews. */
 export class MemoryDocumentStore implements DocumentStore {
-  constructor(private readonly records: readonly DocumentRecord[] = []) {}
+  constructor(
+    private readonly records: readonly DocumentRecord[] = [],
+    private readonly leadNames: Readonly<Record<string, string>> = {},
+  ) {}
   async getById(id: string) {
     return this.records.find((row) => row.id === id && !row.removedAt) ?? null;
   }
@@ -73,12 +89,31 @@ export class MemoryDocumentStore implements DocumentStore {
         (row) =>
           !row.removedAt &&
           (!input.leadId || row.leadId === input.leadId) &&
-          (!input.type || row.documentType === input.type),
+          (!input.type || row.documentType === input.type) &&
+          (!input.search ||
+            `${row.name} ${this.leadNames[row.leadId ?? ""] ?? ""}`
+              .toLowerCase()
+              .includes(input.search.toLowerCase())),
       )
-      .sort(
-        (a, b) =>
-          b.uploadedAt.localeCompare(a.uploadedAt) || a.id.localeCompare(b.id),
-      );
+      .sort((a, b) => {
+        const value = (row: DocumentRecord) =>
+          input.sort === "name"
+            ? row.name
+            : input.sort === "lead_name"
+              ? (this.leadNames[row.leadId ?? ""] ?? "")
+              : input.sort === "document_type"
+                ? row.documentType
+                : input.sort === "size_bytes"
+                  ? (row.sizeBytes ?? 0)
+                  : row.uploadedAt;
+        const left = value(a),
+          right = value(b);
+        const order =
+          typeof left === "number" && typeof right === "number"
+            ? left - right
+            : String(left).localeCompare(String(right));
+        return order * (input.ascending ? 1 : -1) || a.id.localeCompare(b.id);
+      });
     return {
       rows: rows.slice(input.offset, input.offset + input.limit),
       total: rows.length,
@@ -111,6 +146,27 @@ export class SupabaseDocumentStore implements DocumentStore {
   async listPage(input: DocumentPageInput) {
     validatePage(input);
     try {
+      if (input.search || input.sort) {
+        // Search and sort occur before pagination, including lead names. The RPC
+        // binds literal search text and whitelists sort columns server-side.
+        const { data, error } = await this.client.rpc("list_documents_page", {
+          p_lead_id: input.leadId ?? null,
+          p_type: input.type ?? null,
+          p_search: input.search ?? "",
+          p_sort: input.sort ?? "uploaded_at",
+          p_ascending: input.ascending ?? false,
+          p_offset: input.offset,
+          p_limit: input.limit,
+        });
+        if (
+          error ||
+          !data ||
+          !Array.isArray(data.rows) ||
+          typeof data.total !== "number"
+        )
+          throw new DocumentReadError();
+        return { rows: data.rows.map(record), total: data.total };
+      }
       let query = this.client
         .from("documents")
         .select(columns, { count: "exact" })

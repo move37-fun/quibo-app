@@ -1,10 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { DocumentBatchTable } from "@/components/admin/DocumentBatchTable";
 import { ParseRunner } from "@/components/admin/ParseRunner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -42,6 +51,16 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
 });
+const sortOptions = [
+  { value: "uploaded_at:desc", label: "Newest uploads" },
+  { value: "uploaded_at:asc", label: "Oldest uploads" },
+  { value: "name:asc", label: "Name A to Z" },
+  { value: "name:desc", label: "Name Z to A" },
+  { value: "size_bytes:desc", label: "Largest files" },
+  { value: "size_bytes:asc", label: "Smallest files" },
+  { value: "document_type:asc", label: "Document type" },
+  { value: "lead_name:asc", label: "Lead A to Z" },
+];
 
 /** Compact document list; each row opens its AI summary and existing actions. */
 export function DocumentsTable({
@@ -50,16 +69,126 @@ export function DocumentsTable({
   showLead = false,
   initialType = "all",
   filterHrefBase,
+  initialSearch = "",
+  initialSort = "uploaded_at:desc",
 }: {
   batches: DocumentBatch[];
   parsingEnabled: boolean;
   showLead?: boolean;
   initialType?: DocumentType | "all";
   filterHrefBase?: string;
+  initialSearch?: string;
+  initialSort?: string;
 }) {
   const [type, setType] = useState<DocumentType | "all">(initialType);
+  const controlId = useId();
+  const [search, setSearch] = useState(initialSearch);
+  const [sort, setSort] = useState(initialSort);
+  const filterHref = (value: string) => {
+    const params = new URLSearchParams({ q: search, sort });
+    if (value !== "all") params.set("type", value);
+    return `${filterHrefBase}?${params}`;
+  };
+  // Local lead views contain the complete inventory. Global views delegate the
+  // same criteria to the server so searching cannot miss files on another page.
+  const visibleBatches = filterHrefBase
+    ? batches
+    : batches
+        .filter((batch) =>
+          batch.files.some(
+            (file) =>
+              (!batch.canonical || file.documentId) &&
+              (type === "all" ||
+                (batch.kind === "cis" ? "cis" : (file.sourceType ?? "bank")) ===
+                  type) &&
+              `${file.name ?? ""} ${batch.leadName ?? ""}`
+                .toLowerCase()
+                .includes(search.toLowerCase()),
+          ),
+        )
+        .sort((a, b) => {
+          const value = (batch: DocumentBatch) =>
+            sort.startsWith("name:")
+              ? (batch.files.map((file) => file.name ?? "").sort()[0] ?? "")
+              : sort.startsWith("lead_name:")
+                ? (batch.leadName ?? "")
+                : sort.startsWith("size_bytes:")
+                  ? Math.max(...batch.files.map((file) => file.size ?? 0))
+                  : sort.startsWith("document_type:")
+                    ? batch.kind
+                    : (batch.receivedAt ?? "");
+          const left = value(a),
+            right = value(b);
+          return (
+            (typeof left === "number" && typeof right === "number"
+              ? left - right
+              : String(left).localeCompare(String(right))) *
+            (sort.endsWith(":asc") ? 1 : -1)
+          );
+        });
   return (
     <div className="space-y-3 min-w-0">
+      <form
+        action={filterHrefBase}
+        method="get"
+        onSubmit={
+          filterHrefBase ? undefined : (event) => event.preventDefault()
+        }
+        className="flex flex-wrap items-end gap-3"
+      >
+        {type !== "all" ? (
+          <input type="hidden" name="type" value={type} />
+        ) : null}
+        <label
+          htmlFor={`${controlId}-search`}
+          className="flex-1 min-w-48 space-y-1.5"
+        >
+          <span className="text-sm font-medium">Search documents</span>
+          <Input
+            id={`${controlId}-search`}
+            type="search"
+            name="q"
+            aria-label="Search documents"
+            placeholder="Filename or lead name"
+            maxLength={80}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </label>
+        <div className="min-w-48 space-y-1.5">
+          <Label htmlFor={`${controlId}-sort`}>Sort documents</Label>
+          <Select
+            name="sort"
+            items={sortOptions.filter(
+              (option) => showLead || option.value !== "lead_name:asc",
+            )}
+            value={sort}
+            onValueChange={(value) => {
+              if (value) setSort(value);
+            }}
+          >
+            <SelectTrigger id={`${controlId}-sort`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {sortOptions
+                .filter(
+                  (option) => showLead || option.value !== "lead_name:asc",
+                )
+                .map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {filterHrefBase ? (
+          <Button type="submit" variant="outline">
+            Apply
+          </Button>
+        ) : null}
+      </form>
       <fieldset
         className="flex flex-wrap gap-2"
         aria-label="Filter documents by type"
@@ -82,15 +211,7 @@ export function DocumentsTable({
               if (!filterHrefBase) setType(value);
             }}
             render={
-              filterHrefBase ? (
-                <Link
-                  href={
-                    value === "all"
-                      ? filterHrefBase
-                      : `${filterHrefBase}?type=${value}`
-                  }
-                />
-              ) : undefined
+              filterHrefBase ? <Link href={filterHref(value)} /> : undefined
             }
           >
             {label}
@@ -113,19 +234,21 @@ export function DocumentsTable({
             <TableHead>Actions</TableHead>
           </TableRow>
         </TableHeader>
-        {batches.length === 0 ? (
+        {visibleBatches.length === 0 ? (
           <TableBody>
             <TableRow>
               <TableCell
                 colSpan={showLead ? 11 : 10}
                 className="text-muted-foreground"
               >
-                No documents uploaded.
+                {search || type !== "all"
+                  ? "No documents match your search or type filter."
+                  : "No documents uploaded."}
               </TableCell>
             </TableRow>
           </TableBody>
         ) : null}
-        {batches.map((batch) => {
+        {visibleBatches.map((batch) => {
           // Match by path, never by the bucket listing's order. The resolver owns parse indices.
           const files = batch.parse?.files.length
             ? batch.parse.files
@@ -157,6 +280,8 @@ export function DocumentsTable({
                   batch={batch}
                   typeFilter={type}
                   showLead={showLead}
+                  search={filterHrefBase ? "" : search}
+                  sort={sort}
                   rows={rows}
                   controls={controls}
                   uploadDate={

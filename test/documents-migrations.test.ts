@@ -57,6 +57,42 @@ describe.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
   },
 );
 it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
+  "preserves CIS object identities and current parse indices after first and middle removals, new uploads and reruns",
+  () => {
+    const output = migrationSql(`BEGIN;
+      INSERT INTO public.leads(id,product,source,name,email,mobile,consent,tax_year)
+      VALUES ('cccccccc-0000-4000-8000-000000000001','other','fixture','Fixture','cis-remove@example.invalid','+447700900003',true,'2025/26');
+      INSERT INTO public.cis_documents(id,lead_id,upload_token,token_expires_at,files,statements_received_at)
+      VALUES ('aaaaaaaa-0000-4000-8000-000000000001','cccccccc-0000-4000-8000-000000000001','fixture-cis-remove',now()+interval '1 day',
+        '[{"name":"A.pdf","path":"lead/a.pdf"},{"name":"B.pdf","path":"lead/b.pdf"},{"name":"C.pdf","path":"lead/c.pdf"}]',now());
+      ${readFileSync(schemaPath, "utf8")}
+      ${readFileSync("supabase/migrations/20261007180000_document_inventory_backfill.sql", "utf8")}
+      CREATE TEMP TABLE original_cis_ids AS SELECT id,storage_path FROM public.documents;
+      INSERT INTO public.document_parse_attempts(id,document_id,document_type,outcome,model,parsed_at)
+        SELECT 'dddddddd-0000-4000-8000-000000000001',id,'cis','failed','fixture','2026-01-03' FROM public.documents WHERE storage_path='lead/b.pdf';
+      SELECT public.remove_customer_document('cccccccc-0000-4000-8000-000000000001','cis-statements','aaaaaaaa-0000-4000-8000-000000000001','lead/a.pdf');
+      SELECT d.id=o.id AND d.file_index=0 FROM public.documents d JOIN original_cis_ids o USING(storage_path) WHERE d.storage_path='lead/b.pdf';
+      SELECT public.commit_document_upload('cccccccc-0000-4000-8000-000000000001','cis-statements','aaaaaaaa-0000-4000-8000-000000000001',
+        '[{"name":"D.pdf","path":"lead/d.pdf","type":"application/pdf","size":42,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]','{}');
+      SELECT count(*)=3 FROM public.documents WHERE removed_at IS NULL;
+      SELECT public.remove_customer_document('cccccccc-0000-4000-8000-000000000001','cis-statements','aaaaaaaa-0000-4000-8000-000000000001','lead/c.pdf');
+      SELECT d.id=o.id AND d.file_index=0 FROM public.documents d JOIN original_cis_ids o USING(storage_path) WHERE d.storage_path='lead/b.pdf';
+      SELECT file_index=1 FROM public.documents WHERE storage_path='lead/d.pdf' AND removed_at IS NULL;
+      SELECT public.commit_document_upload('cccccccc-0000-4000-8000-000000000001','cis-statements','aaaaaaaa-0000-4000-8000-000000000001',
+        '[{"name":"E.pdf","path":"lead/e.pdf","type":"application/pdf","size":42,"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]','{}');
+      SELECT public.backfill_document_inventory();
+      SELECT count(*)=3 FROM public.documents WHERE removed_at IS NULL;
+      SELECT (public.check_document_inventory()->>'ok')::boolean;
+      SELECT p.document_id=o.id AND p.parsed_at='2026-01-03'::timestamptz FROM public.document_parse_attempts p JOIN original_cis_ids o ON o.storage_path='lead/b.pdf';
+      SELECT (public.list_documents_page(null,'cis','B.pdf','name',true,0,1)->>'total')::integer=1
+        AND public.list_documents_page(null,'cis','B.pdf','name',true,0,1)->'rows'->0->>'file_index'='0';
+      SELECT (public.list_documents_page(null,'cis','Fixture','name',false,0,1)->>'total')::integer=3
+        AND public.list_documents_page(null,'cis','Fixture','name',false,0,1)->'rows'->0->>'name'='E.pdf';
+      ROLLBACK;`);
+    expect(output.match(/^t$/gm)).toHaveLength(9);
+  },
+);
+it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
   "backfills mixed types and colliding parent IDs twice without losing parse evidence",
   () => {
     const expansion = readFileSync(schemaPath, "utf8");

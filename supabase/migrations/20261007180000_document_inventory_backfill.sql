@@ -83,6 +83,11 @@ begin
       manifest_locked=coalesce((r->>'manifest_locked')::boolean,false),removal_version=coalesce((r->>'removal_version')::integer,0)
     where id=target;
   end if;
+  if p_source='cis_documents' then
+    -- Release removed slots before compacting surviving processing indices.
+    update public.documents d set removed_at=coalesce(d.removed_at,now()) where batch_id in (select id from public.document_batches where upload_link_id=p_id)
+      and not exists(select 1 from jsonb_array_elements(coalesce(r->'files','[]'::jsonb)) manifest where manifest->>'path'=d.storage_path);
+  end if;
   for f,idx in select value,(ordinality-1)::integer from jsonb_array_elements(coalesce(r->'files','[]'::jsonb)) with ordinality loop
     if nullif(f->>'path','') is null or nullif(f->>'name','') is null then
       insert into public.document_migration_issues values(p_source,p_id,idx,'missing_file_identity') on conflict do nothing;
@@ -94,6 +99,11 @@ begin
       continue;
     end if;
     file_id:=md5(target::text || ':' || idx::text)::uuid;
+    -- A compacted CIS slot can be reused by a different object. Its identity
+    -- must not collide with a survivor or tombstone from the original manifest.
+    if p_source='cis_documents' and exists(select 1 from public.documents where id=file_id and storage_path<>f->>'path') then
+      file_id:=md5(v_bucket || ':' || (f->>'path'))::uuid;
+    end if;
     select fp.received_at into receipt from public.document_fingerprints fp where fp.bucket=v_bucket and fp.path=f->>'path';
     receipt:=coalesce(receipt,(r->>'uploaded_at')::timestamptz,(r->>'statements_received_at')::timestamptz,(r->>'created_at')::timestamptz);
     file_batch:=target;
@@ -104,6 +114,13 @@ begin
       on conflict(id) do nothing;
     end if;
     select * into previous from public.documents where storage_bucket=v_bucket and storage_path=f->>'path';
+    if found and p_source='cis_documents' and previous.lead_id is not distinct from (r->>'lead_id')::uuid
+      and exists(select 1 from public.document_batches where id=previous.batch_id and upload_link_id=p_id) then
+      -- CIS removal compacts one repeatable link's manifest, unlike statement
+      -- replacement batches. Keep receipt/parse identity and refresh its live index.
+      update public.documents set file_index=idx,removed_at=null,mime_type=nullif(f->>'type',''),size_bytes=(f->>'size')::bigint where id=previous.id;
+      continue;
+    end if;
     if found and previous.id<>file_id then
       -- A previous removal already transferred this stable identity. Rerunning
       -- the replacement manifest must not report that transfer as a duplicate.
@@ -258,3 +275,27 @@ language sql security definer set search_path = '' as $$
 $$;
 revoke all on function public.check_document_inventory() from public,anon,authenticated;
 grant execute on function public.check_document_inventory() to service_role;
+
+-- Search/sort the complete private inventory before applying the page window.
+-- Literal substring matching avoids exposing SQL/PostgREST filter syntax to callers.
+create function public.list_documents_page(p_lead_id uuid,p_type text,p_search text,p_sort text,p_ascending boolean,p_offset integer,p_limit integer)
+returns jsonb language plpgsql security invoker set search_path='' as $$
+declare result jsonb;
+begin
+  if p_sort not in ('name','lead_name','document_type','size_bytes','uploaded_at') or p_sort is null
+    or p_offset<0 or p_offset is null or p_limit<1 or p_limit>500 or p_limit is null
+    or (p_type is not null and p_type not in ('cis','bank','credit_card'))
+    or length(coalesce(p_search,''))>80 then raise exception 'Invalid document page'; end if;
+  execute format($query$
+    with filtered as (
+      select d.* from public.document_inventory_compatibility d
+      where d.removed_at is null and ($1 is null or d.lead_id=$1) and ($2 is null or d.document_type=$2)
+        and ($3='' or position(lower($3) in lower(d.name))>0 or position(lower($3) in lower(coalesce(d.lead_name,'')))>0)
+    ), page as (select * from filtered order by %I %s nulls last,id asc offset $4 limit $5)
+    select jsonb_build_object('rows',coalesce((select jsonb_agg(to_jsonb(page)) from page),'[]'::jsonb),'total',(select count(*) from filtered))
+  $query$,p_sort,case when p_ascending then 'asc' else 'desc' end)
+  into result using p_lead_id,p_type,coalesce(p_search,''),p_offset,p_limit;
+  return result;
+end $$;
+revoke all on function public.list_documents_page(uuid,text,text,text,boolean,integer,integer) from public,anon,authenticated;
+grant execute on function public.list_documents_page(uuid,text,text,text,boolean,integer,integer) to service_role;

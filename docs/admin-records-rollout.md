@@ -53,7 +53,7 @@ After the compatibility deployment and n8n switch are evidenced:
 
 The isolated PostgreSQL fixtures cover schema constraints/grants, colliding
 legacy UUIDs, repeatable CIS receipts, revocation, idempotent backfill, preserved
-parse IDs/timestamps, and replacement batches created by customer removal.
+parse IDs/timestamps, and replacement batches created by customer removal. CIS compaction tests preserve file/parse identities through first and middle removal, later uploads and backfill reruns. Filename/lead search and sorting run before pagination in a service-role-only query.
 Prepared import/refusal cleanup SQL is executed only inside rolled-back fixtures.
 Unit and browser checks cover shared rendering, original parse indices, type
 filters, audited new-tab file opening and document Details controls.

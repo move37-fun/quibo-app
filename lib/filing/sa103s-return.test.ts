@@ -391,6 +391,13 @@ describe("prepareSa103sReturn — handwritten identifiers", () => {
     expect(checklist.toLowerCase()).toContain("before you post");
   });
 
+  it("requires truthful handwritten TR2 answers rather than blanket No answers", () => {
+    const checklist = postChecklistFor("handwritten").join(" ");
+    expect(checklist).not.toContain("'No' against the other eight");
+    expect(checklist).toContain("Answer the other eight questions truthfully");
+    expect(checklist).toContain("supplementary pages required by your answers");
+  });
+
   it("does not tell the printed route to fill anything in by hand", () => {
     // The two checklists must not bleed into each other: telling someone whose UTR is already
     // printed to write their UTR in sends them hunting for a blank box that isn't there.

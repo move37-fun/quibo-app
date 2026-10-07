@@ -60,6 +60,17 @@ const batch: DocumentBatch = {
   categorization: "Not categorised",
   actions: null,
 };
+it("searches filenames within a lead without mutating the original parse index", () => {
+  render(<DocumentsTable batches={[batch]} parsingEnabled={false} />);
+  fireEvent.change(
+    screen.getByRole("searchbox", { name: "Search documents" }),
+    { target: { value: "card.pdf" } },
+  );
+  expect(screen.queryByRole("button", { name: "bank.pdf" })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Details for card.pdf" }),
+  ).toBeTruthy();
+});
 it("filters types without changing parse indices and shows categorisation beside each file", async () => {
   const fetch = vi.fn(async () => ({
     ok: true,

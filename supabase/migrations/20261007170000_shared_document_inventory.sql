@@ -54,9 +54,11 @@ create table public.documents (
   sha256 text check(sha256 ~ '^[0-9a-f]{64}$'),
   uploaded_at timestamptz not null default now(),
   removed_at timestamptz,
-  unique(storage_bucket, storage_path),
-  unique(batch_id, file_index)
+  unique(storage_bucket, storage_path)
 );
+-- Removal compacts the live processing manifest. Tombstones retain historical
+-- indices without reserving a slot in that current manifest.
+create unique index documents_active_batch_index on public.documents(batch_id,file_index) where removed_at is null;
 create index documents_lead_type_uploaded_idx on public.documents(lead_id,document_type,uploaded_at desc,id);
 create index documents_batch_id_idx on public.documents(batch_id);
 

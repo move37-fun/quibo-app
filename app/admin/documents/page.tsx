@@ -5,7 +5,7 @@ import { loadDocumentBatches } from "@/components/admin/DocumentsView";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { loadAdminDocuments } from "@/lib/admin/documents";
-import type { DocumentType } from "@/lib/documents/types";
+import type { DocumentSort, DocumentType } from "@/lib/documents/types";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +13,28 @@ export const dynamic = "force-dynamic";
 export default async function Page({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string; page?: string }>;
+  searchParams: Promise<{
+    type?: string;
+    page?: string;
+    q?: string;
+    sort?: string;
+  }>;
 }) {
   const params = await searchParams;
+  const search = (params.q ?? "").trim().slice(0, 80);
+  const [requestedSort, direction] = (params.sort ?? "uploaded_at:desc").split(
+    ":",
+  );
+  const sort = [
+    "name",
+    "lead_name",
+    "document_type",
+    "size_bytes",
+    "uploaded_at",
+  ].includes(requestedSort)
+    ? (requestedSort as DocumentSort)
+    : "uploaded_at";
+  const ascending = direction === "asc";
   const type = ["cis", "bank", "credit_card"].includes(params.type ?? "")
     ? (params.type as DocumentType)
     : undefined;
@@ -27,6 +46,9 @@ export default async function Page({
   try {
     inventory = await loadAdminDocuments({
       type,
+      search,
+      sort,
+      ascending,
       offset: (page - 1) * pageSize,
       limit: pageSize,
     });
@@ -38,8 +60,15 @@ export default async function Page({
       </div>
     );
   }
-  const pageHref = (number: number) =>
-    `/admin/documents?page=${number}${type ? `&type=${type}` : ""}`;
+  const pageHref = (number: number) => {
+    const query = new URLSearchParams({
+      page: String(number),
+      q: search,
+      sort: `${sort}:${ascending ? "asc" : "desc"}`,
+    });
+    if (type) query.set("type", type);
+    return `/admin/documents?${query}`;
+  };
   return (
     <div className="space-y-6 min-w-0">
       <PageHeader
@@ -48,12 +77,14 @@ export default async function Page({
         description="CIS, bank and credit card statements in one shared document list."
       />
       <DocumentsTable
-        key={type ?? "all"}
+        key={`${type ?? "all"}:${search}:${sort}:${ascending}`}
         batches={await loadDocumentBatches(inventory.rows)}
         parsingEnabled={AI_PARSE_ENABLED}
         showLead
         initialType={type ?? "all"}
         filterHrefBase="/admin/documents"
+        initialSearch={search}
+        initialSort={`${sort}:${ascending ? "asc" : "desc"}`}
       />
       <nav
         aria-label="Document pages"

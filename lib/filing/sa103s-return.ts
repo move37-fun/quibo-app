@@ -411,7 +411,7 @@ export const HANDWRITTEN_POST_CHECKLIST: readonly string[] = [
   "Page SES 1: box 1: check the business description fits your trade; box 2: the postcode of your business address (your home postcode if you work from home).",
   "Page SES 1: boxes 5Q and 6Q: mark No if you did not start or cease in the year; otherwise mark Yes and enter the start date in box 5 or final trading date in box 6. Box 7: write 05 04 2026, or your final trading date if you ceased.",
   "Page TR 6, boxes 4 to 7: bank name, account holder, sort code and account number. Leave blank and HMRC send a cheque instead.",
-  "Page TR 2: question 2 is already answered Yes. Put an X in 'No' against the other eight questions.",
+  "Page TR 2: question 2 is already answered Yes. Answer the other eight questions truthfully, marking Yes or No as applicable to your income and circumstances.",
   "This pack supplies SA100 and SA103S only. Before you post, obtain, complete and include any supplementary pages required by your answers on TR 2. Other income is not calculated in this pack.",
   "Check every figure against your own records. You are responsible for what you send.",
   "Sign the declaration at box 22 on page TR 8 and write the date you post it beside your signature.",
