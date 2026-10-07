@@ -52,16 +52,6 @@ npm run read:signup-batch            # Read capture→account against the PRE-CO
                                      # and internal rows, which were never offered an account.
 npm run read:signup-batch -- --since 2026-08-24 --window-days 7
 
-# Lead cohort import (ops) — writes to the CONFIGURED project; point env at quibo-test for dev
-# NB don't paste <angle brackets> into zsh — "<file>" is read as input redirection.
-# New import (mints a batch row). DRY_RUN=1 previews; refuses to run without provenance args.
-npm run import:lead-cohort -- --csv "export.csv" --cohort NAME --platform meta_lead_ads \
-  --imported-by you@example.com --consent-statement-file ./wording.txt \
-  --consent-statement-source meta_form_definition --yes
-# Backfill a cohort whose batch already exists (stamps evidence ids only, no new batch row,
-# no wording args — adopt/skip only, an insert aborts):
-npm run import:lead-cohort -- --csv "export.csv" --cohort NAME --batch-id UUID --yes
-
 # Cloudflare (OpenNext)
 npm run preview      # Build the worker and run it on the Cloudflare runtime locally
 npm run deploy       # Build and deploy to Cloudflare Workers
@@ -79,3 +69,5 @@ npm run cf-typegen   # Regenerate cloudflare-env.d.ts from wrangler bindings
 ```
 
 The tools only work with `npm run dev` running (the `next-devtools-mcp` bridge discovers that dev server's `/_next/mcp`). See the [Next.js MCP guide](https://nextjs.org/docs/app/guides/mcp).
+
+Lead Imports tooling is retired. Future one-time imports use n8n. Ongoing Facebook lead-form intake uses the trusted per-form contract in `docs/n8n-lead-form-contract.md`; request bodies cannot override consent evidence.

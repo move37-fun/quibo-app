@@ -25,6 +25,10 @@ import {
 const KNOWN_LEAD_LINKED_STORES = [
   "ai_review_labels",
   "cis_documents",
+  "documents",
+  "document_batches",
+  "upload_links",
+  "document_parse_attempts",
   "bank_statement_uploads",
   "return_declarations",
   "lead_notes",

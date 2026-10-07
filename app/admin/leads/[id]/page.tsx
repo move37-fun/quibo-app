@@ -20,10 +20,9 @@ import {
   ShieldCheck,
   User,
 } from "lucide-react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
+import { documentRowsToBatches } from "@/components/admin/DocumentsView";
 import { LeadActivity } from "@/components/admin/LeadActivity";
 import { LeadAnswers } from "@/components/admin/LeadAnswers";
 import LeadDetailTabs from "@/components/admin/LeadDetailTabs";
@@ -43,16 +42,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
-import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
-import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { displayNameFor } from "@/lib/admin/display-name";
+import { loadAllAdminDocumentsForLead } from "@/lib/admin/documents";
 import { buildLeadActivity } from "@/lib/admin/lead-activity";
 import { loadAdminLeadAnswers } from "@/lib/admin/lead-answers-data";
-import {
-  type BankFile,
-  categorizeDisabledReason,
-  getLeadDetail,
-} from "@/lib/admin/lead-detail";
+import { getLeadDetail } from "@/lib/admin/lead-detail";
 import { visitedStationsFrom } from "@/lib/admin/lead-journey-source";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
@@ -148,8 +142,6 @@ export default async function LeadDetailPage({
   const {
     lead,
     cisDocuments,
-    bankStatements,
-    bankParse,
     payments,
     declarations,
     messages,
@@ -182,61 +174,16 @@ export default async function LeadDetailPage({
   );
   const liveUploadLinks = liveLinks.length;
 
-  // Send only display metadata and narrow parse summaries, never upload tokens or transcriptions.
-  const documentBatches: DocumentBatch[] = [
-    ...cisDocuments.map(
-      (doc): DocumentBatch => ({
-        id: doc.id,
-        kind: "cis",
-        receivedAt: doc.statementsReceivedAt,
-        files: doc.files,
-        parse: doc.parse,
-        categorization: "CIS statement (not expense categorisation)",
-        actions: null,
-      }),
-    ),
-    ...bankStatements.map((batch): DocumentBatch => {
-      const parse = bankParse.find(
-        (entry) => entry.batchId === String(batch.id),
-      );
-      return {
-        id: String(batch.id),
-        kind: "statement",
-        receivedAt: (batch.uploaded_at as string | null) ?? null,
-        account: fmt(batch.account_label),
-        files: Array.isArray(batch.files) ? (batch.files as BankFile[]) : [],
-        parse: parse ?? null,
-        categorization:
-          !parse || parse.proposalReadFailed
-            ? "Couldn't load categorisation"
-            : parse.alreadyCategorized
-              ? "Categorisation attempted (batch)"
-              : "Not categorised",
-        actions: (
-          <div className="flex flex-wrap items-center gap-3">
-            {EXPENSE_CATEGORIZE_ENABLED &&
-            EXPENSE_TAXONOMY_SIGNED_OFF &&
-            parse ? (
-              <CategorizeButton
-                batchId={parse.batchId}
-                disabledReason={categorizeDisabledReason(
-                  parse,
-                  (lead.tax_year as string | null | undefined) ?? null,
-                )}
-                alreadyCategorized={parse.alreadyCategorized}
-              />
-            ) : null}
-            <Link
-              className="text-sm underline underline-offset-4"
-              href={`/admin/bank-statements/${batch.id}`}
-            >
-              Review every transaction →
-            </Link>
-          </div>
-        ),
-      };
-    }),
-  ];
+  // Both admin views now read the canonical file inventory.
+  let documentsUnavailable = false;
+  let documentBatches: DocumentBatch[] = [];
+  try {
+    documentBatches = documentRowsToBatches(
+      await loadAllAdminDocumentsForLead(String(lead.id)),
+    );
+  } catch {
+    documentsUnavailable = true;
+  }
 
   return (
     <div className="space-y-6">
@@ -266,10 +213,11 @@ export default async function LeadDetailPage({
             mobile={typeof lead.mobile === "string" ? lead.mobile : null}
             trade={typeof lead.product === "string" ? lead.product : null}
             captured={fmtDate(lead.created_at)}
-            documentCount={
-              cisDocuments.filter((doc) => doc.statementsReceivedAt).length +
-              bankStatements.length
-            }
+            documentCount={documentBatches.reduce(
+              (count, batch) =>
+                count + batch.files.filter((file) => file.documentId).length,
+              0,
+            )}
             declarationCount={declarations.length}
           />
           <LeadWorkflowCard
@@ -495,11 +443,16 @@ export default async function LeadDetailPage({
               <CardHeader>
                 <SectionTitle icon={FileText}>Documents</SectionTitle>
                 <p className="text-sm text-muted-foreground">
-                  CIS, bank and credit card statements. Select a document to
-                  review its AI processing and available actions.
+                  CIS, bank and credit card statements. Open a filename to view
+                  the file, or select Details for AI processing and actions.
                 </p>
               </CardHeader>
               <CardContent>
+                {documentsUnavailable ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    Couldn't load all documents. Reload to try again.
+                  </p>
+                ) : null}
                 <LeadDocuments
                   batches={documentBatches}
                   parsingEnabled={AI_PARSE_ENABLED}

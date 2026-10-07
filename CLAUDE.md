@@ -110,13 +110,12 @@ npm run deploy:staging / deploy:production · npm run cf-typegen
 
 Everything else is in `package.json`'s `scripts`. **Before a PR:** `npm test`, `npm run typecheck`, `npm run build` — plus `npm run preview` if you touched anything the Cloudflare runtime sees. **Node baseline:** [.nvmrc](.nvmrc) (≥22).
 
-⚠️ **Four ops scripts carry contracts you cannot infer from their names:**
+⚠️ **Three ops scripts carry contracts you cannot infer from their names:**
 - `probe:stripe` / `probe:plaid` / `probe:truelayer` prove a rail against its **SANDBOX** only. `probe:stripe` **REFUSES to run on a live key** and never touches `BILLING_ENABLED`.
 - `check:subprocessors` is READ-ONLY and exit-coded: **0** no change, **1** CHANGED (a 15-day DPA objection window may be running), **2** could not check. `-- --write` re-baselines only an **accepted** change.
 - `read:signup-batch` is READ-ONLY; its window defaults to the instrumentation deploy since `page_view`/`account_prompt_shown` are **not backfillable**.
-- `import:lead-cohort` **writes to the CONFIGURED project** (point env at quibo-test for dev) and **refuses to run without the provenance arguments** (`DRY_RUN=1` previews). ⚠️ Never paste `<angle brackets>` into zsh — `<file>` is read as input redirection.
 
-> Full invocations, backfill-vs-new-import distinction, `next-devtools` MCP setup → [.claude/rules/ops-scripts.md](.claude/rules/ops-scripts.md).
+> Full invocations and `next-devtools` MCP setup → [.claude/rules/ops-scripts.md](.claude/rules/ops-scripts.md).
 
 ## MCP Servers (`.mcp.json`)
 
@@ -182,7 +181,7 @@ All analytics go through one abstraction: [lib/analytics/track.ts](lib/analytics
 
 ## Lead Capture
 
-Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supabase when configured, in-memory stub otherwise). **Every lead requires `consent` AND a `taxYear`** — `leads.tax_year` is NOT NULL with **no default**, validated at `/api/leads` (400, not a failed insert). ⚠️ **`leads.consent_method` is server-determined and NEVER read from a request body** (UK GDPR Art. 7(1)), and cohort imports **refuse to run without the provenance arguments**.
+Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supabase when configured, in-memory stub otherwise). **Every lead requires `consent` AND a `taxYear`** — `leads.tax_year` is NOT NULL with **no default**, validated at `/api/leads` (400, not a failed insert). ⚠️ **`leads.consent_method` is server-determined and NEVER read from a request body** (UK GDPR Art. 7(1)), and trusted lead-form consent evidence is stored per lead. Future one-time imports use n8n; the retired cohort import command is unavailable.
 
 ⚠️ **Web capture creates the account, mints the upload token AND WhatsApps the link.** `POST /api/leads` calls `provisionCapturedLead` **after** a successful insert, then `sendIntakeLink` ([lib/whatsapp/intake-send.ts](lib/whatsapp/intake-send.ts)) — the **same** sender the Facebook lead-form path uses, so the three consent gates (a template exists, the wording named the channel, they have not withdrawn) cannot drift between the two doors. Link is `/estimate/<token>` with a declared figure, `/upload/<token>` without. **Still no session and STILL NO MAIL at capture** — the sign-in link is minted on demand via `/api/upload/sign-in-link` (auth email is capped at 30/hour project-wide, shared with `/login`). ⚠️ **The returning branch sends NOTHING over WhatsApp** — it returns earlier and is re-texted by SMS (`return-link.ts`), a deliberate channel choice.
 

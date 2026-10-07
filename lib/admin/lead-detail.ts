@@ -63,6 +63,9 @@ export interface CisDocSummary {
 }
 
 export interface BankFile {
+  documentId?: string;
+  uploadedAt?: string;
+  period?: string;
   name?: string;
   type?: string;
   size?: number;

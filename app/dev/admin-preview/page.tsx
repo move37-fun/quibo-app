@@ -1,4 +1,8 @@
 import { notFound } from "next/navigation";
+import {
+  type DocumentBatch,
+  DocumentsTable,
+} from "@/components/admin/DocumentsTable";
 import { LeadActivity } from "@/components/admin/LeadActivity";
 import { LeadAnswers } from "@/components/admin/LeadAnswers";
 import { LeadProfilePanel } from "@/components/admin/LeadProfilePanel";
@@ -63,6 +67,79 @@ export default function AdminPreviewPage() {
     ],
   });
 
+  const documents: DocumentBatch[] = [
+    {
+      id: "preview-cis",
+      kind: "cis",
+      receivedAt: "2026-10-07T09:00:00Z",
+      files: [
+        {
+          name: "September CIS statement.pdf",
+          path: "fixture/cis.pdf",
+          type: "application/pdf",
+          size: 240000,
+        },
+      ],
+      parse: {
+        readFailed: false,
+        files: [
+          {
+            name: "September CIS statement.pdf",
+            path: "fixture/cis.pdf",
+            status: "reconciled",
+            reconCode: null,
+            detail: null,
+          },
+        ],
+      },
+      categorization: "CIS statement (not expense categorisation)",
+      actions: null,
+    },
+    {
+      id: "preview-bank",
+      kind: "statement",
+      receivedAt: "2026-10-07T10:00:00Z",
+      account: "Current account",
+      files: [
+        {
+          name: "October bank statement.pdf",
+          path: "fixture/bank.pdf",
+          type: "application/pdf",
+          size: 520000,
+          sourceType: "bank",
+        },
+        {
+          name: "October credit card statement.pdf",
+          path: "fixture/card.pdf",
+          type: "application/pdf",
+          size: 125000,
+          sourceType: "credit_card",
+        },
+      ],
+      parse: {
+        readFailed: false,
+        files: [
+          {
+            name: "October bank statement.pdf",
+            path: "fixture/bank.pdf",
+            status: "unparsed",
+            reconCode: null,
+            detail: null,
+          },
+          {
+            name: "October credit card statement.pdf",
+            path: "fixture/card.pdf",
+            status: "failed",
+            reconCode: "balance_mismatch",
+            detail: "Closing balance differs",
+          },
+        ],
+      },
+      categorization: "Not categorised",
+      actions: null,
+    },
+  ];
+
   return (
     <main className="mx-auto grid max-w-6xl gap-6 p-6 lg:grid-cols-[280px_minmax(0,1fr)]">
       <div className="min-w-0">
@@ -72,11 +149,19 @@ export default function AdminPreviewPage() {
           mobile="+44 (0) 7700 900123 extension 123456789"
           trade="Plumbing"
           captured="7 Oct 2026"
-          documentCount={2}
+          documentCount={3}
           declarationCount={0}
         />
       </div>
       <div className="min-w-0 space-y-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>Documents</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <DocumentsTable batches={documents} parsingEnabled />
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader>
             <CardTitle>Activity</CardTitle>

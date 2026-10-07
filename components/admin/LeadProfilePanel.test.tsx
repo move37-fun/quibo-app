@@ -32,7 +32,7 @@ describe("LeadProfilePanel", () => {
       screen.getByRole("link", { name: "07700 900123" }).getAttribute("href"),
     ).toBe("tel:07700 900123");
     expect(
-      screen.getByText("Document batches").previousElementSibling?.textContent,
+      screen.getByText("Documents").previousElementSibling?.textContent,
     ).toBe("2");
     expect(
       screen.getByRole("link", { name: "All leads" }).getAttribute("href"),

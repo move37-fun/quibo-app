@@ -22,11 +22,13 @@ type FailureKind = "unavailable" | "audit" | "popup";
 export function FileLink({
   bucket,
   path,
+  documentId,
   name,
   appearance = "button",
 }: {
-  bucket: AdminBucket;
-  path: string;
+  documentId?: string;
+  bucket?: AdminBucket;
+  path?: string;
   name?: string;
   appearance?: "button" | "link";
 }) {
@@ -53,7 +55,7 @@ export function FileLink({
       const res = await fetch("/api/admin/file-url", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ bucket, path }),
+        body: JSON.stringify(documentId ? { documentId } : { bucket, path }),
       });
       const data = (await res.json().catch(() => null)) as {
         url?: string;
