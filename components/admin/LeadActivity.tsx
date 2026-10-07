@@ -64,11 +64,6 @@ export function LeadActivity({
         const timestamp = Date.parse(item.createdAt ?? "");
         const status = item.outcome ? statusStyle(item.outcome) : null;
         const StatusIcon = status?.icon;
-        const actor = submission
-          ? submission.profileId
-            ? "Verified customer"
-            : "Upload link or capture"
-          : item.actor;
         return (
           <li
             key={item.id}
@@ -84,7 +79,16 @@ export function LeadActivity({
             <article className="min-w-0 rounded-lg border bg-muted/20 p-4">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 space-y-1">
-                  <p className="break-words text-sm font-medium">{actor}</p>
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <p className="break-words text-sm font-medium">
+                      {item.actor}
+                    </p>
+                    {item.actorContext ? (
+                      <p className="text-xs text-muted-foreground">
+                        {item.actorContext}
+                      </p>
+                    ) : null}
+                  </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm text-muted-foreground">
                       {item.title}

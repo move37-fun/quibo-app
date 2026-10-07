@@ -30,6 +30,7 @@ export type LeadActivityItem = {
   kind: "note" | "admin" | "event" | "submission";
   title: string;
   actor: string;
+  actorContext?: string;
   createdAt: string | null;
   detail?: string;
   href?: string;
@@ -56,6 +57,29 @@ const SUBMISSION_SOURCE_TITLES: Record<string, string> = {
   questions: "Question answers",
   transaction: "Transaction decisions",
 };
+
+/** Attribute customer input to the case contact, keeping its access method distinct from identity proof. */
+function submissionActor(
+  submission: ActivitySubmission,
+  customerName: string,
+): Pick<LeadActivityItem, "actor" | "actorContext"> {
+  switch (submission.source) {
+    case "meta_form":
+      return { actor: "Import", actorContext: "Imported lead form" };
+    case "capture":
+      return { actor: customerName, actorContext: "Customer · Via calculator" };
+    case "questions":
+    case "transaction":
+      return {
+        actor: customerName,
+        actorContext: submission.profileId
+          ? "Signed-in customer"
+          : "Customer · Via private link",
+      };
+    default:
+      return { actor: "Unknown actor", actorContext: "Unknown source" };
+  }
+}
 
 function readable(value: string): string {
   return value
@@ -100,12 +124,14 @@ function auditDetail(audit: ActivityAudit): string {
 export function buildLeadActivity(
   leadId: string,
   input: {
+    customerName?: string | null;
     notes: readonly ActivityNote[];
     auditTrail: readonly ActivityAudit[];
     events: readonly ActivityEvent[];
     submissions: readonly ActivitySubmission[];
   },
 ): LeadActivityItem[] {
+  const customerName = input.customerName?.trim() || "Customer";
   const items: LeadActivityItem[] = [
     ...input.notes.map((note) => ({
       id: `note:${note.id}`,
@@ -144,7 +170,8 @@ export function buildLeadActivity(
         id: `event:${String(event.id)}`,
         kind: "event" as const,
         title,
-        actor: "Lead",
+        actor: customerName,
+        actorContext: "Customer",
         createdAt:
           typeof event.created_at === "string" ? event.created_at : null,
         detail,
@@ -153,8 +180,11 @@ export function buildLeadActivity(
     ...input.submissions.map((submission) => ({
       id: `submission:${submission.id}`,
       kind: "submission" as const,
-      title: "Submitted answers",
-      actor: submission.profileId ? "Verified customer" : "Lead",
+      title:
+        submission.source === "meta_form"
+          ? "Imported answers"
+          : "Submitted answers",
+      ...submissionActor(submission, customerName),
       createdAt: submission.submittedAt,
       detail: `${SUBMISSION_SOURCE_TITLES[submission.source] ?? readable(submission.source)} · ${submission.entries.length} item${submission.entries.length === 1 ? "" : "s"} recorded`,
       submission,

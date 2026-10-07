@@ -164,6 +164,7 @@ export default async function LeadDetailPage({
   // Resolve owner ids to display names once, server-side.
   const owners = admins.map((a) => ({ id: a.id, name: displayNameFor(a) }));
   const activity = buildLeadActivity(id, {
+    customerName: typeof lead.name === "string" ? lead.name : null,
     notes,
     auditTrail,
     events,

@@ -66,6 +66,7 @@ describe("LeadActivity", () => {
   it("consolidates notes, outcomes, filing choices and expandable submission details in chronological order", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const items = buildLeadActivity("lead-1", {
+      customerName: "Riley Smith",
       notes: [
         {
           id: "n1",
@@ -141,8 +142,10 @@ describe("LeadActivity", () => {
     fireEvent.click(within(details).getByText("View 7 recorded items"));
     expect(details.open).toBe(true);
     expect(screen.getByText("Source: questions")).toBeTruthy();
-    expect(screen.getByText("Verified customer")).toBeTruthy();
-    expect(screen.getByText("Upload link or capture")).toBeTruthy();
+    expect(screen.getAllByText("Riley Smith")).toHaveLength(3);
+    expect(screen.getByText("Signed-in customer")).toBeTruthy();
+    expect(screen.getByText("Customer · Via calculator")).toBeTruthy();
+    expect(screen.queryByText("Upload link or capture")).toBeNull();
     expect(screen.getByText("£2,800.00 per month, net of CIS")).toBeTruthy();
     expect(screen.getByText("Answer cleared: Replaced")).toBeTruthy();
     expect(
