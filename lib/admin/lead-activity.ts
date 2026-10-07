@@ -1,3 +1,5 @@
+import type { SubmissionEntry } from "@/lib/question-submissions/store";
+
 type ActivityNote = {
   id: string;
   body: string;
@@ -20,7 +22,7 @@ type ActivitySubmission = {
   source: string;
   profileId: string | null;
   submittedAt: string;
-  entries: readonly unknown[];
+  entries: readonly SubmissionEntry[];
 };
 
 export type LeadActivityItem = {
@@ -32,6 +34,7 @@ export type LeadActivityItem = {
   detail?: string;
   href?: string;
   outcome?: string;
+  submission?: ActivitySubmission;
 };
 
 const ACTION_TITLES: Record<string, string> = {
@@ -154,7 +157,8 @@ export function buildLeadActivity(
       actor: submission.profileId ? "Verified customer" : "Lead",
       createdAt: submission.submittedAt,
       detail: `${SUBMISSION_SOURCE_TITLES[submission.source] ?? readable(submission.source)} · ${submission.entries.length} item${submission.entries.length === 1 ? "" : "s"} recorded`,
-      href: `/admin/leads/${encodeURIComponent(leadId)}?tab=answers#submission-${encodeURIComponent(submission.id)}`,
+      submission,
+      href: `/admin/leads/${encodeURIComponent(leadId)}?tab=activity#submission-${encodeURIComponent(submission.id)}`,
     })),
   ];
 

@@ -1,10 +1,4 @@
 import { ClipboardList } from "lucide-react";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { expenseCategoryById } from "@/config/expense-categories";
 import type {
@@ -13,6 +7,7 @@ import type {
   AdminExpenseTransaction,
   AdminLeadAnswersData,
 } from "@/lib/admin/lead-answers-data";
+import { describeSubmissionEntry } from "@/lib/admin/submission-entry";
 import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import type { Answer } from "@/lib/live-questions/types";
 import type {
@@ -29,72 +24,6 @@ const dateTime = new Intl.DateTimeFormat("en-GB", {
 function humanize(value: string): string {
   const text = value.replace(/^capture\./, "").replaceAll("_", " ");
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function describeEntry(entry: SubmissionEntry): {
-  label: string;
-  value: string;
-} {
-  switch (entry.type) {
-    case "clear":
-      return {
-        label: humanize(entry.questionId),
-        value: entry.reason
-          ? `Answer cleared: ${entry.reason}`
-          : "Answer cleared",
-      };
-    case "capture":
-      // Capture GBP values are pounds; statement and question amounts are pence.
-      return {
-        label: entry.prompt ?? humanize(entry.questionId),
-        value:
-          typeof entry.value === "number" && entry.unit?.startsWith("GBP")
-            ? `${formatPence(Math.round(entry.value * 100))}${entry.unit === "GBP_per_month_net_of_CIS" ? " per month, net of CIS" : entry.unit === "GBP_per_year" ? " per year" : ""}`
-            : String(entry.value),
-      };
-    case "answer":
-      return {
-        label: entry.prompt ?? humanize(entry.questionId),
-        value: describeAnswer(
-          entry.answer as Parameters<typeof describeAnswer>[0],
-        ),
-      };
-    case "disposition":
-      return {
-        label: `Payment decision · ${entry.merchantKey}`,
-        value: `${entry.category ?? "Not for the business"} · ${entry.workUsePercent}% work use · ${entry.decidedBy === "line" ? "individual payment" : "group answer"}`,
-      };
-    case "vehicle":
-      return {
-        label: "Vehicle declared",
-        value: `${entry.label} · ${entry.kind}`,
-      };
-    case "method_lock":
-      return {
-        label: "Vehicle method chosen",
-        value: `${entry.method} · first used in ${entry.firstTaxYear}`,
-      };
-    default:
-      return {
-        label: "Additional answer",
-        value: JSON.stringify(entry),
-      };
-  }
-}
-
-function keyFor(entry: SubmissionEntry): string {
-  switch (entry.type) {
-    case "clear":
-    case "capture":
-    case "answer":
-      return entry.questionId;
-    case "disposition":
-      return `line:${entry.lineKey}`;
-    case "vehicle":
-      return `vehicle:${entry.vehicleId}`;
-    case "method_lock":
-      return `method:${entry.vehicleId}`;
-  }
 }
 
 function decisionLabel(
@@ -356,7 +285,7 @@ export function LeadAnswers({
           className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm"
         >
           Current answers could not be loaded. The timestamped submission
-          history remains available below.
+          history is available in the Activity tab.
         </p>
       ) : null}
 
@@ -383,7 +312,7 @@ export function LeadAnswers({
                     {entry.prompt ?? humanize(entry.questionId)}
                   </dt>
                   <dd className="break-words text-sm font-medium">
-                    {describeEntry(entry).value}
+                    {describeSubmissionEntry(entry).value}
                   </dd>
                   <dd className="text-xs text-muted-foreground">
                     {dateTime.format(new Date(submittedAt))}
@@ -465,77 +394,6 @@ export function LeadAnswers({
 
       <AnswerCard title="Tax answers" answers={data.taxAnswers} />
       <AnswerCard title="Vehicle answers" answers={data.vehicleAnswers} />
-
-      <Card>
-        <CardHeader>
-          <h2 className="flex items-center gap-2 text-base font-medium">
-            <ClipboardList
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            Submission history
-          </h2>
-        </CardHeader>
-        <CardContent>
-          {submissions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No submissions recorded.
-            </p>
-          ) : (
-            <Accordion
-              render={<ol />}
-              className='w-full border-0 [&>*>[data-slot="accordion-content"]]:px-0'
-              defaultValue={[submissions[submissions.length - 1].id]}
-            >
-              {[...submissions].reverse().map((submission) => (
-                <AccordionItem
-                  render={<li />}
-                  key={submission.id}
-                  value={submission.id}
-                  id={`submission-${submission.id}`}
-                  className="rounded-lg border-none px-5 transition-colors duration-200 hover:bg-muted data-open:bg-accent"
-                >
-                  <AccordionTrigger className="cursor-pointer gap-3 px-0 hover:no-underline">
-                    <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2">
-                      <time
-                        dateTime={submission.submittedAt}
-                        className="font-medium"
-                      >
-                        {dateTime.format(new Date(submission.submittedAt))}
-                      </time>
-                      <span className="text-xs text-muted-foreground">
-                        {submission.source} ·{" "}
-                        {submission.profileId
-                          ? "verified customer"
-                          : "upload link or capture"}
-                      </span>
-                    </span>
-                  </AccordionTrigger>
-                  <AccordionContent className="text-muted-foreground">
-                    <dl className="space-y-3">
-                      {submission.entries.map((entry, entryIndex) => {
-                        const { label, value } = describeEntry(entry);
-                        return (
-                          <div
-                            // biome-ignore lint/suspicious/noArrayIndexKey: append-only entries may repeat exact line keys; order within a submission is immutable.
-                            key={`${submission.id}:${entryIndex}:${keyFor(entry)}`}
-                            className="text-sm"
-                          >
-                            <dt className="font-medium">{label}</dt>
-                            <dd className="break-words text-muted-foreground">
-                              {value}
-                            </dd>
-                          </div>
-                        );
-                      })}
-                    </dl>
-                  </AccordionContent>
-                </AccordionItem>
-              ))}
-            </Accordion>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }

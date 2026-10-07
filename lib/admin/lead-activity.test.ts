@@ -36,7 +36,9 @@ describe("buildLeadActivity", () => {
           source: "questions",
           profileId: "profile-1",
           submittedAt: "2026-10-01T09:00:00Z",
-          entries: [{ type: "answer", questionId: "q1" }],
+          entries: [
+            { type: "vehicle", vehicleId: "v1", label: "Transit", kind: "van" },
+          ],
         },
       ],
     });
@@ -55,7 +57,14 @@ describe("buildLeadActivity", () => {
       title: "Submitted answers",
       actor: "Verified customer",
       detail: "Question answers · 1 item recorded",
-      href: "/admin/leads/lead-1?tab=answers#submission-submission-1",
+      href: "/admin/leads/lead-1?tab=activity#submission-submission-1",
+      submission: {
+        source: "questions",
+        profileId: "profile-1",
+        entries: [
+          { type: "vehicle", vehicleId: "v1", label: "Transit", kind: "van" },
+        ],
+      },
     });
   });
 

@@ -21,6 +21,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
+import { LeadActivity } from "@/components/admin/LeadActivity";
 import { LeadAnswers } from "@/components/admin/LeadAnswers";
 import LeadDetailTabs from "@/components/admin/LeadDetailTabs";
 import {
@@ -38,14 +39,6 @@ import { WhatsAppOptInControl } from "@/components/admin/WhatsAppOptInControl";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Timeline,
-  TimelineContent,
-  TimelineDot,
-  TimelineHeading,
-  TimelineItem,
-  TimelineLine,
-} from "@/components/ui/timeline";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
@@ -660,40 +653,7 @@ export default async function LeadDetailPage({
                   leadId={String(lead.id)}
                   maxLength={MAX_NOTE_LENGTH}
                 />
-                {activity.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No key activity has been recorded yet.
-                  </p>
-                ) : (
-                  <Timeline>
-                    {activity.map((item, index) => (
-                      <TimelineItem key={item.id}>
-                        <TimelineDot />
-                        {index < activity.length - 1 && <TimelineLine />}
-                        <TimelineHeading className="flex flex-wrap items-center gap-2">
-                          {item.href ? (
-                            <a href={item.href} className="hover:underline">
-                              {item.title}
-                            </a>
-                          ) : (
-                            item.title
-                          )}
-                          {item.outcome && <StatusBadge value={item.outcome} />}
-                        </TimelineHeading>
-                        <TimelineContent className="space-y-1">
-                          <p>
-                            {item.actor} · {fmtDate(item.createdAt)}
-                          </p>
-                          {item.detail && (
-                            <p className="whitespace-pre-wrap text-foreground">
-                              {item.detail}
-                            </p>
-                          )}
-                        </TimelineContent>
-                      </TimelineItem>
-                    ))}
-                  </Timeline>
-                )}
+                <LeadActivity items={activity} />
               </CardContent>
             </Card>
           </TabsContent>
