@@ -11,6 +11,8 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export interface AppEnv {
+  /** Trusted, versioned Meta form consent evidence keyed by form ID. */
+  LEAD_FORM_CONSENT_CONFIG?: string;
   /** Supabase project URL, e.g. https://abcd.supabase.co (per environment). */
   SUPABASE_URL?: string;
   /** Supabase service-role key — SERVER-ONLY secret. Never exposed to the client. */

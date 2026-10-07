@@ -51,6 +51,30 @@ vi.mock("@/lib/admin/document-transactions-load", () => ({
     ],
   }),
 }));
+vi.mock("@/lib/admin/documents", () => ({
+  loadAllAdminDocumentsForLead: async () => [
+    {
+      id: "document-1",
+      batchId: "canonical-batch",
+      legacyBatchId: "batch-1",
+      leadId: "lead-1",
+      documentType: "bank",
+      fileIndex: 0,
+      storagePath: "lead/bank.pdf",
+      name: "bank.pdf",
+      uploadedAt: "2026-10-01",
+      categorization: "Not categorised",
+      parseReadFailed: false,
+      parse: {
+        name: "bank.pdf",
+        path: "lead/bank.pdf",
+        status: "reconciled",
+        reconCode: null,
+        detail: null,
+      },
+    },
+  ],
+}));
 vi.mock("@/lib/admin/lead-detail", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/lead-detail")>()),
   getLeadDetail: async (): Promise<LeadDetail> => ({
@@ -99,7 +123,7 @@ it("keeps transaction data available when opening Documents from an initial Over
     screen.getByRole("tab", { name: "Overview" }).getAttribute("aria-selected"),
   ).toBe("true");
   fireEvent.click(screen.getByRole("tab", { name: "Documents" }));
-  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for bank.pdf" }));
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("SCREWFIX PURCHASE")).toBeTruthy();
   expect(within(dialog).getByText("Building supplies")).toBeTruthy();

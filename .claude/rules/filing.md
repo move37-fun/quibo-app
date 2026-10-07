@@ -73,3 +73,7 @@ It **REFUSES rather than mis-files.** Each of these is a 400, never a best-effor
 ## Local review of the paid Form
 
 Run `npm run dev -- --port 3043` in the calculator-flow worktree, then open `/dev/return-preview`. The development-only fixture uses fabricated figures, intercepts authorization, blocks real billing requests and downloads a generated example pack. Production responds 404 for the fixture and its PDF route. The retired customer preview endpoint responds 410.
+
+## Return-type support (7 October 2026)
+
+TR2 answers no longer reject preparation. The supplied pack contains SA100 and SA103S; customers obtain, complete and include any additional schedules before filing. All asked questions still require truthful answers. Refusal tracking and its admin view are retired; independent tax-year, region, turnover and input-validation gates remain.

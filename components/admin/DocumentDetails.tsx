@@ -67,6 +67,7 @@ export function DocumentDetails({
           {file.path ? (
             <FileLink
               key={file.path}
+              documentId={metadata?.documentId}
               bucket={
                 batch.kind === "cis" ? "cis-statements" : "bank-statements"
               }

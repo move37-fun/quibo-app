@@ -9,8 +9,6 @@ import {
   FileCheck2,
   FileText,
   FolderOpen,
-  Import,
-  Landmark,
   LayoutDashboard,
   type LucideIcon,
   Mail,
@@ -54,12 +52,7 @@ export const ADMIN_NAV_RECORDS: NavGroup = {
   icon: FolderOpen,
   items: [
     { label: "AI review", href: "/admin/ai-review", icon: ScanText },
-    { label: "CIS documents", href: "/admin/cis-documents", icon: FileText },
-    {
-      label: "Bank statements",
-      href: "/admin/bank-statements",
-      icon: Landmark,
-    },
+    { label: "Documents", href: "/admin/documents", icon: FileText },
     { label: "Payments", href: "/admin/payments", icon: CreditCard },
     {
       label: "Declarations",
@@ -67,16 +60,10 @@ export const ADMIN_NAV_RECORDS: NavGroup = {
       icon: FileCheck2,
     },
     {
-      label: "Blocked returns",
-      href: "/admin/tr2-refusals",
-      icon: FileCheck2,
-    },
-    {
       label: "Contact enquiries",
       href: "/admin/contact-enquiries",
       icon: Mail,
     },
-    { label: "Lead imports", href: "/admin/lead-imports", icon: Import },
     { label: "Audit log", href: "/admin/audit", icon: ScrollText },
   ],
 };
@@ -110,6 +97,9 @@ export function navIsActive(pathname: string, href: string): boolean {
   // Compare canonically, so "/admin/" still highlights Overview rather than nothing.
   // `href` comes from the nav arrays above and never carries a trailing slash.
   const path = canonicalPath(pathname);
+  // Transaction-review deep links remain under their original URL after the list merge.
+  if (href === "/admin/documents" && path.startsWith("/admin/bank-statements/"))
+    return true;
   if (href === "/admin") return path === "/admin";
   return path === href || path.startsWith(`${href}/`);
 }
@@ -155,7 +145,10 @@ function shortSegment(segment: string): string {
 export function breadcrumbTrail(pathname: string): Crumb[] {
   // Normalise once so the section match, the isDetail comparison and the leaf split
   // all agree — otherwise "/admin/leads/" reads as a detail page labelled "leads".
-  const path = canonicalPath(pathname);
+  const path = canonicalPath(pathname).replace(
+    /^\/admin\/bank-statements\//,
+    "/admin/documents/",
+  );
 
   // Longest-prefix match against the known section links (skip the /admin root).
   const section = ALL_NAV_LINKS.filter((l) => l.href !== "/admin")

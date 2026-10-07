@@ -1,0 +1,189 @@
+import "server-only";
+import type { BankBatchParse } from "@/lib/admin/bank-parse-view";
+import { getAdminSupabase } from "@/lib/admin/data";
+import { summarizeBatchParse } from "@/lib/admin/lead-detail";
+import type { ParseFileView } from "@/lib/admin/parse-view";
+import type { DocumentPageInput } from "@/lib/documents/store";
+import { getDocumentStore } from "@/lib/documents/store";
+import type { DocumentRecord } from "@/lib/documents/types";
+
+interface BatchMetadata {
+  legacyBatchId: string;
+  account: string | null;
+  leadName: string | null;
+  taxYear: string | null;
+  period?: string | null;
+}
+export interface DocumentTableRow extends DocumentRecord, BatchMetadata {
+  parse: ParseFileView;
+  parseReadFailed: boolean;
+  categorization: string;
+  bankParse: BankBatchParse | null;
+}
+
+/** Only narrow metadata is projected; parsed payloads never cross this boundary. */
+export function projectDocumentRow(
+  document: DocumentRecord,
+  batch: BatchMetadata,
+  attempt: Record<string, unknown> | null,
+  readFailed: boolean,
+  categorization: string,
+): DocumentTableRow {
+  return {
+    ...document,
+    ...batch,
+    parseReadFailed: readFailed,
+    bankParse: null,
+    parse: {
+      path: document.storagePath,
+      name: document.name,
+      status:
+        attempt?.outcome === "reconciled"
+          ? "reconciled"
+          : attempt?.outcome === "failed"
+            ? "failed"
+            : "unparsed",
+      reconCode:
+        typeof attempt?.recon_code === "string" ? attempt.recon_code : null,
+      detail: typeof attempt?.detail === "string" ? attempt.detail : null,
+    },
+    categorization:
+      document.documentType === "cis"
+        ? "CIS statement (not expense categorisation)"
+        : categorization,
+  };
+}
+
+/** Read one canonical page, then derive parse and batch-labelled categorisation evidence. */
+export async function loadAdminDocuments(
+  input: DocumentPageInput,
+): Promise<{ rows: DocumentTableRow[]; total: number }> {
+  const page = await getDocumentStore().listPage(input);
+  if (page.rows.length === 0) return { rows: [], total: page.total };
+  const svc = getAdminSupabase();
+  const metadata = await svc
+    .from("document_inventory_compatibility")
+    .select(
+      "id,legacy_batch_id,account_label,lead_name,tax_year,period_start,period_end",
+    )
+    .in(
+      "id",
+      page.rows.map((d) => d.id),
+    );
+  if (metadata.error || metadata.data?.length !== page.rows.length)
+    throw new Error("Could not read document metadata");
+  const batchCache = new Map<
+    string,
+    Promise<{ parse: BankBatchParse; categorization: string }>
+  >();
+  const rows = await Promise.all(
+    page.rows.map(async (document) => {
+      const batch = metadata.data.find((entry) => entry.id === document.id);
+      if (!batch?.legacy_batch_id)
+        throw new Error("Could not resolve document processing identity");
+      const legacyBatchId = String(batch.legacy_batch_id);
+      const latest = await svc
+        .from("document_parse_attempts")
+        .select("outcome,recon_code,detail,parsed_at")
+        .eq("document_id", document.id)
+        .order("parsed_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const row = projectDocumentRow(
+        document,
+        {
+          legacyBatchId,
+          account: batch.account_label,
+          leadName: batch.lead_name,
+          taxYear: batch.tax_year,
+          period:
+            batch.period_start && batch.period_end
+              ? `${batch.period_start} to ${batch.period_end}`
+              : batch.period_end
+                ? `Ending ${batch.period_end}`
+                : batch.period_start
+                  ? `From ${batch.period_start}`
+                  : null,
+        },
+        latest.data,
+        Boolean(latest.error),
+        "Not categorised",
+      );
+      if (document.documentType !== "cis") {
+        if (!batchCache.has(document.batchId))
+          batchCache.set(
+            document.batchId,
+            (async () => {
+              // Fetch the complete processing manifest, not the current page/filter slice.
+              const files = await svc
+                .from("documents")
+                .select(
+                  "name,storage_path,mime_type,size_bytes,document_type,file_index",
+                )
+                .eq("batch_id", document.batchId)
+                .is("removed_at", null)
+                .order("file_index", { ascending: true });
+              if (files.error || !files.data)
+                throw new Error("Could not read document processing manifest");
+              const manifest = files.data.map((file) => ({
+                name: file.name,
+                path: file.storage_path,
+                type: file.mime_type ?? undefined,
+                size: file.size_bytes ?? undefined,
+                sourceType: file.document_type as "bank" | "credit_card",
+              }));
+              const parse = await summarizeBatchParse(
+                legacyBatchId,
+                manifest,
+                true,
+              );
+              return {
+                parse,
+                categorization: parse.proposalReadFailed
+                  ? "Couldn't load categorisation"
+                  : parse.alreadyCategorized
+                    ? "Categorisation attempted (batch)"
+                    : "Not categorised",
+              };
+            })(),
+          );
+        try {
+          const summary = await batchCache.get(document.batchId);
+          if (!summary)
+            throw new Error("Could not read document processing state");
+          row.bankParse = summary.parse;
+          row.categorization = summary.categorization;
+          row.parseReadFailed ||= summary.parse.readFailed;
+          const file = summary.parse.files.find(
+            (entry) => entry.path === document.storagePath,
+          );
+          // Held decisions and re-reconciliation stay under the existing processor's rules.
+          if (file) row.parse = file;
+        } catch {
+          row.parseReadFailed = true;
+          row.categorization = "Couldn't load categorisation";
+        }
+      }
+      return row;
+    }),
+  );
+  return { rows, total: page.total };
+}
+
+/** Lead views list every file, without depending on PostgREST's default row cap. */
+export async function loadAllAdminDocumentsForLead(
+  leadId: string,
+): Promise<DocumentTableRow[]> {
+  const rows: DocumentTableRow[] = [];
+  for (;;) {
+    const page = await loadAdminDocuments({
+      leadId,
+      offset: rows.length,
+      limit: 500,
+    });
+    rows.push(...page.rows);
+    if (rows.length >= page.total) return rows;
+    if (!page.rows.length) throw new Error("Could not read all documents");
+  }
+}

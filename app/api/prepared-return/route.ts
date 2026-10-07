@@ -37,7 +37,6 @@ import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
-import { getRefusalStore } from "@/lib/filing/refusal-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
@@ -48,9 +47,6 @@ import {
   type FilingTradingPeriod,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
-  unsupportedSupplementaryPageKeys,
-  unsupportedSupplementaryPages,
-  unsupportedSupplementaryPagesMessage,
 } from "@/lib/filing/sa103s-return";
 import { snapshotFromCaseFigure } from "@/lib/filing/snapshot-from-case-figure";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -528,7 +524,6 @@ export async function POST(request: Request) {
   // response. Null is an ordinary outcome, not a fault — a caller on the
   // anonymous path (there is none today; see the header comment) need not
   // have captured a lead at all.
-  const refusalLeadId = asRequired(body.leadId);
 
   const rawPersonal = body.personal;
   const rawFigures = body.figures;
@@ -739,12 +734,7 @@ export async function POST(request: Request) {
     ...(ceaseDate ? { ceaseDate } : {}),
   };
 
-  // The nine TR2 questions — ALL required, strict booleans, and this route is where a "Yes"
-  // stops the return. Aaron, 6 Aug 2026, overruling the blanket "No" that shipped in PR #213:
-  // "We need to ask the client and anything other than a no at this stage we cannot proceed.
-  // (We can add these later)." Authoritative HERE rather than only in the client, matching the
-  // declaration and wrong-tax-year gates: a request that skips the form must not get a return
-  // the form would have refused to ask for.
+  // Every TR2 answer is required; additional return types do not prevent preparation.
   const rawSupplementary = p.supplementaryPages;
   const s = (
     typeof rawSupplementary === "object" && rawSupplementary !== null
@@ -770,40 +760,8 @@ export async function POST(request: Request) {
   }
   const supplementaryPages = answers as FilingSupplementaryPages;
 
-  // REFUSE, rather than warn and continue. A "Yes" to anything but Self-employment means HMRC
-  // expects supplementary pages this flow does not generate, so the pack would be incomplete
-  // however loudly we flagged it — and the subbie would only find out when HMRC queried the
-  // return months later. The message NAMES the blocking questions and gives an ops route,
-  // because this is a dead end for a real person who still has a return to file: a bare
-  // "we can't do that" invites them to go back and change answers until the software relents.
-  const unsupported = unsupportedSupplementaryPages(supplementaryPages);
-  if (unsupported.length > 0) {
-    // RECORD the refusal before answering. Until this existed a refusal left no
-    // trace at all: we did not know it had happened, let alone which question
-    // caused it. Aaron's use for that (2026-08-10) is the count by blocking
-    // question — the signal for which return segment is worth building next.
-    //
-    // AWAITED but never load-bearing: the store swallows its own errors and the
-    // response below is identical either way. The refusal is already correct
-    // and decided, so a failure to write our own analytics must not turn a
-    // clear 400 into a 500 for someone who cannot use this flow anyway.
-    //
-    // The keys come from the same filter as the labels above, so what we count
-    // can never disagree with what the customer was told blocked them.
-    await getRefusalStore().recordRefusal({
-      leadId: refusalLeadId,
-      taxYear,
-      blockedKeys: unsupportedSupplementaryPageKeys(supplementaryPages),
-    });
-
-    return NextResponse.json(
-      {
-        ok: false,
-        error: unsupportedSupplementaryPagesMessage(unsupported),
-      },
-      { status: 400 },
-    );
-  }
+  // TR2 answers are printed truthfully. Customers complete any additional schedules
+  // themselves before filing; the cover sheet explains what this pack contains.
 
   // Repayment details (SA100 boxes 4–7) are OPTIONAL: an absent or entirely blank block means
   // "don't fill those boxes" and HMRC repays another way. But a PARTIAL block is rejected —
@@ -1018,7 +976,7 @@ export async function POST(request: Request) {
 
   // `?format=boxes` — the ONLINE handover: the same `prepared` object the PDF branch just
   // used, reshaped for someone typing into their own HMRC account. It sits AFTER every check
-  // above deliberately, so the tax-year, turnover, loss, TR2 and declaration refusals are
+  // above deliberately, so the tax-year, turnover, loss and declaration refusals are
   // shared with the paper route rather than reimplemented for this one.
   //
   // THE TAX-YEAR CHECK LOOKS RELAXABLE HERE AND IS NOT. This branch needs no PDF template, so

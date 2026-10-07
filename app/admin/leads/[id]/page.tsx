@@ -1,3 +1,5 @@
+import { LeadConsentEvidence } from "@/components/admin/LeadConsentEvidence";
+import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 /**
  * Lead detail — a lead joined to its CIS documents, bank-statement batches,
  * payments, declarations, WhatsApp/SMS thread, and analytics events.
@@ -19,8 +21,8 @@ import {
   User,
 } from "lucide-react";
 import { notFound } from "next/navigation";
-import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
+import { loadDocumentBatches } from "@/components/admin/DocumentsView";
 import { LeadActivity } from "@/components/admin/LeadActivity";
 import { LeadAnswers } from "@/components/admin/LeadAnswers";
 import LeadDetailTabs from "@/components/admin/LeadDetailTabs";
@@ -40,17 +42,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
-import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
-import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { displayNameFor } from "@/lib/admin/display-name";
-import { loadDocumentTransactions } from "@/lib/admin/document-transactions-load";
+import { loadAllAdminDocumentsForLead } from "@/lib/admin/documents";
 import { buildLeadActivity } from "@/lib/admin/lead-activity";
 import { loadAdminLeadAnswers } from "@/lib/admin/lead-answers-data";
-import {
-  type BankFile,
-  categorizeDisabledReason,
-  getLeadDetail,
-} from "@/lib/admin/lead-detail";
+import { getLeadDetail } from "@/lib/admin/lead-detail";
 import { visitedStationsFrom } from "@/lib/admin/lead-journey-source";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
@@ -146,8 +142,6 @@ export default async function LeadDetailPage({
   const {
     lead,
     cisDocuments,
-    bankStatements,
-    bankParse,
     payments,
     declarations,
     messages,
@@ -181,70 +175,16 @@ export default async function LeadDetailPage({
   );
   const liveUploadLinks = liveLinks.length;
 
-  // Tabs switch locally with replaceState, so Documents must receive its data
-  // even when the initial server render opens Overview or another tab.
-  const transactionReviews = new Map(
-    await Promise.all(
-      bankStatements.map(
-        async (batch) =>
-          [
-            String(batch.id),
-            await loadDocumentTransactions(String(batch.id)),
-          ] as const,
-      ),
-    ),
-  );
-  // No upload tokens or full transcriptions cross this client boundary.
-  const documentBatches: DocumentBatch[] = [
-    ...cisDocuments.map(
-      (doc): DocumentBatch => ({
-        id: doc.id,
-        kind: "cis",
-        receivedAt: doc.statementsReceivedAt,
-        files: doc.files,
-        parse: doc.parse,
-        categorization: "CIS statement (not expense categorisation)",
-        actions: null,
-      }),
-    ),
-    ...bankStatements.map((batch): DocumentBatch => {
-      const parse = bankParse.find(
-        (entry) => entry.batchId === String(batch.id),
-      );
-      return {
-        id: String(batch.id),
-        kind: "statement",
-        receivedAt: (batch.uploaded_at as string | null) ?? null,
-        account: fmt(batch.account_label),
-        files: Array.isArray(batch.files) ? (batch.files as BankFile[]) : [],
-        parse: parse ?? null,
-        categorization:
-          !parse || parse.proposalReadFailed
-            ? "Couldn't load categorisation"
-            : parse.alreadyCategorized
-              ? "Categorisation attempted (batch)"
-              : "Not categorised",
-        transactions: transactionReviews.get(String(batch.id)),
-        actions: (
-          <>
-            {EXPENSE_CATEGORIZE_ENABLED &&
-            EXPENSE_TAXONOMY_SIGNED_OFF &&
-            parse ? (
-              <CategorizeButton
-                batchId={parse.batchId}
-                disabledReason={categorizeDisabledReason(
-                  parse,
-                  (lead.tax_year as string | null | undefined) ?? null,
-                )}
-                alreadyCategorized={parse.alreadyCategorized}
-                appearance="document"
-              />
-            ) : null}
-          </>
-        ),
-      };
-    }),
-  ];
+  // Both admin views now read the canonical file inventory.
+  let documentsUnavailable = false;
+  let documentBatches: DocumentBatch[] = [];
+  try {
+    documentBatches = await loadDocumentBatches(
+      await loadAllAdminDocumentsForLead(String(lead.id)),
+    );
+  } catch {
+    documentsUnavailable = true;
+  }
 
   return (
     <div className="space-y-6">
@@ -274,10 +214,11 @@ export default async function LeadDetailPage({
             mobile={typeof lead.mobile === "string" ? lead.mobile : null}
             trade={typeof lead.product === "string" ? lead.product : null}
             captured={fmtDate(lead.created_at)}
-            documentCount={
-              cisDocuments.filter((doc) => doc.statementsReceivedAt).length +
-              bankStatements.length
-            }
+            documentCount={documentBatches.reduce(
+              (count, batch) =>
+                count + batch.files.filter((file) => file.documentId).length,
+              0,
+            )}
             declarationCount={declarations.length}
           />
           <LeadWorkflowCard
@@ -379,90 +320,38 @@ export default async function LeadDetailPage({
                   />
                 </dl>
 
-                {importBatch ? (
-                  <div className="border-t pt-4">
-                    <p className="text-muted-foreground mb-3 text-xs">
-                      Imported cohort: provenance below is recorded once for the
-                      whole batch.
-                    </p>
-                    <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                      <Field label="Cohort" value={fmt(importBatch.cohort)} />
-                      <Field
-                        label="Platform"
-                        value={fmt(importBatch.platform)}
-                      />
-                      <Field label="Form" value={fmt(importBatch.form_name)} />
-                      <Field
-                        label="Form id"
-                        value={
-                          <span className="font-mono text-xs break-all">
-                            {fmt(importBatch.form_id)}
-                          </span>
-                        }
-                      />
-                      <Field
-                        label="Campaign id"
-                        value={
-                          <span className="font-mono text-xs break-all">
-                            {fmt(importBatch.campaign_id)}
-                          </span>
-                        }
-                      />
-                      <Field
-                        label="Imported by"
-                        value={fmt(importBatch.imported_by)}
-                      />
-                      <Field
-                        label="Imported at"
-                        value={fmtDate(importBatch.imported_at)}
-                      />
-                      <Field
-                        label="Leads in batch"
-                        value={fmt(importBatch.row_count)}
-                      />
-                      <Field
-                        label="Export file"
-                        value={fmt(importBatch.export_filename)}
-                      />
-                      <Field
-                        label="Export SHA-256"
-                        value={
-                          importBatch.export_sha256 ? (
-                            <span className="font-mono text-xs break-all">
-                              {String(importBatch.export_sha256)}
-                            </span>
-                          ) : (
-                            "–"
-                          )
-                        }
-                      />
-                    </dl>
-
-                    {/* The wording itself. When it was never captured, say so plainly
-                    rather than leaving a blank that reads as "nothing to see". */}
-                    <div className="mt-4 space-y-1">
-                      <p className="text-muted-foreground text-xs">
-                        Wording shown (
-                        {fmt(importBatch.consent_statement_source)})
-                      </p>
-                      {importBatch.consent_statement ? (
-                        <blockquote className="bg-muted/50 rounded-md border p-3 text-sm">
-                          {String(importBatch.consent_statement)}
-                        </blockquote>
-                      ) : (
-                        <p className="text-sm">
-                          Not captured: the verbatim wording for this cohort was
-                          not recorded at import and cannot be reconstructed
-                          from the export.
-                        </p>
-                      )}
-                      {importBatch.notes ? (
-                        <p className="text-muted-foreground pt-1 text-xs">
-                          {String(importBatch.notes)}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
+                {lead.consent_provenance ? (
+                  <LeadConsentEvidence
+                    evidence={lead.consent_provenance as ConsentProvenance}
+                  />
+                ) : importBatch ? (
+                  <LeadConsentEvidence
+                    evidence={{
+                      statement:
+                        (importBatch.consent_statement as string | null) ??
+                        null,
+                      statementSource: String(
+                        importBatch.consent_statement_source,
+                      ),
+                      privacyNoticeUrl:
+                        (importBatch.privacy_notice_url as string | null) ??
+                        null,
+                      formId: (importBatch.form_id as string | null) ?? null,
+                      formName:
+                        (importBatch.form_name as string | null) ?? null,
+                      campaignId:
+                        (importBatch.campaign_id as string | null) ?? null,
+                      campaignName:
+                        (importBatch.campaign_name as string | null) ?? null,
+                      channel: String(importBatch.platform),
+                      whatsappNamedInConsent:
+                        typeof importBatch.whatsapp_named_in_consent ===
+                        "boolean"
+                          ? importBatch.whatsapp_named_in_consent
+                          : null,
+                      configVersion: null,
+                    }}
+                  />
                 ) : null}
               </CardContent>
             </Card>
@@ -555,11 +444,16 @@ export default async function LeadDetailPage({
               <CardHeader>
                 <SectionTitle icon={FileText}>Documents</SectionTitle>
                 <p className="text-sm text-muted-foreground">
-                  CIS, bank and credit card statements. Select a document to
-                  review its AI processing and available actions.
+                  CIS, bank and credit card statements. Open a filename to view
+                  the file, or select Details for AI processing and actions.
                 </p>
               </CardHeader>
               <CardContent>
+                {documentsUnavailable ? (
+                  <p role="alert" className="text-sm text-destructive">
+                    Couldn't load all documents. Reload to try again.
+                  </p>
+                ) : null}
                 <LeadDocuments
                   batches={documentBatches}
                   parsingEnabled={AI_PARSE_ENABLED}

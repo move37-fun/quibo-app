@@ -41,7 +41,7 @@ export type ErasureDisposition =
    * Must be deleted explicitly, or deliberately kept — see `retain`.
    */
   | "orphaned"
-  /** No foreign key at all. Nothing removes it. Must be deleted explicitly. */
+  /** No cascading deletion (no FK or a restrictive FK). Must be deleted explicitly. */
   | "explicit"
   /**
    * MUST NOT be deleted. Kept under Art. 17(3)(b)/(e) — a legal obligation or
@@ -67,6 +67,36 @@ export interface ErasureTarget {
  * against a checked-in inventory rather than trusting anyone to remember.
  */
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
+  // Canonical stores are restrictive: erase children before parents, separately from files.
+  {
+    name: "documents",
+    kind: "table",
+    linkedBy: "lead_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Private file identity and metadata. Delete parse evidence and receipt references first; Storage objects need separate deletion.",
+  },
+  {
+    name: "document_batches",
+    kind: "table",
+    linkedBy: "lead_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Receipt, consent and account metadata. Remove associated file references before deleting the batch.",
+  },
+  {
+    name: "upload_links",
+    kind: "table",
+    linkedBy: "lead_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Upload credentials and encrypted personal details. Revoke credentials and remove receipt references before eligible erasure.",
+  },
+  {
+    name: "document_parse_attempts",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Full transcribed statements and model evidence. Append-only, so erasure requires a deliberate trigger bypass or reviewed retention policy.",
+  },
+
   // ---- Removed by the cascade -------------------------------------------
   {
     name: "cis_review_confirmations",
@@ -224,7 +254,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
-    why: "Carries no PII beyond the lead reference, so nulling the reference is sufficient. The build-priority count must survive erasure.",
+    why: "Retired refusal records remain only until the deployed writer has stopped and the reviewed contraction removes this table. Before that, remove eligible lead references explicitly.",
   },
 
   // ---- Files: referenced by path, never removed by any row delete --------

@@ -64,7 +64,7 @@ export function LeadProfilePanel({
             <p className="text-lg font-semibold tabular-nums">
               {documentCount}
             </p>
-            <p className="text-xs text-muted-foreground">Document batches</p>
+            <p className="text-xs text-muted-foreground">Documents</p>
           </div>
           <div className="rounded-lg border bg-muted/40 p-3 text-center">
             <ReceiptText

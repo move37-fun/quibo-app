@@ -11,16 +11,12 @@ import { SA103S_LAYOUT_SIGNED_OFF_BOXES } from "@/config/hmrc-pdf-layout";
 import { formatGBP } from "@/lib/format";
 import {
   accountingDateFor,
-  type FilingSupplementaryPages,
   type FilingTradingPeriod,
   PREPARE_AND_POST_NOTICE,
   postChecklistFor,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
   type Sa103sReturnInput,
-  unsupportedSupplementaryPageKeys,
-  unsupportedSupplementaryPages,
-  unsupportedSupplementaryPagesMessage,
 } from "./sa103s-return";
 
 // Synthetic figures + synthetic personal details — NEVER real data. This mirrors how the
@@ -302,90 +298,6 @@ describe("accountingDateFor — SA103S box 7", () => {
   });
 });
 
-describe("unsupportedSupplementaryPages — the TR2 stop condition", () => {
-  // Aaron, 6 Aug 2026, overruling the blanket "No" that shipped in PR #213: "We
-  // need to ask the client and anything other than a no at this stage we cannot
-  // proceed. (We can add these later)." So this predicate decides whether a
-  // return can be produced AT ALL — it is not a warning.
-  const onlySelfEmployed: FilingSupplementaryPages = {
-    employment: false,
-    selfEmployment: true,
-    partnership: false,
-    ukProperty: false,
-    foreign: false,
-    trusts: false,
-    capitalGains: false,
-    residence: false,
-    additionalInformation: false,
-  };
-
-  it("supports the one answer set this flow can actually file", () => {
-    // Self-employment yes, everything else no. The SA100 + SA103S pack we
-    // generate is exactly this return and no other.
-    expect(unsupportedSupplementaryPages(onlySelfEmployed)).toEqual([]);
-  });
-
-  it("names the question when a subbie also has a PAYE job", () => {
-    // The hazard the shipped constant's own comment recorded: a subbie with a
-    // PAYE job alongside CIS work truthfully answers YES to Q1 and needs SA102
-    // pages this flow does not produce. Under the blanket "No" we printed a
-    // false declaration on a return they sign, and it rendered perfectly.
-    expect(
-      unsupportedSupplementaryPages({ ...onlySelfEmployed, employment: true }),
-    ).toEqual(["Employment"]);
-  });
-
-  it("names every blocking question, not just the first", () => {
-    // The customer-facing explanation lists what is missing, so a subbie with
-    // two problems is told about both rather than sent round the loop twice.
-    expect(
-      unsupportedSupplementaryPages({
-        ...onlySelfEmployed,
-        ukProperty: true,
-        capitalGains: true,
-      }),
-    ).toEqual(["UK property", "Capital Gains Tax summary"]);
-  });
-
-  // The KEYS are what we record; the labels are what the customer reads. They
-  // come from one filter so they cannot disagree about which questions blocked
-  // a return — a count grouped by label would silently re-bucket itself the
-  // moment HMRC (or we) reword a question, destroying the build-priority
-  // signal the whole tr2_refusals table exists to produce.
-  it("reports the same blocking questions as stable keys", () => {
-    const blocked = {
-      ...onlySelfEmployed,
-      ukProperty: true,
-      capitalGains: true,
-    };
-    expect(unsupportedSupplementaryPageKeys(blocked)).toEqual([
-      "ukProperty",
-      "capitalGains",
-    ]);
-    // Same count, same order, same questions — just the other projection.
-    expect(unsupportedSupplementaryPageKeys(blocked)).toHaveLength(
-      unsupportedSupplementaryPages(blocked).length,
-    );
-  });
-
-  it("reports no keys for the one answer set we can file", () => {
-    expect(unsupportedSupplementaryPageKeys(onlySelfEmployed)).toEqual([]);
-  });
-
-  it("blocks a return that denies self-employment", () => {
-    // Q2 is the one question this flow needs answered YES: the pack encloses an
-    // SA103S, so a "No" means the subbie is on the wrong route entirely. Left
-    // unchecked we would enclose self-employment pages for someone who just
-    // told us they were not self-employed.
-    expect(
-      unsupportedSupplementaryPages({
-        ...onlySelfEmployed,
-        selfEmployment: false,
-      }),
-    ).toEqual(["Self-employment"]);
-  });
-});
-
 describe("prepareSa103sReturn — handwritten identifiers", () => {
   // Aaron, 5 Aug 2026: "These need to be collected from the subcontractor and printed, or if
   // you intend them to be hand-written, the cover page needs to say so explicitly." This is
@@ -473,13 +385,17 @@ describe("prepareSa103sReturn — handwritten identifiers", () => {
   });
 
   it("warns that a Yes on TR2 means the pack is not enough", () => {
-    // Aaron, 6 Aug 2026: "We need to ask the client and anything other than a no at this stage
-    // we cannot proceed." On this route the subbie answers TR2 themselves, so the check cannot
-    // live in the route — the cover sheet has to carry it, or they post a return missing the
-    // supplementary pages a Yes requires.
+    // Handwritten answers can require additional schedules supplied by the customer.
     const checklist = postChecklistFor("handwritten").join(" ");
     expect(checklist).toContain("TR 2");
     expect(checklist.toLowerCase()).toContain("before you post");
+  });
+
+  it("requires truthful handwritten TR2 answers rather than blanket No answers", () => {
+    const checklist = postChecklistFor("handwritten").join(" ");
+    expect(checklist).not.toContain("'No' against the other eight");
+    expect(checklist).toContain("Answer the other eight questions truthfully");
+    expect(checklist).toContain("supplementary pages required by your answers");
   });
 
   it("does not tell the printed route to fill anything in by hand", () => {
@@ -866,60 +782,15 @@ describe("prepareSa103sReturn — SA110 tax calculation uses box 31", () => {
   });
 });
 
-describe("the refusal message for a return we cannot prepare", () => {
-  const message = () =>
-    unsupportedSupplementaryPagesMessage(["1. Employment", "4. UK property"]);
-
-  it("uses Aaron's reviewed wording", () => {
-    // Verbatim from his reply of 2026-08-18, which is the copy he signed off for
-    // this dead end. Both sentences are load-bearing: the first says the service
-    // does not cover it (rather than that we cannot help at all), and the second
-    // offers a manual route WITHOUT promising one.
-    expect(message()).toContain(
-      "needs some additional information that our standard CIS service doesn't currently cover",
+// Customers complete any additional schedules before filing their own return.
+it.each(["printed", "handwritten"] as const)(
+  "includes supplementary-page instructions in the %s download",
+  (mode) => {
+    const checklist = postChecklistFor(mode).join(" ");
+    expect(checklist).toMatch(
+      /obtain.*complete.*include.*supplementary pages/i,
     );
-    expect(message()).toContain(
-      "We may still be able to help you complete your return manually",
-    );
-    expect(message()).toContain(
-      "we'll review what's needed and confirm whether we can help",
-    );
-  });
-
-  it("promises nothing about price, because that is not Aaron's to give", () => {
-    // His 2026-08-10 aside — "we offer to prepare for free if they wait while we
-    // build the segment" — was a suggestion in passing, and the copy he actually
-    // reviewed sidesteps price entirely. A free preparation is a cost and a
-    // promise, which makes it Rich's call. Until he makes it, this must not
-    // imply one.
-    expect(message()).not.toMatch(/free|no charge|at no cost|without charge/i);
-  });
-
-  it("commits only to REVIEWING, never to preparing the return", () => {
-    // The distinction his wording turns on. "We may still be able to help" and
-    // "confirm whether we can help" are conditional on purpose — he expects some
-    // segments never to be built ("Flat no for; 3,5,6,7 and 8"), so a promise to
-    // prepare would be one we could not keep for most people who read it.
-    expect(message()).not.toMatch(/we will prepare|we'll prepare your return/i);
-  });
-
-  it("still names the answers that blocked it", () => {
-    // His copy does not name them, and it needs to: "additional information"
-    // alone leaves the subbie unable to tell us — or an accountant — what the
-    // actual problem is.
-    expect(message()).toContain("1. Employment");
-    expect(message()).toContain("4. UK property");
-  });
-
-  it("still tells them not to change their answers", () => {
-    // Predates the offer and outlives it. A softer refusal that dangles help is
-    // exactly the screen that teaches people to answer No until the software
-    // relents, and a wrong No is a false statement on a return they sign.
-    expect(message()).toContain("they need to be true on the return you sign");
-  });
-
-  it("gives them a way to actually send their details", () => {
-    // "Send us your details" is an instruction with no route in his wording.
-    expect(message()).toMatch(/@/);
-  });
-});
+    expect(checklist).toContain("SA100 and SA103S");
+    expect(checklist).not.toMatch(/stop and contact us/i);
+  },
+);

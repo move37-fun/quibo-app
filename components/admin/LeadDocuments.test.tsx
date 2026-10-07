@@ -68,9 +68,9 @@ it("shows each file once in a single table with separate bank and credit card he
     .getByRole("button", { name: "card.pdf" })
     .closest("tr") as HTMLTableRowElement;
   expect(within(cardRow).getByText("Not parsed")).toBeTruthy();
-  expect(within(cardRow).queryByText("Not categorised")).toBeNull();
+  expect(within(cardRow).getByText("Not categorised")).toBeTruthy();
   expect(within(cardRow).getByText(/2 KB/)).toBeTruthy();
-  expect(within(cardRow).queryByText("Current account")).toBeNull();
+  expect(within(cardRow).getByText("Current account")).toBeTruthy();
   const bankRow = screen
     .getByRole("button", { name: "bank.pdf" })
     .closest("tr") as HTMLTableRowElement;
@@ -100,7 +100,7 @@ it("preserves original parse indices when the displayed file categories reorder 
   const cardRow = screen
     .getByRole("button", { name: "card.pdf" })
     .closest("tr") as HTMLTableRowElement;
-  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for card.pdf" }));
   fireEvent.click(await screen.findByRole("button", { name: "Parse 1 file" }));
   await waitFor(() => expect(calls).toEqual([{ index: 0 }]));
   await waitFor(() =>
@@ -128,7 +128,7 @@ it("keeps files visible and reports unknown state when parse reads fail", () => 
   expect(screen.queryByRole("button", { name: /Parse \d/ })).toBeNull();
 });
 
-it("shows exactly five readable columns and opens details from the row", async () => {
+it("shows document properties together and opens the details action", async () => {
   render(
     <LeadDocuments
       batches={[
@@ -142,9 +142,14 @@ it("shows exactly five readable columns and opens details from the row", async (
   ).toEqual([
     "Document name",
     "Document type",
+    "File format",
+    "Account",
+    "Period",
     "File size",
     "Upload date",
     "Status",
+    "Categorisation (batch)",
+    "Actions",
   ]);
   const row = screen
     .getByRole("button", { name: "card.pdf" })
@@ -152,7 +157,9 @@ it("shows exactly five readable columns and opens details from the row", async (
   expect(within(row).getByText("PDF")).toBeTruthy();
   expect(screen.queryByText("application/pdf")).toBeNull();
   expect(screen.queryByRole("button", { name: "Categorise" })).toBeNull();
-  fireEvent.click(row);
+  fireEvent.click(
+    within(row).getByRole("button", { name: "Details for card.pdf" }),
+  );
   const dialog = await screen.findByRole("dialog");
   expect(within(dialog).getByText("Current account")).toBeTruthy();
   expect(within(dialog).getByText("Not categorised")).toBeTruthy();
@@ -167,7 +174,7 @@ it("shows exactly five readable columns and opens details from the row", async (
 it("opens reconciled document actions with a keyboard and retains force confirmation", async () => {
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   render(<LeadDocuments batches={[batch]} parsingEnabled />);
-  screen.getByRole("button", { name: "bank.pdf" }).focus();
+  screen.getByRole("button", { name: "Details for bank.pdf" }).focus();
   await userEvent.keyboard("{Enter}");
   const dialog = await screen.findByRole("dialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
@@ -180,7 +187,7 @@ it("opens reconciled document actions with a keyboard and retains force confirma
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(
-    screen.getByRole("button", { name: "bank.pdf" }),
+    screen.getByRole("button", { name: "Details for bank.pdf" }),
   );
 });
 
@@ -212,7 +219,7 @@ it("keeps failure diagnostics in the modal and uses a compact table status", asy
   expect(
     within(screen.getByRole("table")).queryByText(/Closing balance differs/),
   ).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for card.pdf" }));
   const dialog = await screen.findByRole("dialog");
   expect(
     within(dialog).getByText("balance_mismatch: Closing balance differs"),
@@ -267,12 +274,12 @@ it("keeps the batch categorisation request and result when another document is o
       parsingEnabled
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for card.pdf" }));
   fireEvent.click(await screen.findByRole("button", { name: "Categorise" }));
   await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for bank.pdf" }));
   const running = await screen.findByRole("button", { name: "Categorising…" });
   expect(running.hasAttribute("disabled")).toBe(true);
   finish({
@@ -290,7 +297,7 @@ it("keeps the batch categorisation request and result when another document is o
   await screen.findByText(/not recorded/i);
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for card.pdf" }));
   expect(
     within(await screen.findByRole("dialog")).getByText(/not recorded/i),
   ).toBeTruthy();
@@ -300,7 +307,7 @@ it("keeps the batch categorisation request and result when another document is o
 it("does not carry a file-opening error into a different document", async () => {
   vi.spyOn(window, "open").mockReturnValue(null);
   render(<LeadDocuments batches={[batch]} parsingEnabled={false} />);
-  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for card.pdf" }));
   const first = await screen.findByRole("dialog");
   fireEvent.click(
     within(first).getByRole("button", { name: "card.pdf, opens in a new tab" }),
@@ -308,7 +315,7 @@ it("does not carry a file-opening error into a different document", async () => 
   expect(within(first).getByRole("alert")).toBeTruthy();
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for bank.pdf" }));
   const second = await screen.findByRole("dialog");
   expect(
     within(second).getByRole("button", {
@@ -348,7 +355,7 @@ it("shows only the selected document's transactions and links to the entire batc
       parsingEnabled
     />,
   );
-  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for card.pdf" }));
   const dialog = await screen.findByRole("dialog");
   const table = within(dialog).getByRole("table", {
     name: "Review every transaction",
@@ -373,54 +380,10 @@ it("shows only the selected document's transactions and links to the entire batc
   ).toBe("/admin/bank-statements/batch-1");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
-  const next = await screen.findByRole("dialog");
-  expect(within(next).getByText("BANK PURCHASE")).toBeTruthy();
-  expect(within(next).queryByText("CARD PURCHASE")).toBeNull();
-});
-
-it("keeps batch review links beside statement headings and never links CIS uploads to statement review", async () => {
-  render(
-    <LeadDocuments
-      batches={[
-        batch,
-        { ...batch, id: "batch-2", files: [batch.files[1]], parse: null },
-        {
-          ...batch,
-          id: "cis-1",
-          kind: "cis",
-          files: [{ name: "cis.pdf", path: "lead/cis.pdf" }],
-          parse: null,
-        },
-      ]}
-      parsingEnabled={false}
-    />,
-  );
-  const links = screen.getAllByRole("link", {
-    name: "Review every transaction",
-  });
-  expect(links.map((link) => link.getAttribute("href"))).toEqual([
-    "/admin/bank-statements/batch-1",
-    "/admin/bank-statements/batch-1",
-    "/admin/bank-statements/batch-2",
-  ]);
-  for (const link of links) {
-    expect(link.closest("tr")?.querySelector("h3")).toBeTruthy();
-  }
-  fireEvent.click(screen.getByRole("button", { name: "cis.pdf" }));
+  fireEvent.click(screen.getByRole("button", { name: "Details for bank.pdf" }));
+  const second = await screen.findByRole("dialog");
   expect(
-    within(await screen.findByRole("dialog")).queryByRole("link", {
-      name: "View entire batch",
-    }),
-  ).toBeNull();
-});
-
-it("opens the file from the modal heading and removes the separate file action", async () => {
-  render(<LeadDocuments batches={[batch]} parsingEnabled />);
-  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
-  const dialog = await screen.findByRole("dialog");
-  expect(
-    within(dialog).getByRole("button", {
+    within(second).getByRole("button", {
       name: "bank.pdf, opens in a new tab",
     }),
   ).toBeTruthy();
