@@ -10,11 +10,13 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildLeadActivity } from "@/lib/admin/lead-activity";
 import type { SubmissionEntry } from "@/lib/question-submissions/store";
+import "../../test/dom-stubs";
 import { LeadActivity } from "./LeadActivity";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const decision: SubmissionEntry = {
@@ -235,7 +237,9 @@ describe("LeadActivity", () => {
     expect(search.getAttribute("value")).toBe("");
   });
 
-  it("validates reversed date ranges and resets date filters", () => {
+  it("uses shadcn calendar popovers, validates reversed date ranges and resets dates", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-07T12:00:00Z"));
     const items = buildLeadActivity("lead-1", {
       notes: [
         {
@@ -250,17 +254,33 @@ describe("LeadActivity", () => {
       submissions: [],
     });
     render(<LeadActivity items={items} />);
-    fireEvent.change(screen.getByLabelText("From date"), {
-      target: { value: "2026-10-03" },
-    });
-    fireEvent.change(screen.getByLabelText("To date"), {
-      target: { value: "2026-10-01" },
-    });
+    fireEvent.click(screen.getByRole("button", { name: "From date" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Saturday, 3 October 2026" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "From date" }).textContent,
+    ).toContain("3 Oct 2026");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Thursday, 1 October 2026" }),
+      ).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "To date" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Thursday, 1 October 2026" }),
+    );
     expect(screen.getByRole("alert").textContent).toContain(
       "Start date must be on or before end date.",
     );
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "From date" }).textContent,
+    ).toContain("Pick a date");
+    expect(
+      screen.getByRole("button", { name: "To date" }).textContent,
+    ).toContain("Pick a date");
     expect(screen.getByText("Alex")).toBeTruthy();
   });
 });

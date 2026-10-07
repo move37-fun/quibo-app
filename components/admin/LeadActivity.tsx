@@ -12,6 +12,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -218,11 +219,11 @@ export function LeadActivity({
               <Label htmlFor={`${id}-${key}`}>
                 {key === "from" ? "From date" : "To date"}
               </Label>
-              <Input
+              <DatePicker
                 id={`${id}-${key}`}
-                type="date"
+                aria-label={key === "from" ? "From date" : "To date"}
                 value={filters[key]}
-                onChange={(event) => update(key, event.target.value)}
+                onChange={(value) => update(key, value)}
                 aria-invalid={invalidDates || undefined}
                 aria-describedby={invalidDates ? `${id}-date-error` : undefined}
               />
