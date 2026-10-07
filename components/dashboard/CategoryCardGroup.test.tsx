@@ -222,7 +222,7 @@ describe("CategoryCardGroup", () => {
     expect(screen.queryByText("Card")).toBeNull();
   });
 
-  it("omits badges and duplicate payment counts from merchant headings", () => {
+  it("shows payment counts without badges in merchant headings", () => {
     render(
       <CategoryCardGroup
         title="Materials"
@@ -240,7 +240,7 @@ describe("CategoryCardGroup", () => {
     expect(headings).toHaveLength(2);
     for (const heading of headings) {
       expect(heading.querySelector('[data-slot="badge"]')).toBeNull();
-      expect(heading.textContent).not.toMatch(/\d+ payments?/);
+      expect(heading.textContent).toMatch(/1 payment/);
     }
     expect(
       screen.getAllByRole("button", { name: /^View \d+ payments? from/ }),
@@ -339,6 +339,11 @@ describe("CategoryCardGroup", () => {
     expect(reviewHeader?.contains(merchantHeader)).toBe(true);
     expect(reviewHeader?.classList.contains("flex-col")).toBe(true);
     expect(merchantHeader?.classList.contains("sm:flex-row")).toBe(true);
+    expect(
+      within(merchantHeader as HTMLElement)
+        .getByText("1 payment")
+        .classList.contains("text-muted-foreground"),
+    ).toBe(true);
     const answersAndCategory =
       reviewHeader?.lastElementChild?.firstElementChild;
     expect(answersAndCategory?.classList.contains("flex-col")).toBe(true);

@@ -172,7 +172,7 @@ export default async function TokenQuestionsPage({
   if (artifacts?.aiReviewComplete !== true) {
     redirect(
       TOKEN_JOURNEY_STEPPED
-        ? `/upload/${encodeURIComponent(token)}/${artifacts?.statementBatchCount === 0 ? "documents" : "review"}`
+        ? `/upload/${encodeURIComponent(token)}/documents${artifacts?.statementBatchCount === 0 ? "" : "#ai-review"}`
         : `/upload/${encodeURIComponent(token)}`,
     );
   }
@@ -404,8 +404,8 @@ export default async function TokenQuestionsPage({
       ownership={{ kind: "token", token }}
       reviewHref={
         TOKEN_JOURNEY_STEPPED
-          ? `/upload/${encodeURIComponent(token)}/review`
-          : `/upload/${encodeURIComponent(token)}`
+          ? `/upload/${encodeURIComponent(token)}/documents#ai-review`
+          : `/upload/${encodeURIComponent(token)}#ai-review`
       }
     >
       <QuestionsFormNavigation formHref={formHref}>
@@ -571,72 +571,26 @@ export default async function TokenQuestionsPage({
                   ) : null}
                 </StatementOpenerProvider>
 
-                {/*
-              THE ENDING. Everything asked has been answered, so this is where
-              the token journey hands over — and WHERE IT HANDS OVER TO depends
-              on which world we are in.
-
-              ⚠️ THE FIGURE AND THE AUTHORISE CONTROL MOVED HERE, THEY ARE NOT
-              MISSING. Until Stage 4 this comment said producing a refund figure
-              and authorising it were "none of which this surface builds yet",
-              and the panel offered a sign-in because the dashboard was the only
-              door to a price. Both now exist on the link itself:
-              `/upload/<token>/return` shows the stamped preview, takes a card
-              and authorises, with no session anywhere. So in the stepped world
-              the ending is a Next to that step, and the sign-in panel would be
-              a second door to a journey that no longer needs one.
-
-              ⛔ NOT A SECOND "IS IT FINISHED" CHECK — AND THE TWO GATES COINCIDE
-              ON *OUTSTANDING*, NOT ON *READINESS*. This branch stays on
-              `surface.questions.length === 0`, which is `buildQuestions` over
-              the SCOPED answers — the same derivation the return page's own gate
-              runs through `caseFigureFrom`'s `applied.outstanding`, over the
-              same lead-scoped artefacts. That is all they share.
-              `loadCaseFigure` has outcomes this page never sees, and
-              `awaiting_processing` is a REACHABLE one rather than a rarity:
-              `loadCaseProposals` reports it while a batch is uncategorised or
-              nothing reconciled, this page carries on with `proposals = []`, and
-              a subbie who has answered the unconditional questions then takes
-              this very branch. They press Next and land on "We're still reading
-              your statements", which for a batch whose parses all failed is
-              where they stay. So the sentence below NAMES THE STEP and does not
-              promise the return — the promise was the defect (16 Sep 2026).
-
-              Gating the button on outstanding-ness is still right: anything
-              narrower would offer a Next the destination bounces straight back
-              here, and anything wider would withhold one it would have accepted.
-
-              ⛔ BOTH FLAGS, NEVER THE JOURNEY ONE ALONE. `/upload/<token>/return`
-              gates on `TOKEN_JOURNEY_STEPPED`, `PAPER_POST_FLOW_ENABLED` and the
-              taxonomy; the taxonomy already 404s this page, so the pair below is
-              what the destination actually needs. On the journey flag alone,
-              closing the default-closed paper-post flag sent a FINISHED subbie
-              from their only link to a hard 404, with the sign-in panel
-              suppressed as well. The rail had the pairing right all along
-              (`formReachable: PAPER_POST_FLOW_ENABLED`), which is exactly how it
-              came to be missed here.
-
-              With either flag off, `/upload/<token>/return` does not answer, so
-              the panel stays exactly as it was: the sign-in is then genuinely
-              the only door onward.
-            */}
+                {/* Confirm answers and the sidebar still open Form. The footer links
+                    back to the persistent review status on Documents. Preserve
+                    the legacy sign-in panel while the token close is disabled. */}
 
                 {formReady && !staleManualVanCost ? (
                   TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
                     <div className="mt-10 text-center">
                       <p className="text-muted-foreground mx-auto max-w-sm text-sm">
-                        That&apos;s everything we needed from you. The last step
-                        is your Self Assessment return.
+                        You can revisit your documents and AI review here.
+                        Confirm your answers above to continue to Form.
                       </p>
                       <Button
                         className="mt-5"
                         render={
                           <a
-                            href={`/upload/${encodeURIComponent(token)}/return`}
+                            href={`/upload/${encodeURIComponent(token)}/documents#ai-review`}
                           />
                         }
                       >
-                        Next: your return
+                        View AI review
                       </Button>
                     </div>
                   ) : (

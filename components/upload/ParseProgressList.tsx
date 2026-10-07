@@ -658,6 +658,7 @@ function UploadBatchFiles({
   showAddMore,
   token,
   onRestart,
+  onUploaded,
 }: {
   groups: readonly KeyedAccountGroup[];
   holdToken?: string;
@@ -666,6 +667,7 @@ function UploadBatchFiles({
   showAddMore: boolean;
   token: string;
   onRestart: () => void;
+  onUploaded?: () => void;
 }) {
   return (
     <div className="space-y-3">
@@ -717,7 +719,7 @@ function UploadBatchFiles({
                 family={family}
                 accountLabel={group.accountLabel}
                 accountId={group.accountId}
-                onSent={onRestart}
+                onSent={onUploaded ?? onRestart}
                 triggerText={
                   group.uploads.some((upload) =>
                     upload.files.some((file) => file.state === "unreadable"),
@@ -862,6 +864,7 @@ function DocumentFamilyGroups({
   familiesDefaultOpen,
   emptyUploadersOpen = false,
   onRestart,
+  onUploaded,
   holdToken,
   allowRemoval = false,
 }: {
@@ -874,6 +877,7 @@ function DocumentFamilyGroups({
   familiesDefaultOpen: boolean;
   emptyUploadersOpen?: boolean;
   onRestart: () => void;
+  onUploaded?: () => void;
   /** Present only where the hold action is wanted — the review step. */
   holdToken?: string;
   /** Only the Documents step permits corrections before authorisation. */
@@ -924,7 +928,7 @@ function DocumentFamilyGroups({
                     ? "Add another bank account"
                     : "Add a bank account"
                 }
-                onSent={onRestart}
+                onSent={onUploaded ?? onRestart}
               />
             ) : undefined
           }
@@ -937,6 +941,7 @@ function DocumentFamilyGroups({
             showAddMore={showAddMore}
             token={token}
             onRestart={onRestart}
+            onUploaded={onUploaded}
           />
         </DocumentFamilyGroup>
       )}
@@ -957,7 +962,7 @@ function DocumentFamilyGroups({
                 token={token}
                 family="cis"
                 defaultOpen={emptyUploadersOpen && !cis}
-                onSent={onRestart}
+                onSent={onUploaded ?? onRestart}
                 triggerText={
                   cisRows.some((file) => file.state === "failed")
                     ? "Send it again"
@@ -1034,7 +1039,7 @@ function DocumentFamilyGroups({
                     ? "Add another credit card"
                     : "Add a credit card"
                 }
-                onSent={onRestart}
+                onSent={onUploaded ?? onRestart}
               />
             ) : undefined
           }
@@ -1047,6 +1052,7 @@ function DocumentFamilyGroups({
             showAddMore={showAddMore}
             token={token}
             onRestart={onRestart}
+            onUploaded={onUploaded}
           />
         </DocumentFamilyGroup>
       )}
@@ -1348,12 +1354,14 @@ function ParseTimeEstimate({
 function AiReviewProgressCard({
   progress,
   nextHref,
+  canContinue = true,
   showSorting,
   checking,
   onRestart,
 }: {
   progress: WatchedProgress;
   nextHref?: string | null;
+  canContinue?: boolean;
   showSorting: boolean;
   checking: boolean;
   onRestart: () => void;
@@ -1361,6 +1369,8 @@ function AiReviewProgressCard({
   const showSortingDetails = showSorting && progress.total > 0;
   return (
     <div
+      id="ai-review"
+      tabIndex={-1}
       data-slot="ai-review-progress"
       className="border-border bg-card rounded-2xl border px-6 py-5 sm:px-8 sm:py-6"
     >
@@ -1408,19 +1418,25 @@ function AiReviewProgressCard({
               </p>
             )}
           </div>
+          {nextHref && !canContinue && (
+            <p className="text-muted-foreground mt-4 text-sm">
+              Send your bank and CIS statements to continue. Credit card
+              statements are optional.
+            </p>
+          )}
           {(nextHref || outstanding(progress)) && (
             <div className="mt-4 flex flex-wrap items-center gap-3">
               {nextHref &&
-                (progress.reviewComplete === true ? (
+                (progress.reviewComplete === true && canContinue ? (
                   <Button
                     className="w-full sm:w-auto"
                     render={<a href={nextHref} />}
                   >
-                    Start reviewing
+                    Continue to Questions
                   </Button>
                 ) : (
                   <Button disabled className="w-full sm:w-auto">
-                    Answer available questions
+                    Continue to Questions
                   </Button>
                 ))}
               {outstanding(progress) && (
@@ -1444,7 +1460,6 @@ function AiReviewProgressCard({
 function ReviewDestination({
   progress,
   token,
-  nextHref,
   uploads,
   cisRows,
   cis,
@@ -1454,11 +1469,11 @@ function ReviewDestination({
   familiesDefaultOpen,
   documentUploadHref,
   onRestart,
+  onUploaded,
   documentsStep = false,
 }: {
   progress: WatchedProgress;
   token: string;
-  nextHref?: string | null;
   uploads: readonly KeyedUploadBatch[];
   cisRows: readonly KeyedCisFile[];
   cis: CisArrivalView | null;
@@ -1468,27 +1483,15 @@ function ReviewDestination({
   familiesDefaultOpen: boolean;
   documentUploadHref: string;
   onRestart: () => void;
+  onUploaded?: () => void;
   documentsStep?: boolean;
 }) {
-  // Preserve the document step's existing bank + CIS requirement, while allowing
-  // each upload to be saved independently and remembered on return visits.
-  const documentsReady =
-    progress.files.some((file) => (file.family ?? "bank") === "bank") &&
-    cis !== null;
   return (
     <section
       data-slot="parse-destination"
       aria-label="Reading your statements"
       className="space-y-4"
     >
-      {/* AI Review mounts its status above coverage; Documents keeps it here. */}
-      {documentsStep && (
-        <ParseTimeEstimate
-          progress={progress}
-          large
-          className="border-border bg-card rounded-2xl border px-6 py-5 sm:px-8 sm:py-6"
-        />
-      )}
       <div className="border-border bg-card rounded-2xl border p-5 sm:p-6">
         <h2 className="text-xl font-semibold">Your documents</h2>
         <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
@@ -1511,6 +1514,7 @@ function ReviewDestination({
           emptyUploadersOpen={documentsStep}
           allowRemoval={documentsStep}
           onRestart={onRestart}
+          onUploaded={onUploaded}
           // The review step is where the hold action belongs: it is the screen
           // that shows a subbie a file we could not read.
           holdToken={token}
@@ -1533,31 +1537,6 @@ function ReviewDestination({
           </div>
         )}
       </div>
-
-      {documentsStep ? (
-        nextHref ? (
-          <div className="space-y-3">
-            {documentsReady ? (
-              <Button
-                render={<a href={nextHref} />}
-                className="w-full sm:w-auto"
-              >
-                Continue to AI review
-              </Button>
-            ) : (
-              <>
-                <p className="text-muted-foreground text-sm">
-                  Send your bank and CIS statements to continue. Credit card
-                  statements are optional.
-                </p>
-                <Button disabled className="w-full sm:w-auto">
-                  Continue to AI review
-                </Button>
-              </>
-            )}
-          </div>
-        ) : null
-      ) : null}
     </section>
   );
 }
@@ -1763,6 +1742,8 @@ export function ParseProgressList(
       <section
         className="border-border bg-card rounded-2xl border p-5 sm:p-6"
         aria-label="Your documents"
+        id={presentation === "documents" ? "ai-review" : undefined}
+        tabIndex={-1}
       >
         <p role="status">
           {loaded
@@ -1866,10 +1847,18 @@ export function ParseProgressList(
 
   return (
     <div className="space-y-6">
-      {presentation === "destination" && (
+      {(presentation === "destination" || presentation === "documents") && (
         <AiReviewProgressCard
           progress={progress}
           nextHref={nextHref}
+          canContinue={
+            presentation !== "documents" ||
+            (progress.files.some(
+              (file) => (file.family ?? "bank") === "bank",
+            ) &&
+              progress.cis !== null &&
+              progress.cis !== undefined)
+          }
           showSorting={showSorting}
           checking={checking}
           onRestart={() => restartRef.current?.()}
@@ -1881,8 +1870,8 @@ export function ParseProgressList(
           with something else between them. The CIS group now sits inside the
           one document card below, between bank and credit card — see
           `DocumentFamilyGroups`. */}
-      {/* AI Review shows coverage as processing progresses; Documents only collects uploads. */}
-      {taxYear && presentation !== "documents" && (
+      {/* Keep coverage visible alongside processing and document uploads. */}
+      {taxYear && (
         <StatementCoverage
           files={progress.files.map((file) => ({
             name: file.name,
@@ -1909,9 +1898,26 @@ export function ParseProgressList(
         (presentation !== "compact" ? (
           <ReviewDestination
             documentsStep={presentation === "documents"}
+            onUploaded={
+              presentation === "documents"
+                ? () => {
+                    restartRef.current?.();
+                    refreshNavigation.current();
+                    const card = document.getElementById("ai-review");
+                    card?.scrollIntoView?.({
+                      behavior: window.matchMedia?.(
+                        "(prefers-reduced-motion: reduce)",
+                      ).matches
+                        ? "auto"
+                        : "smooth",
+                      block: "start",
+                    });
+                    card?.focus({ preventScroll: true });
+                  }
+                : undefined
+            }
             progress={progress}
             token={token}
-            nextHref={nextHref}
             uploads={uploads}
             cisRows={cisRows}
             cis={cis}

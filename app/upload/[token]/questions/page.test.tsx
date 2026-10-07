@@ -670,7 +670,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
     ];
 
-    it("sends a finished subbie to the return step, and offers no sign-in", async () => {
+    it("links completed questions back to the visible AI review card", async () => {
       state.stepped = true;
       state.paperPost = true;
       state.answers = EVERYTHING_ANSWERED;
@@ -680,8 +680,10 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       // ⚠️ THE DESTINATION IS THE REQUIREMENT, so it is the href that is
       // asserted and not merely that a control called "Next" exists. A button
       // pointing at the wrong step reads identically on screen.
-      const next = screen.getByRole("link", { name: /next/i });
-      expect(next.getAttribute("href")).toBe("/upload/tok-good/return");
+      const next = screen.getByRole("link", { name: /view ai review/i });
+      expect(next.getAttribute("href")).toBe(
+        "/upload/tok-good/documents#ai-review",
+      );
       expect(screen.getByTestId("expense-form").dataset.nextStep).toBe(
         "/upload/tok-good/return",
       );
@@ -798,7 +800,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       expect(screen.queryByText(/next you'll see/i)).toBeNull();
       // ...and what replaces it must name the step rather than assert it is ready.
       expect(
-        screen.getByText(/the last step is your self assessment return/i),
+        screen.getByText(/confirm your answers above to continue to form/i),
       ).toBeTruthy();
     });
   });
@@ -987,7 +989,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         declarationCount: 0,
       };
       await expect(renderPage()).rejects.toThrow(
-        "NEXT_REDIRECT:/upload/tok-good/review",
+        "NEXT_REDIRECT:/upload/tok-good/documents#ai-review",
       );
       expect(recordStationVisit).not.toHaveBeenCalled();
     });
@@ -1080,7 +1082,7 @@ it.each(["pending", "unreadable"])(
             declarationCount: 1,
           };
     await expect(renderPage()).rejects.toThrow(
-      "NEXT_REDIRECT:/upload/tok-good/review",
+      "NEXT_REDIRECT:/upload/tok-good/documents#ai-review",
     );
     expect(recordStationVisit).not.toHaveBeenCalled();
   },

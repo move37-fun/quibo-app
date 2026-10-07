@@ -249,7 +249,7 @@ export default async function ReturnStepPage({
         </p>
         <p className="mt-4 text-sm">
           <a
-            href={`/upload/${encodeURIComponent(token)}/review`}
+            href={`/upload/${encodeURIComponent(token)}/documents#ai-review`}
             className="underline"
           >
             Review document statuses

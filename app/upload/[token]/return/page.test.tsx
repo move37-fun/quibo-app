@@ -489,7 +489,7 @@ describe("/upload/[token]/return — the states with no figure", () => {
     const link = within(ui).getByRole("link", {
       name: /review document statuses/i,
     });
-    expect(link.getAttribute("href")).toBe("/upload/tok/review");
+    expect(link.getAttribute("href")).toBe("/upload/tok/documents#ai-review");
     expect(within(ui).queryByTestId("card-form")).toBeNull();
   });
 

@@ -628,6 +628,10 @@ function MerchantSection({
   // `additional_expenses` carve-out `ExpenseCardView` makes does not apply.
   const outstanding = card.status === "needs_answer";
 
+  const paymentCount = card.groups.reduce(
+    (count, group) => count + group.lines.length,
+    0,
+  );
   if (review) {
     const merchantHeading = (
       <div
@@ -636,9 +640,12 @@ function MerchantSection({
         className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4"
       >
         {/* The merchant summary gets a full row above the answer controls. */}
-        <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
           <span className="min-w-0 text-base font-semibold leading-snug break-words">
             {name}
+          </span>
+          <span className="text-muted-foreground text-xs">
+            {paymentCount} {paymentCount === 1 ? "payment" : "payments"}
           </span>
         </div>
         <span className="flex min-w-0 flex-col items-end">

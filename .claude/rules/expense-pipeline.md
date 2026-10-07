@@ -601,6 +601,10 @@ with the code they concern. Append a new one here when it belongs to this area.
 
 > The recompute/second-check traps live in [recompute.md](recompute.md).
 
+- **Leaving blank space below merchant names** — Questions merchant headers show a
+  muted payment count directly below the name with a 2px gap, including van merchants.
+  Count the group’s statement lines and use singular “payment” for one.
+
 ## Stage detail
 
 > Moved out of [CLAUDE.md](../../CLAUDE.md) on 7 Sep 2026. CLAUDE.md keeps only the flag-state

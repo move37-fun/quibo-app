@@ -3347,9 +3347,13 @@ export function ExpenseCardView({
                   className="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4"
                 >
                   <div className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                    <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex min-w-0 flex-col gap-0.5">
                       <span className="min-w-0 text-base font-semibold leading-snug break-words">
                         {group.exampleDescription}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {group.lines.length}{" "}
+                        {group.lines.length === 1 ? "payment" : "payments"}
                       </span>
                     </div>
                     <MerchantAmountSummary

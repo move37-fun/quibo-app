@@ -61,7 +61,7 @@ describe("journeyStationsFrom", () => {
     expect(journeyStationsFrom(known(), null, OPEN)).toBe(null);
   });
 
-  it("returns the same five linear stations everywhere", () => {
+  it("returns four stations with Documents owning AI review", () => {
     const rail = journeyStationsFrom(known(), "documents", {
       formReachable: false,
       stepped: true,
@@ -71,14 +71,12 @@ describe("journeyStationsFrom", () => {
     expect(rail?.map((entry) => entry.station)).toEqual([
       "estimate",
       "documents",
-      "ai_review",
       "questions",
       "form",
     ]);
     expect(rail?.map((entry) => entry.state)).toEqual([
       "done",
       "current",
-      "upcoming",
       "upcoming",
       "upcoming",
     ]);
@@ -103,7 +101,7 @@ describe("journeyStationsFrom", () => {
     );
 
     expect(stateOf(cisOnly, "documents")).toBe("current");
-    expect(stateOf(bankReceived, "documents")).toBe("done");
+    expect(stateOf(bankReceived, "documents")).toBe("current");
   });
 
   it("keeps Form visible but upcoming when the form flow is closed", () => {
@@ -112,7 +110,7 @@ describe("journeyStationsFrom", () => {
       stepped: true,
     });
 
-    expect(rail).toHaveLength(5);
+    expect(rail).toHaveLength(4);
     expect(stateOf(rail, "questions")).toBe("current");
     expect(stateOf(rail, "form")).toBe("upcoming");
     expect(
@@ -134,7 +132,6 @@ describe("journeyStationsFrom", () => {
     expect(rail?.map((entry) => entry.state)).toEqual([
       "done",
       "current",
-      "upcoming",
       "upcoming",
       "upcoming",
     ]);
@@ -276,13 +273,13 @@ describe("stepPathFor", () => {
         stepped: false,
         formReachable: true,
       }),
-    ).toBeNull();
+    ).toBe("/upload/tok#ai-review");
     expect(
       stepPathFor("ai_review", "tok", {
         stepped: true,
         formReachable: true,
       }),
-    ).toBe("/upload/tok/review");
+    ).toBe("/upload/tok/documents#ai-review");
     expect(
       stepPathFor("form", "tok", {
         stepped: true,

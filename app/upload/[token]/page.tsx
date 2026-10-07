@@ -198,13 +198,8 @@ export default async function UploadPage({
           what the flag still decides is only where this page points afterwards,
           and that is computed here, where the flag actually is.
 
-          ⛔ NO `reviewHref`, ON EITHER SIDE OF THE FLAG, AND THAT IS NOT AN
-          OVERSIGHT. /review 404s while the flag is off; and while it is on, the
-          redirector above has already sent anyone with placeable artefacts to a
-          real station page, so this line is reached only for a token whose
-          artefacts could not place it anywhere (expired, no lead, unreadable) —
-          precisely the case that has nothing for a review step to show. The
-          card stays put and shows its own acknowledgement instead. */}
+          The upload manager keeps AI review visible on this page. The onward
+          Questions link is enabled only after required uploads and review finish. */}
       <CisStepBody
         token={token}
         status={result.status}
