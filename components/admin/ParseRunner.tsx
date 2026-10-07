@@ -40,6 +40,14 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import type { FileReport, ParseFileView } from "@/lib/admin/parse-view";
 
+/** Summary and action for a file, for alternate layouts within a client component. */
+export interface ParseRowView {
+  file: ParseFileView;
+  index: number;
+  label: { text: string; tone: "ok" | "bad" };
+  action: React.ReactNode;
+}
+
 /** Live state for one file, layered over the server-rendered status. */
 type LiveState =
   | { kind: "parsing" }
@@ -101,11 +109,19 @@ export function ParseRunner({
   chainEndpoint,
   files,
   readFailed,
+  enabled = true,
+  renderFiles,
 }: {
   endpoint: string;
   chainEndpoint?: string;
   files: ParseFileView[];
   readFailed: boolean;
+  enabled?: boolean;
+  /** Client-side layout override: keeps the parse loop and its original indices intact. */
+  renderFiles?: (
+    rows: ParseRowView[],
+    controls: React.ReactNode,
+  ) => React.ReactNode;
 }) {
   const router = useRouter();
   const [live, setLive] = React.useState<Record<number, LiveState>>({});
@@ -193,7 +209,7 @@ export function ParseRunner({
     router.refresh();
   }
 
-  if (readFailed) {
+  if (readFailed && !renderFiles) {
     return (
       <p className="mt-2 text-xs text-destructive" role="alert">
         Couldn't load parse state. Retry.
@@ -205,8 +221,8 @@ export function ParseRunner({
     isOutstanding(f, live[i]),
   ).length;
 
-  return (
-    <div className="mt-3 space-y-2 border-t border-border pt-3">
+  const controls =
+    enabled && !readFailed ? (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">
           AI parse
@@ -242,6 +258,42 @@ export function ParseRunner({
           ) : null}
         </div>
       </div>
+    ) : null;
+
+  if (renderFiles) {
+    return renderFiles(
+      files.map((file, index) => {
+        const state = live[index];
+        const reconciled =
+          state?.kind === "done"
+            ? state.report.outcome === "reconciled" && state.report.stored
+            : file.status === "reconciled";
+        return {
+          file,
+          index,
+          label: readFailed
+            ? { text: "Parse state unavailable", tone: "bad" as const }
+            : describe(file, state),
+          action:
+            enabled && !readFailed && reconciled && file.path && !running ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => reparse(index)}
+              >
+                Send again
+              </Button>
+            ) : null,
+        };
+      }),
+      controls,
+    );
+  }
+
+  return (
+    <div className="mt-3 space-y-2 border-t border-border pt-3">
+      {controls}
 
       <ul className="space-y-1">
         {files.map((f, i) => (

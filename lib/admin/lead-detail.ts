@@ -9,7 +9,6 @@
  */
 
 import "server-only";
-import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { listProfiles } from "@/lib/admin/admins";
 import {
   type BankBatchParse,
@@ -59,8 +58,8 @@ export interface CisDocSummary {
   niProvided: boolean;
   files: StoredFile[];
   /**
-   * The AI-parse view for this submission, or null when the transport is off — the card
-   * must not render a control asserting a capability this environment lacks.
+   * The stored parse view, loaded even when transport is off. Read-only status
+   * remains visible; the UI independently gates transmission controls.
    *
    * NOTE the file list here and `files` above are resolved DIFFERENTLY on purpose:
    * `files` is a bucket listing (what FileLink needs), while `parse.files` comes from the
@@ -73,6 +72,7 @@ export interface BankFile {
   name?: string;
   type?: string;
   size?: number;
+  sourceType?: "bank" | "credit_card";
   path?: string;
 }
 
@@ -179,6 +179,7 @@ export async function summarizeBatchParse(
       files: [],
       readFailed: true,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       chain: "unknown",
       isNewest,
     };
@@ -194,6 +195,7 @@ export async function summarizeBatchParse(
       files: toBankParseFiles(files, statuses),
       readFailed: false,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       // `incomplete` maps to "broken" only in the sense that the button stays
       // disabled; the files check above it in categorizeDisabledReason reports that
       // case in its own words, so this label is never the one shown for it.
@@ -230,6 +232,7 @@ export async function summarizeBatchParse(
       files: [],
       readFailed: true,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       chain: "unknown",
       isNewest,
     };
@@ -338,7 +341,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       utrProvided: d.utr_encrypted != null,
       niProvided: d.ni_encrypted != null,
       files: await listCisFiles(id, String(d.upload_token)),
-      parse: AI_PARSE_ENABLED ? await loadCisDocumentParse(String(d.id)) : null,
+      parse: await loadCisDocumentParse(String(d.id)),
     })),
   );
 

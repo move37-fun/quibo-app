@@ -13,7 +13,6 @@ import {
   CreditCard,
   FileCheck2,
   FileText,
-  Landmark,
   MessageCircle,
   NotebookPen,
   ShieldCheck,
@@ -23,17 +22,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import { ChatThread } from "@/components/admin/ChatThread";
-import { FileLink } from "@/components/admin/FileLink";
 import { LeadAnswers } from "@/components/admin/LeadAnswers";
 import LeadDetailTabs from "@/components/admin/LeadDetailTabs";
+import {
+  type DocumentBatch,
+  LeadDocuments,
+} from "@/components/admin/LeadDocuments";
 import { LeadJourneyCard } from "@/components/admin/LeadJourneyCard";
 import { LeadNotes } from "@/components/admin/LeadNotes";
 import { LeadProfilePanel } from "@/components/admin/LeadProfilePanel";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
-import { ParseRunner } from "@/components/admin/ParseRunner";
 import { SectionTitle } from "@/components/admin/SectionTitle";
-import { StatementParseRunner } from "@/components/admin/StatementParseRunner";
 import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { WhatsAppOptInControl } from "@/components/admin/WhatsAppOptInControl";
 import { Badge } from "@/components/ui/badge";
@@ -195,6 +195,83 @@ export default async function LeadDetailPage({
       d.tokenExpiresAt !== null &&
       new Date(d.tokenExpiresAt).getTime() > now,
   ).length;
+
+  // Send only display metadata and narrow parse summaries, never upload tokens or transcriptions.
+  const documentBatches: DocumentBatch[] = [
+    ...cisDocuments.map(
+      (doc): DocumentBatch => ({
+        id: doc.id,
+        kind: "cis",
+        receivedAt: doc.statementsReceivedAt ?? doc.submittedAt,
+        files: doc.files,
+        parse: doc.parse,
+        categorization: "CIS statement (not expense categorisation)",
+        details: (
+          <dl className="grid gap-2 sm:grid-cols-4">
+            <Field
+              label="UTR"
+              value={doc.utrProvided ? "Provided" : "Not provided"}
+            />
+            <Field
+              label="NI number"
+              value={doc.niProvided ? "Provided" : "Not provided"}
+            />
+            <Field
+              label="Identity submitted"
+              value={fmtDate(doc.submittedAt)}
+            />
+            <Field
+              label="Upload link expires"
+              value={fmtDate(doc.tokenExpiresAt)}
+            />
+          </dl>
+        ),
+        actions: null,
+      }),
+    ),
+    ...bankStatements.map((batch): DocumentBatch => {
+      const parse = bankParse.find(
+        (entry) => entry.batchId === String(batch.id),
+      );
+      return {
+        id: String(batch.id),
+        kind: "statement",
+        receivedAt: (batch.uploaded_at as string | null) ?? null,
+        account: fmt(batch.account_label),
+        period: `${fmt(batch.period_start)} to ${fmt(batch.period_end)}`,
+        files: Array.isArray(batch.files) ? (batch.files as BankFile[]) : [],
+        parse: parse ?? null,
+        categorization:
+          !parse || parse.proposalReadFailed
+            ? "Couldn't load categorisation"
+            : parse.alreadyCategorized
+              ? "Categorisation attempted (batch)"
+              : "Not categorised",
+        actions: (
+          <div className="flex flex-wrap items-center gap-3">
+            {EXPENSE_CATEGORIZE_ENABLED &&
+            EXPENSE_TAXONOMY_SIGNED_OFF &&
+            parse ? (
+              <CategorizeButton
+                batchId={parse.batchId}
+                disabledReason={categorizeDisabledReason(
+                  parse,
+                  (lead.tax_year as string | null | undefined) ?? null,
+                )}
+                alreadyCategorized={parse.alreadyCategorized}
+              />
+            ) : null}
+            <Link
+              className="text-sm underline underline-offset-4"
+              href={`/admin/bank-statements/${batch.id}`}
+            >
+              Review every transaction →
+            </Link>
+          </div>
+        ),
+      };
+    }),
+  ];
 
   return (
     <div className="space-y-6">
@@ -473,208 +550,28 @@ export default async function LeadDetailPage({
           </TabsContent>
 
           <TabsContent value="documents" className="grid gap-4 2xl:grid-cols-2">
-            {/* CIS documents — plus the mint, since the row it creates lands in this card. */}
-            <Card>
+            {/* The upload capability covers every statement type, so it belongs above the list. */}
+            <Card className="2xl:col-span-2">
               <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <SectionTitle icon={FileText} count={cisDocuments.length}>
-                    CIS documents
-                  </SectionTitle>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <SectionTitle icon={FileText}>Documents</SectionTitle>
+                    <p className="text-sm text-muted-foreground">
+                      CIS, bank and credit card statements. Open a document to
+                      view it in a new tab.
+                    </p>
+                  </div>
                   <UploadLinkButton
                     leadId={String(lead.id)}
                     liveLinks={liveUploadLinks}
                   />
                 </div>
               </CardHeader>
-              <CardContent className="space-y-3">
-                {cisDocuments.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No CIS documents.
-                  </p>
-                ) : (
-                  cisDocuments.map((d) => (
-                    <div
-                      key={d.id}
-                      className="rounded-md border border-border p-3"
-                    >
-                      <dl className="grid grid-cols-2 gap-2">
-                        <Field
-                          label="UTR"
-                          value={
-                            <Badge
-                              variant={d.utrProvided ? "default" : "secondary"}
-                            >
-                              {d.utrProvided ? "Provided" : "Not provided"}
-                            </Badge>
-                          }
-                        />
-                        <Field
-                          label="NI number"
-                          value={
-                            <Badge
-                              variant={d.niProvided ? "default" : "secondary"}
-                            >
-                              {d.niProvided ? "Provided" : "Not provided"}
-                            </Badge>
-                          }
-                        />
-                        <Field
-                          label="Submitted"
-                          value={fmtDate(d.submittedAt)}
-                        />
-                        {/* Separate from "Submitted": this stamps when files-only statements
-                        arrived via the in-calculator step, which does not claim the token
-                        and never touches submitted_at. Lets an operator tell a files-only
-                        upload apart from a full identity-bearing submission (spec §4.5). */}
-                        <Field
-                          label="Documents received"
-                          value={fmtDate(d.statementsReceivedAt)}
-                        />
-                        <Field
-                          label="Expires"
-                          value={fmtDate(d.tokenExpiresAt)}
-                        />
-                      </dl>
-                      {d.files.length > 0 ? (
-                        <div className="mt-2 flex flex-wrap gap-2">
-                          {d.files.map((f) => (
-                            <FileLink
-                              key={f.path}
-                              bucket="cis-statements"
-                              path={f.path}
-                              name={f.name}
-                            />
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="mt-2 text-xs text-muted-foreground">
-                          No files.
-                        </p>
-                      )}
-                      {/* The parse trigger renders ONLY while the transport is enabled: the
-                      route 404s when AI_PARSE_ENABLED is unset, so a visible control
-                      would assert a capability this environment lacks. Same gate as the
-                      Bank statements card above — one flag, one disclosure decision, now
-                      two routes. ALSO requires something to show: a minted-but-unclaimed
-                      upload link has files: [] and readFailed: false, which is 46 of 47
-                      cis_documents rows on quibo-live — rendering the runner's border,
-                      divider and "AI parse" label there is noise on nearly every real row. */}
-                      {AI_PARSE_ENABLED &&
-                      d.parse &&
-                      (d.parse.files.length > 0 || d.parse.readFailed) ? (
-                        <ParseRunner
-                          endpoint={`/api/admin/cis-documents/${d.id}/parse`}
-                          files={d.parse.files}
-                          readFailed={d.parse.readFailed}
-                        />
-                      ) : null}
-                    </div>
-                  ))
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Bank statements */}
-            <Card>
-              <CardHeader>
-                <SectionTitle icon={Landmark} count={bankStatements.length}>
-                  Bank statements
-                </SectionTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {bankStatements.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    No bank statements.
-                  </p>
-                ) : (
-                  bankStatements.map((b) => {
-                    const files = Array.isArray(b.files)
-                      ? (b.files as BankFile[])
-                      : [];
-                    const parse = bankParse.find(
-                      (p) => p.batchId === String(b.id),
-                    );
-                    // Models every always-refuse path the categorise route checks
-                    // (tax year, parse read failure, unreconciled files) — see
-                    // categorizeDisabledReason's own header for what's deliberately
-                    // left out (no_money_out, which needs line-item data this page
-                    // doesn't have).
-                    const categorizeDisabledReasonForBatch =
-                      categorizeDisabledReason(
-                        parse,
-                        (lead.tax_year as string | null | undefined) ?? null,
-                      );
-                    return (
-                      <div
-                        key={String(b.id)}
-                        className="rounded-md border border-border p-3"
-                      >
-                        <dl className="grid grid-cols-2 gap-2">
-                          <Field label="Account" value={fmt(b.account_label)} />
-                          <Field
-                            label="Uploaded"
-                            value={fmtDate(b.uploaded_at)}
-                          />
-                          <Field label="From" value={fmt(b.period_start)} />
-                          <Field label="To" value={fmt(b.period_end)} />
-                        </dl>
-                        {files.length > 0 ? (
-                          <div className="mt-2 flex flex-wrap gap-2">
-                            {files.map((f, i) =>
-                              f.path ? (
-                                <FileLink
-                                  key={f.path}
-                                  bucket="bank-statements"
-                                  path={f.path}
-                                  name={f.name ?? `File ${i + 1}`}
-                                />
-                              ) : null,
-                            )}
-                          </div>
-                        ) : (
-                          <p className="mt-2 text-xs text-muted-foreground">
-                            No files.
-                          </p>
-                        )}
-                        {/* The parse trigger renders ONLY while the transport is enabled:
-                        both routes 404 when AI_PARSE_ENABLED is unset, so a visible
-                        control would assert a capability this environment lacks. */}
-                        {AI_PARSE_ENABLED && parse ? (
-                          <StatementParseRunner
-                            batchId={parse.batchId}
-                            files={parse.files}
-                            readFailed={parse.readFailed}
-                          />
-                        ) : null}
-                        {/* Same reasoning, separate gate: EXPENSE_CATEGORIZE_ENABLED and
-                        EXPENSE_TAXONOMY_SIGNED_OFF are the route's OWN two 404 checks
-                        (step 2), distinct from AI_PARSE_ENABLED — enabling parse must
-                        never look like it also enabled this second, distinct
-                        narrative disclosure. */}
-                        {EXPENSE_CATEGORIZE_ENABLED &&
-                        EXPENSE_TAXONOMY_SIGNED_OFF &&
-                        parse ? (
-                          <CategorizeButton
-                            batchId={parse.batchId}
-                            disabledReason={categorizeDisabledReasonForBatch}
-                            alreadyCategorized={parse.alreadyCategorized}
-                          />
-                        ) : null}
-                        {/* The way in to the line-by-line review. Deliberately NOT gated
-                        on either AI flag: the page reads stored rows and sends
-                        nothing anywhere, and a batch parsed while a flag was on must
-                        stay readable after it is turned off. It handles its own
-                        not-ready and unreadable states. */}
-                        <Link
-                          className="text-sm underline underline-offset-4"
-                          href={`/admin/bank-statements/${b.id}`}
-                        >
-                          Review every transaction &rarr;
-                        </Link>
-                      </div>
-                    );
-                  })
-                )}
+              <CardContent>
+                <LeadDocuments
+                  batches={documentBatches}
+                  parsingEnabled={AI_PARSE_ENABLED}
+                />
               </CardContent>
             </Card>
 

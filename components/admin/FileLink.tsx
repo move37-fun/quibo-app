@@ -17,16 +17,18 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { AdminBucket } from "@/lib/admin/files";
 
-type FailureKind = "unavailable" | "audit";
+type FailureKind = "unavailable" | "audit" | "popup";
 
 export function FileLink({
   bucket,
   path,
   name,
+  appearance = "button",
 }: {
   bucket: AdminBucket;
   path: string;
   name?: string;
+  appearance?: "button" | "link";
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<FailureKind | null>(null);
@@ -34,6 +36,19 @@ export function FileLink({
   async function open() {
     setLoading(true);
     setError(null);
+    // Create the tab within the user gesture; awaiting the URL first triggers popup blockers.
+    const tab = window.open("about:blank", "_blank");
+    if (!tab) {
+      setError("popup");
+      setLoading(false);
+      return;
+    }
+    tab.opener = null;
+    // Keep the lead-details URL out of the storage request, as noreferrer did previously.
+    const referrerPolicy = tab.document.createElement("meta");
+    referrerPolicy.name = "referrer";
+    referrerPolicy.content = "no-referrer";
+    tab.document.head.append(referrerPolicy);
     try {
       const res = await fetch("/api/admin/file-url", {
         method: "POST",
@@ -45,11 +60,13 @@ export function FileLink({
         error?: string;
       } | null;
       if (res.ok && data?.url) {
-        window.open(data.url, "_blank", "noopener,noreferrer");
+        tab.location.href = data.url;
       } else {
+        tab.close();
         setError(data?.error === "audit_unavailable" ? "audit" : "unavailable");
       }
     } catch {
+      tab.close();
       setError("unavailable");
     } finally {
       setLoading(false);
@@ -58,22 +75,30 @@ export function FileLink({
 
   const label = loading
     ? "Opening…"
-    : error === "audit"
-      ? "Can't log access. Retry"
-      : error === "unavailable"
-        ? "Unavailable. Retry"
-        : (name ?? "Open file");
+    : error === "popup"
+      ? "Allow pop-ups. Retry"
+      : error === "audit"
+        ? "Can't log access. Retry"
+        : error === "unavailable"
+          ? "Unavailable. Retry"
+          : (name ?? "Open file");
 
   return (
     <Button
       type="button"
-      variant="outline"
+      variant={appearance === "link" ? "ghost" : "outline"}
       size="sm"
       onClick={open}
       disabled={loading}
-      className="max-w-full justify-start"
+      className={
+        appearance === "link"
+          ? "h-auto max-w-full justify-start whitespace-normal p-0 text-left underline underline-offset-4"
+          : "max-w-full justify-start"
+      }
     >
-      <span className="truncate">{label}</span>
+      <span className={appearance === "link" ? "break-all" : "truncate"}>
+        {label}
+      </span>
     </Button>
   );
 }

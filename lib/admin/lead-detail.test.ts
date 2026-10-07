@@ -629,13 +629,13 @@ describe("getLeadDetail — CIS parse view (Fix 4)", () => {
     expect(result?.submissions).toEqual(history);
   });
 
-  it("leaves parse null, and never calls the resolver, when the transport flag is off", async () => {
+  it("keeps stored parse statuses readable when the transport flag is off", async () => {
     cisState.aiParseEnabled = false;
 
     const result = await getLeadDetail("lead-1");
 
     expect(result?.cisDocuments).toHaveLength(1);
-    expect(result?.cisDocuments[0].parse).toBeNull();
-    expect(loadCisDocumentParse).not.toHaveBeenCalled();
+    expect(result?.cisDocuments[0].parse?.files[0].status).toBe("reconciled");
+    expect(loadCisDocumentParse).toHaveBeenCalledWith("doc-1");
   });
 });
