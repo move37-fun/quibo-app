@@ -7,6 +7,7 @@
 
 import "server-only";
 import { listProfiles } from "@/lib/admin/admins";
+import { SYSTEM_ACTOR_EMAIL } from "@/lib/admin/audit";
 import {
   type BankBatchParse,
   toBankParseFiles,
@@ -78,6 +79,8 @@ export interface LeadAuditEntry {
   createdAt: string | null;
   /** Actor display name, falling back to the denormalised email, else null. */
   actorName: string | null;
+  /** Derived from the stored actor identity, never a profile display name. */
+  isAutomation: boolean;
   /** Safe action metadata; the activity view exposes only explicitly approved fields. */
   metadata: Record<string, unknown>;
 }
@@ -404,6 +407,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       action: String(r.action ?? ""),
       outcome: String(r.outcome ?? ""),
       createdAt: (r.created_at as string) ?? null,
+      isAutomation: !actorId && r.actor_email === SYSTEM_ACTOR_EMAIL,
       actorName:
         (actorId ? actorNames[actorId] : null) ??
         ((r.actor_email as string) || null),

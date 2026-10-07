@@ -635,4 +635,52 @@ describe("getLeadDetail — CIS parse view (Fix 4)", () => {
     expect(result?.cisDocuments[0].parse?.files[0].status).toBe("reconciled");
     expect(loadCisDocumentParse).toHaveBeenCalledWith("doc-1");
   });
+  it("identifies automation from raw audit identity even when staff use its display name", async () => {
+    listProfiles.mockResolvedValueOnce([
+      { id: "admin-1", display_name: "system:auto-pipeline" },
+    ]);
+    fetchWhere.mockImplementation(async (...args: unknown[]) =>
+      args[0] === "admin_audit_log"
+        ? [
+            {
+              id: "staff",
+              actor_id: "admin-1",
+              actor_email: "sam@example.com",
+              action: "statements_parsed",
+              outcome: "success",
+            },
+            {
+              id: "auto",
+              actor_id: null,
+              actor_email: "system:auto-pipeline",
+              action: "statements_parsed",
+              outcome: "success",
+            },
+            {
+              id: "unknown",
+              actor_id: null,
+              actor_email: null,
+              action: "statements_parsed",
+              outcome: "success",
+            },
+          ]
+        : [],
+    );
+    try {
+      const result = await getLeadDetail("lead-1");
+      expect(result?.auditTrail).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "staff",
+            actorName: "system:auto-pipeline",
+            isAutomation: false,
+          }),
+          expect.objectContaining({ id: "auto", isAutomation: true }),
+          expect.objectContaining({ id: "unknown", isAutomation: false }),
+        ]),
+      );
+    } finally {
+      fetchWhere.mockImplementation(async (..._args: unknown[]) => []);
+    }
+  });
 });

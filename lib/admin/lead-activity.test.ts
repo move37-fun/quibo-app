@@ -88,6 +88,7 @@ describe("buildLeadActivity", () => {
           action: "categorise_proposed",
           outcome: "success",
           actorName: "system:auto-pipeline",
+          isAutomation: true,
           createdAt: null,
         },
         {
@@ -129,6 +130,7 @@ describe("buildLeadActivity", () => {
     for (const source of ["questions", "transaction"]) {
       expect(byId(`submission:${source}`)).toMatchObject({
         actor: "Riley Smith",
+        actorType: "customer",
         actorContext: "Customer · Via private link",
         submission: { profileId: null },
       });
@@ -154,9 +156,18 @@ describe("buildLeadActivity", () => {
       actor: "Riley Smith",
       actorContext: "Customer",
     });
-    expect(byId("audit:auto")).toMatchObject({ actor: "Automatic processing" });
-    expect(byId("audit:staff")).toMatchObject({ actor: "Sam" });
-    expect(byId("audit:missing")).toMatchObject({ actor: "Unknown admin" });
+    expect(byId("audit:auto")).toMatchObject({
+      actor: "Automatic processing",
+      actorType: "automation",
+    });
+    expect(byId("audit:staff")).toMatchObject({
+      actor: "Sam",
+      actorType: "staff",
+    });
+    expect(byId("audit:missing")).toMatchObject({
+      actor: "Unknown admin",
+      actorType: "unknown",
+    });
     expect(byId("note:n1")).toMatchObject({ actor: "Alex" });
   });
 
@@ -259,5 +270,27 @@ describe("buildLeadActivity", () => {
 
     expect(items.map(({ id }) => id)).toEqual(["audit:audit-2"]);
     expect(items[0]).toMatchObject({ outcome: "denied" });
+  });
+});
+
+it("keeps staff with a reserved display name separate from recorded automation", () => {
+  const items = buildLeadActivity("lead-1", {
+    notes: [],
+    events: [],
+    submissions: [],
+    auditTrail: [
+      {
+        id: "staff",
+        action: "categorise_proposed",
+        outcome: "success",
+        actorName: "system:auto-pipeline",
+        isAutomation: false,
+        createdAt: null,
+      },
+    ],
+  });
+  expect(items[0]).toMatchObject({
+    actor: "system:auto-pipeline",
+    actorType: "staff",
   });
 });

@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -178,6 +179,7 @@ describe("LeadActivity", () => {
             kind: "note",
             title: "Lead update",
             actor: "Staff member",
+            actorType: "staff",
             createdAt: null,
             detail: "Called",
           },
@@ -185,5 +187,80 @@ describe("LeadActivity", () => {
       />,
     );
     expect(screen.getByText("Not recorded")).toBeTruthy();
+  });
+  it("finds collapsed answer values, opens matching details, reports counts and clears a no-match search", async () => {
+    const items = buildLeadActivity("lead-1", {
+      customerName: "Riley Smith",
+      notes: [
+        { id: "n1", body: "Called", createdAt: null, authorName: "Alex" },
+      ],
+      auditTrail: [],
+      events: [],
+      submissions: [
+        {
+          id: "s1",
+          source: "questions",
+          profileId: null,
+          submittedAt: "2026-10-02T09:00:00Z",
+          entries,
+        },
+      ],
+    });
+    render(<LeadActivity items={items} />);
+    const search = screen.getByRole("searchbox", { name: "Search activity" });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Showing 2 of 2 activities",
+    );
+    expect(
+      screen.getByText("View 7 recorded items").closest("details")?.open,
+    ).toBe(false);
+    fireEvent.change(search, { target: { value: "TRANSIT riley" } });
+    expect(screen.getByRole("status").textContent).toBe(
+      "Showing 1 of 2 activities",
+    );
+    expect(screen.queryByText("Alex")).toBeNull();
+    await waitFor(() =>
+      expect(
+        screen.getByText("View 7 recorded items").closest("details")?.open,
+      ).toBe(true),
+    );
+    fireEvent.change(search, { target: { value: "nothing-matches" } });
+    expect(
+      screen.getByText("No activity matches your search and filters."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("status").textContent).toBe(
+      "Showing 2 of 2 activities",
+    );
+    expect(search.getAttribute("value")).toBe("");
+  });
+
+  it("validates reversed date ranges and resets date filters", () => {
+    const items = buildLeadActivity("lead-1", {
+      notes: [
+        {
+          id: "n1",
+          body: "Called",
+          createdAt: "2026-10-02T09:00:00Z",
+          authorName: "Alex",
+        },
+      ],
+      auditTrail: [],
+      events: [],
+      submissions: [],
+    });
+    render(<LeadActivity items={items} />);
+    fireEvent.change(screen.getByLabelText("From date"), {
+      target: { value: "2026-10-03" },
+    });
+    fireEvent.change(screen.getByLabelText("To date"), {
+      target: { value: "2026-10-01" },
+    });
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Start date must be on or before end date.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Alex")).toBeTruthy();
   });
 });

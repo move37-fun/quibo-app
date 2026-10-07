@@ -13,6 +13,7 @@ type ActivityAudit = {
   outcome: string;
   createdAt: string | null;
   actorName: string | null;
+  isAutomation?: boolean;
   metadata?: Record<string, unknown>;
 };
 
@@ -25,11 +26,19 @@ type ActivitySubmission = {
   entries: readonly SubmissionEntry[];
 };
 
+export type LeadActivityActorType =
+  | "customer"
+  | "staff"
+  | "automation"
+  | "import"
+  | "unknown";
+
 export type LeadActivityItem = {
   id: string;
   kind: "note" | "admin" | "event" | "submission";
   title: string;
   actor: string;
+  actorType: LeadActivityActorType;
   actorContext?: string;
   createdAt: string | null;
   detail?: string;
@@ -62,22 +71,35 @@ const SUBMISSION_SOURCE_TITLES: Record<string, string> = {
 function submissionActor(
   submission: ActivitySubmission,
   customerName: string,
-): Pick<LeadActivityItem, "actor" | "actorContext"> {
+): Pick<LeadActivityItem, "actor" | "actorContext" | "actorType"> {
   switch (submission.source) {
     case "meta_form":
-      return { actor: "Import", actorContext: "Imported lead form" };
+      return {
+        actor: "Import",
+        actorType: "import",
+        actorContext: "Imported lead form",
+      };
     case "capture":
-      return { actor: customerName, actorContext: "Customer · Via calculator" };
+      return {
+        actor: customerName,
+        actorType: "customer",
+        actorContext: "Customer · Via calculator",
+      };
     case "questions":
     case "transaction":
       return {
         actor: customerName,
+        actorType: "customer" as const,
         actorContext: submission.profileId
           ? "Signed-in customer"
           : "Customer · Via private link",
       };
     default:
-      return { actor: "Unknown actor", actorContext: "Unknown source" };
+      return {
+        actor: "Unknown actor",
+        actorType: "unknown",
+        actorContext: "Unknown source",
+      };
   }
 }
 
@@ -138,6 +160,7 @@ export function buildLeadActivity(
       kind: "note" as const,
       title: "Lead update",
       actor: note.authorName ?? "Staff member",
+      actorType: "staff" as const,
       createdAt: note.createdAt,
       detail: note.body,
     })),
@@ -155,9 +178,15 @@ export function buildLeadActivity(
               ? "Sent SMS message"
               : (ACTION_TITLES[audit.action] ?? readable(audit.action)),
         actor:
-          audit.actorName === "system:auto-pipeline"
+          audit.isAutomation === true
             ? "Automatic processing"
             : (audit.actorName ?? "Unknown admin"),
+        actorType:
+          audit.isAutomation === true
+            ? ("automation" as const)
+            : audit.actorName
+              ? ("staff" as const)
+              : ("unknown" as const),
         createdAt: audit.createdAt,
         detail: auditDetail(audit),
         outcome: audit.outcome === "success" ? undefined : audit.outcome,
@@ -171,6 +200,7 @@ export function buildLeadActivity(
         kind: "event" as const,
         title,
         actor: customerName,
+        actorType: "customer" as const,
         actorContext: "Customer",
         createdAt:
           typeof event.created_at === "string" ? event.created_at : null,
