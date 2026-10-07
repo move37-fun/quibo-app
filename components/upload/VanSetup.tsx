@@ -1,7 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import {
+  type FormIssue,
+  FormValidationField,
+  useFormValidation,
+} from "@/components/dashboard/QuestionsFormNavigation";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -45,6 +50,7 @@ export function VanSetup({
   taxYear,
   embedded = false,
   onUsesVanChange,
+  onValidationReveal,
 }: {
   ownership: AnswerOwnership;
   van: Vehicle | null;
@@ -54,6 +60,7 @@ export function VanSetup({
   taxYear: string | null;
   embedded?: boolean;
   onUsesVanChange?: (usesVan: boolean) => void;
+  onValidationReveal?: () => void;
 }) {
   const router = useRouter();
   const [usesVan, setUsesVan] = useState<boolean | null>(
@@ -85,44 +92,104 @@ export function VanSetup({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function save(answer: object) {
-    setSaving(true);
-    setError(null);
-    try {
-      const response = await fetch("/api/dashboard/answers", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ownership, answer }),
-      });
-      if (!response.ok) throw new Error("save_failed");
-      if ((answer as { kind?: string }).kind === "vehicle_roster" && usesVan) {
-        const result = (await response.json()) as { vehicleId?: string };
-        if (!result.vehicleId) throw new Error("missing_vehicle_id");
-        const useResponse = await fetch("/api/dashboard/answers", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            ownership,
-            answer: {
-              questionId: questionId("vehicle_private_use", result.vehicleId),
-              kind: "vehicle_private_use",
-              vehicleId: result.vehicleId,
-              privateUsePercent: 100 - Number(workPercent),
-            },
-          }),
-        });
-        if (!useResponse.ok) {
-          router.refresh();
-          return;
-        }
-      }
-      router.refresh();
-    } catch {
-      setError("We couldn't save your van details. Please try again.");
-    } finally {
-      setSaving(false);
-    }
+  const [saveRevision, setSaveRevision] = useState(0);
+  const queue = useRef(Promise.resolve());
+  const pending = useRef(0);
+  const savedVan = useRef(van);
+  const savedUsesVan = useRef<boolean | null>(decided ? van !== null : null);
+  const savedShare = useRef(privateUsePercent);
+  const savedDetails = useRef(details);
+
+  async function post(answer: object): Promise<{ vehicleId?: string }> {
+    const response = await fetch("/api/dashboard/answers", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ownership, answer }),
+    });
+    if (!response.ok) throw new Error("save_failed");
+    return response.json();
   }
+
+  // Selection changes save immediately; text and number inputs save on blur.
+  // Serialize snapshots so a slower old write can never replace the latest edit.
+  const enqueueSave = useEffectEvent(() => {
+    if (usesVan === null) return;
+    if (usesVan && !validPercentage) {
+      setError(
+        "Enter a whole work-use percentage between 1 and 100, or choose No.",
+      );
+      return;
+    }
+    const snapshot = { usesVan, percentage, detailAnswer };
+    pending.current += 1;
+    setSaving(true);
+    queue.current = queue.current.then(async () => {
+      setError(null);
+      try {
+        if (savedUsesVan.current !== snapshot.usesVan) {
+          const result = await post({
+            questionId: questionId("vehicle_roster"),
+            kind: "vehicle_roster",
+            vehicles: snapshot.usesVan
+              ? [
+                  {
+                    id: savedVan.current?.id ?? null,
+                    label: savedVan.current?.label ?? "Your van",
+                    kind: "van",
+                  },
+                ]
+              : [],
+          });
+          if (snapshot.usesVan && !result.vehicleId)
+            throw new Error("missing_vehicle_id");
+          savedVan.current = snapshot.usesVan
+            ? { id: result.vehicleId as string, label: "Your van", kind: "van" }
+            : null;
+          savedUsesVan.current = snapshot.usesVan;
+          savedShare.current = null;
+          savedDetails.current = null;
+        }
+        const vehicle = savedVan.current;
+        if (snapshot.usesVan && vehicle) {
+          const privatePercent = 100 - snapshot.percentage;
+          if (savedShare.current !== privatePercent) {
+            await post({
+              questionId: questionId("vehicle_private_use", vehicle.id),
+              kind: "vehicle_private_use",
+              vehicleId: vehicle.id,
+              privateUsePercent: privatePercent,
+            });
+            savedShare.current = privatePercent;
+          }
+          if (
+            snapshot.detailAnswer &&
+            JSON.stringify(savedDetails.current) !==
+              JSON.stringify(snapshot.detailAnswer)
+          ) {
+            const answer = {
+              ...snapshot.detailAnswer,
+              questionId: questionId("van_details", vehicle.id),
+              vehicleId: vehicle.id,
+            };
+            await post(answer);
+            savedDetails.current = answer;
+          }
+        }
+        router.refresh();
+      } catch {
+        setError(
+          "We couldn't save your van details. Please retry before continuing to Form.",
+        );
+      } finally {
+        pending.current -= 1;
+        if (pending.current === 0) setSaving(false);
+      }
+    });
+  });
+  useEffect(() => {
+    if (saveRevision > 0) enqueueSave();
+  }, [saveRevision]);
+  const requestSave = () => setSaveRevision((revision) => revision + 1);
 
   const percentage = Number(workPercent);
   const validPercentage =
@@ -170,6 +237,61 @@ export function VanSetup({
     usesVan !== null && (!decided || usesVan !== (van !== null));
   const showFooter = usesVan !== null && (usesVan || showRosterAction);
 
+  useFormValidation(() => {
+    const issues: FormIssue[] = [];
+    const add = (target: string, message: string) =>
+      issues.push({ target, message, reveal: onValidationReveal });
+    if (usesVan === null)
+      add(
+        "validation-van-roster",
+        "Choose Yes or No: do you use a van for work?",
+      );
+    if (usesVan) {
+      if (!validPercentage)
+        add(
+          "validation-van-share",
+          "Enter a whole work-use percentage between 1 and 100, or choose No.",
+        );
+      if (onFinance === null)
+        add("validation-van-finance", "Choose whether your van is on finance.");
+      if (
+        onFinance === true &&
+        (!financeProvider.trim() || financeProvider.length > 120)
+      )
+        add(
+          "validation-van-provider",
+          "Enter the name of your van finance provider (up to 120 characters).",
+        );
+      if (
+        onFinance === false &&
+        !boughtMonthOptions.some((option) => option.value === boughtMonth)
+      )
+        add("validation-van-month", "Choose when you bought your van.");
+      if (
+        onFinance === false &&
+        boughtMonth &&
+        boughtMonth !== "before" &&
+        !validPrice
+      )
+        add(
+          "validation-van-price",
+          "Enter a van purchase price greater than £0, with no more than two decimal places.",
+        );
+    }
+    if (pending.current > 0)
+      add(
+        "validation-van-roster",
+        "Your van details are still saving. Wait before continuing to Form.",
+      );
+    else if (error) add("validation-van-roster", error);
+    else if (showRosterAction || workUseChanged || detailsChanged)
+      add(
+        "validation-van-roster",
+        "Finish editing your van details so they can save before continuing to Form.",
+      );
+    return issues;
+  });
+
   return (
     <Card
       className={
@@ -196,156 +318,189 @@ export function VanSetup({
           </p>
         ) : null}
         <div>
-          <p className="mb-2 text-sm font-medium">Do you use a van for work?</p>
-          <RadioGroup
-            aria-label="Do you use a van for work?"
-            value={usesVan === null ? null : usesVan ? "yes" : "no"}
-            onValueChange={(value) => {
-              const next = value === "yes";
-              setUsesVan(next);
-              onUsesVanChange?.(next);
-            }}
-            className="flex flex-wrap items-center gap-x-4 gap-y-2"
-          >
-            <div className="flex items-center gap-2">
-              <RadioGroupItem id="van-setup-uses-yes" value="yes" />
-              <Label htmlFor="van-setup-uses-yes">Yes</Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <RadioGroupItem id="van-setup-uses-no" value="no" />
-              <Label htmlFor="van-setup-uses-no">No</Label>
-            </div>
-          </RadioGroup>
+          <FormValidationField id="validation-van-roster">
+            <p className="mb-2 text-sm font-medium">
+              Do you use a van for work?
+            </p>
+            <RadioGroup
+              aria-label="Do you use a van for work?"
+              value={usesVan === null ? null : usesVan ? "yes" : "no"}
+              onValueChange={(value) => {
+                const next = value === "yes";
+                if (next && workPercent === "0") setWorkPercent("100");
+                setUsesVan(next);
+                requestSave();
+                onUsesVanChange?.(next);
+              }}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2"
+            >
+              <div className="flex items-center gap-2">
+                <RadioGroupItem id="van-setup-uses-yes" value="yes" />
+                <Label htmlFor="van-setup-uses-yes">Yes</Label>
+              </div>
+              <div className="flex items-center gap-2">
+                <RadioGroupItem id="van-setup-uses-no" value="no" />
+                <Label htmlFor="van-setup-uses-no">No</Label>
+              </div>
+            </RadioGroup>
+          </FormValidationField>
         </div>
         {usesVan ? (
           <>
             {usesVan ? (
               <div>
-                <label
-                  htmlFor="van-work-percent"
-                  className="mb-2 block text-sm font-medium"
-                >
-                  What percentage do you use your van for work?
-                </label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    id="van-work-percent"
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={100}
-                    value={workPercent}
-                    onChange={(event) => {
-                      setWorkPercent(event.target.value);
-                      if (event.target.value === "0") {
-                        setUsesVan(false);
-                        onUsesVanChange?.(false);
-                      }
-                    }}
-                    className="w-24"
-                  />
-                  <span className="text-sm">% used for work</span>
-                </div>
+                <FormValidationField id="validation-van-share">
+                  <label
+                    htmlFor="van-work-percent"
+                    className="mb-2 block text-sm font-medium"
+                  >
+                    What percentage do you use your van for work?
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id="van-work-percent"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={100}
+                      value={workPercent}
+                      onBlur={requestSave}
+                      aria-invalid={Boolean(error) && !validPercentage}
+                      onChange={(event) => {
+                        setWorkPercent(event.target.value);
+                        if (event.target.value === "0") {
+                          setUsesVan(false);
+                          onUsesVanChange?.(false);
+                          requestSave();
+                        }
+                      }}
+                      className="w-24"
+                    />
+                    <span className="text-sm">% used for work</span>
+                  </div>
+                </FormValidationField>
               </div>
             ) : null}
             {van && decided && privateUsePercent !== null ? (
               <div className="space-y-4 border-t pt-5">
-                <p className="text-sm font-medium">Is the van on finance?</p>
-                <RadioGroup
-                  aria-label="Is the van on finance?"
-                  value={onFinance === null ? null : onFinance ? "yes" : "no"}
-                  onValueChange={(value) => setOnFinance(value === "yes")}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-2"
-                >
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem id="van-setup-finance-yes" value="yes" />
-                    <Label htmlFor="van-setup-finance-yes">Yes</Label>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <RadioGroupItem id="van-setup-finance-no" value="no" />
-                    <Label htmlFor="van-setup-finance-no">No</Label>
-                  </div>
-                </RadioGroup>
+                <FormValidationField id="validation-van-finance">
+                  <p className="text-sm font-medium">Is the van on finance?</p>
+                  <RadioGroup
+                    aria-label="Is the van on finance?"
+                    value={onFinance === null ? null : onFinance ? "yes" : "no"}
+                    onValueChange={(value) => {
+                      setOnFinance(value === "yes");
+                      requestSave();
+                    }}
+                    className="flex flex-wrap items-center gap-x-4 gap-y-2"
+                  >
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem id="van-setup-finance-yes" value="yes" />
+                      <Label htmlFor="van-setup-finance-yes">Yes</Label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem id="van-setup-finance-no" value="no" />
+                      <Label htmlFor="van-setup-finance-no">No</Label>
+                    </div>
+                  </RadioGroup>
+                </FormValidationField>
                 {onFinance === true ? (
                   <div>
-                    <label
-                      htmlFor="van-finance-provider"
-                      className="mb-2 block text-sm font-medium"
-                    >
-                      Who is the finance with?
-                    </label>
-                    <Input
-                      id="van-finance-provider"
-                      value={financeProvider}
-                      onChange={(event) =>
-                        setFinanceProvider(event.target.value)
-                      }
-                      maxLength={120}
-                      placeholder="e.g. Close Brothers Motor Finance"
-                    />
-                    <p className="text-muted-foreground mt-2 text-sm">
-                      We keep the provider with your van details. Check the
-                      Finance payments in your work costs before filing.
-                    </p>
+                    <FormValidationField id="validation-van-provider">
+                      <label
+                        htmlFor="van-finance-provider"
+                        className="mb-2 block text-sm font-medium"
+                      >
+                        Who is the finance with?
+                      </label>
+                      <Input
+                        id="van-finance-provider"
+                        value={financeProvider}
+                        onBlur={requestSave}
+                        onChange={(event) =>
+                          setFinanceProvider(event.target.value)
+                        }
+                        maxLength={120}
+                        placeholder="e.g. Close Brothers Motor Finance"
+                      />
+                      <p className="text-muted-foreground mt-2 text-sm">
+                        We keep the provider with your van details. Check the
+                        Finance payments in your work costs before filing.
+                      </p>
+                    </FormValidationField>
                   </div>
                 ) : null}
                 {onFinance === false ? (
                   <>
                     <div>
-                      <label
-                        htmlFor="van-bought-month"
-                        className="mb-2 block text-sm font-medium"
-                      >
-                        When did you buy it?
-                      </label>
-                      <Select
-                        value={boughtMonth || null}
-                        items={boughtMonthOptions}
-                        onValueChange={(value) => setBoughtMonth(value ?? "")}
-                      >
-                        <SelectTrigger id="van-bought-month" className="w-full">
-                          <SelectValue placeholder="Choose a month" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {boughtMonthOptions.map((option) => (
-                            <SelectItem key={option.value} value={option.value}>
-                              {option.label}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <p className="text-muted-foreground mt-2 text-sm">
-                        If you bought it before 6 April at the start of this tax
-                        year, choose “Before this tax year”.
-                      </p>
+                      <FormValidationField id="validation-van-month">
+                        <label
+                          htmlFor="van-bought-month"
+                          className="mb-2 block text-sm font-medium"
+                        >
+                          When did you buy it?
+                        </label>
+                        <Select
+                          value={boughtMonth || null}
+                          items={boughtMonthOptions}
+                          onValueChange={(value) => {
+                            setBoughtMonth(value ?? "");
+                            requestSave();
+                          }}
+                        >
+                          <SelectTrigger
+                            id="van-bought-month"
+                            className="w-full"
+                          >
+                            <SelectValue placeholder="Choose a month" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {boughtMonthOptions.map((option) => (
+                              <SelectItem
+                                key={option.value}
+                                value={option.value}
+                              >
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <p className="text-muted-foreground mt-2 text-sm">
+                          If you bought it before 6 April at the start of this
+                          tax year, choose “Before this tax year”.
+                        </p>
+                      </FormValidationField>
                     </div>
                     {boughtMonth && boughtMonth !== "before" ? (
                       <div>
-                        <label
-                          htmlFor="van-purchase-price"
-                          className="mb-2 block text-sm font-medium"
-                        >
-                          How much did you pay for it?
-                        </label>
-                        <div className="flex items-center gap-2">
-                          <span aria-hidden>£</span>
-                          <Input
-                            id="van-purchase-price"
-                            type="text"
-                            inputMode="decimal"
-                            value={purchasePrice}
-                            onChange={(event) =>
-                              setPurchasePrice(event.target.value)
-                            }
-                            placeholder="0.00"
-                            className="max-w-40"
-                          />
-                        </div>
-                        <p className="text-muted-foreground mt-2 text-sm">
-                          We count the work-use share of this purchase once. If
-                          its bank payment appears under Van costs, leave that
-                          payment unticked so it is not counted twice.
-                        </p>
+                        <FormValidationField id="validation-van-price">
+                          <label
+                            htmlFor="van-purchase-price"
+                            className="mb-2 block text-sm font-medium"
+                          >
+                            How much did you pay for it?
+                          </label>
+                          <div className="flex items-center gap-2">
+                            <span aria-hidden>£</span>
+                            <Input
+                              id="van-purchase-price"
+                              type="text"
+                              inputMode="decimal"
+                              value={purchasePrice}
+                              onBlur={requestSave}
+                              onChange={(event) =>
+                                setPurchasePrice(event.target.value)
+                              }
+                              placeholder="0.00"
+                              className="max-w-40"
+                            />
+                          </div>
+                          <p className="text-muted-foreground mt-2 text-sm">
+                            We count the work-use share of this purchase once.
+                            If its bank payment appears under Van costs, leave
+                            that payment unticked so it is not counted twice.
+                          </p>
+                        </FormValidationField>
                       </div>
                     ) : null}
                   </>
@@ -363,58 +518,24 @@ export function VanSetup({
               : "justify-end"
           }
         >
-          {showRosterAction ? (
-            <Button
-              disabled={
-                saving || usesVan === null || (usesVan && !validPercentage)
-              }
-              onClick={() =>
-                void save({
-                  questionId: questionId("vehicle_roster"),
-                  kind: "vehicle_roster",
-                  vehicles: usesVan
-                    ? [
-                        {
-                          id: van?.id ?? null,
-                          label: van?.label ?? "Your van",
-                          kind: "van",
-                        },
-                      ]
-                    : [],
-                })
-              }
-            >
-              Save
-            </Button>
-          ) : van &&
-            (privateUsePercent === null ||
-              workUseChanged ||
-              !validPercentage) ? (
-            <Button
-              disabled={saving || !validPercentage}
-              onClick={() =>
-                void save({
-                  questionId: questionId("vehicle_private_use", van.id),
-                  kind: "vehicle_private_use",
-                  vehicleId: van.id,
-                  privateUsePercent: 100 - percentage,
-                })
-              }
-            >
-              Save
-            </Button>
-          ) : van && (details === null || detailsChanged) ? (
-            <Button
-              disabled={saving || detailAnswer === null}
-              onClick={() => detailAnswer && void save(detailAnswer)}
-            >
-              Save
-            </Button>
-          ) : (
-            <p className="text-muted-foreground text-sm">
-              Van details saved. You can continue with your statements.
+          <div className="space-y-2">
+            <p role="status" className="text-muted-foreground text-sm">
+              {saving
+                ? "Saving your van details…"
+                : showRosterAction ||
+                    workUseChanged ||
+                    detailsChanged ||
+                    error ||
+                    (usesVan === true && !validDetails)
+                  ? "Your van answers save automatically."
+                  : "Van details saved. Complete any remaining questions before continuing to Form."}
             </p>
-          )}
+            {error ? (
+              <Button type="button" variant="outline" onClick={requestSave}>
+                Retry van details
+              </Button>
+            ) : null}
+          </div>
         </CardFooter>
       ) : null}
     </Card>

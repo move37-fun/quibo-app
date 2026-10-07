@@ -7,6 +7,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QuestionsFormNavigation } from "@/components/dashboard/QuestionsFormNavigation";
 import { CisTaxReview } from "./CisTaxReview";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -59,6 +60,61 @@ const tick = () =>
   screen.getByRole("checkbox", { name: /i personally paid these materials/i });
 
 describe("CisTaxReview — the materials declaration", () => {
+  it("keeps a failed confirmation retry available after restoring the saved figures", async () => {
+    answerDraftThenSave(draft({ confirmed: true }));
+    render(<CisTaxReview token="tok" />);
+    const gross = await screen.findByLabelText("Gross income");
+    fireEvent.change(gross, { target: { value: "6000" } });
+    fetchMock.mockResolvedValueOnce({ ok: false });
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm CIS figures" }),
+      ),
+    );
+    expect(screen.getByRole("alert").textContent).toContain("Please try again");
+    fireEvent.change(gross, { target: { value: "5000" } });
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm CIS figures" }),
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("blocks invalid edits to confirmed figures and allows a corrected reconfirmation", async () => {
+    answerDraftThenSave(draft({ confirmed: true, claimMaterials: true }));
+    const blocked = vi.fn();
+    render(
+      <QuestionsFormNavigation formHref="/upload/tok/return">
+        <a
+          href="/upload/tok/return"
+          onClick={(event) => {
+            blocked(event.defaultPrevented);
+            event.preventDefault();
+          }}
+        >
+          Form
+        </a>
+        <CisTaxReview token="tok" />
+      </QuestionsFormNavigation>,
+    );
+    const gross = await screen.findByLabelText("Gross income");
+    fireEvent.change(gross, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("link", { name: "Form" }));
+    expect(blocked).toHaveBeenLastCalledWith(true);
+    expect(gross.getAttribute("aria-invalid")).toBe("true");
+    expect(locked(tick())).toBe(true);
+    fireEvent.change(gross, { target: { value: "6000" } });
+    fireEvent.click(screen.getByRole("link", { name: "Form" }));
+    expect(blocked).toHaveBeenLastCalledWith(true);
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm CIS figures" }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Form" }));
+    expect(blocked).toHaveBeenLastCalledWith(false);
+    expect(locked(tick())).toBe(true);
+  });
   it("refreshes a waiting CIS draft until the checked figures are ready", async () => {
     vi.useFakeTimers();
     try {

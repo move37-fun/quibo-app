@@ -140,7 +140,7 @@ describe("ReviewSummaryRail", () => {
     );
     expect(
       screen.getByRole("button", { name: "Confirm answers" }),
-    ).toHaveProperty("disabled", true);
+    ).toHaveProperty("disabled", false);
     expect(screen.getByRole("status").textContent).toContain(
       "2 more questions are below the cost groups",
     );
@@ -151,7 +151,7 @@ describe("ReviewSummaryRail", () => {
     expect(onJumpToGroup).toHaveBeenCalledWith("materials");
   });
 
-  it("enables confirmation only after cost groups and other questions are complete", async () => {
+  it("keeps confirmation actionable so unfinished answers can be revealed", async () => {
     const onConfirm = vi.fn();
     const props = {
       totals: {
@@ -173,15 +173,15 @@ describe("ReviewSummaryRail", () => {
       <ReviewSummaryRail {...props} outstandingCount={1} />,
     );
     const button = screen.getByRole("button", { name: "Confirm answers" });
-    expect(button).toHaveProperty("disabled", true);
+    expect(button).toHaveProperty("disabled", false);
     expect(screen.getByRole("status").textContent).toContain(
       "1 merchant still needs an answer",
     );
     await userEvent.click(button);
-    expect(onConfirm).not.toHaveBeenCalled();
+    expect(onConfirm).toHaveBeenCalledOnce();
 
     rerender(<ReviewSummaryRail {...props} runnerQuestionCount={1} />);
-    expect(button).toHaveProperty("disabled", true);
+    expect(button).toHaveProperty("disabled", false);
     expect(screen.getByRole("status").textContent).toContain(
       "1 more question is below the cost groups",
     );
@@ -190,6 +190,6 @@ describe("ReviewSummaryRail", () => {
     expect(button).toHaveProperty("disabled", false);
     expect(screen.queryByRole("status")).toBeNull();
     await userEvent.click(button);
-    expect(onConfirm).toHaveBeenCalledOnce();
+    expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 });

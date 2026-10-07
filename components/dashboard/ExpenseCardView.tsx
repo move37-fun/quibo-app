@@ -102,6 +102,10 @@ import {
 } from "./MerchantPaymentDisclosure";
 import { PaymentInclusion } from "./PaymentInclusion";
 import { PaymentSelection } from "./PaymentSelection";
+import {
+  FormValidationField,
+  useFormValidation,
+} from "./QuestionsFormNavigation";
 import { StatementCell, TransactionLedger } from "./TransactionLedger";
 
 /** Food and travel share a visible category while retaining their tax context. */
@@ -1056,6 +1060,12 @@ function MoneyControl({
     null,
   );
   const [shareProblem, setShareProblem] = useState<ShareProblem | null>(null);
+  useLinkedInputValidation(
+    id,
+    amountProblem,
+    shareProblem,
+    selectedTotal ?? field.maxMinor ?? 0,
+  );
   // Narrowed once so the handlers below can close over a non-null total rather
   // than re-proving it inside every callback.
   const linkedTotal = total !== undefined && total > 0 ? total : null;
@@ -1474,6 +1484,34 @@ function LinkedShareError({
   );
 }
 
+function useLinkedInputValidation(
+  id: string,
+  amountProblem: AmountProblem | null,
+  shareProblem: ShareProblem | null,
+  total: number,
+) {
+  useFormValidation(() =>
+    [amountProblem, shareProblem].flatMap((problem) =>
+      problem
+        ? [
+            {
+              target: `validation-${id}`,
+              message:
+                problem === "amount_over_total"
+                  ? FORM_COPY.workAmountOutOfRange.replace(
+                      "{max}",
+                      formatPence(total),
+                    )
+                  : problem === "amount_unreadable"
+                    ? FORM_COPY.workAmountUnreadable
+                    : FORM_COPY.workShareOutOfRange,
+            },
+          ]
+        : [],
+    ),
+  );
+}
+
 /** A derived amount, as input text. Two decimals, because it is money. */
 function amountTextFromPence(pence: number): string {
   return (pence / 100).toFixed(2);
@@ -1560,6 +1598,7 @@ function WorkUsePercentControl({
   const [shareProblem, setShareProblem] = useState<ShareProblem | null>(null);
   const linkedTotal = total !== undefined && total > 0 ? total : null;
   const percent = text.trim() === "" ? null : asWorkUsePercent(Number(text));
+  useLinkedInputValidation(id, amountProblem, shareProblem, total ?? 0);
   const amountErrorId = `${id}-amount-error`;
   const shareErrorId = `${id}-share-error`;
 
@@ -2143,61 +2182,63 @@ function FieldRow({
     // unchanged. The `suggestion` banner is NOT a `FieldDescription` — it is
     // a "you previously said…" prompt, not this field's help text — so it
     // stays a plain paragraph between the description and the control.
-    <Field>
-      <FieldLabel htmlFor={id}>
-        {percentageQuestion
-          ? card.presentationCategory === "accountancy"
-            ? "What percentage of this accountant's fee was for work?"
-            : "How much of each bill is for work?"
-          : field.label}
-      </FieldLabel>
-      {hideMerchantHelp ? null : isDenyListWarning ? (
-        <Alert role="note" className="bg-muted/30 px-3 py-2.5">
-          <InfoIcon
-            aria-hidden="true"
-            className="size-4 text-muted-foreground"
-          />
-          <AlertTitle>Why we left this out</AlertTitle>
-          <AlertDescription data-testid="field-help">
-            {FORM_COPY.denyListWarning.replace(
-              "{matched}",
-              card.matchedPhrase ?? "",
-            )}
-          </AlertDescription>
-        </Alert>
-      ) : (
-        <FieldDescription data-testid="field-help">
+    <FormValidationField id={`validation-${card.id}-${field.id}`}>
+      <Field>
+        <FieldLabel htmlFor={id}>
           {percentageQuestion
             ? card.presentationCategory === "accountancy"
-              ? "Enter the share for business accounts or bookkeeping."
-              : card.presentationCategory === "phone"
-                ? "Use one percentage for this merchant's phone and internet bills."
-                : "Use one percentage for this merchant. Untick any payment that should not count."
-            : field.help}
-        </FieldDescription>
-      )}
-      {field.suggestion !== null ? (
-        <Alert
-          role="note"
-          className="border-primary/40 bg-primary/5 px-3 py-2.5"
-        >
-          <InfoIcon
-            aria-hidden="true"
-            className="size-4 text-muted-foreground"
-          />
-          <AlertTitle>Previous answer</AlertTitle>
-          <AlertDescription>
-            You previously said{" "}
-            <span className="text-foreground">
-              {describeSuggestion(field, field.suggestion)}
-            </span>
-            {": "}
-            this group has changed since then, so please check it again.
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      {control}
-    </Field>
+              ? "What percentage of this accountant's fee was for work?"
+              : "How much of each bill is for work?"
+            : field.label}
+        </FieldLabel>
+        {hideMerchantHelp ? null : isDenyListWarning ? (
+          <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+            <InfoIcon
+              aria-hidden="true"
+              className="size-4 text-muted-foreground"
+            />
+            <AlertTitle>Why we left this out</AlertTitle>
+            <AlertDescription data-testid="field-help">
+              {FORM_COPY.denyListWarning.replace(
+                "{matched}",
+                card.matchedPhrase ?? "",
+              )}
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <FieldDescription data-testid="field-help">
+            {percentageQuestion
+              ? card.presentationCategory === "accountancy"
+                ? "Enter the share for business accounts or bookkeeping."
+                : card.presentationCategory === "phone"
+                  ? "Use one percentage for this merchant's phone and internet bills."
+                  : "Use one percentage for this merchant. Untick any payment that should not count."
+              : field.help}
+          </FieldDescription>
+        )}
+        {field.suggestion !== null ? (
+          <Alert
+            role="note"
+            className="border-primary/40 bg-primary/5 px-3 py-2.5"
+          >
+            <InfoIcon
+              aria-hidden="true"
+              className="size-4 text-muted-foreground"
+            />
+            <AlertTitle>Previous answer</AlertTitle>
+            <AlertDescription>
+              You previously said{" "}
+              <span className="text-foreground">
+                {describeSuggestion(field, field.suggestion)}
+              </span>
+              {": "}
+              this group has changed since then, so please check it again.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {control}
+      </Field>
+    </FormValidationField>
   );
 }
 
@@ -2570,6 +2611,10 @@ export function ExpenseCardView({
       );
       if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
         return false;
+      onChange(confirmField.id, {
+        kind: "choice",
+        value: option?.value ?? (mode === "none" ? "none" : "all"),
+      });
       const saved = await Promise.resolve(
         saveWithCategory({
           ...answer,
@@ -2583,10 +2628,6 @@ export function ExpenseCardView({
       if (saved === false) return false;
       setSelectedMerchantLines(selected);
       setMerchantMode(mode);
-      onChange(confirmField.id, {
-        kind: "choice",
-        value: option?.value ?? (mode === "none" ? "none" : "all"),
-      });
       return true;
     } finally {
       selectionSaveInFlight.current = false;
@@ -2721,48 +2762,55 @@ export function ExpenseCardView({
   const answerFields = visible.map((field) => {
     if (ordinaryMerchantSelection && field.id === confirmField?.id) {
       return (
-        <Field key={field.id}>
-          <FieldLabel>Were these payments for work?</FieldLabel>
-          <RadioGroup
-            aria-label={`Work payments from ${card.merchants[0]}`}
-            value={merchantMode}
-            disabled={selectionSaving}
-            onValueChange={(mode) => {
-              if (mode === "some") {
-                onRequestOpenPayments?.();
-                void saveMerchantSelection([], true);
-              } else {
-                void saveMerchantSelection(
-                  mode === "all" ? merchantRows.map((row) => row.lineKey) : [],
-                );
-              }
-            }}
-            className="flex flex-wrap items-center gap-x-4 gap-y-2"
-          >
-            {(
-              [
-                ["all", "All work"],
-                ["some", "Some work"],
-                ["none", "All personal"],
-              ] as const
-            ).map(([value, label]) => (
-              <Field key={value} orientation="horizontal" className="w-auto">
-                <RadioGroupItem
-                  id={`${card.id}-merchant-${value}`}
-                  value={value}
-                />
-                <FieldLabel htmlFor={`${card.id}-merchant-${value}`}>
-                  {label}
-                </FieldLabel>
-              </Field>
-            ))}
-          </RadioGroup>
-          {merchantMode === "some" && selectedMerchantLines.size === 0 ? (
-            <FieldDescription role="status">
-              Tick at least one payment below to continue.
-            </FieldDescription>
-          ) : null}
-        </Field>
+        <FormValidationField
+          key={field.id}
+          id={`validation-${card.id}-${field.id}`}
+        >
+          <Field>
+            <FieldLabel>Were these payments for work?</FieldLabel>
+            <RadioGroup
+              aria-label={`Work payments from ${card.merchants[0]}`}
+              value={merchantMode}
+              disabled={selectionSaving}
+              onValueChange={(mode) => {
+                if (mode === "some") {
+                  onRequestOpenPayments?.();
+                  void saveMerchantSelection([], true);
+                } else {
+                  void saveMerchantSelection(
+                    mode === "all"
+                      ? merchantRows.map((row) => row.lineKey)
+                      : [],
+                  );
+                }
+              }}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2"
+            >
+              {(
+                [
+                  ["all", "All work"],
+                  ["some", "Some work"],
+                  ["none", "All personal"],
+                ] as const
+              ).map(([value, label]) => (
+                <Field key={value} orientation="horizontal" className="w-auto">
+                  <RadioGroupItem
+                    id={`${card.id}-merchant-${value}`}
+                    value={value}
+                  />
+                  <FieldLabel htmlFor={`${card.id}-merchant-${value}`}>
+                    {label}
+                  </FieldLabel>
+                </Field>
+              ))}
+            </RadioGroup>
+            {merchantMode === "some" && selectedMerchantLines.size === 0 ? (
+              <FieldDescription role="status">
+                Tick at least one payment below to continue.
+              </FieldDescription>
+            ) : null}
+          </Field>
+        </FormValidationField>
       );
     }
     // Accountancy saves a group_work_amount, but the one-page review asks for
@@ -3057,6 +3105,34 @@ export function ExpenseCardView({
           className={cn("min-w-0", merchantHeading && "flex flex-col gap-4")}
         >
           {merchantHeading}
+          {/* Keep payment guidance above the disclosure so the divider has one
+            consistent gap on either side, directly before the table. */}
+          {compact &&
+          paymentDisclosureOpen &&
+          paymentSelection &&
+          ownership &&
+          excludablePaymentCategory(card.claimCategory) &&
+          (ordinaryMerchantSelection ||
+            merchantRows.some((row) => row.notEditableReason === null)) ? (
+            <p className="text-muted-foreground text-sm">
+              {ordinaryMerchantSelection || usePaymentDecision
+                ? "Tick each payment that was wholly for work."
+                : "Untick anything here that was not for work."}
+            </p>
+          ) : null}
+          {compact && paymentCount > 0 && !vehicleMerchantReview ? (
+            <>
+              <MerchantPaymentButton
+                open={paymentDisclosureOpen}
+                count={paymentCount}
+                merchantName={merchantName}
+                id={card.id}
+              />
+              <CollapsibleContent className="border-border border-t pt-4">
+                <div className="flex flex-col gap-4">{paymentDetails}</div>
+              </CollapsibleContent>
+            </>
+          ) : null}
           <div className="flex min-w-0 flex-col gap-4">
             {canChangeMerchantCategory && confirmField ? (
               <div className="flex min-w-0 flex-col gap-4">
@@ -3256,34 +3332,6 @@ export function ExpenseCardView({
             )}
           </div>
         </div>
-        {/* Keep payment guidance above the disclosure so the divider has one
-            consistent gap on either side, directly before the table. */}
-        {compact &&
-        paymentDisclosureOpen &&
-        paymentSelection &&
-        ownership &&
-        excludablePaymentCategory(card.claimCategory) &&
-        (ordinaryMerchantSelection ||
-          merchantRows.some((row) => row.notEditableReason === null)) ? (
-          <p className="text-muted-foreground text-sm">
-            {ordinaryMerchantSelection || usePaymentDecision
-              ? "Tick each payment that was wholly for work."
-              : "Untick anything here that was not for work."}
-          </p>
-        ) : null}
-        {compact && paymentCount > 0 && !vehicleMerchantReview ? (
-          <>
-            <MerchantPaymentButton
-              open={paymentDisclosureOpen}
-              count={paymentCount}
-              merchantName={merchantName}
-              id={card.id}
-            />
-            <CollapsibleContent className="border-border border-t pt-4">
-              <div className="flex flex-col gap-4">{paymentDetails}</div>
-            </CollapsibleContent>
-          </>
-        ) : null}
         {vehicleMerchantReview ? (
           <div className="flex min-w-0 flex-col gap-4">
             {card.groups.map((group, index) => {
@@ -3312,6 +3360,17 @@ export function ExpenseCardView({
                       }
                     />
                   </div>
+                  <FormValidationField
+                    id={`validation-${card.id}-motor_confirm:${group.merchantKey}`}
+                  >
+                    <VehicleMerchantPayments
+                      merchantKey={group.merchantKey}
+                      merchantName={group.exampleDescription}
+                      count={group.lines.length}
+                    >
+                      {paymentDetails[index]}
+                    </VehicleMerchantPayments>
+                  </FormValidationField>
                   {fieldIndex >= 0 ? (
                     <Field>
                       <FieldLabel
@@ -3396,13 +3455,6 @@ export function ExpenseCardView({
                       ) : null}
                     </Field>
                   ) : null}
-                  <VehicleMerchantPayments
-                    merchantKey={group.merchantKey}
-                    merchantName={group.exampleDescription}
-                    count={group.lines.length}
-                  >
-                    {paymentDetails[index]}
-                  </VehicleMerchantPayments>
                 </section>
               );
             })}

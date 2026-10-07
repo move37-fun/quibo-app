@@ -339,7 +339,8 @@ describe("CategoryCardGroup", () => {
     expect(reviewHeader?.contains(merchantHeader)).toBe(true);
     expect(reviewHeader?.classList.contains("flex-col")).toBe(true);
     expect(merchantHeader?.classList.contains("sm:flex-row")).toBe(true);
-    const answersAndCategory = reviewHeader?.children.item(1)?.children.item(0);
+    const answersAndCategory =
+      reviewHeader?.lastElementChild?.firstElementChild;
     expect(answersAndCategory?.classList.contains("flex-col")).toBe(true);
     expect(
       within(reviewHeader as HTMLElement).getByRole("radio", {
@@ -352,12 +353,12 @@ describe("CategoryCardGroup", () => {
       }),
     ).toBeTruthy();
     expect(merchantHeader?.contains(payments)).toBe(false);
-    expect(reviewHeader?.contains(payments)).toBe(false);
+    expect(reviewHeader?.contains(payments)).toBe(true);
     expect(payments.closest('[data-slot="expense-card"]')).toBeTruthy();
     expect(
       payments.compareDocumentPosition(
         screen.getByRole("radio", { name: "All work" }),
-      ) & Node.DOCUMENT_POSITION_PRECEDING,
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     const category = screen.getByRole("button", { name: /^Materials,/ });
     expect(category.getAttribute("aria-expanded")).toBe("true");
