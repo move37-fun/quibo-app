@@ -1,3 +1,5 @@
+import type { SubmissionEntry } from "@/lib/question-submissions/store";
+
 type ActivityNote = {
   id: string;
   body: string;
@@ -11,6 +13,7 @@ type ActivityAudit = {
   outcome: string;
   createdAt: string | null;
   actorName: string | null;
+  isAutomation?: boolean;
   metadata?: Record<string, unknown>;
 };
 
@@ -20,18 +23,28 @@ type ActivitySubmission = {
   source: string;
   profileId: string | null;
   submittedAt: string;
-  entries: readonly unknown[];
+  entries: readonly SubmissionEntry[];
 };
+
+export type LeadActivityActorType =
+  | "customer"
+  | "staff"
+  | "automation"
+  | "import"
+  | "unknown";
 
 export type LeadActivityItem = {
   id: string;
   kind: "note" | "admin" | "event" | "submission";
   title: string;
   actor: string;
+  actorType: LeadActivityActorType;
+  actorContext?: string;
   createdAt: string | null;
   detail?: string;
   href?: string;
   outcome?: string;
+  submission?: ActivitySubmission;
 };
 
 const ACTION_TITLES: Record<string, string> = {
@@ -53,6 +66,42 @@ const SUBMISSION_SOURCE_TITLES: Record<string, string> = {
   questions: "Question answers",
   transaction: "Transaction decisions",
 };
+
+/** Attribute customer input to the case contact, keeping its access method distinct from identity proof. */
+function submissionActor(
+  submission: ActivitySubmission,
+  customerName: string,
+): Pick<LeadActivityItem, "actor" | "actorContext" | "actorType"> {
+  switch (submission.source) {
+    case "meta_form":
+      return {
+        actor: "Import",
+        actorType: "import",
+        actorContext: "Imported lead form",
+      };
+    case "capture":
+      return {
+        actor: customerName,
+        actorType: "customer",
+        actorContext: "Customer · Via calculator",
+      };
+    case "questions":
+    case "transaction":
+      return {
+        actor: customerName,
+        actorType: "customer" as const,
+        actorContext: submission.profileId
+          ? "Signed-in customer"
+          : "Customer · Via private link",
+      };
+    default:
+      return {
+        actor: "Unknown actor",
+        actorType: "unknown",
+        actorContext: "Unknown source",
+      };
+  }
+}
 
 function readable(value: string): string {
   return value
@@ -97,18 +146,21 @@ function auditDetail(audit: ActivityAudit): string {
 export function buildLeadActivity(
   leadId: string,
   input: {
+    customerName?: string | null;
     notes: readonly ActivityNote[];
     auditTrail: readonly ActivityAudit[];
     events: readonly ActivityEvent[];
     submissions: readonly ActivitySubmission[];
   },
 ): LeadActivityItem[] {
+  const customerName = input.customerName?.trim() || "Customer";
   const items: LeadActivityItem[] = [
     ...input.notes.map((note) => ({
       id: `note:${note.id}`,
       kind: "note" as const,
       title: "Lead update",
       actor: note.authorName ?? "Staff member",
+      actorType: "staff" as const,
       createdAt: note.createdAt,
       detail: note.body,
     })),
@@ -126,9 +178,15 @@ export function buildLeadActivity(
               ? "Sent SMS message"
               : (ACTION_TITLES[audit.action] ?? readable(audit.action)),
         actor:
-          audit.actorName === "system:auto-pipeline"
+          audit.isAutomation === true
             ? "Automatic processing"
             : (audit.actorName ?? "Unknown admin"),
+        actorType:
+          audit.isAutomation === true
+            ? ("automation" as const)
+            : audit.actorName
+              ? ("staff" as const)
+              : ("unknown" as const),
         createdAt: audit.createdAt,
         detail: auditDetail(audit),
         outcome: audit.outcome === "success" ? undefined : audit.outcome,
@@ -141,7 +199,9 @@ export function buildLeadActivity(
         id: `event:${String(event.id)}`,
         kind: "event" as const,
         title,
-        actor: "Lead",
+        actor: customerName,
+        actorType: "customer" as const,
+        actorContext: "Customer",
         createdAt:
           typeof event.created_at === "string" ? event.created_at : null,
         detail,
@@ -150,11 +210,15 @@ export function buildLeadActivity(
     ...input.submissions.map((submission) => ({
       id: `submission:${submission.id}`,
       kind: "submission" as const,
-      title: "Submitted answers",
-      actor: submission.profileId ? "Verified customer" : "Lead",
+      title:
+        submission.source === "meta_form"
+          ? "Imported answers"
+          : "Submitted answers",
+      ...submissionActor(submission, customerName),
       createdAt: submission.submittedAt,
       detail: `${SUBMISSION_SOURCE_TITLES[submission.source] ?? readable(submission.source)} · ${submission.entries.length} item${submission.entries.length === 1 ? "" : "s"} recorded`,
-      href: `/admin/leads/${encodeURIComponent(leadId)}?tab=answers#submission-${encodeURIComponent(submission.id)}`,
+      submission,
+      href: `/admin/leads/${encodeURIComponent(leadId)}?tab=activity#submission-${encodeURIComponent(submission.id)}`,
     })),
   ];
 

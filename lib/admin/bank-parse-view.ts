@@ -41,6 +41,8 @@ export interface BankBatchParse {
    * or narrative, only this boolean.
    */
   alreadyCategorized: boolean;
+  /** Proposal reads failed; absence of data must not assert "not categorised". */
+  proposalReadFailed?: boolean;
   /**
    * Whether the batch CHAINS as well as reconciling file by file, and when it does not,
    * which of the two refusals applies — from `assessBatchForGrouping`.

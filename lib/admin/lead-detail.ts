@@ -6,8 +6,8 @@
  */
 
 import "server-only";
-import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { listProfiles } from "@/lib/admin/admins";
+import { SYSTEM_ACTOR_EMAIL } from "@/lib/admin/audit";
 import {
   type BankBatchParse,
   toBankParseFiles,
@@ -53,8 +53,8 @@ export interface CisDocSummary {
   createdAt: string | null;
   files: StoredFile[];
   /**
-   * The AI-parse view for this submission, or null when the transport is off — the card
-   * must not render a control asserting a capability this environment lacks.
+   * The stored parse view, loaded even when transport is off. Read-only status
+   * remains visible; the UI independently gates transmission controls.
    *
    * NOTE the file list here and `files` above are resolved DIFFERENTLY on purpose:
    * `files` is a bucket listing (what FileLink needs), while `parse.files` comes from the
@@ -67,6 +67,7 @@ export interface BankFile {
   name?: string;
   type?: string;
   size?: number;
+  sourceType?: "bank" | "credit_card";
   path?: string;
 }
 
@@ -78,6 +79,8 @@ export interface LeadAuditEntry {
   createdAt: string | null;
   /** Actor display name, falling back to the denormalised email, else null. */
   actorName: string | null;
+  /** Derived from the stored actor identity, never a profile display name. */
+  isAutomation: boolean;
   /** Safe action metadata; the activity view exposes only explicitly approved fields. */
   metadata: Record<string, unknown>;
 }
@@ -173,6 +176,7 @@ export async function summarizeBatchParse(
       files: [],
       readFailed: true,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       chain: "unknown",
       isNewest,
     };
@@ -188,6 +192,7 @@ export async function summarizeBatchParse(
       files: toBankParseFiles(files, statuses),
       readFailed: false,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       // `incomplete` maps to "broken" only in the sense that the button stays
       // disabled; the files check above it in categorizeDisabledReason reports that
       // case in its own words, so this label is never the one shown for it.
@@ -224,6 +229,7 @@ export async function summarizeBatchParse(
       files: [],
       readFailed: true,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       chain: "unknown",
       isNewest,
     };
@@ -330,7 +336,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       consentAt: (d.consent_at as string) ?? null,
       createdAt: (d.created_at as string) ?? null,
       files: await listCisFiles(id, String(d.upload_token)),
-      parse: AI_PARSE_ENABLED ? await loadCisDocumentParse(String(d.id)) : null,
+      parse: await loadCisDocumentParse(String(d.id)),
     })),
   );
 
@@ -401,6 +407,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       action: String(r.action ?? ""),
       outcome: String(r.outcome ?? ""),
       createdAt: (r.created_at as string) ?? null,
+      isAutomation: !actorId && r.actor_email === SYSTEM_ACTOR_EMAIL,
       actorName:
         (actorId ? actorNames[actorId] : null) ??
         ((r.actor_email as string) || null),
