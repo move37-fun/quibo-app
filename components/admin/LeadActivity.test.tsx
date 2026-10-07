@@ -110,9 +110,10 @@ describe("LeadActivity", () => {
       ],
     });
     render(<LeadActivity items={items} />);
-    const rows = within(screen.getByRole("table", { name: "Activity" }))
-      .getAllByRole("row")
-      .slice(1);
+    const timeline = screen.getByRole("list", { name: "Activity" });
+    expect(timeline.tagName).toBe("OL");
+    expect(screen.queryByRole("table")).toBeNull();
+    const rows = within(timeline).getAllByRole("listitem");
     expect(rows).toHaveLength(5);
     expect(rows.map((row) => row.querySelector("time")?.dateTime)).toEqual(
       items.map((item) => item.createdAt),
@@ -121,6 +122,15 @@ describe("LeadActivity", () => {
       screen.getByText("Called the lead Awaiting statements"),
     ).toBeTruthy();
     expect(screen.getByText("Alex")).toBeTruthy();
+    expect(rows[0].querySelector("blockquote")?.textContent).toBe(
+      "Called the lead\nAwaiting statements",
+    );
+    expect(
+      rows[0].querySelector('[data-slot="avatar-fallback"]')?.textContent,
+    ).toBe("A");
+    expect(
+      rows[1].querySelector('[data-slot="avatar-fallback"]')?.textContent,
+    ).toBe("S");
     expect(screen.getByText("Sam")).toBeTruthy();
     expect(screen.getByText("Failed")).toBeTruthy();
     expect(screen.getByText("Action could not be completed.")).toBeTruthy();
