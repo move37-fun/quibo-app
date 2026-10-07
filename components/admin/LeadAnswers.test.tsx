@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdminLeadAnswersData } from "@/lib/admin/lead-answers-data";
+import { captureAnswersFor } from "@/lib/leads/capture-answers";
 import type { QuestionSubmission } from "@/lib/question-submissions/store";
 import { LeadAnswers } from "./LeadAnswers";
 
@@ -91,6 +92,39 @@ afterEach(() => {
 });
 
 describe("LeadAnswers", () => {
+  it("renders captured pounds at their original scale in current answers and history", () => {
+    const submissions = [
+      submission("submission-1", "2026-10-07T12:00:00.000Z", [
+        ...captureAnswersFor({
+          monthlyPay: 2800,
+          expenses: 1234.56,
+          assetPurchases: 0,
+        }),
+        {
+          type: "capture",
+          questionId: "capture.amount",
+          value: 19.99,
+          prompt: "Amount",
+          questionVersion: "1",
+          unit: "GBP",
+        },
+      ]),
+    ];
+    render(<LeadAnswers data={CURRENT} submissions={submissions} />);
+
+    for (const expected of [
+      "£2,800.00 per month, net of CIS",
+      "£1,234.56 per year",
+      "£0.00 per year",
+      "£19.99",
+    ]) {
+      expect(screen.getAllByText(expected)).toHaveLength(2);
+    }
+    expect(screen.queryByText("£28.00 per month, net of CIS")).toBeNull();
+    // Statement transactions already store pence and retain their own scale.
+    expect(screen.getAllByText("£38.00").length).toBeGreaterThan(0);
+  });
+
   it("renders the supplied category order and expands a merchant into effective transaction details", () => {
     render(<LeadAnswers data={CURRENT} submissions={EMPTY} />);
 

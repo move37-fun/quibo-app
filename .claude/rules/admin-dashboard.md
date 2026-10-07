@@ -19,6 +19,8 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
+- **Formatting captured GBP answers as pence** — capture values store pounds, unlike statement transactions and live-question amounts. **Do instead:** convert capture pounds to rounded integer pence before `formatPence`; preserve the pence inputs for other entry types.
+
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 > **Scoped:** the `paths` frontmatter means this file loads only when Claude works with the
