@@ -7,7 +7,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
+import { CategorizeButton } from "./CategorizeButton";
 import { type DocumentBatch, LeadDocuments } from "./LeadDocuments";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -66,13 +68,13 @@ it("shows each file once in a single table with separate bank and credit card he
     .getByRole("button", { name: "card.pdf" })
     .closest("tr") as HTMLTableRowElement;
   expect(within(cardRow).getByText("Not parsed")).toBeTruthy();
-  expect(within(cardRow).getByText("Not categorised")).toBeTruthy();
+  expect(within(cardRow).queryByText("Not categorised")).toBeNull();
   expect(within(cardRow).getByText(/2 KB/)).toBeTruthy();
-  expect(within(cardRow).getByText("Current account")).toBeTruthy();
+  expect(within(cardRow).queryByText("Current account")).toBeNull();
   const bankRow = screen
     .getByRole("button", { name: "bank.pdf" })
     .closest("tr") as HTMLTableRowElement;
-  expect(within(bankRow).getByText("Parsed, reconciled")).toBeTruthy();
+  expect(within(bankRow).getByText("Reconciled")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /Parse \d/ })).toBeNull();
 });
 
@@ -95,13 +97,14 @@ it("preserves original parse indices when the displayed file categories reorder 
     }),
   );
   render(<LeadDocuments batches={[batch]} parsingEnabled />);
-  fireEvent.click(screen.getByRole("button", { name: "Parse 1 file" }));
-  await waitFor(() => expect(calls).toEqual([{ index: 0 }]));
   const cardRow = screen
     .getByRole("button", { name: "card.pdf" })
     .closest("tr") as HTMLTableRowElement;
+  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Parse 1 file" }));
+  await waitFor(() => expect(calls).toEqual([{ index: 0 }]));
   await waitFor(() =>
-    expect(within(cardRow).getByText("Parsed, reconciled")).toBeTruthy(),
+    expect(within(cardRow).getByText("Reconciled")).toBeTruthy(),
   );
 });
 
@@ -119,6 +122,192 @@ it("keeps files visible and reports unknown state when parse reads fail", () => 
     />,
   );
   expect(screen.getByRole("button", { name: "card.pdf" })).toBeTruthy();
-  expect(screen.getAllByText("Parse state unavailable")).toHaveLength(2);
+  expect(
+    within(screen.getByRole("table")).getAllByText("Parse state unavailable"),
+  ).toHaveLength(2);
   expect(screen.queryByRole("button", { name: /Parse \d/ })).toBeNull();
+});
+
+it("shows exactly five readable columns and opens details from the row", async () => {
+  render(
+    <LeadDocuments
+      batches={[
+        { ...batch, actions: <button type="button">Categorise</button> },
+      ]}
+      parsingEnabled
+    />,
+  );
+  expect(
+    screen.getAllByRole("columnheader").map((cell) => cell.textContent),
+  ).toEqual([
+    "Document name",
+    "Document type",
+    "File size",
+    "Upload date",
+    "Status",
+  ]);
+  const row = screen
+    .getByRole("button", { name: "card.pdf" })
+    .closest("tr") as HTMLTableRowElement;
+  expect(within(row).getByText("PDF")).toBeTruthy();
+  expect(screen.queryByText("application/pdf")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Categorise" })).toBeNull();
+  fireEvent.click(row);
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Current account")).toBeTruthy();
+  expect(within(dialog).getByText("Not categorised")).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: "Categorise" }),
+  ).toBeTruthy();
+  expect(
+    within(dialog).getByRole("button", { name: "Parse 1 file" }),
+  ).toBeTruthy();
+});
+
+it("opens reconciled document actions with a keyboard and retains force confirmation", async () => {
+  const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+  render(<LeadDocuments batches={[batch]} parsingEnabled />);
+  screen.getByRole("button", { name: "bank.pdf" }).focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Send again" }));
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(within(dialog).getByRole("button", { name: "bank.pdf" })).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "bank.pdf" }),
+  );
+});
+
+it("keeps failure diagnostics in the modal and uses a compact table status", async () => {
+  render(
+    <LeadDocuments
+      batches={[
+        {
+          ...batch,
+          parse: {
+            readFailed: false,
+            files: [
+              {
+                ...(batch.parse?.files[0] as NonNullable<
+                  DocumentBatch["parse"]
+                >["files"][number]),
+                status: "failed",
+                reconCode: "balance_mismatch",
+                detail: "Closing balance differs",
+              },
+            ],
+          },
+        },
+      ]}
+      parsingEnabled
+    />,
+  );
+  expect(screen.getByText("Failed")).toBeTruthy();
+  expect(
+    within(screen.getByRole("table")).queryByText(/Closing balance differs/),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog).getByText("balance_mismatch: Closing balance differs"),
+  ).toBeTruthy();
+});
+
+it("formats image MIME types and falls back to older file extensions", () => {
+  render(
+    <LeadDocuments
+      batches={[
+        {
+          ...batch,
+          parse: { readFailed: false, files: [] },
+          files: [
+            { name: "scan.jpg", path: "scan", type: "image/jpeg" },
+            { name: "statement.pdf", path: "pdf" },
+          ],
+        },
+      ]}
+      parsingEnabled={false}
+    />,
+  );
+  expect(
+    within(screen.getByRole("table")).getByText("JPEG image"),
+  ).toBeTruthy();
+  expect(screen.getByText("PDF")).toBeTruthy();
+});
+
+it("keeps the batch categorisation request and result when another document is opened", async () => {
+  let finish: (value: unknown) => void = () => {};
+  const fetchMock = vi.fn(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(
+    <LeadDocuments
+      batches={[
+        {
+          ...batch,
+          actions: (
+            <CategorizeButton
+              batchId={batch.id}
+              disabledReason={null}
+              alreadyCategorized={false}
+            />
+          ),
+        },
+      ]}
+      parsingEnabled
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Categorise" }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
+  const running = await screen.findByRole("button", { name: "Categorising…" });
+  expect(running.hasAttribute("disabled")).toBe(true);
+  finish({
+    ok: true,
+    json: async () => ({
+      batchId: batch.id,
+      merchants: 1,
+      proposed: 1,
+      personal: 0,
+      unplaceable: 0,
+      neverAllowable: 0,
+      stored: false,
+    }),
+  });
+  await screen.findByText(/not recorded/i);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  expect(
+    within(await screen.findByRole("dialog")).getByText(/not recorded/i),
+  ).toBeTruthy();
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
+
+it("does not carry a file-opening error into a different document", async () => {
+  vi.spyOn(window, "open").mockReturnValue(null);
+  render(<LeadDocuments batches={[batch]} parsingEnabled={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "card.pdf" }));
+  const first = await screen.findByRole("dialog");
+  fireEvent.click(within(first).getByRole("button", { name: "card.pdf" }));
+  expect(
+    within(first).getByRole("button", { name: "Allow pop-ups. Retry" }),
+  ).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: "bank.pdf" }));
+  const second = await screen.findByRole("dialog");
+  expect(within(second).getByRole("button", { name: "bank.pdf" })).toBeTruthy();
+  expect(
+    within(second).queryByRole("button", { name: "Allow pop-ups. Retry" }),
+  ).toBeNull();
 });

@@ -12,6 +12,7 @@ import {
   CreditCard,
   FileCheck2,
   FileText,
+  Link2,
   MessageCircle,
   NotebookPen,
   ShieldCheck,
@@ -171,12 +172,13 @@ export default async function LeadDetailPage({
 
   // Identity uploads consume a link; files-only uploads keep it usable.
   const now = Date.now();
-  const liveUploadLinks = cisDocuments.filter(
+  const liveLinks = cisDocuments.filter(
     (d) =>
       !d.identityClaimed &&
       d.tokenExpiresAt !== null &&
       new Date(d.tokenExpiresAt).getTime() > now,
-  ).length;
+  );
+  const liveUploadLinks = liveLinks.length;
 
   // Send only display metadata and narrow parse summaries, never upload tokens or transcriptions.
   const documentBatches: DocumentBatch[] = [
@@ -188,14 +190,6 @@ export default async function LeadDetailPage({
         files: doc.files,
         parse: doc.parse,
         categorization: "CIS statement (not expense categorisation)",
-        details: (
-          <dl className="grid gap-2">
-            <Field
-              label="Upload link expires"
-              value={fmtDate(doc.tokenExpiresAt)}
-            />
-          </dl>
-        ),
         actions: null,
       }),
     ),
@@ -518,22 +512,42 @@ export default async function LeadDetailPage({
           </TabsContent>
 
           <TabsContent value="documents" className="grid gap-4 2xl:grid-cols-2">
-            {/* The upload capability covers every statement type, so it belongs above the list. */}
+            {/* Link management is separate from document processing. */}
             <Card className="2xl:col-span-2">
               <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="space-y-1">
-                    <SectionTitle icon={FileText}>Documents</SectionTitle>
-                    <p className="text-sm text-muted-foreground">
-                      CIS, bank and credit card statements. Open a document to
-                      view it in a new tab.
-                    </p>
-                  </div>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <SectionTitle icon={Link2}>Links</SectionTitle>
                   <UploadLinkButton
                     leadId={String(lead.id)}
                     liveLinks={liveUploadLinks}
                   />
                 </div>
+              </CardHeader>
+              {liveUploadLinks > 0 ? (
+                <CardContent>
+                  <dl className="flex flex-wrap gap-4">
+                    {liveLinks.map((doc, index) => (
+                      <Field
+                        key={doc.id}
+                        label={
+                          liveUploadLinks === 1
+                            ? "Upload link expires"
+                            : `Link ${index + 1} expires`
+                        }
+                        value={fmtDate(doc.tokenExpiresAt)}
+                      />
+                    ))}
+                  </dl>
+                </CardContent>
+              ) : null}
+            </Card>
+            <Card className="2xl:col-span-2">
+              <CardHeader>
+                <SectionTitle icon={FileText}>Documents</SectionTitle>
+                <p className="text-sm text-muted-foreground">
+                  CIS, bank and credit card statements. Select a document to
+                  review its AI processing and available actions.
+                </p>
               </CardHeader>
               <CardContent>
                 <LeadDocuments

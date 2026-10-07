@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Action above the unified Documents list on /admin/leads/[id]: mint a tokenised upload link for
+ * Action in the separate Links card above the Documents list on /admin/leads/[id]: mint a tokenised upload link for
  * this lead, to paste into WhatsApp. Replaces a curl against the CIS_OPS_TOKEN endpoint with
  * a button on the page that already shows the lead's record.
  *

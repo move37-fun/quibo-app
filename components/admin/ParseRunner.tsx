@@ -45,6 +45,8 @@ export interface ParseRowView {
   file: ParseFileView;
   index: number;
   label: { text: string; tone: "ok" | "bad" };
+  /** Compact table status; diagnostics remain in label for the detail modal. */
+  status: string;
   action: React.ReactNode;
 }
 
@@ -274,6 +276,27 @@ export function ParseRunner({
           label: readFailed
             ? { text: "Parse state unavailable", tone: "bad" as const }
             : describe(file, state),
+          status: readFailed
+            ? "Parse state unavailable"
+            : state?.kind === "parsing"
+              ? "Parsing…"
+              : state?.kind === "error"
+                ? "Failed"
+                : state?.kind === "done"
+                  ? !state.report.stored
+                    ? "Not recorded"
+                    : state.report.outcome === "reconciled"
+                      ? "Reconciled"
+                      : "Failed"
+                  : file.status === "reconciled"
+                    ? "Reconciled"
+                    : file.status === "failed"
+                      ? "Failed"
+                      : file.status === "held"
+                        ? "Held (excluded)"
+                        : file.status === "no_file"
+                          ? "No stored file"
+                          : "Not parsed",
           action:
             enabled && !readFailed && reconciled && file.path && !running ? (
               <Button
