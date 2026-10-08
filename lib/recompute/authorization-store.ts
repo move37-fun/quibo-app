@@ -19,6 +19,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TaxRegion } from "@/config/tax-rates";
+import type { CalculationBreakdown } from "@/lib/filing/calculation-breakdown";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { RecomputeResult } from "./types";
 
@@ -70,6 +71,7 @@ export interface SaveAuthorizationInput {
  * figure that has already been signed off.
  */
 export interface AuthorizedFigures {
+  calculationBreakdown?: CalculationBreakdown;
   taxYear: string;
   /** An input to the figures, so it travels with them and cannot disagree. */
   taxRegion: TaxRegion;
