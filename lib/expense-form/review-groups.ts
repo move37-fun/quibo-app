@@ -31,15 +31,7 @@ export interface ReviewGroup {
 }
 
 export interface ExcludedReviewGroup {
-  id:
-    | "no_van"
-    | "stays_away"
-    | "never_allowable"
-    | "food"
-    | "ordinary_clothing"
-    | "personal"
-    | "place_unknown"
-    | "cash_withdrawal";
+  id: ReviewCostGroupId;
   title: string;
   description: string;
   cards: readonly ExpenseCard[];
@@ -55,28 +47,6 @@ export const REVIEW_CATEGORY_OPTIONS = REVIEW_COST_GROUPS.filter(
     ? { ...group, label: TRAVEL_FOOD_LABEL }
     : group,
 );
-
-function excludedGroupIdForCard(
-  card: ExpenseCard,
-): ExcludedReviewGroup["id"] | null {
-  if (card.noVanAnswer) return "no_van";
-  if (card.stayAwayExcluded) return "stays_away";
-  const origin = card.aiExclusionOrigin;
-  if (!origin) return null;
-  switch (origin.kind) {
-    case "personal":
-      if (origin.personalReason === "food_shopping") return "food";
-      if (origin.personalReason === "ordinary_clothing")
-        return "ordinary_clothing";
-      return "personal";
-    case "never_allowable":
-    case "place_unknown":
-    case "cash_withdrawal":
-      return origin.kind;
-    default:
-      return null;
-  }
-}
 
 /** An AI-origin exclusion is distinct from a customer's own zero-work answer. */
 export function isAiExcludedCard(card: ExpenseCard): boolean {
@@ -139,66 +109,36 @@ export function mergeTravelFoodGroups(
     : groups.map((group) => (group.id === "food" ? merged : group));
 }
 
-/** AI-left-out merchants follow the reference's reason groups, not tax categories. */
+/** Excluded merchants use the same visible cost categories as counted ones. */
 export function excludedReviewGroups(
   form: ExpenseForm,
 ): readonly ExcludedReviewGroup[] {
-  const groups: readonly Omit<ExcludedReviewGroup, "cards">[] = [
-    {
-      id: "no_van",
-      title: "Vehicle payments",
-      description:
-        "You said you do not use a van for work. These payments are not counted, but you can correct a merchant's category.",
-    },
-    {
-      id: "stays_away",
-      title: "Travel and food payments",
-      description:
-        "You said you do not stay away for work. These payments are not counted, but you can correct a merchant's category.",
-    },
-    {
-      id: "never_allowable",
-      title: "Never allowable",
-      description:
-        "We left these out because the payment mentions a fine, a tax payment or money you drew out, none of which can go on a tax return.",
-    },
-    {
-      id: "food",
-      title: "Food and shopping",
-      description:
-        "Food and supermarket shopping is usually personal spending. Check individual payments if you had a qualifying meal while working away.",
-    },
-    {
-      id: "ordinary_clothing",
-      title: "Clothing that is not workwear",
-      description:
-        "Ordinary clothes and trainers do not count, even when worn only on site. Safety boots, hard hats, gloves, hi-vis and overalls can count wherever you bought them.",
-    },
-    {
-      id: "personal",
-      title: "Other personal spending",
-      description:
-        "These looked personal, so they are not included in your work costs.",
-    },
-    {
-      id: "place_unknown",
-      title: "Could not place",
-      description:
-        "We could not tell what these payments were for from the statement alone.",
-    },
-    {
-      id: "cash_withdrawal",
-      title: "Cash withdrawals",
-      description:
-        "Taking out cash is not an expense by itself. Only the work purchases made with it can count.",
-    },
-  ];
-  return groups
-    .map((group) => ({
-      ...group,
-      cards: form.cards.filter(
-        (card) => excludedGroupIdForCard(card) === group.id,
-      ),
-    }))
-    .filter((group) => group.cards.length > 0);
+  const excludedCards = form.cards.filter(
+    (card) =>
+      card.noVanAnswer || card.stayAwayExcluded || isAiExcludedCard(card),
+  );
+  return REVIEW_CATEGORY_OPTIONS.map((group) => {
+    const cards = excludedCards.filter((card) => {
+      // Uncorrected clothing exclusions have no claim category yet, but their
+      // known workwear family still decides the visible category.
+      const category =
+        card.claimCategory === "other" &&
+        card.aiExclusionOrigin?.kind === "personal" &&
+        card.aiExclusionOrigin.personalReason === "ordinary_clothing"
+          ? "protective_clothing"
+          : reviewGroupForCard(card);
+      return (
+        (category === "food" ? "travel_and_accommodation" : category) ===
+        group.id
+      );
+    });
+    const description = cards.some((card) => card.noVanAnswer)
+      ? "You said you do not use a van for work. These payments are not counted, but you can correct a merchant's category."
+      : group.id === "protective_clothing"
+        ? "Ordinary clothes and trainers do not count, even when worn only on site. Safety boots, hard hats, gloves, hi-vis and overalls can count wherever you bought them."
+        : cards.some((card) => card.exclusionReason === "never_allowable")
+          ? "Payments that are fines, tax payments or money you drew out cannot go on a tax return. If we classified a merchant incorrectly, correct its category below."
+          : "";
+    return { id: group.id, title: group.label, description, cards };
+  }).filter((group) => group.cards.length > 0);
 }

@@ -1686,3 +1686,118 @@ describe("CategoryCardGroup", () => {
     );
   });
 });
+
+it("places plain work-payment guidance above food tables, without adding it to accommodation", async () => {
+  const proposals = ["GREGGS", "HOTEL"].map((name) =>
+    asProposal({
+      group: {
+        merchantKey: name,
+        exampleDescription: name,
+        totalPence: 4200,
+        lines: [{ date: "2025-08-12", description: name, moneyOutPence: 4200 }],
+      },
+      outcome: {
+        kind: "proposed",
+        category: "travel_and_subsistence",
+        confidence: "high",
+        reason: "Travel cost.",
+      },
+    }),
+  );
+  const answers: Answer[] = [
+    { questionId: "stays_away", kind: "stays_away", staysAway: true },
+  ];
+  const form = buildExpenseForm({ proposals, answers, taxYear: "2025/26" });
+  render(
+    <CategoryCardGroup
+      title="Travel, accommodation & food"
+      cards={form.cards.filter((c) => c.id !== "additional_expenses")}
+      reviewGroupId="travel_and_accommodation"
+      valuesFor={() => new Map()}
+      onChange={() => {}}
+      onSave={() => {}}
+      onSavePair={() => {}}
+      ownership={OWNERSHIP}
+      ledgerRows={buildLedger(
+        proposals.map((p) => p.group),
+        new Map(),
+        new Map(),
+      )}
+      paymentSelection
+    />,
+  );
+  expect(
+    screen.queryByText("Tick only the individual payments that were for work."),
+  ).toBeNull();
+  for (const name of ["GREGGS", "HOTEL"]) {
+    const button = screen.getByRole("button", {
+      name: new RegExp(`(View|Hide) 1 payment from ${name}`),
+    });
+    if (button.getAttribute("aria-expanded") !== "true")
+      await userEvent.click(button);
+    const merchant = button.closest(
+      '[data-slot="merchant-section"]',
+    ) as HTMLElement;
+    const instruction = within(merchant).queryByText(
+      "Tick each payment that was wholly for work.",
+    );
+    if (name === "HOTEL") {
+      expect(instruction).toBeNull();
+      continue;
+    }
+    expect(instruction).not.toBeNull();
+    expect(instruction?.closest('[data-slot="alert"]')).toBeNull();
+    const panel = instruction?.closest('[data-slot="collapsible-content"]');
+    expect(panel?.className).toContain("border-t");
+    const table = within(merchant).getByRole("table");
+    expect(
+      Boolean(
+        (instruction as HTMLElement).compareDocumentPosition(table) &
+          Node.DOCUMENT_POSITION_FOLLOWING,
+      ),
+    ).toBe(true);
+  }
+});
+
+it("includes unsummarised no-stay payments in a category's left-out total", () => {
+  const food = specimenCards().find(
+    (card) => card.presentationCategory === "subsistence",
+  ) as ExpenseCard;
+  const cards = [1000, 2000].map((amount, index) => ({
+    ...food,
+    id: `left-out-${index}`,
+    statementTotalPence: amount,
+    claimablePence: 0,
+    groups: food.groups.map((group) => ({
+      ...group,
+      merchantKey: `left-out-${index}`,
+      totalPence: amount,
+    })),
+    stayAwayExcluded: index === 1,
+  }));
+  render(
+    <CategoryCardGroup
+      title="Travel, accommodation & food"
+      cards={cards}
+      ownership={OWNERSHIP}
+      excluded
+      reviewGroupId="travel_and_accommodation"
+      excludedRows={[
+        {
+          merchantKey: "left-out-0",
+          reasonId: "food",
+          leftOutPence: 1000,
+          rescuedFoundPence: 0,
+          rescuedCountedPence: 0,
+          rescuedPaymentCount: 0,
+          destinationGroupIds: [],
+        },
+      ]}
+      valuesFor={() => new Map()}
+      onChange={() => {}}
+      onSave={() => {}}
+      onSavePair={() => {}}
+    />,
+  );
+  expect(screen.getByText("£30.00 left out")).toBeTruthy();
+});

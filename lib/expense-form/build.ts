@@ -12,7 +12,10 @@
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { Disposition } from "@/lib/dispositions/store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
-import { applyAnswers } from "@/lib/live-questions/apply";
+import {
+  applyAnswers,
+  NO_SELECTED_WORK_PAYMENTS_REASON,
+} from "@/lib/live-questions/apply";
 import { isCashWithdrawal } from "@/lib/live-questions/cash";
 import {
   decidingAnswer,
@@ -888,10 +891,12 @@ export function buildExpenseForm(input: BuildExpenseFormInput): ExpenseForm {
     // correction control need it, and the two must agree about which of
     // `cash_withdrawal`/`place_unknown` an unplaceable group is.
     const isCash = isCashWithdrawal(p.group);
-    // `applyAnswers`' own verdict for this group — the single source of
-    // truth for EXCLUSION, per `exclusionReasonFor`'s module doc.
+    // Zero selected travel payments stay excluded from the total, but must
+    // retain their controls rather than read as a mileage double claim.
     const excludedByApply = applied.excluded.some(
-      (e) => e.group.merchantKey === p.group.merchantKey,
+      (e) =>
+        e.group.merchantKey === p.group.merchantKey &&
+        e.reason !== NO_SELECTED_WORK_PAYMENTS_REASON,
     );
     // ⚠️ BOTH BUCKETS CAN HOLD THE SAME GROUP once per-line dispositions reach
     // `applyAnswers`: one cluster refused (a line re-categorised into motor

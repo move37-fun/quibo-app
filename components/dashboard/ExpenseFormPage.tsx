@@ -1406,10 +1406,15 @@ function ExpenseFormBody({
                               ?.cards.map((card) => card.id),
                           )
                         }
-                        reviewGroupId="other"
+                        reviewGroupId={group.id}
                         excluded
-                        excludedRows={excludedSummary?.rows.filter(
-                          (row) => row.reasonId === group.id,
+                        excludedRows={excludedSummary?.rows.filter((row) =>
+                          group.cards.some((card) =>
+                            card.groups.some(
+                              (merchant) =>
+                                merchant.merchantKey === row.merchantKey,
+                            ),
+                          ),
                         )}
                         valuesFor={valuesFor}
                         onChange={handleChange}

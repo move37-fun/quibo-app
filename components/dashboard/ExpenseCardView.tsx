@@ -3126,8 +3126,10 @@ export function ExpenseCardView({
                   {paymentDisclosureOpen &&
                   paymentSelection &&
                   ownership &&
-                  excludablePaymentCategory(card.claimCategory) &&
+                  (excludablePaymentCategory(card.claimCategory) ||
+                    card.presentationCategory === "subsistence") &&
                   (ordinaryMerchantSelection ||
+                    usePaymentDecision ||
                     merchantRows.some(
                       (row) => row.notEditableReason === null,
                     )) ? (
