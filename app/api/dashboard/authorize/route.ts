@@ -43,6 +43,7 @@ import { getDeclarationStore } from "@/lib/declarations/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { filingAnswerSummary } from "@/lib/filing/answer-summary";
+import { buildCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
@@ -567,6 +568,14 @@ export async function POST(request: Request) {
   }
 
   const answerSummary = filingAnswerSummary(scopedAnswers);
+  // Freeze the exact Form explanation before comparing the preflight or charging.
+  const calculationBreakdown = buildCalculationBreakdown(
+    figure.result,
+    figure.region,
+    taxYear,
+    scopedAnswers,
+    figure.applied,
+  );
   let preparedArtifactId: string | null = null;
   let preparedFigureDigest: string | null = null;
 
@@ -614,6 +623,7 @@ export async function POST(request: Request) {
       taxDuePence: figure.result.taxDuePence,
       overpaidPence: figure.result.overpaidPence,
       answerSummary,
+      calculationBreakdown,
     });
     if (!refusal?.artifactId || refusal.figureDigest !== expectedDigest) {
       return NextResponse.json({ error: "figure_changed" }, { status: 409 });
@@ -726,6 +736,7 @@ export async function POST(request: Request) {
     dispositionRevision,
     documentRemovalRevision,
     answerSummary,
+    calculationBreakdown,
     ...(preparedArtifactId ? { preparedArtifactId } : {}),
   });
 

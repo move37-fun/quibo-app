@@ -357,9 +357,21 @@ const preflight = vi.hoisted(() =>
   ),
 );
 vi.mock("@/app/api/prepared-return/route", () => ({ POST: preflight }));
-vi.mock("@/lib/filing/prepared-artifact-digest", () => ({
-  preparedArtifactDigest: async () => "figure-digest",
-}));
+const digestPolicy = vi.hoisted(() => ({ real: false }));
+vi.mock("@/lib/filing/prepared-artifact-digest", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/lib/filing/prepared-artifact-digest")
+    >();
+  return {
+    preparedArtifactDigest: async (
+      input: Parameters<typeof actual.preparedArtifactDigest>[0],
+    ) =>
+      digestPolicy.real
+        ? actual.preparedArtifactDigest(input)
+        : "figure-digest",
+  };
+});
 const artifactStore = vi.hoisted(() => ({
   markReady: vi.fn(async () => true),
   readyById: vi.fn(
@@ -412,6 +424,7 @@ it.each(["session", "token"])(
 );
 
 beforeEach(() => {
+  digestPolicy.real = false;
   consent.recorded = true;
   preflight.mockReset();
   preflight.mockImplementation(
@@ -479,6 +492,99 @@ beforeEach(() => {
   listAnswerScopes.mockClear();
   loadCaseProposals.mockClear();
   sessionGate.calls = 0;
+});
+
+it.each(["token", "session"])(
+  "saves server detail rather than posted detail for %s",
+  async (kind) => {
+    const response = await POST(
+      post({
+        ownership:
+          kind === "token"
+            ? { kind, token: "valid-token" }
+            : { kind, leadId: "lead-1" },
+        calculationBreakdown: { version: 1, rows: [{ label: "Forged" }] },
+      }),
+    );
+    expect(response.status).toBe(201);
+    const saved = saveAuthorization.mock
+      .calls[0]?.[0] as import("@/lib/recompute/authorization-store").SaveAuthorizationInput;
+    expect(
+      saved.calculationBreakdown?.rows.find((row) => row.box === "9")?.result,
+    ).toBe("£30,000");
+    expect(
+      saved.calculationBreakdown?.rows.some((row) => row.label === "Forged"),
+    ).toBe(false);
+  },
+);
+
+it("refuses a real fingerprint mismatch caused only by changed explanation", async () => {
+  digestPolicy.real = true;
+  const { loadCaseFigure } = await import("@/lib/recompute/load-case-figure");
+  const { snapshotFromCaseFigure } = await import(
+    "@/lib/filing/snapshot-from-case-figure"
+  );
+  const { preparedArtifactDigest } = await vi.importActual<
+    typeof import("@/lib/filing/prepared-artifact-digest")
+  >("@/lib/filing/prepared-artifact-digest");
+  const snapshot = snapshotFromCaseFigure(
+    await loadCaseFigure({ kind: "lead", leadId: "lead-from-token" }),
+  );
+  if (!snapshot?.calculationBreakdown)
+    throw new Error("Missing preflight detail");
+  snapshot.calculationBreakdown.rows[0].formula =
+    "Changed explanation, same money";
+  const differentDigest = await preparedArtifactDigest(snapshot);
+  preflight.mockImplementationOnce(
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          artifactId: "artifact-1",
+          figureDigest: differentDigest,
+        }),
+      ),
+  );
+  const response = await POST(
+    post({ ownership: { kind: "token", token: "valid-token" } }),
+  );
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: "figure_changed" });
+  expect(saveAuthorization).not.toHaveBeenCalled();
+  expect(chargeFilingFee).not.toHaveBeenCalled();
+});
+
+it("authorizes when the real preflight includes the identical saved explanation", async () => {
+  digestPolicy.real = true;
+  const { loadCaseFigure } = await import("@/lib/recompute/load-case-figure");
+  const { snapshotFromCaseFigure } = await import(
+    "@/lib/filing/snapshot-from-case-figure"
+  );
+  const { preparedArtifactDigest } = await vi.importActual<
+    typeof import("@/lib/filing/prepared-artifact-digest")
+  >("@/lib/filing/prepared-artifact-digest");
+  const snapshot = snapshotFromCaseFigure(
+    await loadCaseFigure({ kind: "lead", leadId: "lead-from-token" }),
+  );
+  if (!snapshot) throw new Error("Missing preflight figure");
+  const digest = await preparedArtifactDigest(snapshot);
+  preflight.mockImplementationOnce(
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          artifactId: "artifact-1",
+          figureDigest: digest,
+        }),
+      ),
+  );
+  const response = await POST(
+    post({ ownership: { kind: "token", token: "valid-token" } }),
+  );
+  expect(response.status).toBe(201);
+  const saved = saveAuthorization.mock
+    .calls[0]?.[0] as import("@/lib/recompute/authorization-store").SaveAuthorizationInput;
+  expect(saved.calculationBreakdown).toEqual(snapshot.calculationBreakdown);
 });
 
 it("prepares a PDF without client filing details for a signed-in case before authorisation", async () => {

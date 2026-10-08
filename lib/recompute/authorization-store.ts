@@ -372,8 +372,8 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
   async latestForLead(leadId: string): Promise<AuthorizedFigures | null> {
     const columns =
       "tax_year, tax_region, box9, box10, box20, box38, box25, box24_1, answer_summary, tax_due_pence, overpaid_pence";
-    const read = (selected: string) =>
-      this.client
+    const read = async (selected: string) => {
+      const response = await this.client
         .from("return_authorizations")
         .select(selected)
         .eq("lead_id", leadId)
@@ -381,6 +381,11 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
         .order("seq", { ascending: false })
         .limit(1)
         .maybeSingle();
+      return {
+        data: response.data as unknown as Record<string, unknown> | null,
+        error: response.error,
+      };
+    };
     let { data, error } = await read(`${columns}, calculation_breakdown`);
     // The previous schema can serve historical purchases; new inserts still fail closed.
     if (
