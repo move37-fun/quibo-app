@@ -2528,8 +2528,10 @@ export function ExpenseCardView({
       : pendingConfirmDraft(card, values);
   const outstanding = needsAnswer(card);
   const paymentConfirmQuestionId = confirmField?.questionId;
+  // Van costs already expose a category control inside each merchant section.
   const canChangeMerchantCategory =
     compact &&
+    card.presentationCategory !== "vehicle" &&
     confirmField !== undefined &&
     card.groups.length === 1 &&
     card.merchants.length === 1;

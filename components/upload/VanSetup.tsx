@@ -383,29 +383,37 @@ export function VanSetup({
             ) : null}
             {van && decided && privateUsePercent !== null ? (
               <div className="flex flex-col gap-6">
-                <FormValidationField id="validation-van-finance">
-                  <p className="mb-2 text-sm font-medium">
-                    Is the van on finance?
-                  </p>
-                  <RadioGroup
-                    aria-label="Is the van on finance?"
-                    value={onFinance === null ? null : onFinance ? "yes" : "no"}
-                    onValueChange={(value) => {
-                      setOnFinance(value === "yes");
-                      requestSave();
-                    }}
-                    className="flex flex-wrap items-center gap-x-4 gap-y-2"
-                  >
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem id="van-setup-finance-yes" value="yes" />
-                      <Label htmlFor="van-setup-finance-yes">Yes</Label>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <RadioGroupItem id="van-setup-finance-no" value="no" />
-                      <Label htmlFor="van-setup-finance-no">No</Label>
-                    </div>
-                  </RadioGroup>
-                </FormValidationField>
+                {/* Keep the label and radios together: the validation wrapper uses contents. */}
+                <div>
+                  <FormValidationField id="validation-van-finance">
+                    <p className="mb-2 text-sm font-medium">
+                      Is the van on finance?
+                    </p>
+                    <RadioGroup
+                      aria-label="Is the van on finance?"
+                      value={
+                        onFinance === null ? null : onFinance ? "yes" : "no"
+                      }
+                      onValueChange={(value) => {
+                        setOnFinance(value === "yes");
+                        requestSave();
+                      }}
+                      className="flex flex-wrap items-center gap-x-4 gap-y-2"
+                    >
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem
+                          id="van-setup-finance-yes"
+                          value="yes"
+                        />
+                        <Label htmlFor="van-setup-finance-yes">Yes</Label>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <RadioGroupItem id="van-setup-finance-no" value="no" />
+                        <Label htmlFor="van-setup-finance-no">No</Label>
+                      </div>
+                    </RadioGroup>
+                  </FormValidationField>
+                </div>
                 {onFinance === true ? (
                   <div>
                     <FormValidationField id="validation-van-provider">
