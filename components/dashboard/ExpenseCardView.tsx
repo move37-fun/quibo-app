@@ -2810,11 +2810,6 @@ export function ExpenseCardView({
                 </Field>
               ))}
             </RadioGroup>
-            {merchantMode === "some" && selectedMerchantLines.size === 0 ? (
-              <FieldDescription role="status">
-                Tick at least one payment below to continue.
-              </FieldDescription>
-            ) : null}
           </Field>
         </FormValidationField>
       );
