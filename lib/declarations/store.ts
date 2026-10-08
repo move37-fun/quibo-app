@@ -15,6 +15,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   DECLARATION_STATEMENT_IDS,
+  DECLARATION_VERSION,
   type DeclarationStatementId,
 } from "@/config/declaration";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -49,6 +50,8 @@ export interface SaveDeclarationResult {
 
 export interface DeclarationStore {
   save(declaration: Declaration): Promise<SaveDeclarationResult>;
+  /** Payment requires saved evidence for this lead and the current wording. */
+  hasCurrentForLead(leadId: string): Promise<boolean>;
 }
 
 /** True only if EVERY required statement was confirmed. The authoritative gate. */
@@ -63,6 +66,15 @@ export function allStatementsConfirmed(c: DeclarationConfirmations): boolean {
 class MemoryDeclarationStore implements DeclarationStore {
   private declarations: (Declaration & { id: string })[] = [];
   private seq = 0;
+
+  async hasCurrentForLead(leadId: string): Promise<boolean> {
+    return this.declarations.some(
+      (declaration) =>
+        declaration.leadId === leadId &&
+        declaration.declarationVersion === DECLARATION_VERSION &&
+        allStatementsConfirmed(declaration.confirmations),
+    );
+  }
 
   async save(declaration: Declaration): Promise<SaveDeclarationResult> {
     if (!allStatementsConfirmed(declaration.confirmations)) {
@@ -94,6 +106,27 @@ export const memoryDeclarationStore: DeclarationStore =
  */
 export class SupabaseDeclarationStore implements DeclarationStore {
   constructor(private readonly client: SupabaseClient) {}
+
+  async hasCurrentForLead(leadId: string): Promise<boolean> {
+    // Verify persisted consent, never a client boolean. An unavailable store
+    // stays closed so Stripe cannot start while evidence cannot be checked.
+    try {
+      const { data, error } = await this.client
+        .from("return_declarations")
+        .select("id")
+        .eq("lead_id", leadId)
+        .eq("declaration_version", DECLARATION_VERSION)
+        .eq("confirm_accurate", true)
+        .eq("confirm_personally_responsible", true)
+        .eq("confirm_checked_income_expenses", true)
+        .eq("confirm_nothing_omitted", true)
+        .limit(1)
+        .maybeSingle();
+      return !error && data !== null;
+    } catch {
+      return false;
+    }
+  }
 
   async save(declaration: Declaration): Promise<SaveDeclarationResult> {
     if (!allStatementsConfirmed(declaration.confirmations)) {

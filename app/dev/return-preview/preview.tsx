@@ -14,6 +14,12 @@ export function ReturnPreviewFixture() {
   useEffect(() => {
     const original = window.fetch;
     window.fetch = async (input, init) => {
+      // The fixture never writes a declaration against a real case.
+      if (input === "/api/return-declaration")
+        return new Response(
+          JSON.stringify({ ok: true, id: "development-declaration" }),
+          { status: 201 },
+        );
       if (input === "/api/dashboard/authorize")
         return new Response(
           JSON.stringify({

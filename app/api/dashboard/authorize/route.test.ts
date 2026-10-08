@@ -3,6 +3,13 @@ import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import { hashAuthorizeCode } from "@/lib/upload/authorize-code";
 
+const consent = vi.hoisted(() => ({ recorded: true }));
+vi.mock("@/lib/declarations/store", () => ({
+  getDeclarationStore: () => ({
+    hasCurrentForLead: async () => consent.recorded,
+  }),
+}));
+
 const flags = vi.hoisted(() => ({
   customerDashboardEnabled: true,
   taxonomySignedOff: true,
@@ -383,7 +390,29 @@ function post(body: unknown): Request {
   });
 }
 
+it.each(["session", "token"])(
+  "refuses authorization and payment without recorded consent for %s",
+  async (kind) => {
+    consent.recorded = false;
+    const response = await POST(
+      post({
+        ownership:
+          kind === "session"
+            ? { kind, leadId: "lead-1" }
+            : { kind, token: "valid-token" },
+      }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: "declaration_required",
+    });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(preflight).not.toHaveBeenCalled();
+  },
+);
+
 beforeEach(() => {
+  consent.recorded = true;
   preflight.mockReset();
   preflight.mockImplementation(
     async () =>

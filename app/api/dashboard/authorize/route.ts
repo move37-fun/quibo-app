@@ -39,6 +39,7 @@ import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDeclarationStore } from "@/lib/declarations/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { filingAnswerSummary } from "@/lib/filing/answer-summary";
@@ -352,6 +353,14 @@ export async function POST(request: Request) {
   // enumerating 404, since that caller has proved nothing about who they are
   // and a useful 400 would leak that the token was real. A signed-in caller
   // has already proved their identity and deserves the specific error.
+  // Consent is required even when a card was saved before this gate returned.
+  if (!(await getDeclarationStore().hasCurrentForLead(leadId))) {
+    return NextResponse.json(
+      { error: "declaration_required" },
+      { status: 409 },
+    );
+  }
+
   if (!taxYear) {
     return NextResponse.json(
       { error: "lead_missing_tax_year" },

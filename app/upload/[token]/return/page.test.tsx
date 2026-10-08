@@ -11,7 +11,7 @@
  * card form. The station guard cannot catch it, because `form` is the LAST
  * station and nothing is ever ahead of it. Only the figure can.
  */
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LAUNCH_COHORT, PAID_COHORT } from "@/config/billing";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
@@ -271,6 +271,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -401,19 +402,34 @@ describe("/upload/[token]/return — the rail", () => {
 });
 
 describe("/upload/[token]/return — what the close renders", () => {
-  it("offers payment without any identity or declaration questionnaire", async () => {
+  async function consentToPayment(ui: HTMLElement) {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, id: "decl-1" }), { status: 201 }),
+    );
+    for (const box of within(ui).getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(
+      within(ui).getByRole("button", {
+        name: "Confirm and continue to payment",
+      }),
+    );
+    await within(ui).findByTestId("card-form");
+  }
+  it("requires declarations before payment without collecting identity", async () => {
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     const ui = await renderPage("tok");
     expect(within(ui).getByText("Your calculated refund")).toBeTruthy();
-    expect(within(ui).getByText(/One-time PDF download fee: £99/)).toBeTruthy();
-    expect(within(ui).getByTestId("card-form")).toBeTruthy();
+    expect(within(ui).getByText("£99")).toBeTruthy();
+    expect(within(ui).queryByTestId("card-form")).toBeNull();
+    expect(within(ui).getAllByRole("checkbox")).toHaveLength(4);
     expect(within(ui).queryByRole("textbox", { name: "Full name" })).toBeNull();
-    expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
+    await consentToPayment(ui);
   });
   it("requires a new card mandate instead of silently charging an old £10 price", async () => {
     resolveCohortForLead.mockResolvedValue(LAUNCH_COHORT);
     state.mandate = { amountPence: 1000 };
     const ui = await renderPage("tok");
+    expect(within(ui).queryByTestId("card-form")).toBeNull();
+    await consentToPayment(ui);
     expect(within(ui).getByTestId("card-form")).toBeTruthy();
     expect(
       within(ui).queryByRole("button", { name: "Pay £99 and download my PDF" }),

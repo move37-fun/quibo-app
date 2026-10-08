@@ -180,6 +180,8 @@ paragraph — same §8.
 
 ## Paid Form download (calculator-flow, October 2026)
 
+The Form mounts all four original `DeclarationGate` statements, unchecked, before any payment controls (including replacement cards). Only a successful declaration save unlocks payment in that visit. Setup-intent, authorization and retry routes independently require complete stored evidence for the resolved lead and current declaration version. Stripe.js uses the `pure` entry point so importing the Form does not load Stripe before consent. Paid downloads and pending-payment status remain accessible without repeating a declaration.
+
 New mandates persist exactly `QUIBO_FEE_AMOUNT` (£99), including eligible launch cohorts. Historical successful purchases remain entitled at their original stored price; an old unpaid price needs a replacement £99 mandate. The legacy band helpers remain for historical consumers and do not price new Form mandates.
 
 All case-owned document formats require a confirmed stored payment. A free/unpriced cohort never unlocks a pack. Ownership-only private preflight must succeed before charging, and recovery rebuilds from the frozen authorization rather than filing-draft identity or mutable case readiness.

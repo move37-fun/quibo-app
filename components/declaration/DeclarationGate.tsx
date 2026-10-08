@@ -207,6 +207,9 @@ export function DeclarationGate({
                 <FormItem orientation="horizontal">
                   <FormControl>
                     <Checkbox
+                      // Keep the submitted confirmations visible and fixed
+                      // while the server records the evidence.
+                      disabled={form.formState.isSubmitting}
                       checked={field.value}
                       onCheckedChange={(v) => field.onChange(v === true)}
                     />
@@ -233,6 +236,7 @@ export function DeclarationGate({
             already converted. */}
         <Button
           type="submit"
+          size="lg"
           disabled={form.formState.isSubmitting || !allTicked}
           className="w-full mt-5"
         >

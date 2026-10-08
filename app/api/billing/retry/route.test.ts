@@ -1,5 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
+const consent = vi.hoisted(() => ({ recorded: true }));
+vi.mock("@/lib/declarations/store", () => ({
+  getDeclarationStore: () => ({
+    hasCurrentForLead: async () => consent.recorded,
+  }),
+}));
+
 const state = vi.hoisted(() => ({
   sessionEmail: "owned@example.com" as string | null,
   sessionCases: [{ leadId: "lead-1" }] as { leadId: string }[],
@@ -88,6 +95,7 @@ const request = () =>
   });
 
 beforeEach(() => {
+  consent.recorded = true;
   state.sessionEmail = "owned@example.com";
   state.sessionCases = [{ leadId: "lead-1" }];
   state.tokenLead = "lead-1";
@@ -102,6 +110,12 @@ beforeEach(() => {
   preflight.mockResolvedValue(
     new Response(JSON.stringify({ error: "pdf_unavailable" }), { status: 503 }),
   );
+});
+
+it("does not charge an existing saved card without recorded consent", async () => {
+  consent.recorded = false;
+  expect((await POST(request())).status).toBe(409);
+  expect(charge).not.toHaveBeenCalled();
 });
 
 it("retries an owned dashboard case without an upload token", async () => {

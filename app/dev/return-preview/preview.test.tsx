@@ -28,6 +28,15 @@ it("simulates payment locally and downloads only after confirmation", async () =
   render(<ReturnPreviewFixture />);
   expect(screen.getByText(/no real payment/i)).toBeTruthy();
   expect(transport).not.toHaveBeenCalled();
+  expect(
+    screen.queryByRole("button", { name: "Pay £99 and download my PDF" }),
+  ).toBeNull();
+  for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Confirm and continue to payment" }),
+  );
+  await screen.findByRole("button", { name: "Pay £99 and download my PDF" });
+  expect(transport).not.toHaveBeenCalled();
   fireEvent.click(
     screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
   );

@@ -8,6 +8,7 @@ import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDeclarationStore } from "@/lib/declarations/store";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { getLeadStore } from "@/lib/leads/store";
@@ -54,6 +55,13 @@ export async function POST(request: Request) {
   }
   if (!leadId)
     return NextResponse.json({ error: "not_found" }, { status: 404 });
+  // Saved cards also require consent; a retry cannot bypass the Form gate.
+  if (!(await getDeclarationStore().hasCurrentForLead(leadId))) {
+    return NextResponse.json(
+      { error: "declaration_required" },
+      { status: 409 },
+    );
+  }
   if (
     (await getAuthorizationStore().authorizationStatus(leadId)) !== "present"
   ) {
