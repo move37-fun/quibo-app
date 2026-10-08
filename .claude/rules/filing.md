@@ -80,6 +80,8 @@ It **REFUSES rather than mis-files.** Each of these is a 400, never a best-effor
 
 ## Local review of the paid Form
 
+- **Treating the incoming local URL as the template loader's request origin** — Next dev rewrites it to its wildcard bind address (`0.0.0.0`), so a loopback-only loader falls through to Wrangler's failing ASSETS proxy and blocks payment. **Do instead:** resolve that bind address to `127.0.0.1` in development only; production and nonlocal hosts must keep using ASSETS. Verify the actual browser payment and PDF download before claiming the paid flow works.
+
 Run `npm run dev -- --port 3043` in the calculator-flow worktree, then open `/dev/return-preview`. The development-only fixture uses fabricated figures, intercepts authorization, blocks real billing requests and downloads a generated example pack. Production responds 404 for the fixture and its PDF route. The retired customer preview endpoint responds 410.
 
 ## Return-type support (7 October 2026)

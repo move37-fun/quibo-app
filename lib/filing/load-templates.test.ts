@@ -58,6 +58,41 @@ it("uses the Cloudflare ASSETS binding outside loopback development", async () =
   expect(localFetch).not.toHaveBeenCalled();
 });
 
+it("loads templates from loopback when Next dev uses its wildcard bind address", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  const localFetch = vi.fn(
+    async (_input: Request | string | URL) =>
+      new Response(new Uint8Array([37, 80, 68, 70])),
+  );
+  vi.stubGlobal("fetch", localFetch);
+  mocks.assetFetch.mockResolvedValue(new Response(null, { status: 500 }));
+
+  const templates = await loadFilingTemplates(
+    new Request("http://0.0.0.0:3047/api/prepared-return?format=preflight"),
+  );
+  expect(templates.sa100).toEqual(new Uint8Array([37, 80, 68, 70]));
+  expect(templates.sa103s).toEqual(new Uint8Array([37, 80, 68, 70]));
+  expect(localFetch.mock.calls.map(([url]) => String(url))).toEqual([
+    "http://127.0.0.1:3047/hmrc/SA100-2026.pdf",
+    "http://127.0.0.1:3047/hmrc/SA103S-2026.pdf",
+  ]);
+  expect(mocks.assetFetch).not.toHaveBeenCalled();
+});
+
+it("keeps wildcard addresses on ASSETS in production", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  const localFetch = vi.fn();
+  vi.stubGlobal("fetch", localFetch);
+  mocks.assetFetch.mockImplementation(
+    async () => new Response(new Uint8Array([37, 80, 68, 70])),
+  );
+  await loadFilingTemplates(
+    new Request("http://0.0.0.0:3047/api/prepared-return"),
+  );
+  expect(mocks.assetFetch).toHaveBeenCalledTimes(2);
+  expect(localFetch).not.toHaveBeenCalled();
+});
+
 it("does not fetch an arbitrary host when a development request is not loopback", async () => {
   vi.stubEnv("NODE_ENV", "development");
   const localFetch = vi.fn();

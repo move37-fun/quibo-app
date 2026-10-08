@@ -20,7 +20,7 @@ interface AssetsFetcher {
   fetch: (input: Request | string | URL) => Promise<Response>;
 }
 
-/** Fetch one public template, using the local Next server only on loopback in development. */
+/** Fetch one public template through Next on local development addresses. */
 async function readAsset(
   path: string,
   request: Request,
@@ -28,12 +28,18 @@ async function readAsset(
 ): Promise<Uint8Array> {
   const requestUrl = new URL(request.url);
   // Wrangler's ASSETS proxy can return 500 under `next dev` even while Next
-  // serves the same public file normally. Use the local static-file route only
-  // for a loopback development request; Workers continue to use ASSETS.
+  // serves the same public file normally. Next rewrites the request origin to
+  // its bind address, including 0.0.0.0. Resolve that address to loopback only
+  // in development; Workers continue to use ASSETS.
   const localDev =
     process.env.NODE_ENV === "development" &&
-    ["localhost", "127.0.0.1", "[::1]"].includes(requestUrl.hostname);
+    ["localhost", "127.0.0.1", "[::1]", "0.0.0.0"].includes(
+      requestUrl.hostname,
+    );
   const assetUrl = new URL(path, requestUrl);
+  if (localDev && assetUrl.hostname === "0.0.0.0") {
+    assetUrl.hostname = "127.0.0.1";
+  }
   const res = localDev ? await fetch(assetUrl) : await assets.fetch(assetUrl);
   if (!res.ok) throw new Error(`Template fetch ${path} -> ${res.status}`);
   return new Uint8Array(await res.arrayBuffer());

@@ -487,7 +487,8 @@ export async function POST(request: Request) {
               artifactId: stagedId,
               figureDigest: digest,
             });
-      } catch {
+      } catch (error) {
+        console.error("[filing] PDF preparation failed", error);
         return NextResponse.json(
           {
             ok: false,
