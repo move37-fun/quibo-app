@@ -55,7 +55,6 @@ import type {
   VehicleFinanceType,
   VehicleOwnerOption,
 } from "@/config/capital-allowances";
-import type { DisposalAssetKind } from "@/config/disposal";
 import {
   type ExpenseCategoryId,
   expenseCategoryById,
@@ -659,17 +658,6 @@ export function SingleQuestion({
           onAnswer={onAnswer}
         />
       );
-    case "disposal_asset_kind":
-      return (
-        <DisposalAssetKindQuestion question={question} onAnswer={onAnswer} />
-      );
-    case "disposal_proceeds":
-      return (
-        <DisposalProceedsQuestion
-          questionId={question.id}
-          onAnswer={onAnswer}
-        />
-      );
     // The casts below are a STRUCTURAL TS LIMITATION, not a runtime gap:
     // confirm_batch/confirm_group share ONE member shape in the `Question` union
     // (same fields, just a wider `kind`), and so do
@@ -1242,96 +1230,6 @@ function CisMaterialsDeclaredQuestion({
               questionId,
               kind: "cis_materials_declared",
               materialsPence: materialsPence as number,
-            })
-          }
-        >
-          Continue
-        </Button>
-      </CardFooter>
-    </Card>
-  );
-}
-
-/**
- * Did they sell any previously-expensed kit this year?
- *
- * The INCOME half of the cash basis, and the only way it can ever be detected —
- * a sale is money IN, so `groupMoneyOut` never sees it, and turnover comes from
- * CIS statements. See config/disposal.ts.
- *
- * Two-step (No / Yes → amount) rather than a bare amount box, mirroring
- * MissingVehicleCostsQuestion: "no" must be an explicit answer, because an
- * empty box is indistinguishable from an unanswered question and would let the
- * case reach a final figure with the disposal silently missing.
- */
-function DisposalProceedsQuestion({
-  questionId,
-  onAnswer,
-}: {
-  questionId: string;
-  onAnswer: (answer: AnswerDraft) => void;
-}) {
-  const [sold, setSold] = useState<boolean | null>(null);
-  const [amount, setAmount] = useState("");
-  // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE, and proceeds
-  // cannot be negative — disable rather than let the API 400 a figure the
-  // screen appeared to accept.
-  const proceedsPence =
-    amount.trim() === "" ? null : parseAmountToPence(amount);
-  const valid =
-    sold === false ||
-    (sold === true && proceedsPence !== null && proceedsPence > 0);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          Did you sell any tools, plant or equipment this year?
-        </CardTitle>
-        <CardDescription>
-          If you claimed the cost of something when you bought it and have since
-          sold it, what you sold it for counts as income. Only kit you used for
-          work, not anything personal.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <RadioGroup
-          aria-label="Did you sell any tools, plant or equipment this year?"
-          value={sold === null ? null : sold ? "yes" : "no"}
-          onValueChange={(value) => setSold(value === "yes")}
-          className="flex flex-wrap items-center gap-x-4 gap-y-2"
-        >
-          <div className="flex items-center gap-2">
-            <RadioGroupItem id="disposal-sold-no" value="no" />
-            <Label htmlFor="disposal-sold-no">No</Label>
-          </div>
-          <div className="flex items-center gap-2">
-            <RadioGroupItem id="disposal-sold-yes" value="yes" />
-            <Label htmlFor="disposal-sold-yes">Yes</Label>
-          </div>
-        </RadioGroup>
-        {sold === true && (
-          <div className="flex flex-col gap-1">
-            <span className="text-sm">What did you sell it for, in total?</span>
-            <CurrencyInput
-              aria-label="Total sale price"
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="e.g. 450"
-            />
-          </div>
-        )}
-      </CardContent>
-      <CardFooter className="justify-end">
-        <Button
-          disabled={!valid}
-          onClick={() =>
-            onAnswer({
-              questionId,
-              kind: "disposal_proceeds",
-              // A "no" is stored as zero — a real answer, not an absence.
-              proceedsPence: sold === true ? (proceedsPence as number) : 0,
             })
           }
         >
@@ -2231,70 +2129,6 @@ function VehicleFinanceOwnerOptionQuestion({
                 kind: "vehicle_finance_owner_option",
                 vehicleId: question.vehicle.id,
                 ownerOption: o.value,
-              })
-            }
-          >
-            {o.label}
-          </Button>
-        ))}
-      </CardContent>
-    </Card>
-  );
-}
-
-/**
- * WHAT they sold, asked only when they sold something.
- *
- * Aaron's exception to box 10 (2026-08-21): a car is relieved through the capital
- * allowance boxes, never box 20, so taxing its proceeds as other business income
- * while the allowance side goes unadjusted produces a wrong return that adds up.
- *
- * ⚠️ A VAN BELONGS ON THE LEFT-HAND OPTION, with the tools. Under the cash basis a
- * van's purchase was an ordinary expense, so its sale really is box 10 income — only
- * a car is different. The copy says "van" explicitly for that reason: a customer
- * reading the second option as "any vehicle" would withhold a disposal that should
- * be declared, and nothing downstream could detect it.
- */
-function DisposalAssetKindQuestion({
-  question,
-  onAnswer,
-}: {
-  question: Question & { kind: "disposal_asset_kind" };
-  onAnswer: (answer: AnswerDraft) => void;
-}) {
-  const options: readonly { value: DisposalAssetKind; label: string }[] = [
-    {
-      value: "expensed_kit",
-      label: "Tools, plant, equipment or a van",
-    },
-    {
-      value: "capital_allowance_asset",
-      label: "A car, or something else I claim a capital allowance on",
-    },
-  ];
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>What did you sell?</CardTitle>
-        <CardDescription>
-          A car is treated differently from everything else: its cost comes off
-          your tax through a capital allowance rather than as an expense, so
-          selling one has to be worked out against that allowance. If a car was
-          part of it, pick the second option and we will handle it separately.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        {options.map((o) => (
-          <Button
-            key={o.value}
-            variant="outline"
-            className="h-auto justify-start whitespace-normal py-3 text-left"
-            onClick={() =>
-              onAnswer({
-                questionId: question.id,
-                kind: "disposal_asset_kind",
-                assetKind: o.value,
               })
             }
           >

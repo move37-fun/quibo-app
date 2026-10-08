@@ -217,7 +217,7 @@ describe("/dashboard", () => {
     });
     render(element);
     // FOUR unconditional questions with zero proposals: turnover_declared,
-    // cis_materials_declared, disposal_proceeds and — since 2026-08-25 —
+    // cis_materials_declared and — since 2026-08-25 —
     // vehicle_roster. (use_of_home_hours left this unconditional set on 8 Sep
     // 2026 — see questions.ts — and is now reached through "Anything else?".)
     // None of the four can be answered by a bank line: a sale is money IN, so
@@ -225,7 +225,7 @@ describe("/dashboard", () => {
     // never read; and a vehicle bought or run in cash leaves no merchant group
     // at all, which is exactly why the roster stopped being gated on
     // categorised motor spend.
-    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
+    expect(screen.getByText(/3 questions waiting for you/i)).toBeTruthy();
     expect(screen.queryByText(/still reading your statements/i)).toBeNull();
     const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
@@ -248,12 +248,6 @@ describe("/dashboard", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
-      },
-      // Unconditional too — zero is the "sold nothing" answer.
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       // Unconditional too: asked of everyone precisely so we can tell them we
       // do NOT treat the CIS materials figure as a cost. Zero is "none on my
@@ -299,7 +293,7 @@ describe("/dashboard", () => {
       searchParams: Promise.resolve({ case: "lead-1" }),
     });
     render(element);
-    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
+    expect(screen.getByText(/3 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
@@ -318,12 +312,12 @@ describe("/dashboard", () => {
     });
     render(element);
     // buildQuestions([proposal], [], null) => confirm_batch +
-    // turnover_declared + cis_materials_declared + disposal_proceeds +
+    // turnover_declared + cis_materials_declared +
     // vehicle_roster = 5. The roster joined the unconditional set on
     // 2026-08-25; this proposal is a builders' merchant, so there is no motor
     // spend and the roster is offered with a way out. (use_of_home_hours left
     // the unconditional set on 8 Sep 2026 — see questions.ts.)
-    expect(screen.getByText(/5 questions waiting for you/i)).toBeTruthy();
+    expect(screen.getByText(/4 questions waiting for you/i)).toBeTruthy();
     const link = screen.getByRole("link", { name: /answer them now/i });
     expect(link.getAttribute("href")).toBe("/dashboard/questions?case=lead-1");
   });
@@ -346,12 +340,6 @@ describe("/dashboard", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
-      },
-      // Unconditional too — zero is the "sold nothing" answer.
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       // Unconditional too: asked of everyone precisely so we can tell them we
       // do NOT treat the CIS materials figure as a cost. Zero is "none on my
@@ -409,11 +397,6 @@ describe("/dashboard", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
-      },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       {
         questionId: "cis_materials_declared",
@@ -482,12 +465,6 @@ describe("/dashboard", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
-      },
-      // Unconditional too — zero is the "sold nothing" answer.
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       // Unconditional too: asked of everyone precisely so we can tell them we
       // do NOT treat the CIS materials figure as a cost. Zero is "none on my
@@ -585,11 +562,6 @@ describe("/dashboard", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
-      },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       {
         questionId: "cis_materials_declared",

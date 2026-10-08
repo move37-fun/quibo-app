@@ -289,6 +289,43 @@ describe("getProposalsForBatch", () => {
     expect(rows?.[0]?.seq).toBeUndefined();
   });
 
+  it("preserves review ordering when only the new reuse column is absent", async () => {
+    const select = vi.fn();
+    const chain = {
+      eq: () => chain,
+      order: async () =>
+        select.mock.calls.length === 1
+          ? {
+              data: null,
+              error: {
+                code: "42703",
+                message:
+                  "column categorize_proposals.reused_from_proposal_id does not exist",
+              },
+            }
+          : {
+              data: [
+                {
+                  id: "correction",
+                  seq: 2,
+                  batch_id: "b1",
+                  merchant_key: "screwfix",
+                  proposed_at: "2026-10-01",
+                  proposed_by: "reviewer",
+                },
+              ],
+              error: null,
+            },
+    };
+    select.mockImplementation(() => chain);
+    mockGetClient.mockReturnValue({
+      from: () => ({ select }),
+    } as unknown as SupabaseClient);
+    const rows = await getProposalsForBatch("b1");
+    expect(select.mock.calls[1][0]).toContain("seq");
+    expect(rows?.[0]?.seq).toBe(2);
+  });
+
   it("maps snake_case columns to the domain shape, including proposed_at → proposedAt", async () => {
     mockGetClient.mockReturnValue(
       fakeClient({

@@ -17,7 +17,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { DispositionEdit } from "@/lib/dispositions/store";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
@@ -458,9 +457,6 @@ export function CategoryCardGroup({
         {gate}
         {showDetails ? (
           <>
-            {reviewGroupId === "van" && gate && cards.length > 0 ? (
-              <Separator />
-            ) : null}
             {hasPaymentSelection ? <PaymentSelectionNotice /> : null}
             {description && hasNeverAllowableCard ? (
               <Alert role="note" className="bg-muted/30 px-3 py-2.5">

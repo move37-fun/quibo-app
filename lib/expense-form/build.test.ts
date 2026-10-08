@@ -2190,3 +2190,25 @@ describe("no apportioned category can post a group_work_amount (Task 20 invarian
     }
   });
 });
+
+it("sorts unticked travel payments at zero once staying away is answered", () => {
+  const proposals = [
+    proposalWithLines("hotel", "travel_and_subsistence", [
+      line("2025-08-12", "HOTEL", 4200),
+    ]),
+  ];
+  const answers: Answer[] = [
+    { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    { questionId: "stays_away", kind: "stays_away", staysAway: true },
+  ];
+  const form = buildExpenseForm({ proposals, answers, taxYear: "2025/26" });
+  expect(form.cards.find((card) => card.id === "hotel")?.status).toBe(
+    "excluded",
+  );
+  expect(form.draftTotalPence).toBe(0);
+  expect(
+    applyAnswers(proposals, answers).outstanding.some(
+      (q) => q.id === "confirm_batch:hotel",
+    ),
+  ).toBe(false);
+});

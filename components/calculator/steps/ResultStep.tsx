@@ -44,7 +44,7 @@ function ResultStep({
    * kind of thing that costs trust on the one screen where trust is the product.
    */
   monthlyPay: string;
-  /** True if the subbie entered an asset purchase/disposal — shows the note that
+  /** True if the subbie entered an asset purchase — shows the note that
    *  those figures are recorded for the accountant but not in this estimate. */
   assetsEntered: boolean;
   onEdit: () => void;
@@ -204,9 +204,9 @@ function ResultStep({
 
       {assetsEntered && (
         <p className="text-muted-foreground mt-3 text-xs">
-          We&rsquo;ve recorded your asset purchases/disposals for your
-          accountant. They&rsquo;re not reflected in this estimate. Capital
-          items (e.g. the Annual Investment Allowance) are handled case by case.
+          We&rsquo;ve recorded your asset purchases for your accountant.
+          They&rsquo;re not reflected in this estimate. Capital items (e.g. the
+          Annual Investment Allowance) are handled case by case.
         </p>
       )}
 

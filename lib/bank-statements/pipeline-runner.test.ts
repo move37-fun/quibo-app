@@ -14,7 +14,7 @@ vi.mock("./pipeline-queue", () => ({
   retirePipelineBatch: async () => {},
 }));
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_CHAIN_DEPTH,
   MAX_PIPELINE_STEPS_PER_BATCH,
@@ -46,6 +46,7 @@ import {
  * under test is the runner's own ordering, its refusals and its lease discipline.
  */
 const h = vi.hoisted(() => ({
+  headers: vi.fn(),
   autoEnabled: true,
   env: {} as Record<string, string | undefined>,
   fetch: vi.fn(),
@@ -67,6 +68,8 @@ const h = vi.hoisted(() => ({
   /** Call order across the mocked modules, for the "expire before claim" assertion. */
   calls: [] as string[],
 }));
+
+vi.mock("next/headers", () => ({ headers: h.headers }));
 
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => h.env[key],
@@ -127,12 +130,16 @@ vi.mock("./pipeline", () => ({
 }));
 
 import { BATCH_WIDE_FILE_INDEX } from "./pipeline-lease";
+
+afterEach(() => vi.unstubAllEnvs());
+
 import { advancePipeline, dispatchNextHop } from "./pipeline-runner";
 
 const BATCH = "11111111-2222-3333-4444-555555555555";
 const LEAD = "lead-1";
 
 beforeEach(() => {
+  h.headers.mockRejectedValue(new Error("No request"));
   h.autoEnabled = true;
   h.env = {
     BASE_URL: "https://quibo.co.uk",
@@ -748,4 +755,34 @@ describe("dispatchNextHop", () => {
       "https://quibo.co.uk/api/internal/statement-pipeline/step",
     );
   });
+});
+
+it("dispatches subsequent local hops to the captured port", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  await dispatchNextHop({
+    batchId: BATCH,
+    hop: 2,
+    chainDepth: 1,
+    origin: "http://localhost:4127",
+  });
+  expect(h.fetch).toHaveBeenCalledWith(
+    "http://localhost:4127/api/internal/statement-pipeline/step",
+    expect.objectContaining({
+      body: JSON.stringify({ batchId: BATCH, hop: 2, chainDepth: 1 }),
+    }),
+  );
+});
+
+it("captures the bank request port before background work loses its request context", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  h.headers.mockResolvedValue(new Headers({ host: "localhost:4127" }));
+  h.finishPipelineStep.mockImplementationOnce(async () => {
+    h.headers.mockRejectedValue(new Error("Request ended"));
+    return true;
+  });
+  await advancePipeline({ batchId: BATCH, hop: 2 });
+  expect(h.headers).toHaveBeenCalledOnce();
+  expect(h.fetch.mock.calls[0][0]).toBe(
+    "http://localhost:4127/api/internal/statement-pipeline/step",
+  );
 });

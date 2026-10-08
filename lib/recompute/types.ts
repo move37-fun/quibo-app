@@ -9,7 +9,6 @@
  */
 
 import type { AllowanceTreatment } from "@/config/capital-allowances";
-import type { DisposalWithheldReason } from "@/config/disposal";
 import type { Sa103sBoxFigures } from "@/config/hmrc-boxes";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { ManualCostItem } from "@/lib/expense-form/manual-costs";
@@ -135,29 +134,6 @@ export interface RecomputeResult {
   /** cisDeducted − taxDue. Negative means more tax is owed, not a refund. */
   overpaidPence: Pence;
   /**
-   * Sale proceeds of previously-expensed kit that the customer DECLARED but
-   * that reach no box, because `DISPOSAL_BOX_SIGNED_OFF` is closed. Null when
-   * they declared none, or once the box is settled and the proceeds are in the
-   * figures.
-   *
-   * Deliberately NOT a `WithheldReason`: that list lives on `ExpenseComponents`
-   * and every entry there reduces box 20. A disposal is INCOME, so filing it
-   * alongside the expense withholdings would read as an expense we left out —
-   * the opposite direction, and a reader would draw the wrong conclusion about
-   * which way the total is incomplete.
-   */
-  withheldDisposalPence: Pence | null;
-  /**
-   * WHY those proceeds are not in the figures, or null when none are withheld.
-   *
-   * Carried beside the amount so the customer-facing copy is chosen from the actual
-   * cause rather than from whichever cause was live when the sentence was written.
-   * The reasons point at different next steps — "a person will price your car
-   * against the allowance" is not "we are still confirming the box" — and the old
-   * single sentence covered only the second, which is now the unreachable one.
-   */
-  withheldDisposalReason: DisposalWithheldReason | null;
-  /**
    * The materials figure the customer read off their CIS statements, carried
    * here EXPLICITLY SO IT IS VISIBLE THAT IT REACHES NO BOX. Null when they
    * declared none or have not been asked yet.
@@ -168,7 +144,7 @@ export interface RecomputeResult {
    * subtracted anywhere; carrying it lets the second check compare what they
    * said was on their statements against what they actually claimed.
    *
-   * Like `withheldDisposalPence` and for the same reason, this is deliberately
+   * This is deliberately
    * not a `WithheldReason`: that list is expenses-only and every entry there
    * reduces box 20, so a reader would take this as a cost we left out when it
    * is the opposite — a cost we were never entitled to count.
@@ -182,7 +158,7 @@ export interface RecomputeResult {
    * box 20, and every entry in its `withheld` list documents something that
    * would otherwise have reduced box 20. A capital allowance reduces box 28
    * instead, so filing it alongside the expense withholdings would tell a
-   * reader the opposite of the truth — the same argument `withheldDisposalPence`
+   * reader the opposite of the truth — the same argument the CIS materials figure
    * and `declaredCisMaterialsPence` already make for their own reasons.
    */
   capitalAllowancePence: Pence;
@@ -206,7 +182,7 @@ export type RecomputeOutcome =
  * and every entry there reduces box 20; a capital allowance reaches box 25 and
  * reduces box 28 instead. Filing them together would read as an expense we left
  * out, which is a different statement about a different box — the same argument
- * `withheldDisposalPence` and `declaredCisMaterialsPence` already make.
+ * `declaredCisMaterialsPence` already makes.
  */
 export type CapitalAllowanceWithheldReason =
   /** No signed-off rates for this tax year. Only 2025/26 exists. */

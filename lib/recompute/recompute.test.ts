@@ -488,108 +488,23 @@ describe("declared CIS materials", () => {
   });
 });
 
-describe("disposal proceeds", () => {
-  const sold = (proceedsPence: number): Answer => ({
-    questionId: "disposal_proceeds",
-    kind: "disposal_proceeds",
-    proceedsPence,
-  });
-
-  // Aaron's exception of 2026-08-21 made the AMOUNT insufficient on its own: nothing
-  // reaches box 10 until we also know it was not a car. Ordinary kit is the case the
-  // pre-existing tests below were written for, so they now say so explicitly.
-  const wasKit: Answer = {
-    questionId: "disposal_asset_kind",
-    kind: "disposal_asset_kind",
-    assetKind: "expensed_kit",
-  };
-  const wasCar: Answer = {
-    questionId: "disposal_asset_kind",
-    kind: "disposal_asset_kind",
-    assetKind: "capital_allowance_asset",
-  };
-
-  it("puts declared proceeds in box 10 and NEVER in turnover", () => {
-    // Aaron, 2026-08-18: "Don't add it to the CIS sales/turnover figure." Box 9 is
-    // the figure the customer declared from their CIS statements, so folding a sale
-    // into it misstates the one number they actually asserted.
-    const withDisposal = recompute(input({ answers: [sold(45_000), wasKit] }));
-    const without = recompute(input({ answers: [] }));
-    if (!withDisposal.ok || !without.ok) throw new Error("expected ok");
-
-    expect(withDisposal.result.boxes.box9).toBe(without.result.boxes.box9);
-    expect(withDisposal.result.boxes.box10).toBe(450);
-    expect(without.result.boxes.box10).toBeNull();
-  });
-
-  it("still reaches box 21, because the form's sum includes box 10", () => {
-    // The move changes the COMPOSITION, not the tax: SES 1 prints box 21 = box 9 +
-    // box 10 − box 20. If box 10 were filled without box 21 following, profit would
-    // be understated by exactly the proceeds and every figure below it would agree.
-    const withDisposal = recompute(input({ answers: [sold(45_000), wasKit] }));
-    const without = recompute(input({ answers: [] }));
-    if (!withDisposal.ok || !without.ok) throw new Error("expected ok");
-
-    expect(withDisposal.result.boxes.box21).toBe(
-      without.result.boxes.box21 + 450,
-    );
-    expect(withDisposal.result.taxDuePence).toBeGreaterThan(
-      without.result.taxDuePence,
-    );
-  });
-
-  it("reports NOTHING as withheld now that the proceeds are in the figures", () => {
-    // The withheld report existed to make a gap loud while the box was unsigned.
-    // With the proceeds actually in box 10, still reporting them would tell the
-    // customer their figure is incomplete when it is not.
-    const out = recompute(input({ answers: [sold(45_000), wasKit] }));
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.result.withheldDisposalPence).toBeNull();
-    expect(out.result.withheldDisposalReason).toBeNull();
-  });
-
-  // AARON'S EXCEPTION, 2026-08-21: "The only important exception is cars, and cars
-  // will be dealt with on the capital allowances, so we need to know if the disposal
-  // proceeds relate to cars." A car's cost never reached box 20 — it is relieved
-  // through box 24.1 or box 25 — so putting its proceeds in box 10 taxes the sale
-  // while the allowance side goes unadjusted, and every other figure still agrees.
-  it("keeps a CAR's proceeds out of box 10 entirely", () => {
-    const withCar = recompute(input({ answers: [sold(45_000), wasCar] }));
-    const without = recompute(input({ answers: [] }));
-    if (!withCar.ok || !without.ok) throw new Error("expected ok");
-
-    expect(withCar.result.boxes.box10).toBeNull();
-    // ...and the profit is untouched, so nothing downstream silently absorbs it.
-    expect(withCar.result.boxes.box21).toBe(without.result.boxes.box21);
-    // Reported rather than dropped, with the reason, so the customer is told a
-    // person will price it against the allowance instead of hearing nothing.
-    expect(withCar.result.withheldDisposalPence).toBe(45_000);
-    expect(withCar.result.withheldDisposalReason).toBe(
-      "capital_allowance_asset",
-    );
-  });
-
-  it("withholds while we know the amount but not what was sold", () => {
-    // The state between the two questions. Placing it would be a guess on half the
-    // possible answers, so it withholds and says why.
-    const out = recompute(input({ answers: [sold(45_000)] }));
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.result.boxes.box10).toBeNull();
-    expect(out.result.withheldDisposalPence).toBe(45_000);
-    expect(out.result.withheldDisposalReason).toBe("asset_kind_outstanding");
-  });
-
-  // A customer who answered "no" has nothing missing from their figure, and
-  // telling them otherwise would invite them to add a sale that never happened.
-  it("reports nothing when they declared a nil disposal", () => {
-    const out = recompute(input({ answers: [sold(0)] }));
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.result.withheldDisposalPence).toBeNull();
-  });
-
-  it("reports nothing when the question has not been asked yet", () => {
-    const out = recompute(input({ answers: [] }));
-    if (!out.ok) throw new Error("expected ok");
-    expect(out.result.withheldDisposalPence).toBeNull();
-  });
+it("ignores retired equipment sale answers when calculating the return", () => {
+  const retired = [
+    {
+      questionId: "disposal_proceeds",
+      kind: "disposal_proceeds",
+      proceedsPence: 45000,
+    },
+    {
+      questionId: "disposal_asset_kind",
+      kind: "disposal_asset_kind",
+      assetKind: "expensed_kit",
+    },
+  ] as unknown as Answer[];
+  const outcome = recompute(input({ answers: retired }));
+  const baseline = recompute(input({ answers: [] }));
+  if (!outcome.ok || !baseline.ok) throw new Error("expected ok");
+  expect(outcome.result.boxes.box10).toBeNull();
+  expect(outcome.result.boxes.box21).toBe(baseline.result.boxes.box21);
+  expect(outcome.result.taxDuePence).toBe(baseline.result.taxDuePence);
 });

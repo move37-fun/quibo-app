@@ -920,7 +920,7 @@ export async function runCategorize(
 
   // Step 8: normalise every chain's spend lines (both families, if both were
   // uploaded) and group across the whole batch.
-  const groups = groupCandidates(candidateLinesForVerdict(verdict));
+  let groups = groupCandidates(candidateLinesForVerdict(verdict));
   if (groups.length === 0) {
     return { kind: "refused", code: "no_money_out", status: 409 };
   }
@@ -955,6 +955,13 @@ export async function runCategorize(
       metadata: { merchants: groups.length, model: CATEGORIZE_MODEL, batchId },
     });
     return { kind: "refused", code: "already_categorised", status: 409 };
+  }
+
+  // A replacement may already have copied valid unchanged proposals. Transmit
+  // only the remaining merchants; a forced admin run still covers every group.
+  if (!force && proposalRows.some((row) => row.reusedFromProposalId)) {
+    const missing = new Set(summary.missingMerchantKeys);
+    groups = groups.filter((group) => missing.has(group.merchantKey));
   }
 
   // Step 10: audit BEFORE transmitting, and fail closed. See the doc comment.

@@ -135,7 +135,6 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
   return {
     status: "final",
     outstandingCount: 0,
-    withheldDisposalReason: null,
     expenses: {
       confirmedClaimsPence: 500_000,
       manualCostsPence: 0,
@@ -159,7 +158,6 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
     },
     taxDuePence: 323_180,
     overpaidPence: 276_820,
-    withheldDisposalPence: null,
     declaredCisMaterialsPence: null,
     capitalAllowancePence: 0,
     capitalAllowances: [],

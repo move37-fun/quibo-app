@@ -98,6 +98,15 @@ function ask(
 const actuals = "actuals" as const;
 
 describe("buildQuestions", () => {
+  it("does not ask about equipment sales or disposal details", () => {
+    const questions = buildQuestions([], [rosterAnswer()]);
+    expect(
+      questions.some(
+        (q) => q.id === "disposal_proceeds" || q.id === "disposal_asset_kind",
+      ),
+    ).toBe(false);
+  });
+
   it.each([
     "materials",
     "tools_and_equipment",
@@ -186,7 +195,7 @@ describe("buildQuestions", () => {
         { questionId: "stays_away", kind: "stays_away", staysAway: true },
       ],
     );
-    expect(yes.map((question) => question.kind)).toContain("confirm_batch");
+    expect(yes.map((question) => question.kind)).not.toContain("confirm_batch");
   });
   it("asks WHICH VEHICLES first, before anything else, when motor spend is present", () => {
     // The roster gates the method question, which in turn gates every other
@@ -440,47 +449,6 @@ describe("buildQuestions", () => {
     expect(questions.some((q) => q.kind === "cis_materials_declared")).toBe(
       false,
     );
-  });
-
-  it("asks WHAT was sold, but only after they say they sold something", () => {
-    // Aaron's exception of 2026-08-21: a car is relieved through box 24.1/25, so its
-    // proceeds must never join the tools in box 10. The amount alone cannot tell us
-    // which it was, so the follow-up is what makes box 10 safe to fill.
-    const beforeAnswering = ask([], [], null);
-    expect(beforeAnswering.some((q) => q.kind === "disposal_asset_kind")).toBe(
-      false,
-    );
-
-    const sold = ask(
-      [],
-      [
-        {
-          questionId: "disposal_proceeds",
-          kind: "disposal_proceeds",
-          proceedsPence: 45_000,
-        },
-      ],
-      null,
-    );
-    expect(sold.some((q) => q.kind === "disposal_asset_kind")).toBe(true);
-  });
-
-  it("does NOT ask what was sold when they sold nothing", () => {
-    // A nil disposal is a complete answer with nothing to place, so asking what the
-    // nothing was would be pure friction — and it would leave the case unable to
-    // reach a final figure until they answered a meaningless question.
-    const nil = ask(
-      [],
-      [
-        {
-          questionId: "disposal_proceeds",
-          kind: "disposal_proceeds",
-          proceedsPence: 0,
-        },
-      ],
-      null,
-    );
-    expect(nil.some((q) => q.kind === "disposal_asset_kind")).toBe(false);
   });
 
   it("uses confidence to choose confirm_batch vs confirm_group, and never to drop", () => {

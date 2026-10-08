@@ -84,7 +84,7 @@ import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
-import { proposalsAttempted } from "@/lib/bank-statements/proposal-status";
+import { batchCategorizationAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -287,7 +287,8 @@ export async function POST(request: Request) {
       // No `proposalsUnreadable` guard here: the null check at the point of USE
       // is what makes an unreadable read win, so a second guard would be inert
       // and would read as the protection rather than the ternary that provides it.
-      proposalsExist = proposalsExist && proposalsAttempted(proposalRows);
+      proposalsExist =
+        proposalsExist && batchCategorizationAttempted(statuses, proposalRows);
     }
   }
 

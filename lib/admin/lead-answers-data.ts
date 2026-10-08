@@ -93,8 +93,6 @@ const defaultDependencies = (): AdminLeadAnswersDependencies => ({
 const TAX_ANSWER_KINDS = new Set<Answer["kind"]>([
   "turnover_declared",
   "cis_materials_declared",
-  "disposal_proceeds",
-  "disposal_asset_kind",
 ]);
 
 const VEHICLE_ANSWER_KINDS = new Set<Answer["kind"]>([

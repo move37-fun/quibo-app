@@ -8,6 +8,7 @@ const EVIDENCE_COLUMNS = [
   "model_proposal_id",
   "review_error_type",
   "review_note",
+  "reused_from_proposal_id",
 ] as const;
 
 const INSERT_EVIDENCE_COLUMNS = EVIDENCE_COLUMNS.filter(

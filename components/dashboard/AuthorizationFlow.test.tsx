@@ -97,8 +97,6 @@ const RESULT: RecomputeResult = {
   },
   taxDuePence: 323_180,
   overpaidPence: 276_820,
-  withheldDisposalPence: null,
-  withheldDisposalReason: null,
   declaredCisMaterialsPence: null,
   capitalAllowancePence: 0,
   capitalAllowances: [],

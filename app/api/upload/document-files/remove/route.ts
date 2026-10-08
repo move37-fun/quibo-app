@@ -1,8 +1,12 @@
 import { NextResponse } from "next/server";
 import { listCisFiles } from "@/lib/admin/files";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { reuseDocumentProposals } from "@/lib/bank-statements/document-removal";
 import { kickOffStatementPipeline } from "@/lib/bank-statements/pipeline-kickoff";
-import { getBankStatementStore } from "@/lib/bank-statements/store";
+import {
+  type BatchRow,
+  getBankStatementStore,
+} from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -48,6 +52,7 @@ export async function POST(request: Request) {
   const client = getServiceSupabase();
   if (!leadId || !client) return refused();
 
+  let removedBatch: BatchRow | undefined;
   let target:
     | { bucket: "cis-statements" | "bank-statements"; id: string; path: string }
     | undefined;
@@ -104,6 +109,7 @@ export async function POST(request: Request) {
             body.fileRef,
       );
       if (index >= 0 && batch.files[index]?.path) {
+        removedBatch = batch;
         target = {
           bucket: "bank-statements",
           id,
@@ -138,6 +144,15 @@ export async function POST(request: Request) {
     ?.replacementBatchId;
   if (typeof replacementId === "string") {
     try {
+      // Prepare the category cache before scheduling the first replacement hop.
+      if (
+        removedBatch &&
+        !(await reuseDocumentProposals(removedBatch, replacementId))
+      ) {
+        console.error(
+          "[upload] remaining document categories could not be reused",
+        );
+      }
       await kickOffStatementPipeline(replacementId);
     } catch {
       console.error("[upload] replacement statement processing kickoff failed");

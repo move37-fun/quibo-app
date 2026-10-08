@@ -81,8 +81,6 @@ function result(
     },
     taxDuePence: 0,
     overpaidPence: 0,
-    withheldDisposalPence: null,
-    withheldDisposalReason: null,
     declaredCisMaterialsPence,
     capitalAllowancePence: 0,
     capitalAllowances: [],

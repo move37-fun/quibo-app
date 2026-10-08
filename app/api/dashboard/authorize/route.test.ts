@@ -103,14 +103,6 @@ const DEFAULT_ANSWERS = vi.hoisted((): unknown[] => [
     kind: "cis_materials_declared",
     materialsPence: 0,
   },
-  // Unconditional since the cash-basis disposal question landed: nothing can
-  // detect a sale, so it is asked of everyone and a case is not final until
-  // it is answered. Zero is the "sold nothing" answer.
-  {
-    questionId: "disposal_proceeds",
-    kind: "disposal_proceeds",
-    proceedsPence: 0,
-  },
   // Unconditional since 2026-08-25: the vehicle roster is asked of everyone
   // rather than only of a case with categorised motor spend, because no bank
   // line can reveal a vehicle bought or run in cash. An EMPTY roster is the
@@ -681,11 +673,6 @@ describe("POST /api/dashboard/authorize", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
-      },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       // The empty roster — "I didn't use a vehicle". Unconditional since
       // 2026-08-25, so a case is not final without it; see the shared fixture.

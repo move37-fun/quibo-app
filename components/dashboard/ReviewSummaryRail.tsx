@@ -2,7 +2,6 @@
 
 import { Check } from "lucide-react";
 import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
@@ -19,6 +18,7 @@ import type {
   ReviewBand,
   ReviewTotals,
 } from "@/lib/expense-form/review-totals";
+import { ConfirmAnswersButton } from "./QuestionsFormNavigation";
 
 const BAND_STYLE: Record<ReviewBand["id"], string> = {
   counted: "bg-primary",
@@ -222,9 +222,7 @@ export function ReviewSummaryRail({
             />
           </div>
         </div>
-        <Button className="mt-5 w-full" size="lg" onClick={onConfirm}>
-          Confirm answers
-        </Button>
+        <ConfirmAnswersButton onConfirm={onConfirm} />
         {cannotContinue ? (
           <p role="status" className="mt-2 text-sm">
             {outstandingCount > 0

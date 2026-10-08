@@ -1246,15 +1246,12 @@ describe("CategoryCardGroup", () => {
     const firstMerchant = category?.querySelector(
       '[data-slot="vehicle-merchant-section"]',
     );
-    expect(divider).toBeTruthy();
+    expect(divider).toBeNull();
     expect(firstMerchant).toBeTruthy();
-    if (!(category instanceof HTMLElement) || !divider || !firstMerchant)
-      throw new Error("van setup divider or merchant list missing");
+    if (!(category instanceof HTMLElement) || !firstMerchant)
+      throw new Error("van merchant list missing");
     expect(
-      save.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      divider.compareDocumentPosition(firstMerchant) &
+      save.compareDocumentPosition(firstMerchant) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(within(category).queryByText("Vehicle costs")).toBeNull();

@@ -39,7 +39,6 @@ function storedState(overrides: Partial<ResumeState> = {}): ResumeState {
       materials: "",
       expenses: "3,500",
       assetPurchases: "",
-      assetDisposals: "",
     },
     taxYear: "2025/26",
     showAdvanced: true,
@@ -109,14 +108,7 @@ describe("writeResumeState / readResumeState", () => {
       ["figures", "region", "showAdvanced", "slug", "taxYear", "v"].sort(),
     );
     expect(Object.keys(parsed.figures as object).sort()).toEqual(
-      [
-        "assetDisposals",
-        "assetPurchases",
-        "cis",
-        "expenses",
-        "materials",
-        "monthlyPay",
-      ].sort(),
+      ["assetPurchases", "cis", "expenses", "materials", "monthlyPay"].sort(),
     );
   });
 
@@ -289,7 +281,6 @@ describe("estimateFrom", () => {
       materials: "",
       expenses: "",
       assetPurchases: "",
-      assetDisposals: "",
       ...overrides,
     };
   }

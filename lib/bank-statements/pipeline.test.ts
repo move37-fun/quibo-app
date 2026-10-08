@@ -1030,6 +1030,60 @@ describe("runCategorize", () => {
 
   /* ── step 2: the two gates ── */
 
+  it("only transmits changed merchants when other proposals were reused after removal", async () => {
+    getParsedStatementsForBatch.mockResolvedValue([
+      reconciledRowFor(
+        FILE_PATH,
+        modelResponse({
+          transactions: [
+            {
+              date: "2025-04-10",
+              description: "Invoice",
+              moneyIn: "500.00",
+              moneyOut: null,
+            },
+            {
+              date: "2025-04-20",
+              description: "Fuel",
+              moneyIn: null,
+              moneyOut: "300.00",
+            },
+            {
+              date: "2025-04-21",
+              description: "Screwfix",
+              moneyIn: null,
+              moneyOut: "50.00",
+            },
+          ],
+        }),
+      ),
+    ]);
+    getProposalsForBatch.mockResolvedValue([
+      {
+        ...unusableProposalRow(),
+        merchantKey: "screwfix",
+        category: "tools_and_equipment",
+        reusedFromProposalId: "original-tools",
+      },
+    ]);
+    const result = await runCategorize({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+    });
+    expect(result.kind).toBe("ok");
+    expect(
+      sendGroupsForCategorize.mock.calls[0][0].groups.map(
+        (group: { merchantKey: string }) => group.merchantKey,
+      ),
+    ).toEqual(["fuel"]);
+    expect(
+      recordProposals.mock.calls[0][0].map(
+        (row: { merchantKey: string }) => row.merchantKey,
+      ),
+    ).toEqual(["fuel"]);
+  });
+
   it("refuses `disabled` while EXPENSE_CATEGORIZE_ENABLED is off, reading nothing", async () => {
     // The gate lives HERE, not only in the route, so a background caller inherits it
     // rather than having to remember it.

@@ -7,7 +7,6 @@ import type {
   VehicleFinanceType,
   VehicleOwnerOption,
 } from "@/config/capital-allowances";
-import type { DisposalAssetKind } from "@/config/disposal";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type {
   Confirmed,
@@ -79,27 +78,7 @@ export type QuestionKind =
    * their categorised merchant transactions instead.
    */
   | "cis_materials_declared"
-  /**
-   * Did they sell any tools, plant or equipment this year, and for how much?
-   *
-   * ASKED, never derived — see config/disposal.ts. The categoriser groups money
-   * OUT only, so a sale never reaches it, and turnover comes from CIS
-   * statements plus the customer's declaration. A disposal is invisible to
-   * every automated path in the product.
-   */
-  | "disposal_proceeds"
-  /**
-   * WHAT they sold — a car (or other capital-allowance asset) or ordinary kit.
-   *
-   * Aaron's exception of 2026-08-21, attached to his confirmation of box 10: "The
-   * only important exception is cars, and cars will be dealt with on the capital
-   * allowances, so we need to know if the disposal proceeds relate to cars or
-   * anything that capital allowances should be claimed on."
-   *
-   * Asked only when they said they sold something FOR MORE THAN NOTHING. A nil
-   * disposal has nothing to place, so the follow-up would be pure friction.
-   */
-  | "disposal_asset_kind"
+
   /**
    * What share of this vehicle is private, asked once per ACTUALS vehicle.
    *
@@ -273,8 +252,6 @@ export type Question =
   | { id: string; kind: "missing_vehicle_costs"; vehicle: Vehicle }
   | { id: string; kind: "turnover_declared" }
   | { id: string; kind: "cis_materials_declared" }
-  | { id: string; kind: "disposal_proceeds" }
-  | { id: string; kind: "disposal_asset_kind" }
   | { id: string; kind: "vehicle_private_use"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_acquisition"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_co2"; vehicle: Vehicle }
@@ -391,7 +368,7 @@ export type Answer =
    * what they actually claimed at merchants.
    *
    * ZERO IS A REAL ANSWER — "my statements show no materials" — for the same
-   * reason as `disposal_proceeds`: an absent answer means still outstanding.
+   * reason: an absent answer means still outstanding.
    */
   | {
       questionId: string;
@@ -408,11 +385,7 @@ export type Answer =
    * outstanding; a zero means they have told us. Collapsing the two would let
    * an unanswered case reach a final figure.
    */
-  | {
-      questionId: string;
-      kind: "disposal_proceeds";
-      proceedsPence: Pence;
-    }
+
   /** Per vehicle, like the method it is gated on — a two-van subbie has two sets of costs. */
   | {
       questionId: string;
@@ -576,15 +549,7 @@ export type Answer =
       vehicleId: string;
       ownerOption: VehicleOwnerOption;
     }
-  /**
-   * Whether the disposal was a car / capital-allowance asset or ordinary kit. Read
-   * with the proceeds by `disposalPlacement`, which owns the placement rule.
-   */
-  | {
-      questionId: string;
-      kind: "disposal_asset_kind";
-      assetKind: DisposalAssetKind;
-    }
+
   /**
    * The part of an ordinary merchant group the subbie says was for work —
    * Rich's "Some" reveal, which opens one work-amount box.

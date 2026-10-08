@@ -49,7 +49,6 @@ function stored(overrides: Partial<ResumeState> = {}): ResumeState {
       materials: "",
       expenses: "3,500",
       assetPurchases: "",
-      assetDisposals: "",
     },
     taxYear: "2025/26",
     showAdvanced: false,
@@ -128,14 +127,7 @@ describe("Calculator resume", () => {
     expect(raw).not.toBeNull();
     const written = JSON.parse(raw as string) as ResumeState;
     expect(Object.keys(written.figures).sort()).toEqual(
-      [
-        "assetDisposals",
-        "assetPurchases",
-        "cis",
-        "expenses",
-        "materials",
-        "monthlyPay",
-      ].sort(),
+      ["assetPurchases", "cis", "expenses", "materials", "monthlyPay"].sort(),
     );
   });
 

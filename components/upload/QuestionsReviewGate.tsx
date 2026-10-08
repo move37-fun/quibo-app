@@ -3,9 +3,10 @@
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect, useState } from "react";
 import { flushSync } from "react-dom";
+import SpinnerBlurDemo from "@/components/shadcn-studio/spinner/spinner-08";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 
-/** Hide stale Questions UI before a history restore can reuse it. */
+/** Recheck restored Questions without replacing the page with a blank interstitial. */
 export function QuestionsReviewGate({
   ownership,
   reviewHref,
@@ -78,19 +79,5 @@ export function QuestionsReviewGate({
     };
   }, [kind, credential, reviewHref, router]);
 
-  return (
-    <>
-      <div hidden={!verified} inert={!verified}>
-        {children}
-      </div>
-      {!verified && (
-        <div className="mx-auto max-w-3xl p-6" role="status">
-          Checking AI review completion…
-          <a href={reviewHref} className="mt-3 block underline">
-            Return to AI review
-          </a>
-        </div>
-      )}
-    </>
-  );
+  return <SpinnerBlurDemo loading={!verified}>{children}</SpinnerBlurDemo>;
 }
