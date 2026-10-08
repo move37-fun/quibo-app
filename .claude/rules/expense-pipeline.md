@@ -20,7 +20,7 @@ paths:
 > The invariants that join them stay in [CLAUDE.md](../../CLAUDE.md): an unreconciled statement cannot
 > reach categorisation (`Reconciled<T>`), and categorisation emits `Proposal`, never `Confirmed`.
 
-- **Treating an unticked travel merchant as a mileage double claim, or grouping excluded costs by reason labels** — zero selected payments do not mean a cost was claimed elsewhere. Keep that reason distinct, retain the payment controls, and use the same visible cost categories in both counted and excluded sections. Food guidance belongs above the food merchant's payment table, below the divider, rather than in a category-wide work-payment alert. Incident: [corrections log](../../docs/corrections-log.md).
+- **Treating an unticked travel merchant as a mileage double claim, or grouping excluded costs by reason labels** — zero selected payments do not mean a cost was claimed elsewhere. Keep that reason distinct, retain the payment controls, and use the same visible cost categories in both counted and excluded sections. Food guidance is “Tick only food expenses that happened while you stayed overnight.” above each food merchant's payment table, below the divider, with no separate overnight-food alert. Incident: [corrections log](../../docs/corrections-log.md).
 
 ## Expense categorisation — wired behind EXPENSE_CATEGORIZE_ENABLED
 

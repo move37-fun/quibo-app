@@ -752,11 +752,7 @@ describe("ExpenseFormPage", () => {
     expect(
       category.querySelector('[data-slot="merchant-review-header"]'),
     ).not.toBeNull();
-    expect(
-      within(category).getByText(
-        "Tick only food expenses that happened while you stayed overnight.",
-      ),
-    ).toBeTruthy();
+    expect(within(category).queryByRole("note")).toBeNull();
   });
 
   it("shows no Travel or Food merchants after a No answer", async () => {

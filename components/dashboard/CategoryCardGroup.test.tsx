@@ -1687,7 +1687,7 @@ describe("CategoryCardGroup", () => {
   });
 });
 
-it("places plain work-payment guidance above food tables, without adding it to accommodation", async () => {
+it("places plain overnight-food guidance above food tables, without adding it to accommodation", async () => {
   const proposals = ["GREGGS", "HOTEL"].map((name) =>
     asProposal({
       group: {
@@ -1729,6 +1729,10 @@ it("places plain work-payment guidance above food tables, without adding it to a
   expect(
     screen.queryByText("Tick only the individual payments that were for work."),
   ).toBeNull();
+  expect(
+    screen.queryByText("Tick each payment that was wholly for work."),
+  ).toBeNull();
+  expect(screen.queryByRole("note")).toBeNull();
   for (const name of ["GREGGS", "HOTEL"]) {
     const button = screen.getByRole("button", {
       name: new RegExp(`(View|Hide) 1 payment from ${name}`),
@@ -1739,7 +1743,7 @@ it("places plain work-payment guidance above food tables, without adding it to a
       '[data-slot="merchant-section"]',
     ) as HTMLElement;
     const instruction = within(merchant).queryByText(
-      "Tick each payment that was wholly for work.",
+      "Tick only food expenses that happened while you stayed overnight.",
     );
     if (name === "HOTEL") {
       expect(instruction).toBeNull();

@@ -3134,9 +3134,12 @@ export function ExpenseCardView({
                       (row) => row.notEditableReason === null,
                     )) ? (
                     <p className="text-muted-foreground text-sm">
-                      {ordinaryMerchantSelection || usePaymentDecision
-                        ? "Tick each payment that was wholly for work."
-                        : "Untick anything here that was not for work."}
+                      {/* Food guidance belongs to each merchant's payment list. */}
+                      {card.presentationCategory === "subsistence"
+                        ? "Tick only food expenses that happened while you stayed overnight."
+                        : ordinaryMerchantSelection || usePaymentDecision
+                          ? "Tick each payment that was wholly for work."
+                          : "Untick anything here that was not for work."}
                     </p>
                   ) : null}
                   {paymentDetails}

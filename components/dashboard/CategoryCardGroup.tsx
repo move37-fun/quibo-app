@@ -243,9 +243,6 @@ export function CategoryCardGroup({
   const hasNeverAllowableCard = cards.some(
     (card) => card.exclusionReason === "never_allowable",
   );
-  const firstFoodIndex = cards.findIndex(
-    (card) => card.presentationCategory === "subsistence",
-  );
   const hasPaymentSelection =
     paymentSelection &&
     // Travel guidance belongs to food merchants, directly above their tables.
@@ -499,7 +496,7 @@ export function CategoryCardGroup({
                 {description}
               </p>
             ) : null}
-            {cards.map((card, index) => (
+            {cards.map((card) => (
               <div
                 key={card.id}
                 hidden={
@@ -507,15 +504,6 @@ export function CategoryCardGroup({
                 }
                 className="space-y-4"
               >
-                {index === firstFoodIndex && !excluded ? (
-                  <Alert role="note">
-                    <Info aria-hidden="true" />
-                    <AlertDescription>
-                      Tick only food expenses that happened while you stayed
-                      overnight.
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
                 <MerchantSection
                   card={card}
                   flatten={flatten}
