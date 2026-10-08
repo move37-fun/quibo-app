@@ -129,7 +129,11 @@ const state = vi.hoisted(() => ({
    * `amountPence` is the fee resolved and persisted at mandate time — the value
    * the route reports back, and the only defensible source for it.
    */
-  mandate: null as { id: string; amountPence: number | null } | null,
+  mandate: null as {
+    id: string;
+    amountPence: number | null;
+    status?: string;
+  } | null,
   profile: { id: "profile-1", email: "subbie@example.com" } as {
     id: string;
     email: string | null;
@@ -336,9 +340,21 @@ const latestMandateForLead = vi.fn(
 );
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
+    get: async (id: string) => ({
+      id,
+      leadId: id === "confirmed-older" ? "lead-from-token" : "another-lead",
+      cohort: "test-2",
+      status: "mandate_pending",
+      stripeCustomerId: "cus_confirmed",
+      stripeSetupIntentId: "seti_confirmed",
+      amountPence: 9900,
+    }),
+    attachPaymentMethod: async () => ({ ok: true }),
     latestMandateForLead: async (id: string) => {
       const mandate = await latestMandateForLead(id);
-      return mandate ? { ...mandate, status: "mandate_saved" } : null;
+      return mandate
+        ? { status: "mandate_saved", leadId: id, ...mandate }
+        : null;
     },
   }),
 }));
@@ -673,15 +689,15 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
-  it("charges the mandate found from the lead, never an id from the body", async () => {
+  it("rejects a body-selected mandate that does not belong to the verified lead", async () => {
+    billing.enabled = true;
     state.mandate = { id: "pay_real", amountPence: 9900 };
-    // A caller trying to point the charge at someone else's mandate.
     const res = await POST(
       post({ leadId: "lead-1", paymentId: "pay_someone_else" }),
     );
-    expect(res.status).toBe(201);
-    expect(latestMandateForLead).toHaveBeenCalledWith("lead-1");
-    expect(chargeFilingFee).toHaveBeenCalledWith({ paymentId: "pay_real" });
+    expect(res.status).toBe(409);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
   it("records the authorisation even when the card is declined", async () => {
@@ -1908,4 +1924,49 @@ it("requires a new £99 mandate before a discounted unpaid purchase can charge",
   expect(await response.json()).toMatchObject({ error: "new_card_required" });
   expect(chargeFilingFee).not.toHaveBeenCalled();
   expect(saveAuthorization).not.toHaveBeenCalled();
+});
+
+it("can authorize the confirmed setup even when an unused setup was inserted later", async () => {
+  billing.enabled = true;
+  state.mandate = {
+    id: "unused-newer",
+    amountPence: 9900,
+    status: "mandate_pending",
+  };
+  const response = await POST(
+    post({
+      ownership: { kind: "token", token: "tok_live" },
+      paymentId: "confirmed-older",
+    }),
+  );
+  expect(response.status).toBe(201);
+  expect(chargeFilingFee).toHaveBeenCalledWith({
+    paymentId: "confirmed-older",
+  });
+});
+
+vi.mock("@/lib/stripe/server", () => ({
+  getStripe: () => ({
+    setupIntents: {
+      retrieve: async () => ({
+        status: "succeeded",
+        customer: "cus_confirmed",
+        payment_method: "pm_confirmed",
+        metadata: { leadId: "lead-from-token" },
+      }),
+    },
+  }),
+}));
+
+it("refuses a setup record belonging to another lead before authorization or charging", async () => {
+  billing.enabled = true;
+  const response = await POST(
+    post({
+      ownership: { kind: "token", token: "tok_live" },
+      paymentId: "someone-elses-payment",
+    }),
+  );
+  expect(response.status).toBe(409);
+  expect(saveAuthorization).not.toHaveBeenCalled();
+  expect(chargeFilingFee).not.toHaveBeenCalled();
 });

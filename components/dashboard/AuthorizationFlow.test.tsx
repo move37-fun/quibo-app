@@ -903,3 +903,18 @@ it("renders only the priced download control in the compact final card", async (
   const [, init] = fetchMock.mock.calls[0];
   expect(JSON.parse(init.body)).not.toHaveProperty("filingDetails");
 });
+
+it("authorizes the exact setup record confirmed by the card form", async () => {
+  const fetchMock = stubAuthorize({
+    ok: true,
+    charge: "succeeded",
+    feePence: 4900,
+  });
+  renderFlow({ needsCard: true });
+  fireEvent.click(screen.getByRole("button", { name: "Save test card" }));
+  fireEvent.click(screen.getByRole("button", { name: /pay £49/i }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+    paymentId: "payment-1",
+  });
+});

@@ -231,6 +231,7 @@ export function AuthorizationFlow({
   // Card capture gates the authorise step rather than following it: the charge
   // fires when they authorise, so the mandate has to exist by then.
   const [cardSaved, setCardSaved] = useState(false);
+  const [savedPaymentId, setSavedPaymentId] = useState<string | null>(null);
   const [newCardFeePence, setNewCardFeePence] = useState<number | null>(null);
   const amountToPayPence = savedFeePence ?? newCardFeePence;
   // What happened to the money, as reported by the route. Null once authorised
@@ -266,6 +267,7 @@ export function AuthorizationFlow({
         // its own: the route resolves the case from whichever proof arrives.
         body: JSON.stringify({
           ownership,
+          ...(savedPaymentId ? { paymentId: savedPaymentId } : {}),
           acknowledgedFlagCodes,
           code: presentedCode,
           ...(filingDetails ? { filingDetails } : {}),
@@ -481,7 +483,9 @@ export function AuthorizationFlow({
           // The claim is the figure the server just recomputed, so the fee band
           // is derived from a number the customer cannot influence.
           claimPence={result.overpaidPence}
-          onSaved={(_paymentId, amountPence) => {
+          onSaved={(paymentId, amountPence) => {
+            // Concurrent setup requests can finish out of order; retain this exact record.
+            setSavedPaymentId(paymentId);
             setNewCardFeePence(amountPence);
             onCardSaved?.(amountPence);
             setCardSaved(true);

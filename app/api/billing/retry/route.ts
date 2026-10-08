@@ -6,6 +6,7 @@ import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
+import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDeclarationStore } from "@/lib/declarations/store";
@@ -23,6 +24,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
     ownership?: unknown;
+    paymentId?: unknown;
   } | null;
   const ownership = parseCaseOwnership(body?.ownership);
   let leadId: string | null = null;
@@ -82,7 +84,13 @@ export async function POST(request: Request) {
   if (pending?.stripePaymentIntentId) {
     return NextResponse.json({ error: "payment_pending" }, { status: 409 });
   }
-  const payment = pending ?? (await store.latestMandateForLead(leadId));
+  // An existing charge reservation always takes priority over replacement cards.
+  const payment =
+    pending ??
+    (await confirmedMandateForLead(
+      leadId,
+      typeof body?.paymentId === "string" ? body.paymentId : undefined,
+    ));
   if (!payment || (!pending && payment.status !== "mandate_saved")) {
     return NextResponse.json({ error: "new_card_required" }, { status: 409 });
   }

@@ -75,7 +75,18 @@ vi.mock("@/lib/billing/store", () => ({
             stripePaymentIntentId: "pi_older",
           }
         : null,
-    latestMandateForLead: async () => state.mandate,
+    get: async (id: string) => ({
+      id,
+      leadId: id === "replacement-confirmed" ? "lead-1" : "another-lead",
+      cohort: "paid",
+      status: "mandate_pending",
+      stripeCustomerId: "cus",
+      stripeSetupIntentId: "seti",
+      amountPence: 9900,
+    }),
+    attachPaymentMethod: async () => ({ ok: true }),
+    latestMandateForLead: async () =>
+      state.mandate ? { ...state.mandate, leadId: "lead-1" } : null,
     successfulPaymentForLead: async () =>
       state.previousSuccess ? { id: "pay-1", status: "succeeded" } : null,
   }),
@@ -218,3 +229,40 @@ it("blocks a replacement mandate when an older charge is still pending", async (
   expect(charge).not.toHaveBeenCalled();
   expect(preflight).not.toHaveBeenCalled();
 });
+
+vi.mock("@/lib/stripe/server", () => ({
+  getStripe: () => ({
+    setupIntents: {
+      retrieve: async () => ({
+        status: "succeeded",
+        customer: "cus",
+        payment_method: "pm",
+        metadata: { leadId: "lead-1" },
+      }),
+    },
+  }),
+}));
+it.each(["replacement-confirmed", "another-payment"])(
+  "verifies ownership before retrying selected setup %s",
+  async (paymentId) => {
+    state.mandate = {
+      id: "unused-newer",
+      status: "mandate_pending",
+      amountPence: 9900,
+    };
+    const response = await POST(
+      new Request("http://localhost/api/billing/retry", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: "tok_live", paymentId }),
+      }),
+    );
+    if (paymentId === "replacement-confirmed") {
+      expect(response.status).toBe(200);
+      expect(charge).toHaveBeenCalledExactlyOnceWith({ paymentId });
+    } else {
+      expect(response.status).toBe(409);
+      expect(charge).not.toHaveBeenCalled();
+    }
+  },
+);

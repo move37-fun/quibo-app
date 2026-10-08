@@ -76,6 +76,9 @@ export function ReturnCloseBody({
   const [declared, setDeclared] = useState(false);
   const [paymentState, setPaymentState] = useState(initialPaymentState);
   const [replacementSaved, setReplacementSaved] = useState(false);
+  const [replacementPaymentId, setReplacementPaymentId] = useState<
+    string | null
+  >(null);
   const [retrying, setRetrying] = useState(false);
   const retryInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -138,7 +141,10 @@ export function ReturnCloseBody({
       const response = await fetch("/api/billing/retry", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ownership: proof }),
+        body: JSON.stringify({
+          ownership: proof,
+          ...(replacementPaymentId ? { paymentId: replacementPaymentId } : {}),
+        }),
       });
       const body = (await response.json().catch(() => null)) as {
         charge?: string;
@@ -283,7 +289,8 @@ export function ReturnCloseBody({
               <CardMandateForm
                 ownership={proof}
                 claimPence={calculatedRefundPence}
-                onSaved={(_id, amountPence) => {
+                onSaved={(paymentId, amountPence) => {
+                  setReplacementPaymentId(paymentId);
                   if (amountPence !== 9900) {
                     setError("Please refresh to confirm the £99 download fee.");
                     return;

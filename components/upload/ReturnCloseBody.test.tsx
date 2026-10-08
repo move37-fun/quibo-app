@@ -377,3 +377,27 @@ it("offers a paid download after reload without charging or collecting details",
   expect(screen.queryByTestId("identity-form")).toBeNull();
   expect(screen.queryByTestId("payment-control")).toBeNull();
 });
+
+it("retries the exact replacement setup confirmed by the card form", async () => {
+  renderBody({
+    alreadyAuthorized: true,
+    initialPaymentState: "payment_failed",
+  });
+  await confirmDeclaration();
+  fireEvent.click(screen.getByRole("button", { name: "Save another card" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
+  );
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(([url]) => url === "/api/billing/retry"),
+    ).toBe(true),
+  );
+  const call = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/billing/retry",
+  );
+  expect(JSON.parse(call?.[1].body)).toMatchObject({
+    ownership: { kind: "token", token: "tok_live" },
+    paymentId: "replacement-1",
+  });
+});

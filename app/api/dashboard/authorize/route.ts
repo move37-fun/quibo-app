@@ -2,7 +2,7 @@
  * Record that a customer authorised their computed return figure.
  *
  * ⛔ THE FIGURE IS NEVER TAKEN FROM THE REQUEST. The body carries a proof of
- * ownership and nothing else: this route re-loads the answers and proposals and
+ * ownership and an optional setup-record selector: this route re-loads the answers and proposals and
  * RECOMPUTES server-side, then stores what it computed. A client-supplied box 20
  * would let anyone authorise any number against their own case — and it would
  * render perfectly on every later screen, because nothing downstream re-derives
@@ -36,7 +36,7 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
-import { getPaymentStore } from "@/lib/billing/store";
+import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDeclarationStore } from "@/lib/declarations/store";
@@ -109,6 +109,7 @@ export async function POST(request: Request) {
     leadId?: unknown;
     ownership?: unknown;
     acknowledgedFlagCodes?: unknown;
+    paymentId?: unknown;
     code?: unknown;
   };
   try {
@@ -655,9 +656,9 @@ export async function POST(request: Request) {
   // must not be priced. Reaching here means the figure IS ready, so this is the
   // same moment the page prices them.
   //
-  // ONE mandate read for two answers, reused by the charge below: reading the
-  // row twice would let the guard and the charge disagree about the same person
-  // in the same request.
+  // The form's payment id selects its completed setup, which can be older than
+  // an unused concurrent setup. The shared resolver verifies case ownership and
+  // Stripe success before persisting it; an id alone never permits a charge.
   const cohort = await resolveCohortForLead(leadId);
   if (cohort === null) {
     return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
@@ -665,7 +666,10 @@ export async function POST(request: Request) {
   if (!isBillingEligible(cohort) && !isFreeFilingCohort(cohort)) {
     return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
   }
-  const payment = await getPaymentStore().latestMandateForLead(leadId);
+  const payment = await confirmedMandateForLead(
+    leadId,
+    typeof body.paymentId === "string" ? body.paymentId : undefined,
+  );
   if (isBillingEligible(cohort) && payment === null) {
     return NextResponse.json({ error: "card_required" }, { status: 409 });
   }
