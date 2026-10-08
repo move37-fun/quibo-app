@@ -82,9 +82,6 @@ export function formCalculationExplanation(
   const turnover = answers.find(
     (answer) => answer.kind === "turnover_declared",
   );
-  const disposal = answers.find(
-    (answer) => answer.kind === "disposal_proceeds",
-  );
   // Recompute's total is authoritative. The difference is the separately
   // confirmed CIS materials component, which ExpenseComponents does not name.
   const cisMaterialsPence =
@@ -413,7 +410,7 @@ export function formCalculationExplanation(
       box: "9",
       label: "Turnover",
       inputs: [
-        `Your confirmed turnover before CIS: ${turnover?.kind === "turnover_declared" ? fromPence(turnover.turnoverPence) : money(b.box9)}`,
+        `Turnover you declared before CIS: ${turnover?.kind === "turnover_declared" ? fromPence(turnover.turnoverPence) : money(b.box9)}`,
       ],
       formula: "Gross turnover, rounded down to whole pounds",
       result: money(b.box9),
@@ -426,14 +423,13 @@ export function formCalculationExplanation(
       box: "10",
       label: "Other business income",
       inputs: [
-        `Eligible disposal proceeds: ${disposal?.kind === "disposal_proceeds" && b.box10 !== null ? fromPence(disposal.proceedsPence) : money(b.box10 ?? 0)}`,
+        `Other business income in your confirmed figures: ${money(b.box10 ?? 0)}`,
       ],
       formula:
-        "Eligible proceeds, rounded down to whole pounds; leave blank if none",
+        "Other business income, rounded down to whole pounds; leave blank if none",
       result: boxMoney(b.box10),
       destination: "SA103S box 10",
-      reason:
-        "A sale of previously expensed business equipment is income outside CIS turnover. Unsupported disposals are excluded before this page.",
+      reason: "Box 10 records other business income separately from turnover.",
     },
     {
       id: "expenses",
@@ -529,7 +525,7 @@ export function formCalculationExplanation(
       box: "38",
       label: "CIS tax deducted",
       inputs: [
-        `Your confirmed CIS deductions: ${turnover?.kind === "turnover_declared" ? fromPence(turnover.cisDeductedPence) : money(b.box38)}`,
+        `CIS deductions you declared: ${turnover?.kind === "turnover_declared" ? fromPence(turnover.cisDeductedPence) : money(b.box38)}`,
       ],
       formula: "CIS deductions rounded up to whole pounds",
       result: money(b.box38),

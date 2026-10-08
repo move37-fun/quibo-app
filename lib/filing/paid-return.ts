@@ -8,6 +8,7 @@ import {
 } from "@/config/tax-rates";
 import { class4NicOn, incomeTaxOn } from "@/lib/engine/calculator";
 import { formatPence } from "@/lib/expense-form/copy";
+import { parseCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
 import {
   type PreparedReturn,
@@ -93,6 +94,11 @@ export function authorizedRefundPence(snapshot: AuthorizedFigures): number {
 export function authorizedCalculationRows(
   snapshot: AuthorizedFigures,
 ): FormCalculationRow[] {
+  if (snapshot.calculationBreakdown !== undefined) {
+    const breakdown = parseCalculationBreakdown(snapshot.calculationBreakdown);
+    if (!breakdown) throw new Error("invalid_calculation_breakdown");
+    return [...breakdown.rows];
+  }
   const prepared = preparePaidReturn(snapshot);
   const rows = prepared.sa103s.map((entry) => ({
     id: `saved-box-${entry.box}`,

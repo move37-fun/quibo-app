@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { PDF } from "@libpdf/core";
 import { describe, expect, it } from "vitest";
 import {
+  demoAnswers,
+  demoApplied,
+  demoResult,
+} from "@/app/dev/return-preview/fixture";
+import { buildCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
+import {
   authorizedCalculationRows,
   authorizedRefundPence,
   preparePaidReturn,
@@ -105,6 +111,31 @@ describe("paid handwritten return", () => {
 });
 
 describe("authorized close figures", () => {
+  it("shows frozen source working instead of reconstructing paid totals", () => {
+    const calculationBreakdown = buildCalculationBreakdown(
+      demoResult,
+      "rest_of_uk",
+      "2025/26",
+      demoAnswers,
+      demoApplied,
+    );
+    const purchased = { ...snapshot, calculationBreakdown };
+    const rows = authorizedCalculationRows(purchased);
+    expect(rows.find((row) => row.box === "20")?.expenseTotalPence).toBe(
+      500000,
+    );
+    expect(
+      rows
+        .find((row) => row.box === "20")
+        ?.expenseDetails?.some((detail) =>
+          detail.source.includes("Public liability"),
+        ),
+    ).toBe(true);
+    rows[0].label = "Later edit";
+    expect(authorizedCalculationRows(purchased)[0].label).not.toBe(
+      "Later edit",
+    );
+  });
   it("uses the saved refund without re-pricing a return", () => {
     expect(authorizedRefundPence(snapshot)).toBe(450000);
     expect(

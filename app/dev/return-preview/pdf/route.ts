@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { calculationReportLines } from "@/lib/filing/calculation-report";
+import { calculationReportBlocks } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
@@ -15,7 +15,11 @@ export async function GET(request: Request) {
     await loadFilingTemplates(request),
     {
       overlayCoordinates: true,
-      calculationLines: calculationReportLines(prepared, [], demoSnapshot),
+      calculationBlocks: calculationReportBlocks(
+        prepared,
+        demoSnapshot.answerSummary ?? [],
+        demoSnapshot,
+      ),
     },
   );
   return new Response(new Uint8Array(bytes), {

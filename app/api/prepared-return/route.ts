@@ -31,7 +31,7 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { calculationReportLines } from "@/lib/filing/calculation-report";
+import { calculationReportBlocks } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
@@ -459,9 +459,9 @@ export async function POST(request: Request) {
         const templates = await loadFilingTemplates(request);
         const bytes = await fillPreparedReturnPdf(prepared, templates, {
           overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
-          calculationLines: calculationReportLines(
+          calculationBlocks: calculationReportBlocks(
             prepared,
-            authorized.answerSummary,
+            authorized.answerSummary ?? [],
             authorized,
           ),
         });

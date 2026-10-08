@@ -23,7 +23,8 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/config/customer-dashboard", () => ({
   CUSTOMER_DASHBOARD_ENABLED: true,
 }));
-vi.mock("@/config/expense-categories", () => ({
+vi.mock("@/config/expense-categories", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/expense-categories")>()),
   EXPENSE_TAXONOMY_SIGNED_OFF: true,
 }));
 vi.mock("@/config/paper-post", () => ({ PAPER_POST_FLOW_ENABLED: true }));

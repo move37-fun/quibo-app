@@ -7,6 +7,14 @@ paths:
 
 # HMRC paper-post returns — filling SA100/SA103S
 
+## Saved calculation breakdown (October 2026)
+
+Apply `20261008130000_return_calculation_breakdown.sql` before deploying the breakdown writer. New authorizations save a version-1 `calculation_breakdown` containing the exact Form-page explanation. Preflight and authorization fingerprint the same detail before charging; paid downloads and paid-page explanations use the saved rows, never later document inputs.
+
+Historical SQL-null records keep their existing digest and artifact binding. Recovery prints their saved totals and explicitly says item-level working was not saved; never backfill append-only evidence from live documents. Malformed present detail refuses recovery. On the previous schema, only the specific missing-column error permits a historical read fallback; new purchases cannot save until the migration is applied.
+
+The records appendix uses measured wrapping, continuation headers and page numbers after the official forms. It includes work-use adjustments, excluded amounts, category totals, rounding and tax working. Source details explain category totals and must never be added again.
+
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 > **Scoped:** the `paths` frontmatter means this file loads only when Claude works with the

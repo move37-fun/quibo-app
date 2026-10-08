@@ -40,6 +40,8 @@ const schema = z.object({
               working: z.string(),
               category: z.enum([
                 ...EXPENSE_CATEGORIES.map((category) => category.id),
+                // The engine's home allowance is synthetic, outside the active merchant taxonomy.
+                "use_of_home",
                 "not_claimed",
               ]),
               claimedPence: pence,

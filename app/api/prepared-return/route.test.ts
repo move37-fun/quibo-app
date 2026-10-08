@@ -55,6 +55,10 @@ const authState = vi.hoisted(() => ({
     box20: number;
     box38: number;
     box25: number | null;
+    box24_1?: number | null;
+    calculationBreakdown?: import("@/lib/filing/calculation-breakdown").CalculationBreakdown;
+    taxDuePence?: number;
+    overpaidPence?: number;
   } | null,
   /**
    * Which lead the snapshot above belongs to. Null means "any", which is what
@@ -1685,6 +1689,59 @@ describe("question-free paid pack", () => {
     artifactStore.stage.mockClear();
     artifactStore.markReady.mockClear();
   });
+  it.each(["token", "session"])(
+    "recovers purchased source detail without consulting live documents for %s",
+    async (kind) => {
+      const { demoSnapshot, demoResult, demoAnswers, demoApplied } =
+        await import("@/app/dev/return-preview/fixture");
+      const { buildCalculationBreakdown } = await import(
+        "@/lib/filing/calculation-breakdown"
+      );
+      authState.authorised = {
+        ...demoSnapshot,
+        calculationBreakdown: buildCalculationBreakdown(
+          demoResult,
+          "rest_of_uk",
+          "2025/26",
+          demoAnswers,
+          demoApplied,
+        ),
+      };
+      authState.email = "owner@example.com";
+      authState.caseIds = ["lead-paid"];
+      liveFigure.mockClear();
+      const response = await POST(
+        new Request("http://localhost/api/prepared-return?format=pdf", {
+          method: "POST",
+          body: JSON.stringify({
+            ownership:
+              kind === "token"
+                ? { kind, token: "tok_live" }
+                : { kind, leadId: "lead-paid" },
+          }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      const { PDF } = await import("@libpdf/core");
+      const pdf = await PDF.load(new Uint8Array(await response.arrayBuffer()));
+      const text = pdf
+        .getPages()
+        .slice(11)
+        .flatMap((page) =>
+          page
+            .extractText()
+            .lines.flatMap((line) =>
+              line.spans.flatMap((span) => span.chars.map((char) => char.char)),
+            ),
+        )
+        .join("");
+      expect(text).toContain("Public liability insurance");
+      expect(text).toContain("Exact expense total");
+      expect(text).toContain("£5,000.00");
+      expect(text).toContain("20%");
+      expect(liveFigure).not.toHaveBeenCalled();
+    },
+  );
   it.each(["token", "session"])(
     "prepares privately without identity or declaration for %s",
     async (kind) => {

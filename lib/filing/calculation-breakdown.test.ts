@@ -31,6 +31,21 @@ const row = {
   ],
 };
 describe("saved calculation breakdown", () => {
+  it("retains the engine's home-use allowance category", () => {
+    expect(
+      parseCalculationBreakdown({
+        version: 1,
+        rows: [
+          {
+            ...row,
+            expenseDetails: [
+              { ...row.expenseDetails[0], category: "use_of_home" },
+            ],
+          },
+        ],
+      })?.rows[0].expenseDetails?.[0].category,
+    ).toBe("use_of_home");
+  });
   it("freezes category totals and tax working from confirmed inputs", () => {
     const saved = buildCalculationBreakdown(
       demoResult,

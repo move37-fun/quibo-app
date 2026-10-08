@@ -72,7 +72,7 @@ it("labels a historical pack's missing detail without inventing live working", (
   const blocks = calculationReportBlocks(
     prepareSa103sReturn(SAMPLE_RETURN_INPUT),
     [],
-    demoSnapshot,
+    { ...demoSnapshot, calculationBreakdown: undefined },
   );
   expect(blocks.map((block) => block.text).join("\n")).toContain(
     "An item-level breakdown was not saved for this purchase.",
