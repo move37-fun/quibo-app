@@ -246,13 +246,14 @@ export function PaymentInclusion({
       <ExpenseTable
         caption={`Payments from ${merchantName ?? "this merchant"}`}
         selectAll={
-          !selectionLocked && correctable.length > 0
+          correctable.length > 0
             ? {
                 checked: selectedCorrectableCount === correctable.length,
                 indeterminate:
                   selectedCorrectableCount > 0 &&
                   selectedCorrectableCount < correctable.length,
-                disabled: saving.size > 0,
+                // Keep the header control mounted while preventing concurrent saves.
+                disabled: selectionLocked || saving.size > 0,
                 onCheckedChange: (checked) => void setAll(checked),
               }
             : undefined
