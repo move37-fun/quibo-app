@@ -217,7 +217,10 @@ it("shows the exact calculated refund, flat fee and guarantee with no Form quest
   const { container } = renderBody();
   expect(screen.getByText("Your calculated refund")).toBeTruthy();
   expect(screen.getByText("£2,500.00")).toBeTruthy();
-  expect(screen.getByText("£2,401.00")).toBeTruthy();
+  expect(screen.queryByText("£2,401.00")).toBeNull();
+  expect(
+    screen.queryByText("Your calculated refund after the £99 fee"),
+  ).toBeNull();
   expect(screen.getByText("£99")).toBeTruthy();
   expect(
     screen.getByText(

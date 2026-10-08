@@ -1,8 +1,7 @@
 import { Check, ShieldCheck } from "lucide-react";
-import { QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { formatPence } from "@/lib/expense-form/copy";
 
-/** Pricing Component 03's price and feature hierarchy, adapted to one Quibo pack. */
+/** Lead with the customer's calculated refund; the download fee is secondary. */
 export function ReturnOfferDetails({
   refundPence,
   paid,
@@ -10,13 +9,12 @@ export function ReturnOfferDetails({
   refundPence: number;
   paid: boolean;
 }) {
-  const afterFeePence = refundPence - QUIBO_FEE_AMOUNT;
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 sm:grid-cols-2 sm:items-center">
-        <div className="space-y-3">
+      <div className="grid gap-6 sm:grid-cols-[1.4fr_1fr] sm:items-center">
+        <div className="@container min-w-0 space-y-3 rounded-2xl border border-primary/30 bg-primary/10 p-5 sm:p-6">
           <h2 className="text-lg font-medium">Your calculated refund</h2>
-          <p className="font-heading text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl">
+          <p className="font-heading text-[clamp(2.25rem,15cqi,3.75rem)] font-bold tracking-tight tabular-nums [overflow-wrap:anywhere]">
             {formatPence(refundPence)}
           </p>
           <p className="text-sm leading-relaxed text-muted-foreground">
@@ -25,9 +23,9 @@ export function ReturnOfferDetails({
           </p>
         </div>
         {!paid && (
-          <div className="rounded-2xl border border-primary/30 bg-primary/10 p-5 sm:p-6">
+          <div className="min-w-0 space-y-2 p-2 sm:p-4">
             <p className="text-base font-semibold">Your tax return PDF</p>
-            <p className="font-heading mt-2 text-6xl font-bold tracking-tight">
+            <p className="font-heading text-3xl font-semibold tracking-tight">
               £99
             </p>
             <p className="mt-2 text-base font-medium">One-time download fee</p>
@@ -37,19 +35,6 @@ export function ReturnOfferDetails({
           </div>
         )}
       </div>
-      {!paid && afterFeePence > 0 && (
-        <div className="rounded-2xl bg-muted p-5 sm:p-6">
-          <p className="text-base font-medium">
-            Your calculated refund after the £99 fee
-          </p>
-          <p className="font-heading mt-2 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl">
-            {formatPence(afterFeePence)}
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Based on HMRC paying the calculated refund above.
-          </p>
-        </div>
-      )}
       <div className="border-t border-border pt-6">
         <h3 className="text-xl font-semibold">Your return pack includes</h3>
         <ul className="mt-4 grid gap-4 sm:grid-cols-2">
