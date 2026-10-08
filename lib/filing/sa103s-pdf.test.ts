@@ -103,6 +103,24 @@ it("appends an extractable calculation record after the official forms", async (
   expect(report).toContain("Confirmed answer: nothing sold");
 });
 
+it("places detailed records after the eleven official pages", async () => {
+  const bytes = await fillPreparedReturnPdf(prepared, templates, {
+    overlayCoordinates: true,
+    calculationBlocks: [
+      { kind: "heading", text: "Saved expense working" },
+      {
+        kind: "paragraph",
+        text: "Fuel £100 × 80% = £80.00; personal spending £0.00",
+      },
+    ],
+  });
+  const doc = await PDF.load(bytes);
+  expect(doc.getPages()).toHaveLength(12);
+  expect(await pageText(bytes, 11)).toContain("Saved expense working");
+  expect(await pageText(bytes, 11)).toContain("£80.00");
+  expect(await pageText(bytes, 10)).not.toContain("Saved expense working");
+});
+
 /** The same sample with no bank details — the supported "leave boxes 4–7 blank" case. */
 const preparedNoBank = prepareSa103sReturn({
   ...SAMPLE_RETURN_INPUT,

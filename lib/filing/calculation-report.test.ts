@@ -1,5 +1,15 @@
 import { expect, it } from "vitest";
-import { calculationReportLines } from "./calculation-report";
+import {
+  demoAnswers,
+  demoApplied,
+  demoResult,
+  demoSnapshot,
+} from "@/app/dev/return-preview/fixture";
+import { buildCalculationBreakdown } from "./calculation-breakdown";
+import {
+  calculationReportBlocks,
+  calculationReportLines,
+} from "./calculation-report";
 import { prepareSa103sReturn } from "./sa103s-return";
 import { SAMPLE_RETURN_INPUT } from "./sample-return";
 
@@ -20,6 +30,53 @@ it("explains box arithmetic and includes every confirmed answer", () => {
   expect(
     lines.some((line) => line.includes("Indicative CIS overpayment")),
   ).toBe(true);
+});
+
+it("prints saved sources, category totals and every zero-claim reason", () => {
+  const breakdown = buildCalculationBreakdown(
+    demoResult,
+    "rest_of_uk",
+    "2025/26",
+    demoAnswers,
+    demoApplied,
+  );
+  const expense = breakdown.rows.find((row) => row.box === "20");
+  if (!expense) throw new Error("Missing expenses");
+  expense.expenseDetails = [
+    ...(expense.expenseDetails ?? []),
+    {
+      id: "excluded",
+      source: "Personal shopping",
+      category: "not_claimed",
+      claimedPence: 0,
+      working: "£20 spent; £0 claimed",
+      reason: "You confirmed this was personal spending.",
+    },
+  ];
+  const prepared = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
+  const text = calculationReportBlocks(prepared, ["Confirmed insurance"], {
+    ...demoSnapshot,
+    calculationBreakdown: breakdown,
+  })
+    .map((block) => block.text)
+    .join("\n");
+  expect(text).toContain("£5,000.00");
+  expect(text).toContain("Personal shopping");
+  expect(text).toContain("You confirmed this was personal spending.");
+  expect(text).toContain("£0.00 claimed");
+  expect(text.match(/Confirmed insurance/g)).toHaveLength(1);
+  expect(text).toContain("20%");
+});
+
+it("labels a historical pack's missing detail without inventing live working", () => {
+  const blocks = calculationReportBlocks(
+    prepareSa103sReturn(SAMPLE_RETURN_INPUT),
+    [],
+    demoSnapshot,
+  );
+  expect(blocks.map((block) => block.text).join("\n")).toContain(
+    "An item-level breakdown was not saved for this purchase.",
+  );
 });
 
 it("labels a negative CIS balance as tax due instead of an overpayment", () => {

@@ -1,5 +1,78 @@
 import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
+import type { AuthorizedFigures } from "@/lib/recompute/authorization-store";
+import { parseCalculationBreakdown } from "./calculation-breakdown";
 import type { PreparedReturn } from "./sa103s-return";
+
+export interface CalculationReportBlock {
+  kind: "heading" | "paragraph";
+  text: string;
+}
+
+const exactMoney = (pence: number) =>
+  (pence / 100).toLocaleString("en-GB", { style: "currency", currency: "GBP" });
+
+/** Print only saved working; legacy totals cannot reconstruct source-level evidence. */
+export function calculationReportBlocks(
+  prepared: PreparedReturn,
+  answers: readonly string[],
+  snapshot: AuthorizedFigures,
+): CalculationReportBlock[] {
+  const blocks: CalculationReportBlock[] = [
+    {
+      kind: "paragraph",
+      text: "Keep this section for your records. It explains the figures on your return. HMRC determines the final repayment.",
+    },
+    {
+      kind: "paragraph",
+      text: `Tax year: ${snapshot.taxYear}. Business: ${prepared.sa100.businessDescription}.`,
+    },
+  ];
+  const paragraph = (text: string) => {
+    blocks.push({ kind: "paragraph", text });
+  };
+  if (snapshot.calculationBreakdown === undefined) {
+    paragraph("An item-level breakdown was not saved for this purchase.");
+    // Avoid implying that documents independently established declared amounts.
+    for (const line of calculationReportLines(prepared, answers, snapshot)) {
+      if (!line.startsWith("Sources:")) paragraph(line);
+    }
+    return blocks;
+  }
+  const breakdown = parseCalculationBreakdown(snapshot.calculationBreakdown);
+  if (!breakdown) throw new Error("invalid_calculation_breakdown");
+  for (const row of breakdown.rows) {
+    blocks.push({ kind: "heading", text: row.label });
+    for (const input of row.inputs) paragraph(input);
+    if (row.expenseBreakdown?.length) {
+      paragraph("Expense categories (these components make up the total):");
+      for (const component of row.expenseBreakdown)
+        paragraph(`${component.label}: ${component.amount}`);
+    }
+    if (row.expenseTotalPence !== undefined)
+      paragraph(
+        `Exact expense total before whole-pound rounding: ${exactMoney(row.expenseTotalPence)}`,
+      );
+    if (row.expenseDetails?.length) {
+      paragraph(
+        "Source working (explains the categories above; do not add it again):",
+      );
+      for (const detail of row.expenseDetails) {
+        paragraph(
+          `${detail.source}: ${detail.working}. ${exactMoney(detail.claimedPence)} claimed${detail.reason ? `. ${detail.reason}` : ""}`,
+        );
+      }
+    }
+    paragraph(`Working: ${row.formula}`);
+    paragraph(`Result: ${row.result}. Used in: ${row.destination}.`);
+    if (row.reason) paragraph(row.reason);
+  }
+  blocks.push({ kind: "heading", text: "Your confirmed answers" });
+  for (const answer of answers.length
+    ? answers
+    : ["No additional answers were recorded."])
+    paragraph(answer);
+  return blocks;
+}
 
 const pounds = (value: number) =>
   `£${value.toLocaleString("en-GB", { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;

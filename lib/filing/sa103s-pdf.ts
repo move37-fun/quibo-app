@@ -83,6 +83,8 @@ import {
   STANDARD_COVER_KEEP_BACK,
   STANDARD_COVER_PREPARED_BY,
 } from "@/lib/filing/sa103s-return";
+import { appendCalculationAppendix } from "./calculation-appendix-pdf";
+import type { CalculationReportBlock } from "./calculation-report";
 
 /** The two official templates, as raw bytes. Supplied by the caller (never read here). */
 export interface FilingTemplates {
@@ -99,6 +101,8 @@ export interface FilingTemplates {
 }
 
 export interface FillPdfOptions {
+  /** Versioned saved explanation, rendered with measured wrapping and pagination. */
+  calculationBlocks?: readonly CalculationReportBlock[];
   /**
    * Draw the coordinate overlays — the SA103S figures and header, and the SA100 fields HMRC
    * leaves flat (date of birth, office address, the box 2 / box 21 ticks, the repayment
@@ -744,7 +748,9 @@ export async function fillPreparedReturnPdf(
       ? [sa100Bytes, sa103sBytes, sa110Bytes]
       : [sa100Bytes, sa103sBytes],
   );
-  if (options.calculationLines?.length) {
+  if (options.calculationBlocks?.length) {
+    appendCalculationAppendix(combined, options.calculationBlocks);
+  } else if (options.calculationLines?.length) {
     let page = combined.addPage({ size: "a4" });
     let y = page.height - 52;
     page.drawText("Calculation and answers record - keep this section", {
