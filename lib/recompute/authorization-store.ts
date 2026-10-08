@@ -19,11 +19,15 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TaxRegion } from "@/config/tax-rates";
-import type { CalculationBreakdown } from "@/lib/filing/calculation-breakdown";
+import {
+  type CalculationBreakdown,
+  parseCalculationBreakdown,
+} from "@/lib/filing/calculation-breakdown";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { RecomputeResult } from "./types";
 
 export interface SaveAuthorizationInput {
+  calculationBreakdown?: CalculationBreakdown;
   leadId: string;
   /**
    * WHO authorised. NULL when the holder of the upload token did, with no
@@ -190,6 +194,9 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     disposition_revision: input.dispositionRevision,
     document_removal_revision: input.documentRemovalRevision,
     answer_summary: input.answerSummary ?? [],
+    calculation_breakdown: input.calculationBreakdown
+      ? structuredClone(input.calculationBreakdown)
+      : null,
     ...(input.preparedArtifactId
       ? { prepared_artifact_id: input.preparedArtifactId }
       : {}),
@@ -207,6 +214,12 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
 function toAuthorizedFigures(
   row: Record<string, unknown>,
 ): AuthorizedFigures | null {
+  // SQL null identifies historical purchases; malformed present data must refuse.
+  const breakdown =
+    row.calculation_breakdown === null
+      ? undefined
+      : parseCalculationBreakdown(row.calculation_breakdown);
+  if (breakdown === null) return null;
   const { tax_year, tax_region, box9, box10, box20, box38, box25, box24_1 } =
     row;
   if (typeof tax_year !== "string" || typeof tax_region !== "string") {
@@ -236,6 +249,7 @@ function toAuthorizedFigures(
   }
   return {
     taxYear: tax_year,
+    ...(breakdown ? { calculationBreakdown: breakdown } : {}),
     // Narrowed by the caller, which holds the region vocabulary; the store
     // deliberately does not import the predicate just to re-check a value it
     // wrote itself.
@@ -356,16 +370,30 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
    * with them.
    */
   async latestForLead(leadId: string): Promise<AuthorizedFigures | null> {
-    const { data, error } = await this.client
-      .from("return_authorizations")
-      .select(
-        "tax_year, tax_region, box9, box10, box20, box38, box25, box24_1, answer_summary, tax_due_pence, overpaid_pence",
-      )
-      .eq("lead_id", leadId)
-      .order("authorised_at", { ascending: false })
-      .order("seq", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const columns =
+      "tax_year, tax_region, box9, box10, box20, box38, box25, box24_1, answer_summary, tax_due_pence, overpaid_pence";
+    const read = (selected: string) =>
+      this.client
+        .from("return_authorizations")
+        .select(selected)
+        .eq("lead_id", leadId)
+        .order("authorised_at", { ascending: false })
+        .order("seq", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+    let { data, error } = await read(`${columns}, calculation_breakdown`);
+    // The previous schema can serve historical purchases; new inserts still fail closed.
+    if (
+      error &&
+      ["42703", "PGRST204"].includes(error.code) &&
+      error.message.includes("calculation_breakdown")
+    ) {
+      const legacy = await read(columns);
+      data = legacy.data
+        ? { ...legacy.data, calculation_breakdown: null }
+        : null;
+      error = legacy.error;
+    }
 
     if (error) {
       // Message only — never the row, which carries a customer's figures.

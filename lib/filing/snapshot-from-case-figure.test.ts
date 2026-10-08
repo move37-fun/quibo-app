@@ -18,6 +18,7 @@ it("preflights the category working and refund alongside the same box figures", 
       region: "rest_of_uk",
       result: demoResult,
       applied: demoApplied,
+      flags: [],
     },
   } as LoadedCaseFigure;
   const snapshot = snapshotFromCaseFigure(load);
