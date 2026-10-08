@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Spinner } from "@/components/ui/spinner";
 
-/** Keep the current page visible while a fresh status check protects its controls. */
+/** Keep the page visible without a scroll container that blocks its sticky sidebar. */
 const SpinnerBlurDemo = ({
   children,
   loading,
@@ -12,7 +12,7 @@ const SpinnerBlurDemo = ({
   loading: boolean;
   text?: string;
 }) => (
-  <Card className="relative w-full border-0 bg-transparent py-0 shadow-none ring-0">
+  <Card className="relative w-full overflow-visible border-0 bg-transparent py-0 shadow-none ring-0">
     <div inert={loading}>{children}</div>
     {loading && (
       <Card

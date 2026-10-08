@@ -331,3 +331,8 @@ and van merchant headings now show singular/plural payment counts with a
 ## 7 Oct 2026: Activity date filters must use the shadcn date picker
 
 Gabriel pointed out that From/To filters used native browser date controls despite the app's shadcn component requirement. Replaced `Input type="date"` with the existing shared `DatePicker` (shadcn Button, Popover and Calendar), preserving ISO filter values, inclusive UK dates, date validation and reset. The scoped admin rule now requires the shared date picker and consistent shadcn controls.
+
+
+## 8 Oct 2026: Questions sidebar must follow scrolling without an internal height cap
+
+Gabriel clarified that the summary sidebar should follow the page while displaying its full height. Removing sticky positioning with the height cap made it stop following. Restoring sticky alone still failed because the document-check loading shell inherited `overflow-hidden` from Card, making that shell the sticky scrolling ancestor. The shell now uses visible overflow, and the rail is sticky without a maximum height or internal scrollbar. A browser check on the supplied Questions page verified a stable 112px top while scrolling, full-height content, and access to the sidebar bottom on shorter screens; the relevant 92 tests passed.
