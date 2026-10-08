@@ -227,7 +227,7 @@ export function buildQuestions(
     // DELIBERATELY NO EARLY RETURN, unlike the motor-spend branch above. That
     // return exists so we don't show motor questions we may be about to
     // withdraw — but there is no motor spend here, so the only questions below
-    // are the case-level ones (turnover, CIS materials, disposal),
+    // are the case-level ones (turnover, CIS materials),
     // and no roster answer can withdraw any of them. Returning here instead
     // would put every subbie through a lone vehicle screen before they could
     // reach the questions that were previously their whole flow. The motor
@@ -475,13 +475,12 @@ export function buildQuestions(
         ? dispositionFor(group.merchantKey)
         : null;
 
-    // For the one-van journey, answering Yes to using a van leaves each
-    // untouched payment at zero by default. A tick still requires a
-    // saved merchant answer before it can reach the claim. Keep older
-    // multi-vehicle cases on their existing confirmation path.
+    // Van and travel payments start unticked. Once their shared question is
+    // settled, leaving every payment unticked is a sorted zero claim. A tick
+    // still requires a saved merchant answer before it can reach the return.
     if (
-      oneVan &&
-      category === "motor_and_fuel" &&
+      ((oneVan && category === "motor_and_fuel") ||
+        (staysAway === true && category === "travel_and_subsistence")) &&
       !answer &&
       !dispositionKeys(group.lines).some((key) =>
         Boolean(dispositions.get(key)?.category),
@@ -561,32 +560,6 @@ export function buildQuestions(
   const materialsId = questionId("cis_materials_declared");
   if (!answered.has(materialsId))
     questions.push({ id: materialsId, kind: "cis_materials_declared" });
-
-  // UNCONDITIONAL for the same reason as turnover: nothing in the pipeline can
-  // detect a disposal, so not asking is indistinguishable from "they sold
-  // nothing". `groupMoneyOut` classifies money OUT only, so a sale never
-  // reaches the categoriser at all — this is the symmetric half of Aaron's cash
-  // basis (see config/disposal.ts), and it is on the INCOME side, which is
-  // exactly why it is easy to forget.
-  //
-  // Asked even while DISPOSAL_BOX_SIGNED_OFF is closed: capturing the amount is
-  // what makes the gap visible, and a customer who has already answered does
-  // not have to be asked again when the box is settled.
-  const disposalId = questionId("disposal_proceeds");
-  if (!answered.has(disposalId)) {
-    questions.push({ id: disposalId, kind: "disposal_proceeds" });
-  } else {
-    // WHAT they sold, asked only when they sold something. Aaron's exception of
-    // 2026-08-21: a car is relieved through box 24.1/25, so its proceeds must not
-    // land in box 10 with the tools. A nil disposal skips this entirely — there is
-    // nothing to place, and the follow-up would be friction on a settled answer.
-    const disposal = byId.get(disposalId);
-    if (disposal?.kind === "disposal_proceeds" && disposal.proceedsPence > 0) {
-      const assetKindId = questionId("disposal_asset_kind");
-      if (!answered.has(assetKindId))
-        questions.push({ id: assetKindId, kind: "disposal_asset_kind" });
-    }
-  }
 
   // Aaron: for a full-year vehicle, tax/MOT/insurance should appear — their
   // ABSENCE is a question, not a conclusion. Only on actuals, and only for a

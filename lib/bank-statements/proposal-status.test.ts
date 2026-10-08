@@ -321,3 +321,35 @@ describe("proposalsAttempted", () => {
     );
   });
 });
+
+describe("reused proposals", () => {
+  it("keeps a partially reused batch eligible for categorisation", () => {
+    const rows = [row("screwfix", { reusedFromProposalId: "original" })];
+    expect(proposalsAttempted(rows)).toBe(false);
+    expect(
+      summarizeProposals([group("screwfix"), group("shell")], rows).attempted,
+    ).toBe(false);
+    expect(
+      summarizeProposals([group("screwfix"), group("shell")], rows)
+        .missingMerchantKeys,
+    ).toEqual(["shell"]);
+  });
+
+  it("completes a batch when every live merchant has a valid reused proposal", () => {
+    expect(
+      summarizeProposals(
+        [group("screwfix")],
+        [row("screwfix", { reusedFromProposalId: "original" })],
+      ).attempted,
+    ).toBe(true);
+  });
+
+  it("does not mistake an invalid reused proposal for a completed batch", () => {
+    expect(
+      summarizeProposals(
+        [group("screwfix")],
+        [row("screwfix", { category: null, reusedFromProposalId: "original" })],
+      ).attempted,
+    ).toBe(false);
+  });
+});

@@ -75,7 +75,7 @@ export interface AuthorizedFigures {
   taxRegion: TaxRegion;
   /** Box 9 — turnover. */
   box9: number;
-  /** Box 10 — proceeds from previously expensed kit, separate from turnover. */
+  /** Box 10 — other business income, separate from turnover. */
   box10: number;
   /** Box 20 — total allowable expenses. */
   box20: number;

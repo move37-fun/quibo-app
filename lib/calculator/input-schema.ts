@@ -44,7 +44,6 @@ export const inputSchema = z
     assetPurchases: optionalMoney(
       "Assets bought must be a number (e.g. 12,000).",
     ),
-    assetDisposals: optionalMoney("Assets sold must be a number (e.g. 3,000)."),
   })
   .superRefine((vals, ctx) => {
     // CIS only comes off the labour element, so materials can't exceed the year's

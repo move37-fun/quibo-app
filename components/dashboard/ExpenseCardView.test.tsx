@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -3907,4 +3908,50 @@ describe("the ledger's go-to-that-question pointer", () => {
       ),
     ).toBeTruthy();
   });
+});
+
+it("selects Some work immediately while its save is still pending and restores it on failure", async () => {
+  const card = screwfixCardWithLines();
+  let finish: ((ok: boolean) => void) | undefined;
+  const onSave = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const openPayments = vi.fn();
+  const onChange = vi.fn();
+  render(
+    <Collapsible defaultOpen>
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={onChange}
+        onSave={onSave}
+        onSavePair={noop}
+        ledgerRows={screwfixCaseLedgerRows(card)}
+        ownership={{ kind: "token", token: "tok" }}
+        compact
+        paymentSelection
+        onRequestOpenPayments={openPayments}
+      />
+    </Collapsible>,
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "Some work" }));
+  expect(
+    screen
+      .getByRole("radio", { name: "Some work" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(openPayments).toHaveBeenCalledOnce();
+  // Local optimistic state must not dirty the parent form before a save.
+  expect(onChange).not.toHaveBeenCalled();
+  await act(async () => {
+    finish?.(false);
+  });
+  expect(
+    screen
+      .getByRole("radio", { name: "Some work" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
 });

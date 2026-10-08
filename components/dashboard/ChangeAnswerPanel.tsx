@@ -207,10 +207,6 @@ function labelFor({ question }: EditableAnswer): string {
       return "What you were paid, and CIS deducted";
     case "cis_materials_declared":
       return "Materials on your CIS statements";
-    case "disposal_proceeds":
-      return "Anything you sold this year";
-    case "disposal_asset_kind":
-      return "What you sold";
     case "confirm_batch":
     case "confirm_group":
     case "personal_spend":

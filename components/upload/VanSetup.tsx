@@ -382,9 +382,11 @@ export function VanSetup({
               </div>
             ) : null}
             {van && decided && privateUsePercent !== null ? (
-              <div className="space-y-4 border-t pt-5">
+              <div className="flex flex-col gap-6">
                 <FormValidationField id="validation-van-finance">
-                  <p className="text-sm font-medium">Is the van on finance?</p>
+                  <p className="mb-2 text-sm font-medium">
+                    Is the van on finance?
+                  </p>
                   <RadioGroup
                     aria-label="Is the van on finance?"
                     value={onFinance === null ? null : onFinance ? "yes" : "no"}

@@ -162,7 +162,7 @@ vi.mock("@/lib/recompute/authorization-store", () => ({
 // REMAINDER — every outstanding Question no card field can answer (see
 // page.tsx's module doc for the full list; the single biggest one is that
 // EVERY brand-new lead has turnover_declared/cis_materials_declared/
-// disposal_proceeds/vehicle_roster outstanding with zero proposals, and
+// vehicle_roster outstanding with zero proposals, and
 // EVERY lead with a vehicle has motor_method outstanding regardless of
 // proposals). A distinct testid (`runner-questions`) from ExpenseFormPage's
 // `questions` below, so a test can assert on each surface separately.
@@ -430,9 +430,9 @@ describe("/dashboard/questions", () => {
     //
     // But the QUESTIONS are a different matter, and this is the state every new
     // Facebook lead is in. turnover_declared, cis_materials_declared,
-    // disposal_proceeds and vehicle_roster are asked unconditionally and
+    // vehicle_roster are asked unconditionally and
     // answerable now — none derives from a proposal — so suppressing the
-    // runner stranded the subbie AND made /dashboard's "4 questions waiting /
+    // runner stranded the subbie AND made /dashboard's "3 questions waiting /
     // Answer them now" a link to a dead end. (use_of_home_hours left this set
     // on 8 Sep 2026 — see questions.ts — and is reached through "Anything
     // else?" instead.)
@@ -445,7 +445,7 @@ describe("/dashboard/questions", () => {
     // `buildExpenseForm` ever produces unconditionally is "Anything else?".
     const asked = screen.getByTestId("questions");
     expect(asked.textContent).toContain("additional_expenses");
-    // turnover_declared/cis_materials_declared/disposal_proceeds/vehicle_roster
+    // turnover_declared/cis_materials_declared/vehicle_roster
     // are old-style Questions with no CardField equivalent — this is the
     // regression a fix caught before it shipped: without the runner rendered
     // below the cards for this REMAINDER, every brand-new lead landed on a
@@ -453,7 +453,7 @@ describe("/dashboard/questions", () => {
     const runnerAsked = screen.getByTestId("runner-questions");
     expect(runnerAsked.textContent).toContain("turnover_declared");
     expect(runnerAsked.textContent).toContain("cis_materials_declared");
-    expect(runnerAsked.textContent).toContain("disposal_proceeds");
+    expect(runnerAsked.textContent).not.toContain("disposal_proceeds");
     expect(runnerAsked.textContent).toContain("vehicle_roster");
     // Title is the retired CaseProgress panel's wording, hardcoded; the body is
     // now the journey rail's own `ai_review` station caption (Task 6, 2026-09-14).
@@ -495,11 +495,6 @@ describe("/dashboard/questions", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
-      },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
     ]);
@@ -552,11 +547,6 @@ describe("/dashboard/questions", () => {
         kind: "cis_materials_declared",
         materialsPence: 0,
       },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
-      },
     ]);
     loadCaseProposals.mockResolvedValue({ kind: "none" });
     const element = await QuestionsPage({
@@ -595,11 +585,6 @@ describe("/dashboard/questions", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
-      },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       {
         questionId: "additional_expenses",
@@ -655,11 +640,6 @@ describe("/dashboard/questions", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
-      },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
     ]);
@@ -865,13 +845,6 @@ describe("/dashboard/questions", () => {
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
       },
-      // Unconditional, like the two above — zero is "sold nothing", and
-      // without it the case stays provisional and never reaches a figure.
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
-      },
       // Unconditional too: asked of everyone precisely so we can tell them we
       // do NOT treat the CIS materials figure as a cost. Zero is "none on my
       // statements", and without it the case never reaches a final figure.
@@ -926,13 +899,6 @@ describe("/dashboard/questions", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
-      },
-      // Unconditional, like the two above — zero is "sold nothing", and
-      // without it the case stays provisional and never reaches a figure.
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       // Unconditional too: asked of everyone precisely so we can tell them we
       // do NOT treat the CIS materials figure as a cost. Zero is "none on my
@@ -994,11 +960,6 @@ describe("/dashboard/questions", () => {
           kind: "turnover_declared",
           turnoverPence: 3_000_000,
           cisDeductedPence: 600_000,
-        },
-        {
-          questionId: "disposal_proceeds",
-          kind: "disposal_proceeds",
-          proceedsPence: 0,
         },
         {
           questionId: "cis_materials_declared",
@@ -1065,7 +1026,7 @@ describe("/dashboard/questions", () => {
       const rows = container.querySelectorAll(
         '[data-slot="change-answer-row"]',
       );
-      expect(rows.length).toBe(3);
+      expect(rows.length).toBe(2);
       expect(
         [...rows].some((row) => /vehicle/i.test(row.textContent ?? "")),
       ).toBe(false);
@@ -1119,13 +1080,6 @@ describe("/dashboard/questions", () => {
         kind: "turnover_declared",
         turnoverPence: 3_000_000,
         cisDeductedPence: 600_000,
-      },
-      // Unconditional, like the two above — zero is "sold nothing", and
-      // without it the case stays provisional and never reaches a figure.
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       // Unconditional too: asked of everyone precisely so we can tell them we
       // do NOT treat the CIS materials figure as a cost. Zero is "none on my
@@ -1229,11 +1183,6 @@ describe("an answer a later upload has outgrown", () => {
         questionId: "cis_materials_declared",
         kind: "cis_materials_declared",
         materialsPence: 0,
-      },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
       {

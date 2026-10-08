@@ -220,7 +220,6 @@ export async function POST(request: Request) {
     // Capture-only capital items — stored for the accountant, never used in the
     // estimate. Optional; absent/invalid values become undefined (→ null on save).
     assetPurchases: asOptionalNumber(body.assetPurchases),
-    assetDisposals: asOptionalNumber(body.assetDisposals),
     // The monthly figure the calculator collected (already validated above via
     // parsedMonthlyPay). Undefined (→ null on save) when the request sent none —
     // the estimate page reads that as "ask them", never as zero.

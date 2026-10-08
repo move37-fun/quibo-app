@@ -39,7 +39,10 @@ import {
   mergeBlockedFamilies,
 } from "@/lib/bank-statements/parsed-status";
 import type { StatementSourceType } from "@/lib/bank-statements/parsed-store";
-import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
+import {
+  batchCategorizationAttempted,
+  summarizeProposals,
+} from "@/lib/bank-statements/proposal-status";
 import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
 import { dedupeCandidateLines } from "@/lib/expense-categorize/dedupe-lines";
@@ -504,7 +507,8 @@ export function buildMergedParseProgress(
     if (verdict.kind === "unchained") return "unchained";
     if (verdict.kind !== "ready") return "blocked";
     if (
-      batch.proposals?.length ||
+      (batch.proposals !== undefined &&
+        batchCategorizationAttempted(batch.statuses, batch.proposals)) ||
       (batch.proposals === undefined && proposalsExist === true) ||
       candidateLinesForVerdict(verdict).length === 0
     )

@@ -25,8 +25,7 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
 vi.mock("@/lib/bank-statements/pipeline-resume", () => ({
   resumeBatch: vi.fn(),
 }));
-// `proposalsAttempted` is left REAL — it is `rows.length > 0`, so mocking it would
-// only let this suite disagree with the module it is meant to be exercising.
+// Proposal completion stays real, including complete versus partial reuse.
 vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: vi.fn(),
 }));
@@ -38,6 +37,7 @@ import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { parseBankStatementResponse } from "@/lib/statement-parse/bank-statement";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import { POST } from "./route";
@@ -383,6 +383,81 @@ describe("POST /api/upload/parse-status", () => {
   });
 
   describe("the categorise stage", () => {
+    it.each([
+      { count: 1, state: "queued", complete: false },
+      { count: 2, state: "done", complete: true },
+    ])(
+      "reports $state when $count of two remaining merchants have reused categories",
+      async ({ count, state, complete }) => {
+        const parsed = parseBankStatementResponse(
+          JSON.stringify({
+            accountLabel: "Bank",
+            accountNumberLast4: "1234",
+            periodStart: "2025-04-01",
+            periodEnd: "2025-04-30",
+            openingBalance: "100.00",
+            closingBalance: "90.00",
+            transactions: [
+              {
+                date: "2025-04-10",
+                description: "Screwfix",
+                moneyIn: null,
+                moneyOut: "5.00",
+              },
+              {
+                date: "2025-04-11",
+                description: "Shell",
+                moneyIn: null,
+                moneyOut: "5.00",
+              },
+            ],
+            unreadable: [],
+          }),
+        );
+        if (!parsed.ok) throw new Error("Bad fixture");
+        mockParsed.mockResolvedValue([
+          {
+            batchId: NEWEST,
+            leadId: LEAD,
+            filePath: `${NEWEST}/march.pdf`,
+            outcome: "reconciled",
+            reconCode: null,
+            sourceType: "bank",
+            detail: null,
+            parsed: parsed.value,
+            model: "original",
+            usage: null,
+            parsedAt: "2026-10-01",
+          },
+        ]);
+        mockProposals.mockResolvedValue(
+          ["screwfix", "shell"].slice(0, count).map((merchantKey) => ({
+            batchId: NEWEST,
+            leadId: LEAD,
+            taxYear: "2025/26",
+            merchantKey,
+            outcome: "proposed",
+            category: "tools_and_equipment",
+            confidence: "high",
+            reason: "Tools.",
+            matched: null,
+            model: "original",
+            usage: null,
+            proposedAt: "2026-10-01",
+            proposedBy: null,
+            reusedFromProposalId: "original-proposal",
+          })),
+        );
+        mockCisArrival.mockResolvedValue({
+          files: [{ name: "cis.pdf", state: "reconciled" }],
+          receivedAt: "2026-10-01",
+        });
+        const body = await (await post({ token: TOKEN })).json();
+        expect(body.progress.categorised).toBe(state);
+        expect(body.progress.reviewComplete).toBe(complete);
+      },
+    );
+
     it("waits for unread statements even when a proposal row exists", async () => {
       mockProposals.mockResolvedValue([
         { batchId: NEWEST },

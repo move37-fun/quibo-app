@@ -662,28 +662,22 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         kind: "cis_materials_declared",
         materialsPence: 0,
       },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
-      },
       { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
     ];
 
-    it("links completed questions back to the visible AI review card", async () => {
+    it("offers footer confirmation alongside the Form destination", async () => {
       state.stepped = true;
       state.paperPost = true;
       state.answers = EVERYTHING_ANSWERED;
 
       await renderPage();
 
-      // ⚠️ THE DESTINATION IS THE REQUIREMENT, so it is the href that is
-      // asserted and not merely that a control called "Next" exists. A button
-      // pointing at the wrong step reads identically on screen.
-      const next = screen.getByRole("link", { name: /view ai review/i });
-      expect(next.getAttribute("href")).toBe(
-        "/upload/tok-good/documents#ai-review",
-      );
+      expect(
+        screen.getByRole("button", { name: "Confirm answers" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("link", { name: /view ai review/i }),
+      ).toBeNull();
       expect(screen.getByTestId("expense-form").dataset.nextStep).toBe(
         "/upload/tok-good/return",
       );
@@ -800,7 +794,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       expect(screen.queryByText(/next you'll see/i)).toBeNull();
       // ...and what replaces it must name the step rather than assert it is ready.
       expect(
-        screen.getByText(/confirm your answers above to continue to form/i),
+        screen.getByRole("button", { name: "Confirm answers" }),
       ).toBeTruthy();
     });
   });

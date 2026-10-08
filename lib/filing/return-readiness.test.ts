@@ -4,8 +4,6 @@ import { incompleteReturnReason } from "./return-readiness";
 
 const ready = {
   expenses: { withheld: [] },
-  withheldDisposalPence: null,
-  withheldDisposalReason: null,
   capitalAllowances: [],
 } as unknown as RecomputeResult;
 
@@ -14,27 +12,7 @@ describe("incompleteReturnReason", () => {
     expect(incompleteReturnReason(ready)).toBeNull();
   });
 
-  it("stops unpriced mileage before payment", () => {
-    expect(
-      incompleteReturnReason({
-        ...ready,
-        expenses: {
-          ...ready.expenses,
-          withheld: ["mileage_motorcycle_not_supported"],
-        },
-      }),
-    ).toBe("mileage_motorcycle_not_supported");
-  });
-
-  it("stops omitted disposal proceeds and car allowances", () => {
-    expect(
-      incompleteReturnReason({
-        ...ready,
-        withheldDisposalPence: 75000,
-        withheldDisposalReason:
-          "disposal_car_for_review" as RecomputeResult["withheldDisposalReason"],
-      }),
-    ).not.toBeNull();
+  it("stops omitted car allowances", () => {
     expect(
       incompleteReturnReason({
         ...ready,
@@ -47,5 +25,17 @@ describe("incompleteReturnReason", () => {
         ],
       }),
     ).toBe("capital_allowance_finance_type_for_review");
+  });
+
+  it("stops unpriced mileage before payment", () => {
+    expect(
+      incompleteReturnReason({
+        ...ready,
+        expenses: {
+          ...ready.expenses,
+          withheld: ["mileage_motorcycle_not_supported"],
+        },
+      }),
+    ).toBe("mileage_motorcycle_not_supported");
   });
 });

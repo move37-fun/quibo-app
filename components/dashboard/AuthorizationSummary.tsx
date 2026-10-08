@@ -546,28 +546,6 @@ export function AuthorizationSummary({
           </ul>
         )}
 
-        {/* The INCOME side, kept out of the list above on purpose: every entry
-            there is an expense left out, so a reader takes them to mean "your
-            total could be higher". A withheld disposal means the opposite —
-            income not yet added — and merging the two would point a customer
-            in exactly the wrong direction about their figure. */}
-        {result.withheldDisposalPence !== null && (
-          <p
-            data-slot="withheld-disposal"
-            className="text-sm text-muted-foreground"
-          >
-            {/* THE REASON DECIDES THE SENTENCE. Until 2026-08-21 there was only one
-                way to withhold a disposal — we did not know the box — and that is
-                now the unreachable case. A customer who told us they sold a CAR
-                needs to hear that a person is pricing it against their capital
-                allowance, not that we are still deciding where it goes: the second
-                invites them to wait for a box number that is already settled. */}
-            {result.withheldDisposalReason === "capital_allowance_asset"
-              ? `You told us you sold a car, or something else you claim a capital allowance on, for ${formatPence(result.withheldDisposalPence)}. That isn't in these figures: selling it has to be worked out against the allowance on the car rather than added as income, so one of us will do that with you before anything is filed.`
-              : `You told us you sold ${formatPence(result.withheldDisposalPence)} of tools or equipment. That counts as income, and it isn't in these figures yet. We're confirming how it should be shown on your return and will come back to you before anything is filed.`}
-          </p>
-        )}
-
         {/* Aaron, 2026-08-13: "We should also make it clear we do not use that
             figure as the cost, so they need to tell us the cost separately."
             Said HERE as well as on the question, because this is the screen

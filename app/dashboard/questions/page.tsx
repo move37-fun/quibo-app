@@ -21,11 +21,11 @@
  * (confirm_group/group_work_amount, apportionment, vehicle_private_use,
  * vehicle_finance_type, "Anything else?"'s extra-cost field), but a good deal more
  * of `buildQuestions`' output has no `CardField` at all —
- * `turnover_declared`/`cis_materials_declared`/`disposal_proceeds` (asked of
+ * `turnover_declared`/`cis_materials_declared` (asked of
  * everyone) and every OTHER per-vehicle motor question (`motor_method`,
  * `vehicle_attribution`, `vehicle_acquisition`, `vehicle_co2`,
  * `vehicle_new_and_unused`, `vehicle_finance_owner_option`,
- * `missing_vehicle_costs`), `disposal_asset_kind`.
+ * `missing_vehicle_costs` ).
  * `reachableQuestionIds` below derives "what the form CAN ask" from the cards
  * themselves rather than a list of kinds, so this stays correct — the
  * runner's remainder shrinking automatically — the moment a later task moves
@@ -327,7 +327,7 @@ export default async function QuestionsPage({
   // ⚠️ THIS SUPPRESSES THE AUTHORISATION CONTROL, NOT THE QUESTIONS. An earlier
   // version returned the "checking" card here and rendered nothing else, which
   // was wrong in the state EVERY new Facebook lead occupies: `buildQuestions`
-  // asks turnover_declared, cis_materials_declared, disposal_proceeds and
+  // asks turnover_declared, cis_materials_declared and
   // vehicle_roster UNCONDITIONALLY
   // — none of them derive from a proposal — so blocking the runner stranded
   // the subbie on questions they could have answered while their statements

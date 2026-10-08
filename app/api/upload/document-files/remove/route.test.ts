@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   cisRows: vi.fn(),
   rpc: vi.fn(),
   kickoff: vi.fn(),
+  reuse: vi.fn(),
   removeObject: vi.fn(),
   listCisFiles: vi.fn(),
 }));
@@ -34,6 +35,9 @@ vi.mock("@/lib/bank-statements/store", () => ({
 vi.mock("@/lib/upload/document-removal-reference", () => ({
   documentRemovalReference: (token: string, id: string, path: string) =>
     `${token}:${id}:${path}`,
+}));
+vi.mock("@/lib/bank-statements/document-removal", () => ({
+  reuseDocumentProposals: h.reuse,
 }));
 vi.mock("@/lib/bank-statements/pipeline-kickoff", () => ({
   kickOffStatementPipeline: h.kickoff,
@@ -68,6 +72,7 @@ beforeEach(() => {
   h.listBatchIds.mockResolvedValue([]);
   h.rpc.mockResolvedValue({ data: { replacementBatchId: null }, error: null });
   h.kickoff.mockResolvedValue(undefined);
+  h.reuse.mockResolvedValue(true);
   h.removeObject.mockResolvedValue({ error: null });
   h.listCisFiles.mockResolvedValue([]);
 });
@@ -172,7 +177,7 @@ describe("customer document removal", () => {
     });
   });
 
-  it("starts a fresh processing batch for the bank or card files left behind", async () => {
+  it("prepares reused categories before starting processing for remaining bank or card files", async () => {
     h.listBatchIds.mockResolvedValue(["batch-1"]);
     h.getBatch.mockResolvedValue({
       id: "batch-1",
@@ -194,6 +199,13 @@ describe("customer document removal", () => {
       p_target_id: "batch-1",
       p_path: "lead-1/card.pdf",
     });
+    expect(h.reuse).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "batch-1" }),
+      "batch-2",
+    );
+    expect(h.reuse.mock.invocationCallOrder[0]).toBeLessThan(
+      h.kickoff.mock.invocationCallOrder[0],
+    );
     expect(h.kickoff).toHaveBeenCalledWith("batch-2");
     expect(h.removeObject).toHaveBeenCalledWith(["lead-1/card.pdf"]);
   });

@@ -108,7 +108,13 @@ describe("ParseProgressList", () => {
     await waitFor(() =>
       expect(screen.getByText("Document reading complete")).toBeTruthy(),
     );
-    expect(screen.getByRole("heading", { name: "Sorting" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: "Document reading complete",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Sorting" })).toBeNull();
     expect(
       screen.getByText(/12 payments · Apr 2025 to May 2025/i),
     ).toBeTruthy();
@@ -563,14 +569,46 @@ describe("ParseProgressList", () => {
       expect(bar.getAttribute("aria-valuetext")).toBe(
         `${read} of 36 documents parsed (${percentage}%)`,
       );
-      const statusCard = bar.closest('[role="status"]');
+      const statusCard = screen
+        .getByRole("heading", {
+          name:
+            read === 36
+              ? "Document reading complete"
+              : "Our AI is parsing your documents",
+        })
+        .closest('[role="status"]');
       expect(statusCard?.querySelector("svg")).toBeNull();
       const coverage = screen.getByRole("region", {
         name: "Statement coverage for 2025/26",
       });
       const reviewCard = bar.closest('[data-slot="ai-review-progress"]');
+      if (read === 36) expect(reviewCard?.lastElementChild).toBe(bar);
+      else expect(bar.nextElementSibling?.textContent).toContain("Check again");
       expect(reviewCard?.nextElementSibling).toBe(coverage);
       expect(reviewCard?.parentElement?.firstElementChild).toBe(reviewCard);
+    },
+  );
+
+  it.each([null, { files: [], receivedAt: null }])(
+    "hides the Documents AI review card before any uploads (CIS: %j)",
+    async (cis) => {
+      answer(progress({ files: [], total: 0, cis }));
+      render(
+        <ParseProgressList
+          token="tok"
+          presentation="documents"
+          showAddMore
+          initiallyEmpty
+        />,
+      );
+      expect(document.getElementById("ai-review")).toBeNull();
+      await screen.findByRole("heading", { name: "Your documents" });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(document.getElementById("ai-review")).toBeNull();
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Add a bank account" }),
+      ).toBeTruthy();
     },
   );
 
@@ -1458,10 +1496,11 @@ describe("the Next gate (nextHref)", () => {
       name: "Document parsing progress",
     });
     expect(reviewCard?.contains(bar)).toBe(true);
-    expect(reviewCard?.lastElementChild?.contains(next)).toBe(true);
+    expect(bar.nextElementSibling?.contains(next)).toBe(true);
     expect(
-      reviewCard?.contains(screen.getByRole("heading", { name: "Sorting" })),
-    ).toBe(true);
+      bar.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Sorting" })).toBeNull();
     // The disabled button must be GONE, not merely enabled: a mutant that
     // renders both would still pass a bare "link exists" assertion.
     expect(
@@ -2191,6 +2230,70 @@ it("requires a bank statement even when credit card and CIS review is complete",
     ).disabled,
   ).toBe(true);
   expect(
-    screen.getByText(/send your bank and cis statements to continue/i),
+    screen.queryByText(/send your bank and cis statements to continue/i),
+  ).toBeNull();
+  const trigger = screen.getByRole("group", {
+    name: "Requirements to continue to Questions",
+  });
+  await userEvent.hover(trigger);
+  const tooltip = await screen.findByRole("tooltip");
+  expect(tooltip.textContent).toBe(
+    "Send your bank and CIS statements to continue. Credit card statements are optional.",
+  );
+  expect(document.getElementById("ai-review")?.contains(tooltip)).toBe(false);
+});
+
+it("puts refresh before removal on bank and CIS rows and refreshes the existing status poll", async () => {
+  const body = progress({
+    files: [{ name: "bank.pdf", state: "read", removeRef: "bank-ref" }],
+    read: 1,
+    total: 2,
+    cis: {
+      files: [{ name: "cis.pdf", state: "failed", removeRef: "cis-ref" }],
+      receivedAt: null,
+    },
+  });
+  answer(body);
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      nextHref="/upload/tok/questions"
+    />,
+  );
+  const refresh = await screen.findByRole("button", {
+    name: "Check again: bank.pdf",
+  });
+  const trash = screen.getByRole("button", {
+    name: "Remove bank.pdf from this return",
+  });
+  expect(refresh.closest("li")).toBe(trash.closest("li"));
+  expect(
+    refresh.compareDocumentPosition(trash) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Check again: cis.pdf" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  const before = fetchMock.mock.calls.length;
+  fireEvent.click(refresh);
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(before),
+  );
+  expect(
+    fetchMock.mock.calls.every(([url]) => url === "/api/upload/parse-status"),
+  ).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove cis.pdf from this return" }),
+  );
+  expect(
+    await screen.findByRole("dialog", {
+      name: "Remove cis.pdf from this return?",
+    }),
+  ).toBeTruthy();
+  expect(
+    fetchMock.mock.calls.some(
+      ([url]) => url === "/api/upload/document-files/remove",
+    ),
+  ).toBe(false);
 });

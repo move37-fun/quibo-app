@@ -5,6 +5,7 @@ paths:
   - "components/declaration/**"
   - "components/upload/**"
   - "lib/bank-statements/**"
+  - "lib/pipeline/**"
   - "lib/statement-parse/**"
   - "lib/cis-documents/**"
   - "lib/declarations/**"
@@ -23,6 +24,12 @@ paths:
 ---
 
 # Document Intake
+
+**Local pipeline routing:** `lib/pipeline/base-url.ts` uses the incoming request’s
+loopback origin in Next development, including its port. Bank/card and CIS runners
+capture that origin before background work and carry it to the next dispatch.
+Production, staging and calls outside a request retain configured `BASE_URL`; only
+HTTP loopback origins can override it locally, because dispatch carries a bearer secret.
 
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
@@ -491,3 +498,19 @@ calculator session to bind to). The token door exists because 28 of 31 live lead
   whether the remaining statements form a valid chain. A held middle statement can
   leave a real gap; explain that gap and the excluded upload payments instead of
   asking the customer to resolve the held file again.
+
+
+## Statement removal and saved AI results
+
+`remove_customer_document` supersedes the original bank/card batch and creates a
+replacement manifest. In the same transaction it copies the latest attempt and
+latest actual transcription for remaining paths, including failures, and carries held-file decisions by path with
+new manifest indexes. Original timestamps, model and protocol evidence remain;
+reuse records no additional AI token usage. The source-row pointer preserves provenance.
+
+`lib/bank-statements/document-removal.ts` reruns local reconciliation and merchant
+grouping, then reuses the latest valid category only for an unchanged payment
+multiset. Changed groups alone are categorised. Copied proposals do not count as a
+fresh categorisation attempt: the runner and resume path require complete valid
+coverage before retiring a replacement. Fresh attempts keep the existing refusal
+to retry automatically. A gap created by removal still blocks the affected chain.
