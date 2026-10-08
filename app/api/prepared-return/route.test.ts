@@ -149,7 +149,6 @@ const liveFigure = vi.hoisted(() =>
         },
         taxDuePence: 310180,
         overpaidPence: 309820,
-        withheldDisposalPence: null,
         capitalAllowances: [],
       },
       applied: {
@@ -1050,18 +1049,6 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
     const boxes = await boxValues(res);
     expect(boxes["9"]).toBe("31000");
     expect(boxes["38"]).toBe("6200");
-  });
-
-  it("prints disposal proceeds from the snapshot in box 10 and profit", async () => {
-    state.flag = true;
-    signedInWithAuthorization({ box10: 750 });
-    const res = await POST(
-      boxesPost({ ...validBody(), authorizedCase: { leadId: LEAD } }),
-    );
-    expect(res.status).toBe(200);
-    const boxes = await boxValues(res);
-    expect(boxes["10"]).toBe("750");
-    expect(boxes["21"]).toBe("24500");
   });
 
   // Box 25 must feed box 28's subtraction AND appear as its own row: the

@@ -73,7 +73,7 @@ export interface ReviewSurface {
   expenseForm: ExpenseForm;
   /**
    * The outstanding questions NO card field can answer — turnover, CIS
-   * materials, disposal, and every per-vehicle motor question beyond
+   * materials, and every per-vehicle motor question beyond
    * `vehicle_private_use`. Van follow-ups render inside Van costs; the rest
    * remain in the runner below the cards.
    *

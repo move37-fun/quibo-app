@@ -47,6 +47,7 @@ import { ManualVanCorrectionNotice } from "@/components/dashboard/ManualVanCorre
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import {
+  ConfirmAnswersButton,
   FormValidationField,
   QuestionsFormNavigation,
 } from "@/components/dashboard/QuestionsFormNavigation";
@@ -54,7 +55,6 @@ import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener"
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { CisTaxReview } from "@/components/upload/CisTaxReview";
@@ -571,34 +571,15 @@ export default async function TokenQuestionsPage({
                   ) : null}
                 </StatementOpenerProvider>
 
-                {/* Confirm answers and the sidebar still open Form. The footer links
-                    back to the persistent review status on Documents. Preserve
-                    the legacy sign-in panel while the token close is disabled. */}
-
-                {formReady && !staleManualVanCost ? (
-                  TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
-                    <div className="mt-10 text-center">
-                      <p className="text-muted-foreground mx-auto max-w-sm text-sm">
-                        You can revisit your documents and AI review here.
-                        Confirm your answers above to continue to Form.
-                      </p>
-                      <Button
-                        className="mt-5"
-                        render={
-                          <a
-                            href={`/upload/${encodeURIComponent(token)}/documents#ai-review`}
-                          />
-                        }
-                      >
-                        View AI review
-                      </Button>
-                    </div>
-                  ) : (
-                    <NextStepsPanel
-                      token={token}
-                      accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
-                    />
-                  )
+                {TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED ? (
+                  <div className="mx-auto mt-10 w-full sm:w-72">
+                    <ConfirmAnswersButton />
+                  </div>
+                ) : formReady && !staleManualVanCost ? (
+                  <NextStepsPanel
+                    token={token}
+                    accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+                  />
                 ) : null}
               </>
             )}

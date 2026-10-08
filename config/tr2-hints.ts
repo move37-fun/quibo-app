@@ -144,9 +144,7 @@ export const SA100_TR2_HINTS: Record<Sa100Tr2QuestionKey, string> = {
   // categorically saying that vans and tools do not count, as there can be
   // exceptions depending on the circumstances." So the cash-basis ruling does NOT
   // license an absolute statement here, and a later editor should not reinstate
-  // one by reasoning back from it. The disposal of previously-expensed kit is
-  // still handled as trading income elsewhere (config/disposal.ts) — that is where
-  // the cash-basis consequence belongs, not in a hint that must cover every case.
+  // one by reasoning back from it. Equipment sales are not collected in this journey.
   capitalGains:
     "Yes if you sold, gave away or otherwise disposed of something that may have made a taxable gain, for example, a second property, shares or land. Selling your own home or business equipment does not automatically mean you need these pages. If you sold something valuable and are unsure, ask us.",
 

@@ -141,7 +141,6 @@ function CaptureStep({
   materials,
   expenses,
   assetPurchases,
-  assetDisposals,
   onBack,
   onCaptured,
 }: {
@@ -171,7 +170,6 @@ function CaptureStep({
   expenses?: number;
   /** Capture-only capital items from the input step; sent with the lead if set. */
   assetPurchases?: number;
-  assetDisposals?: number;
   onBack: () => void;
   /**
    * Called with everything the capture produced: the lead id (to bind the follow-on
@@ -266,7 +264,6 @@ function CaptureStep({
           // Capture-only capital items; omitted from JSON when undefined. Never
           // used in the estimate — stored for the accountant's case-by-case call.
           assetPurchases,
-          assetDisposals,
         }),
       });
       result = await res.json();

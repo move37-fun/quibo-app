@@ -142,18 +142,6 @@ export function describeAnswer(answer: AnswerDraft): string {
     case "cis_materials_declared":
       return `Materials on your CIS statements: ${formatPence(answer.materialsPence)}`;
 
-    case "disposal_proceeds":
-      // Zero is a real answer here ("I sold nothing"), so it must read as an answer
-      // rather than as an unanswered question.
-      return answer.proceedsPence === 0
-        ? "Nothing sold"
-        : `Sold for ${formatPence(answer.proceedsPence)}`;
-
-    case "disposal_asset_kind":
-      return answer.assetKind === "expensed_kit"
-        ? "Tools, plant or equipment"
-        : "A car, or something you're claiming an allowance on";
-
     case "missing_vehicle_costs":
       return answer.additionalPence === null
         ? "No other vehicle costs"
@@ -217,7 +205,7 @@ export function describeAnswer(answer: AnswerDraft): string {
 
     case "additional_expenses":
       // An empty list closes the card ("no, there's nothing else") and must
-      // read as an answer, not as a blank line — mirrors `disposal_proceeds`'s
+      // read as an answer, not as a blank line
       // zero-is-real-answer treatment above.
       return answer.items.length === 0
         ? "Nothing else to add"

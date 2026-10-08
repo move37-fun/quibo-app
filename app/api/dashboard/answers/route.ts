@@ -217,12 +217,6 @@ function isValidAnswer(value: unknown): value is Answer {
     // Their relationship is a second-check concern, not a validity one.
     case "cis_materials_declared":
       return isNonNegativeInteger(v.materialsPence);
-    // Integer pence, and NOT nullable: zero is the "no, I sold nothing" answer
-    // and must be storable, while an absent answer means the question is still
-    // outstanding. Allowing null here would collapse those two into one value
-    // and let an unanswered case reach a final figure.
-    case "disposal_proceeds":
-      return isNonNegativeInteger(v.proceedsPence);
     case "missing_vehicle_costs":
       return (
         isNonEmptyString(v.vehicleId) &&
@@ -336,14 +330,6 @@ function isValidAnswer(value: unknown): value is Answer {
           v.financeType === "pcp" ||
           v.financeType === "lease" ||
           v.financeType === "not_sure")
-      );
-    case "disposal_asset_kind":
-      // An allow-list, and note there is NO vehicleId: this is a case-level answer
-      // about one disposal figure, not a per-vehicle one, so it must not join the
-      // ownsVehicle check below — doing so would 404 every legitimate answer.
-      return (
-        v.assetKind === "expensed_kit" ||
-        v.assetKind === "capital_allowance_asset"
       );
     case "vehicle_finance_owner_option":
       // An allow-list for the same reason as the finance type above: "yes" routes
@@ -592,8 +578,6 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
 >([
   "turnover_declared",
   "cis_materials_declared",
-  "disposal_proceeds",
-  "disposal_asset_kind",
   "additional_expenses",
   "stays_away",
   "vehicle_roster",
@@ -1610,7 +1594,7 @@ export async function POST(request: Request) {
   // above already runs to decide what to scope-stamp — both derive from the
   // one `groupScopedMerchantKey` accessor, so the set fanned out here can never
   // disagree with the set treated as group-scoped elsewhere in this route. A
-  // case-level answer (turnover, disposal, every vehicle question)
+  // case-level answer (turnover, every vehicle question)
   // has no merchant-group prefix at all and is skipped outright.
   const answersById = new Map<string, Answer>(
     [...storedAnswers, ...answers].map((a) => [a.questionId, a]),

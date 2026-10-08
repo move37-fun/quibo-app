@@ -422,14 +422,11 @@ export function formCalculationExplanation(
       id: "other-income",
       box: "10",
       label: "Other business income",
-      inputs: [
-        `Other business income in your confirmed figures: ${money(b.box10 ?? 0)}`,
-      ],
-      formula:
-        "Other business income, rounded down to whole pounds; leave blank if none",
+      inputs: [`Other business income: ${money(b.box10 ?? 0)}`],
+      formula: "Leave blank when there is no other business income",
       result: boxMoney(b.box10),
       destination: "SA103S box 10",
-      reason: "Box 10 records other business income separately from turnover.",
+      reason: "This journey does not collect other business income.",
     },
     {
       id: "expenses",

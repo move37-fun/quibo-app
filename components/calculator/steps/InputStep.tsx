@@ -187,13 +187,6 @@ function InputStep({
                 hint="optional: recorded for your accountant, not used here"
                 placeholder="e.g. 12,000"
               />
-              <MoneyField
-                control={form.control}
-                name="assetDisposals"
-                label="Assets sold this year (optional)"
-                hint="optional: recorded for your accountant, not used here"
-                placeholder="e.g. 3,000"
-              />
             </FieldGroup>
             {/* `w-auto` cancels the `block` size's `w-full`: this hugs its text and
                 sits left under the fields, unlike the full-width secondary actions

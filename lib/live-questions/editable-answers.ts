@@ -68,8 +68,6 @@ export interface EditableAnswer {
 const KIND_ORDER: readonly QuestionKind[] = [
   "turnover_declared",
   "cis_materials_declared",
-  "disposal_proceeds",
-  "disposal_asset_kind",
   "confirm_batch",
   "confirm_group",
   "personal_spend",

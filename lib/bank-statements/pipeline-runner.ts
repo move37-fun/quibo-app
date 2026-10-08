@@ -53,6 +53,7 @@ import {
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import { summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { runCategorize, runParseFile } from "./pipeline";
@@ -63,7 +64,7 @@ import {
   finishPipelineStep,
 } from "./pipeline-lease";
 import { nextStep } from "./pipeline-steps";
-import { proposalsAttempted } from "./proposal-status";
+import { batchCategorizationAttempted } from "./proposal-status";
 import { getProposalsForBatch } from "./proposal-store";
 import { getBankStatementStore } from "./store";
 
@@ -104,8 +105,10 @@ export async function dispatchNextHop(input: {
    * caller compiles without inventing one.
    */
   leadId?: string | null;
+  /** Captured dev request origin, before the background request context expires. */
+  origin?: string;
 }): Promise<void> {
-  const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+  const base = await getPipelineBaseUrl(input.origin);
   const token = readEnv("PIPELINE_TOKEN");
   if (!base || !token) {
     console.error("[pipeline] cannot dispatch the next hop; not configured", {
@@ -188,6 +191,7 @@ export async function advancePipeline(input: {
   chainDepth?: number;
 }): Promise<void> {
   const { batchId, hop } = input;
+  const origin = await getPipelineBaseUrl();
   const chainDepth = input.chainDepth ?? 0;
 
   // Held so the catch below can release a lease this function claimed, and alert
@@ -263,19 +267,14 @@ export async function advancePipeline(input: {
       batch.files.map((f) => f.path ?? null),
       parsedRows,
     );
-    // `attempted` is the whole of BatchProposalSummary that nextStep asks for, and
-    // `proposalsAttempted` (lib/bank-statements/proposal-status.ts) is its one
-    // definition — shared with `summarizeProposals` rather than re-typed here, so
-    // the two can never disagree about whether a batch was attempted. This still
-    // deliberately does NOT call `summarizeProposals` itself, which would need the
-    // batch's merchant groups rebuilt to answer a question that does not depend on
-    // them.
+    // Reused categories cover only unchanged groups. Rebuild grouping for those
+    // replacements so a partial cache cannot retire a batch prematurely.
     const processing = await readCustomerProcessing(batchId);
     if (!processing) return;
     const decision = nextStep(
       statusesWithRequestedRetries(statuses, processing.retries),
       {
-        attempted: proposalsAttempted(proposalRows),
+        attempted: batchCategorizationAttempted(statuses, proposalRows),
       },
     );
 
@@ -423,6 +422,7 @@ export async function advancePipeline(input: {
       hop: hop + 1,
       chainDepth: chainDepth + 1,
       leadId,
+      origin,
     });
   } catch (err) {
     // Nothing above is documented to throw, so reaching here is a bug — but it runs

@@ -2587,6 +2587,9 @@ export function ExpenseCardView({
     if (selectionSaveInFlight.current) return false;
     selectionSaveInFlight.current = true;
     setSelectionSaving(true);
+    const previousSelection = selectedMerchantLines;
+    const previousMode = merchantMode;
+    let committed = false;
     try {
       const allKeys = merchantRows.map((row) => row.lineKey);
       const selected = new Set(keys);
@@ -2611,10 +2614,10 @@ export function ExpenseCardView({
       );
       if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
         return false;
-      onChange(confirmField.id, {
-        kind: "choice",
-        value: option?.value ?? (mode === "none" ? "none" : "all"),
-      });
+      // Reflect the click before the network request so the controlled radio
+      // and the opened payments agree immediately, even on a slow connection.
+      setSelectedMerchantLines(selected);
+      setMerchantMode(mode);
       const saved = await Promise.resolve(
         saveWithCategory({
           ...answer,
@@ -2626,10 +2629,13 @@ export function ExpenseCardView({
         }),
       );
       if (saved === false) return false;
-      setSelectedMerchantLines(selected);
-      setMerchantMode(mode);
+      committed = true;
       return true;
     } finally {
+      if (!committed) {
+        setSelectedMerchantLines(previousSelection);
+        setMerchantMode(previousMode);
+      }
       selectionSaveInFlight.current = false;
       setSelectionSaving(false);
     }

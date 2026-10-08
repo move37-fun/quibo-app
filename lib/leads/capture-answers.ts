@@ -8,7 +8,6 @@ interface CaptureAnswerInput {
   materials?: number;
   expenses?: number;
   assetPurchases?: number;
-  assetDisposals?: number;
   taxYear?: string;
   taxYearSource?: "stated" | "assumed";
 }
@@ -20,7 +19,6 @@ const prompts: Record<string, string> = {
   materials: "Materials shown on your CIS statements",
   expenses: "Your yearly expenses",
   assetPurchases: "Assets bought this year: van, large tools (optional)",
-  assetDisposals: "Assets sold this year (optional)",
   taxYear: "Which tax year are you claiming for?",
 };
 
@@ -33,7 +31,6 @@ const moneyUnits: Record<
   materials: "GBP_per_year",
   expenses: "GBP_per_year",
   assetPurchases: "GBP_per_year",
-  assetDisposals: "GBP_per_year",
 };
 
 /** Capture only the customer's answers, never identity, consent or an assumed year. */
@@ -47,7 +44,6 @@ export function captureAnswersFor(
     materials: input.materials,
     expenses: input.expenses,
     assetPurchases: input.assetPurchases,
-    assetDisposals: input.assetDisposals,
     taxYear: input.taxYearSource === "stated" ? input.taxYear : undefined,
   };
   return Object.entries(values).flatMap(([key, value]) =>

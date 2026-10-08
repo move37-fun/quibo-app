@@ -133,6 +133,7 @@ describe("resumeBatch", () => {
       hop: 1,
       chainDepth: 0,
       leadId: LEAD,
+      origin: "https://staging.quibo.co.uk",
     });
   });
 

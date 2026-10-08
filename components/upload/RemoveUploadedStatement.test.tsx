@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RemoveUploadedStatement } from "./RemoveUploadedStatement";
 
@@ -71,5 +77,47 @@ describe("RemoveUploadedStatement", () => {
       }),
     );
     expect(onRemoved).toHaveBeenCalledOnce();
+  });
+});
+
+it("checks status immediately and asks in a modal before an icon removal", async () => {
+  const onRefresh = vi.fn();
+  const onRemoved = vi.fn();
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+  render(
+    <RemoveUploadedStatement
+      token="tok"
+      fileRef="ref"
+      name="wrong.pdf"
+      onRemoved={onRemoved}
+      iconOnly
+      onRefresh={onRefresh}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Check again: wrong.pdf" }),
+  );
+  expect(onRefresh).toHaveBeenCalledOnce();
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove wrong.pdf from this return" }),
+  );
+  const dialog = await screen.findByRole("dialog", {
+    name: "Remove wrong.pdf from this return?",
+  });
+  expect(dialog).toBeTruthy();
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Keep statement" }));
+  expect(fetchMock).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove wrong.pdf from this return" }),
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Remove statement" }),
+  );
+  await waitFor(() => expect(onRemoved).toHaveBeenCalledOnce());
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    token: "tok",
+    fileRef: "ref",
   });
 });

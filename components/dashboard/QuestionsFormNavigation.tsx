@@ -18,11 +18,15 @@ export interface FormIssue {
   reveal?: () => void;
 }
 
+import { Button } from "@/components/ui/button";
+
 const FormNavigationContext = createContext<{
   issues: readonly FormIssue[];
   register: (key: symbol, validate: () => readonly FormIssue[]) => () => void;
   refresh: () => void;
   validate: () => boolean;
+  confirm: () => void;
+  registerConfirm: (action: () => void) => () => void;
 } | null>(null);
 const ValidationRevealContext = createContext<(() => void) | undefined>(
   undefined,
@@ -48,6 +52,14 @@ export function QuestionsFormNavigation({
   children: ReactNode;
   formHref?: string;
 }) {
+  const confirmAction = useRef<(() => void) | null>(null);
+  const confirm = useCallback(() => confirmAction.current?.(), []);
+  const registerConfirm = useCallback((action: () => void) => {
+    confirmAction.current = action;
+    return () => {
+      if (confirmAction.current === action) confirmAction.current = null;
+    };
+  }, []);
   const validators = useRef(new Map<symbol, () => readonly FormIssue[]>());
   const attempted = useRef(false);
   const [issues, setIssues] = useState<readonly FormIssue[]>([]);
@@ -108,8 +120,8 @@ export function QuestionsFormNavigation({
     return () => window.clearTimeout(timer);
   }, [focusIssue]);
   const context = useMemo(
-    () => ({ issues, register, refresh, validate }),
-    [issues, register, refresh, validate],
+    () => ({ issues, register, refresh, validate, confirm, registerConfirm }),
+    [issues, register, refresh, validate, confirm, registerConfirm],
   );
   return (
     <FormNavigationContext value={context}>
@@ -213,4 +225,33 @@ export function FormValidationField({
 
 export function useFormNavigation() {
   return useContext(FormNavigationContext);
+}
+
+/** Register the review's current action for the footer outside its layout. */
+export function ConfirmAnswersAction({ onConfirm }: { onConfirm: () => void }) {
+  const navigation = useFormNavigation();
+  const registerConfirm = navigation?.registerConfirm;
+  useLayoutEffect(
+    () => registerConfirm?.(onConfirm),
+    [registerConfirm, onConfirm],
+  );
+  return null;
+}
+
+/** Both confirmation controls share their label, size, styling and action. */
+export function ConfirmAnswersButton({
+  onConfirm,
+}: {
+  onConfirm?: () => void;
+}) {
+  const navigation = useFormNavigation();
+  return (
+    <Button
+      className="mt-5 w-full"
+      size="lg"
+      onClick={onConfirm ?? navigation?.confirm}
+    >
+      Confirm answers
+    </Button>
+  );
 }

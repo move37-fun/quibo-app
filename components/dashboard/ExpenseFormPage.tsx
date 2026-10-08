@@ -11,6 +11,7 @@ import {
 } from "react";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import {
+  ConfirmAnswersAction,
   type FormIssue,
   FormValidationField,
   FormValidationScope,
@@ -779,8 +780,6 @@ function ExpenseFormBody({
       const labels: Partial<Record<Question["kind"], string>> = {
         turnover_declared: "your turnover and CIS deducted",
         cis_materials_declared: "the materials shown on your CIS statements",
-        disposal_proceeds: "whether you sold any business equipment",
-        disposal_asset_kind: "what business equipment you sold",
         vehicle_roster: "whether you use a van for work",
         motor_method: "your vehicle expense method",
         vehicle_private_use: "your vehicle's work-use percentage",
@@ -1046,6 +1045,16 @@ function ExpenseFormBody({
           ? "Finish and save your changes before continuing."
           : undefined);
     const hasRequiredActions = progress.hasRequiredActions || belowCount > 0;
+    const confirmAnswers = () => {
+      if (!formNavigation?.validate()) return;
+      if (hasRequiredActions || blockedReason) return;
+      if (nextStepHref) {
+        router.push(nextStepHref);
+        return;
+      }
+      router.refresh();
+      setPressedWithOutstanding(true);
+    };
     const filterCounts = {
       all: progress.totalCount,
       todo: progress.pendingCount,
@@ -1092,8 +1101,23 @@ function ExpenseFormBody({
         (group) =>
           group.cards.length > 0 ||
           group.manualCosts.length > 0 ||
-          (group.id === "van" && vanSetup !== undefined) ||
-          (group.id === "travel_and_accommodation" && form.stayAwayRelevant) ||
+          (group.id === "van" &&
+            vanSetup !== undefined &&
+            (reviewFilter !== "todo" ||
+              !vanSetup.decided ||
+              (vanSetup.van !== null &&
+                (vanSetup.privateUsePercent === null ||
+                  vanSetup.details === null)) ||
+              requiredQuestions.some(
+                (question) =>
+                  question.kind === "vehicle_roster" ||
+                  vanQuestions.some(
+                    (vanQuestion) => vanQuestion.id === question.id,
+                  ),
+              ))) ||
+          (group.id === "travel_and_accommodation" &&
+            form.stayAwayRelevant &&
+            (reviewFilter !== "todo" || form.staysAway === null)) ||
           (group.id === "van" &&
             vanPurchasePence > 0 &&
             reviewFilter !== "todo" &&
@@ -1101,6 +1125,7 @@ function ExpenseFormBody({
       );
     return (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <ConfirmAnswersAction onConfirm={confirmAnswers} />
         <div className="min-w-0 space-y-5">
           <div>
             <h2 className="text-2xl font-semibold">Check your work costs</h2>
@@ -1414,16 +1439,7 @@ function ExpenseFormBody({
           totals={totals}
           groups={allReviewGroups}
           groupSummaries={groupSummaries}
-          onConfirm={() => {
-            if (!formNavigation?.validate()) return;
-            if (hasRequiredActions || blockedReason) return;
-            if (nextStepHref) {
-              router.push(nextStepHref);
-              return;
-            }
-            router.refresh();
-            setPressedWithOutstanding(true);
-          }}
+          onConfirm={confirmAnswers}
           onJumpToGroup={(id) => revealGroup(id)}
           showConfirmed={
             pressedWithOutstanding && !hasRequiredActions && !blockedReason

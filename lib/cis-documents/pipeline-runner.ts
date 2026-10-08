@@ -10,6 +10,7 @@ import {
   sendCisStatementForParse,
 } from "@/lib/anthropic/parse-statement";
 import { readEnv } from "@/lib/env";
+import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import {
   parseCisStatementResponse,
   reconcileCisStatement,
@@ -37,8 +38,9 @@ export async function dispatchNextCisHop(
   documentId: string,
   hop: number,
   chainDepth: number,
+  origin?: string,
 ) {
-  const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+  const base = await getPipelineBaseUrl(origin);
   const token = readEnv("PIPELINE_TOKEN");
   if (!base || !token || !readEnv("ANTHROPIC_API_KEY")) return false;
   try {
@@ -74,6 +76,7 @@ export async function advanceCisPipeline(input: {
     !readEnv("ANTHROPIC_API_KEY")
   )
     return;
+  const origin = await getPipelineBaseUrl();
   const chainDepth = input.chainDepth ?? 0;
   if (chainDepth >= MAX_CIS_PIPELINE_CHAIN_DEPTH) return;
 
@@ -259,7 +262,12 @@ export async function advanceCisPipeline(input: {
   );
   if (nextChainDepth === null) return;
   if (
-    !(await dispatchNextCisHop(input.documentId, input.hop + 1, nextChainDepth))
+    !(await dispatchNextCisHop(
+      input.documentId,
+      input.hop + 1,
+      nextChainDepth,
+      origin,
+    ))
   ) {
     console.error("[cis-pipeline] next hop dispatch failed", {
       documentId: input.documentId,

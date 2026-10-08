@@ -9,7 +9,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { Button } from "@/components/ui/button";
@@ -459,12 +459,14 @@ function FileRow({
   holdToken,
   removeToken,
   onRestart,
+  checking = false,
 }: {
   file: KeyedFile;
   token?: string;
   holdToken?: string;
   removeToken?: string;
   onRestart?: () => void;
+  checking?: boolean;
 }) {
   const evidence = fileEvidenceCopy(file);
   const [holding, setHolding] = useState(false);
@@ -542,7 +544,10 @@ function FileRow({
     <li
       id={file.openRef ? `statement-${file.openRef}` : undefined}
       tabIndex={-1}
-      className="border-border flex scroll-mt-24 flex-col gap-1 border-b pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring last:border-b-0 last:pb-0"
+      className={cn(
+        "border-border relative flex scroll-mt-24 flex-col gap-1 border-b pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring last:border-b-0 last:pb-0",
+        removeToken && file.removeRef && "min-h-8 pr-20",
+      )}
     >
       <span className="flex items-center gap-2">
         {file.processingPaused ? (
@@ -557,12 +562,14 @@ function FileRow({
           <button
             type="button"
             onClick={openFile}
-            className="text-sm font-medium underline-offset-4 hover:underline focus-visible:underline"
+            className="min-w-0 break-words text-sm font-medium underline-offset-4 hover:underline focus-visible:underline"
           >
             {file.name}
           </button>
         ) : (
-          <span className="text-sm font-medium">{file.name}</span>
+          <span className="min-w-0 break-words text-sm font-medium">
+            {file.name}
+          </span>
         )}
       </span>
       <span
@@ -643,6 +650,9 @@ function FileRow({
           token={removeToken}
           fileRef={file.removeRef}
           name={file.name}
+          iconOnly
+          onRefresh={onRestart}
+          refreshing={checking}
           onRemoved={() => onRestart?.()}
         />
       )}
@@ -658,6 +668,7 @@ function UploadBatchFiles({
   showAddMore,
   token,
   onRestart,
+  checking = false,
   onUploaded,
 }: {
   groups: readonly KeyedAccountGroup[];
@@ -667,6 +678,7 @@ function UploadBatchFiles({
   showAddMore: boolean;
   token: string;
   onRestart: () => void;
+  checking?: boolean;
   onUploaded?: () => void;
 }) {
   return (
@@ -705,6 +717,7 @@ function UploadBatchFiles({
                         holdToken={holdToken}
                         removeToken={removeToken}
                         onRestart={onRestart}
+                        checking={checking}
                       />
                     ))}
                   </ul>
@@ -790,11 +803,13 @@ function CisFileRow({
   token,
   removeToken,
   onRestart,
+  checking = false,
 }: {
   file: KeyedCisFile;
   token?: string;
   removeToken?: string;
   onRestart?: () => void;
+  checking?: boolean;
 }) {
   const state = file.state ?? "waiting";
   const [openError, setOpenError] = useState(false);
@@ -807,19 +822,26 @@ function CisFileRow({
     }
   };
   return (
-    <li className="border-border flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0">
+    <li
+      className={cn(
+        "border-border relative flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0",
+        removeToken && file.removeRef && "min-h-8 pr-20",
+      )}
+    >
       <span className="flex items-center gap-2">
         <FileStateMark state={CIS_MARK_STATE[state]} name={file.name} />
         {token && file.openRef ? (
           <button
             type="button"
             onClick={openFile}
-            className="text-sm font-medium underline-offset-4 hover:underline focus-visible:underline"
+            className="min-w-0 break-words text-sm font-medium underline-offset-4 hover:underline focus-visible:underline"
           >
             {file.name}
           </button>
         ) : (
-          <span className="text-sm font-medium">{file.name}</span>
+          <span className="min-w-0 break-words text-sm font-medium">
+            {file.name}
+          </span>
         )}
       </span>
       {openError && (
@@ -842,6 +864,9 @@ function CisFileRow({
           token={removeToken}
           fileRef={file.removeRef}
           name={file.name}
+          iconOnly
+          onRefresh={onRestart}
+          refreshing={checking}
           onRemoved={() => onRestart?.()}
         />
       )}
@@ -864,6 +889,7 @@ function DocumentFamilyGroups({
   familiesDefaultOpen,
   emptyUploadersOpen = false,
   onRestart,
+  checking = false,
   onUploaded,
   holdToken,
   allowRemoval = false,
@@ -877,6 +903,7 @@ function DocumentFamilyGroups({
   familiesDefaultOpen: boolean;
   emptyUploadersOpen?: boolean;
   onRestart: () => void;
+  checking?: boolean;
   onUploaded?: () => void;
   /** Present only where the hold action is wanted — the review step. */
   holdToken?: string;
@@ -941,6 +968,7 @@ function DocumentFamilyGroups({
             showAddMore={showAddMore}
             token={token}
             onRestart={onRestart}
+            checking={checking}
             onUploaded={onUploaded}
           />
         </DocumentFamilyGroup>
@@ -1001,6 +1029,7 @@ function DocumentFamilyGroups({
                         token={token}
                         removeToken={allowRemoval ? token : undefined}
                         onRestart={onRestart}
+                        checking={checking}
                       />
                     ))}
                   </ul>
@@ -1052,6 +1081,7 @@ function DocumentFamilyGroups({
             showAddMore={showAddMore}
             token={token}
             onRestart={onRestart}
+            checking={checking}
             onUploaded={onUploaded}
           />
         </DocumentFamilyGroup>
@@ -1232,36 +1262,24 @@ function outstanding(p: WatchedProgress | null): boolean {
  * Sorting can still be running and keeps its own status and the poll loop alive.
  * Durable processing pauses remain visible even when only sorting is paused.
  *
- * AI Review adds the rounded share of whole documents read. The estimate is
- * derived from batch size; neither reports progress inside an individual file.
+ * The estimate is derived from batch size, not progress within a file.
  */
 function ParseTimeEstimate({
   progress,
   className,
   large = false,
-  showProgress = false,
+  heading = false,
 }: {
   progress: WatchedProgress;
   className?: string;
   large?: boolean;
-  showProgress?: boolean;
+  heading?: boolean;
 }) {
-  // Count completed documents, independently of the later sorting stage.
-  const percentage =
-    progress.total > 0
-      ? Math.round((progress.read / progress.total) * 100)
-      : null;
-  const parsingProgress =
-    showProgress && percentage !== null && !progress.cis?.stateReadFailed ? (
-      <Progress
-        value={percentage}
-        aria-label="Document parsing progress"
-        aria-valuetext={`${progress.read} of ${progress.total} documents parsed (${percentage}%)`}
-        className="mt-4"
-      >
-        <ProgressValue />
-      </Progress>
-    ) : null;
+  const Title = heading ? "h2" : "p";
+  const titleClassName = cn(
+    "text-foreground font-semibold",
+    heading && "text-xl",
+  );
 
   if (progress.processingPauses?.length) {
     const needsAttention = progress.processingPauses.some(
@@ -1275,9 +1293,9 @@ function ParseTimeEstimate({
       : null;
     return (
       <div role="status" className={cn("text-muted-foreground", className)}>
-        <p className="text-foreground font-semibold">
+        <Title className={titleClassName}>
           Some document processing is paused
-        </p>
+        </Title>
         <p className="mt-1 text-sm leading-relaxed">
           Your documents are saved.{" "}
           {needsAttention
@@ -1287,7 +1305,6 @@ function ParseTimeEstimate({
               : "They are waiting for processing capacity. We will retry automatically."}{" "}
           You can continue answering questions while you wait.
         </p>
-        {parsingProgress}
       </div>
     );
   }
@@ -1314,10 +1331,10 @@ function ParseTimeEstimate({
         role="status"
       >
         {/* Review communicates parsing progress through the percentage bar. */}
-        {readingComplete && !showProgress && (
+        {readingComplete && !heading && (
           <Check aria-hidden="true" className="text-primary size-5 shrink-0" />
         )}
-        {!readingComplete && !showProgress && (
+        {!readingComplete && !heading && (
           <Spinner
             aria-hidden="true"
             role="presentation"
@@ -1325,9 +1342,8 @@ function ParseTimeEstimate({
           />
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-foreground font-semibold">{title}</p>
+          <Title className={titleClassName}>{title}</Title>
           <p className="mt-1 text-sm leading-relaxed">{copy}</p>
-          {parsingProgress}
         </div>
       </div>
     );
@@ -1358,6 +1374,7 @@ function AiReviewProgressCard({
   showSorting,
   checking,
   onRestart,
+  showCheckAgain = true,
 }: {
   progress: WatchedProgress;
   nextHref?: string | null;
@@ -1365,8 +1382,15 @@ function AiReviewProgressCard({
   showSorting: boolean;
   checking: boolean;
   onRestart: () => void;
+  showCheckAgain?: boolean;
 }) {
+  const requirementsId = useId();
   const showSortingDetails = showSorting && progress.total > 0;
+  // Reading progress stays separate from the later payment-sorting stage.
+  const percentage =
+    progress.total > 0
+      ? Math.round((progress.read / progress.total) * 100)
+      : null;
   return (
     <div
       id="ai-review"
@@ -1374,85 +1398,107 @@ function AiReviewProgressCard({
       data-slot="ai-review-progress"
       className="border-border bg-card rounded-2xl border px-6 py-5 sm:px-8 sm:py-6"
     >
-      <ParseTimeEstimate progress={progress} large showProgress />
+      <ParseTimeEstimate progress={progress} large heading />
       {showSortingDetails && (
-        <>
-          <div className="mt-5">
-            <h2 className="text-xl font-semibold">Sorting</h2>
-            <SortingStatus progress={progress} />
-            {(progress.categorised === "done" ||
-              progress.categorised === "partial") && (
-              <>
-                {(progress.sorting?.length ?? 0) > 0 && (
-                  <ul
-                    className="mt-3 flex flex-wrap gap-2"
-                    aria-label="Sorting totals"
-                  >
-                    {progress.sorting.map((item) => (
-                      <li
-                        key={item.key}
-                        className="border-border bg-muted rounded-full border px-3 py-1.5 text-sm font-medium"
-                      >
-                        {item.label} {item.payments}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {/* ⚠️ NO LONGER "across {read} statements" (21 Sep 2026). `read`
+        <div className="mt-5">
+          <SortingStatus progress={progress} />
+          {(progress.categorised === "done" ||
+            progress.categorised === "partial") && (
+            <>
+              {(progress.sorting?.length ?? 0) > 0 && (
+                <ul
+                  className="mt-3 flex flex-wrap gap-2"
+                  aria-label="Sorting totals"
+                >
+                  {progress.sorting.map((item) => (
+                    <li
+                      key={item.key}
+                      className="border-border bg-muted rounded-full border px-3 py-1.5 text-sm font-medium"
+                    >
+                      {item.label} {item.payments}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {/* ⚠️ NO LONGER "across {read} statements" (21 Sep 2026). `read`
                 now counts CIS statements too, and CIS statements produce no
                 spend lines at all — so that phrasing would have attributed
                 bank and card payments to a total including documents that
                 contributed none of them. The count was redundant anyway: the
                 per-family lists above already say what was read. */}
-                <p className="mt-4 text-sm font-medium" role="status">
-                  We read {progress.spendLines} payments. {progress.merchants}{" "}
-                  {progress.merchants === 1 ? "thing needs" : "things need"} a
-                  decision from you.
-                </p>
-              </>
-            )}
-            {progress.restarted && (
-              <p className="text-muted-foreground mt-4 text-sm" role="status">
-                This was taking longer than usual, so we’ve just picked it back
-                up.
+              <p className="mt-4 text-sm font-medium" role="status">
+                We read {progress.spendLines} payments. {progress.merchants}{" "}
+                {progress.merchants === 1 ? "thing needs" : "things need"} a
+                decision from you.
               </p>
-            )}
-          </div>
-          {nextHref && !canContinue && (
-            <p className="text-muted-foreground mt-4 text-sm">
-              Send your bank and CIS statements to continue. Credit card
-              statements are optional.
+            </>
+          )}
+          {progress.restarted && (
+            <p className="text-muted-foreground mt-4 text-sm" role="status">
+              This was taking longer than usual, so we’ve just picked it back
+              up.
             </p>
           )}
-          {(nextHref || outstanding(progress)) && (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              {nextHref &&
-                (progress.reviewComplete === true && canContinue ? (
-                  <Button
-                    className="w-full sm:w-auto"
-                    render={<a href={nextHref} />}
-                  >
-                    Continue to Questions
-                  </Button>
-                ) : (
-                  <Button disabled className="w-full sm:w-auto">
-                    Continue to Questions
-                  </Button>
-                ))}
-              {outstanding(progress) && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onRestart}
-                  disabled={checking}
-                >
-                  {checking ? "Checking…" : "Check again"}
-                </Button>
-              )}
-            </div>
-          )}
-        </>
+        </div>
       )}
+      {percentage !== null && !progress.cis?.stateReadFailed && (
+        <Progress
+          value={percentage}
+          aria-label="Document parsing progress"
+          aria-valuetext={`${progress.read} of ${progress.total} documents parsed (${percentage}%)`}
+          className="mt-5"
+        >
+          <ProgressValue />
+        </Progress>
+      )}
+      {showSortingDetails &&
+        (nextHref || (showCheckAgain && outstanding(progress))) && (
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            {nextHref && (
+              <Tooltip>
+                <TooltipTrigger
+                  aria-describedby={requirementsId}
+                  render={
+                    progress.reviewComplete === true && canContinue ? (
+                      <Button
+                        className="w-full sm:w-auto"
+                        render={<a href={nextHref} />}
+                      >
+                        Continue to Questions
+                      </Button>
+                    ) : (
+                      // Focusable wrapper exposes the disabled button’s tooltip.
+                      <fieldset
+                        // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need access to the disabled button’s tooltip.
+                        tabIndex={0}
+                        aria-label="Requirements to continue to Questions"
+                        className="inline-flex w-full min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:w-auto"
+                      >
+                        <Button disabled className="w-full sm:w-auto">
+                          Continue to Questions
+                        </Button>
+                      </fieldset>
+                    )
+                  }
+                />
+                <TooltipContent id={requirementsId} role="tooltip">
+                  Send your bank and CIS statements to continue. Credit card
+                  statements are optional.
+                </TooltipContent>
+              </Tooltip>
+            )}
+            {showCheckAgain && outstanding(progress) && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onRestart}
+                disabled={checking}
+              >
+                {checking ? "Checking…" : "Check again"}
+              </Button>
+            )}
+          </div>
+        )}
     </div>
   );
 }
@@ -1469,6 +1515,7 @@ function ReviewDestination({
   familiesDefaultOpen,
   documentUploadHref,
   onRestart,
+  checking = false,
   onUploaded,
   documentsStep = false,
 }: {
@@ -1483,6 +1530,7 @@ function ReviewDestination({
   familiesDefaultOpen: boolean;
   documentUploadHref: string;
   onRestart: () => void;
+  checking?: boolean;
   onUploaded?: () => void;
   documentsStep?: boolean;
 }) {
@@ -1514,6 +1562,7 @@ function ReviewDestination({
           emptyUploadersOpen={documentsStep}
           allowRemoval={documentsStep}
           onRestart={onRestart}
+          checking={checking}
           onUploaded={onUploaded}
           // The review step is where the hold action belongs: it is the screen
           // that shows a subbie a file we could not read.
@@ -1847,7 +1896,9 @@ export function ParseProgressList(
 
   return (
     <div className="space-y-6">
-      {(presentation === "destination" || presentation === "documents") && (
+      {(presentation === "destination" ||
+        (presentation === "documents" &&
+          (hasBank || (progress.cis?.files.length ?? 0) > 0))) && (
         <AiReviewProgressCard
           progress={progress}
           nextHref={nextHref}
@@ -1860,6 +1911,7 @@ export function ParseProgressList(
               progress.cis !== undefined)
           }
           showSorting={showSorting}
+          showCheckAgain={presentation !== "documents"}
           checking={checking}
           onRestart={() => restartRef.current?.()}
         />
@@ -1897,6 +1949,7 @@ export function ParseProgressList(
       {(hasBank || cis || showAddMore) &&
         (presentation !== "compact" ? (
           <ReviewDestination
+            checking={checking}
             documentsStep={presentation === "documents"}
             onUploaded={
               presentation === "documents"

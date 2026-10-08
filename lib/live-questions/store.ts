@@ -44,7 +44,7 @@ export interface SaveAnswerInput {
   /**
    * What the answer was ABOUT — a digest of the group's sorted transaction ids
    * (see lib/expense-form/scope.ts `scopeDigest(lineKeys(group.lines))`).
-   * Null for a case-level answer (turnover, disposal) that has no group, and
+   * Null for a case-level answer (turnover) that has no group, and
    * for a caller that does not know. Null re-asks — see that module's
    * `scopeStillCovers`. These fields travel inside the answer entry.
    */

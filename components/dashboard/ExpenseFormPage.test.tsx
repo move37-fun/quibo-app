@@ -23,7 +23,10 @@ import {
 import type { Answer, AnswerDraft } from "@/lib/live-questions/types";
 import { chooseSelectOption } from "@/test/select-option";
 import { ExpenseFormPage, statementSweepCards } from "./ExpenseFormPage";
-import { QuestionsFormNavigation } from "./QuestionsFormNavigation";
+import {
+  ConfirmAnswersButton,
+  QuestionsFormNavigation,
+} from "./QuestionsFormNavigation";
 
 // LiveQuestionsFlow's own pattern: there is no router in jsdom, so a spy
 // stands in for the App Router's re-derivation.
@@ -3685,4 +3688,114 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
     ).toBeTruthy();
     expect(document.querySelector('[data-slot="category-group"]')).toBeNull();
   });
+});
+
+it("hides settled van setup when Not sorted has no van merchants", async () => {
+  const complete = buildExpenseForm({
+    proposals: [],
+    answers: [
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ],
+    taxYear: "2025/26",
+  });
+  render(
+    <ExpenseFormPage
+      ownership={{ kind: "token", token: "tok" }}
+      form={complete}
+      presentation="review"
+      vanSetup={{
+        van: null,
+        decided: true,
+        privateUsePercent: null,
+        details: null,
+        taxYear: "2025/26",
+      }}
+    />,
+  );
+  expect(document.getElementById("review-van")?.hidden).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Not sorted (0)" }));
+  expect(document.getElementById("review-van")?.hidden).toBe(true);
+});
+
+it("uses the same confirmation action and styling from the summary and footer", async () => {
+  const complete = buildExpenseForm({
+    proposals: [],
+    answers: [
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ],
+    taxYear: "2025/26",
+  });
+  render(
+    <QuestionsFormNavigation>
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={complete}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />
+      <div data-testid="confirm-footer">
+        <ConfirmAnswersButton />
+      </div>
+    </QuestionsFormNavigation>,
+  );
+  const buttons = screen.getAllByRole("button", { name: "Confirm answers" });
+  expect(buttons).toHaveLength(2);
+  expect(buttons[0].className).toBe(buttons[1].className);
+  expect(buttons[0].getAttribute("data-size")).toBe(
+    buttons[1].getAttribute("data-size"),
+  );
+  await userEvent.click(buttons[0]);
+  await userEvent.click(buttons[1]);
+  expect(push.mock.calls).toEqual([
+    ["/upload/tok/return"],
+    ["/upload/tok/return"],
+  ]);
+});
+
+it("keeps footer confirmation on Questions when answers are unfinished", async () => {
+  render(
+    <QuestionsFormNavigation>
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="review"
+      />
+      <div data-testid="confirm-footer">
+        <ConfirmAnswersButton />
+      </div>
+    </QuestionsFormNavigation>,
+  );
+  await userEvent.click(
+    within(screen.getByTestId("confirm-footer")).getByRole("button", {
+      name: "Confirm answers",
+    }),
+  );
+  expect(push).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain("Form");
+});
+
+it("keeps unfinished van details visible under Not sorted", async () => {
+  const complete = buildExpenseForm({
+    proposals: [],
+    answers: [
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ],
+    taxYear: "2025/26",
+  });
+  render(
+    <ExpenseFormPage
+      ownership={{ kind: "token", token: "tok" }}
+      form={complete}
+      presentation="review"
+      vanSetup={{
+        van: SPECIMEN_VAN,
+        decided: true,
+        privateUsePercent: 0,
+        details: null,
+        taxYear: "2025/26",
+      }}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Not sorted (0)" }));
+  expect(document.getElementById("review-van")?.hidden).toBe(false);
 });

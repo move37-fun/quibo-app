@@ -73,18 +73,11 @@ const materialsDeclaredAnswer: Answer = {
   materialsPence: 0,
 };
 
-const disposalAnswer: Answer = {
-  questionId: questionId("disposal_proceeds"),
-  kind: "disposal_proceeds",
-  proceedsPence: 0,
-};
-
 /** Everything `buildQuestions` asks unconditionally, all answered. */
 const CASE_ANSWERS: readonly Answer[] = [
   rosterAnswer,
   turnoverAnswer,
   materialsDeclaredAnswer,
-  disposalAnswer,
 ];
 
 function figureFrom(
@@ -148,16 +141,11 @@ describe("caseFigureFrom", () => {
   });
   it("produces NO figure at all while a question is still outstanding", () => {
     // Turnover IS answered here, so a figure could have been computed — which
-    // is the point. The outstanding question is the disposal one, and a
+    // is the point. The outstanding question is the CIS materials one, and a
     // provisional total that silently omits whatever it was about is the exact
     // failure this branch exists to prevent: it reconciles against every other
     // number on the screen, and the customer cannot see anything is missing.
-    const out = figureFrom([
-      rosterAnswer,
-      turnoverAnswer,
-      materialsDeclaredAnswer,
-      confirmAnswer,
-    ]);
+    const out = figureFrom([rosterAnswer, turnoverAnswer, confirmAnswer]);
 
     expect(out.kind).toBe("outstanding");
     // The shape carries no result key AT ALL, not a null one: a caller cannot
@@ -166,7 +154,7 @@ describe("caseFigureFrom", () => {
     expect("flags" in out).toBe(false);
     if (out.kind !== "outstanding") throw new Error("expected outstanding");
     expect(out.applied.outstanding.map((q) => q.kind)).toContain(
-      "disposal_proceeds",
+      "cis_materials_declared",
     );
   });
 
@@ -180,7 +168,6 @@ describe("caseFigureFrom", () => {
     const out = figureFrom([
       rosterAnswer,
       materialsDeclaredAnswer,
-      disposalAnswer,
       confirmAnswer,
       {
         questionId: questionId("turnover_declared"),
