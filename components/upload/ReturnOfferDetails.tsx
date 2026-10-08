@@ -9,17 +9,24 @@ export function ReturnOfferDetails({
   refundPence: number;
   paid: boolean;
 }) {
+  const balanceDue = refundPence < 0;
   return (
     <div className="space-y-6">
       <div className="grid gap-6 sm:grid-cols-[1.4fr_1fr] sm:items-center">
         <div className="@container min-w-0 space-y-3 rounded-2xl border border-primary/30 bg-primary/10 p-5 sm:p-6">
-          <h2 className="text-lg font-medium">Your calculated refund</h2>
+          <h2 className="text-lg font-medium">
+            {balanceDue
+              ? "Your calculated balance due"
+              : "Your calculated refund"}
+          </h2>
           <p className="font-heading text-[clamp(2.25rem,15cqi,3.75rem)] font-bold tracking-tight tabular-nums [overflow-wrap:anywhere]">
-            {formatPence(refundPence)}
+            {formatPence(Math.abs(refundPence))}
           </p>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            Calculated from your confirmed answers and documents. HMRC decides
-            the amount it repays.
+            Calculated from your confirmed answers and documents.{" "}
+            {balanceDue
+              ? "HMRC decides your final tax liability."
+              : "HMRC decides the amount it repays."}
           </p>
         </div>
         {!paid && (

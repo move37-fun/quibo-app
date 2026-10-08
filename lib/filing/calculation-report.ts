@@ -1,6 +1,7 @@
 import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
 import type { AuthorizedFigures } from "@/lib/recompute/authorization-store";
 import { parseCalculationBreakdown } from "./calculation-breakdown";
+import { expenseCalculationGroups } from "./expense-calculation-groups";
 import type { PreparedReturn } from "./sa103s-return";
 
 export interface CalculationReportBlock {
@@ -42,9 +43,18 @@ export function calculationReportBlocks(
   if (!breakdown) throw new Error("invalid_calculation_breakdown");
   for (const row of breakdown.rows) {
     blocks.push({ kind: "heading", text: row.label });
-    for (const input of row.inputs) paragraph(input);
+    // The richer source rows and category recap already carry these inputs once.
+    for (const input of row.inputs) {
+      const repeatedSource = row.expenseDetails?.some((detail) =>
+        input.startsWith(`${detail.source}:`),
+      );
+      const repeatedCategory = row.expenseBreakdown?.some(
+        (component) => input === `${component.label} ${component.amount}`,
+      );
+      if (!repeatedSource && !repeatedCategory) paragraph(input);
+    }
     if (row.expenseBreakdown?.length) {
-      paragraph("Expense categories (these components make up the total):");
+      paragraph("Expense components (these amounts make up the total):");
       for (const component of row.expenseBreakdown)
         paragraph(`${component.label}: ${component.amount}`);
     }
@@ -54,12 +64,15 @@ export function calculationReportBlocks(
       );
     if (row.expenseDetails?.length) {
       paragraph(
-        "Source working (explains the categories above; do not add it again):",
+        "Expense categories and source working (explain the components above; do not add them again):",
       );
-      for (const detail of row.expenseDetails) {
-        paragraph(
-          `${detail.source}: ${detail.working}. ${exactMoney(detail.claimedPence)} claimed${detail.reason ? `. ${detail.reason}` : ""}`,
-        );
+      for (const group of expenseCalculationGroups(row.expenseDetails)) {
+        paragraph(`${group.label} subtotal: ${exactMoney(group.subtotal)}`);
+        for (const detail of group.items) {
+          paragraph(
+            `${detail.source}: ${detail.working}. ${exactMoney(detail.claimedPence)} claimed${detail.reason ? `. ${detail.reason}` : ""}`,
+          );
+        }
       }
     }
     paragraph(`Working: ${row.formula}`);

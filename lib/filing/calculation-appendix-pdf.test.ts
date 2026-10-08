@@ -2,6 +2,28 @@ import { measureText, PDF, PDFPage, StandardFonts } from "@libpdf/core";
 import { expect, it, vi } from "vitest";
 import { appendCalculationAppendix } from "./calculation-appendix-pdf";
 
+it("preserves unsupported source characters explicitly through PDF extraction", async () => {
+  const pdf = PDF.create();
+  appendCalculationAppendix(pdf, [
+    { kind: "paragraph", text: "ACME Łódź; 材料費; Business 🛠" },
+  ]);
+  const read = await PDF.load(await pdf.save());
+  const text = read
+    .getPages()
+    .flatMap((page) =>
+      page
+        .extractText()
+        .lines.flatMap((line) =>
+          line.spans.flatMap((span) => span.chars.map((char) => char.char)),
+        ),
+    )
+    .join("");
+  expect(text).toContain("ACME [U+0141]ód[U+017A]");
+  expect(text).toContain("[U+6750][U+6599][U+8CBB]");
+  expect(text).toContain("Business [U+1F6E0]");
+  expect(text).toContain("preserve the original characters");
+});
+
 it("keeps a heading with the first body line across a page boundary", () => {
   const pdf = PDF.create();
   appendCalculationAppendix(pdf, [

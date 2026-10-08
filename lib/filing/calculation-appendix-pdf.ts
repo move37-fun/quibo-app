@@ -3,12 +3,25 @@ import type { CalculationReportBlock } from "./calculation-report";
 
 // Helvetica supports these equivalent operators; normalize only typography, not values.
 function printable(text: string): string {
-  return text
+  const normalized = text
     .replaceAll("−", "-")
     .replaceAll("→", "to")
     .replaceAll("Σ", "Sum")
     .replaceAll("\u202f", " ")
     .replaceAll("\u00a0", " ");
+  return Array.from(normalized, (char) => {
+    const code = char.codePointAt(0) ?? 0;
+    const supported =
+      char === "\n" ||
+      char === "\r" ||
+      char === "\t" ||
+      (code >= 32 && code <= 126) ||
+      (code >= 160 && code <= 255) ||
+      "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–\u2014˜™š›œžŸ".includes(char);
+    return supported
+      ? char
+      : `[U+${code.toString(16).toUpperCase().padStart(4, "0")}]`;
+  }).join("");
 }
 
 /** Measure every line, splitting oversized words rather than clipping source names. */
@@ -76,7 +89,20 @@ export function appendCalculationAppendix(
     page = newPage();
     y = page.height - 90;
   };
-  for (const block of blocks) {
+  // Standard PDF fonts cannot encode every source name. Preserve each unsupported
+  // character explicitly instead of allowing the font encoder to drop it.
+  const renderedBlocks: readonly CalculationReportBlock[] = blocks.some(
+    (block) => /\[U\+[0-9A-F]+\]/.test(printable(block.text)),
+  )
+    ? [
+        {
+          kind: "paragraph",
+          text: "Some source names use characters shown here as Unicode codes, for example [U+0141]. These codes preserve the original characters.",
+        },
+        ...blocks,
+      ]
+    : blocks;
+  for (const block of renderedBlocks) {
     const heading = block.kind === "heading";
     const font = heading
       ? StandardFonts.HelveticaBold

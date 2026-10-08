@@ -43,6 +43,9 @@ describe("formCalculationExplanation", () => {
     expect(rows.find((row) => row.box === "10")?.reason).not.toMatch(
       /equipment|disposal|sale/i,
     );
+    expect(rows.find((row) => row.id === "tax")?.destination).not.toContain(
+      "Preview",
+    );
   });
   it("explains zero claims from confirmed decisions and excluded groups", () => {
     const applied = {

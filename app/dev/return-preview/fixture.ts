@@ -20,8 +20,8 @@ export const demoAnswers: readonly Answer[] = [
     privateUsePercent: 20,
   },
   {
-    questionId: "confirm_batch:personal",
-    kind: "confirm_batch",
+    questionId: "confirm_group:personal",
+    kind: "confirm_group",
     accepted: false,
     category: null,
   },
@@ -76,7 +76,7 @@ const demoProposals = [
     },
     outcome: {
       kind: "proposed",
-      category: "other",
+      category: "materials",
       confidence: "low",
       reason: "Customer confirmed personal spending",
     },

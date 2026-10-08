@@ -549,7 +549,7 @@ export function formCalculationExplanation(
       ],
       formula: `${money(incomeTax, 2)} income tax + ${money(class4, 2)} Class 4 NI = ${taxDue}`,
       result: taxDue,
-      destination: "Preview PDF calculation appendix; no SA103S money box",
+      destination: "PDF calculation appendix; no SA103S money box",
       reason:
         "This is an estimate from the supported 2025/26 bands. HMRC determines the final overall liability using the full return.",
     },
@@ -565,7 +565,7 @@ export function formCalculationExplanation(
       ],
       formula: `${money(b.box38, 2)} − ${taxDue} = ${overpayment}`,
       result: balanceResult,
-      destination: "Preview PDF calculation appendix; no SA103S money box",
+      destination: "PDF calculation appendix; no SA103S money box",
       reason:
         "CIS deducted less indicative tax and Class 4 NI gives this balance. HMRC determines the final amount from the full return.",
     },

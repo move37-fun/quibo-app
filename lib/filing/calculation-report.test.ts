@@ -66,6 +66,19 @@ it("prints saved sources, category totals and every zero-claim reason", () => {
   expect(text).toContain("£0.00 claimed");
   expect(text.match(/Confirmed insurance/g)).toHaveLength(1);
   expect(text).toContain("20%");
+  expect(text.match(/DEMO MOBILE BILL/g)).toHaveLength(1);
+});
+
+it("prints the customer's excluded source from the applied preview fixture", () => {
+  const text = calculationReportBlocks(
+    prepareSa103sReturn(SAMPLE_RETURN_INPUT),
+    [],
+    demoSnapshot,
+  )
+    .map((block) => block.text)
+    .join("\n");
+  expect(text).toContain("DEMO PERSONAL SHOPPING");
+  expect(text).toContain("£0.00 claimed");
 });
 
 it("labels a historical pack's missing detail without inventing live working", () => {
@@ -91,4 +104,68 @@ it("labels a negative CIS balance as tax due instead of an overpayment", () => {
   expect(
     lines.some((line) => line.includes("Indicative CIS overpayment")),
   ).toBe(false);
+});
+
+it("groups mixed manual and statement sources under their actual category subtotal", () => {
+  const breakdown = buildCalculationBreakdown(
+    demoResult,
+    "rest_of_uk",
+    "2025/26",
+    demoAnswers,
+    demoApplied,
+  );
+  const expense = breakdown.rows.find((row) => row.box === "20");
+  if (!expense) throw new Error("Missing expenses");
+  expense.expenseDetails = [
+    {
+      id: "statement",
+      source: "Statement phone bill",
+      category: "phone_and_internet",
+      claimedPence: 8000,
+      working: "£100 x 80% = £80",
+      reason: null,
+    },
+    {
+      id: "manual",
+      source: "Confirmed phone top-up",
+      category: "phone_and_internet",
+      claimedPence: 2000,
+      working: "£20 confirmed",
+      reason: null,
+    },
+    {
+      id: "home",
+      source: "Home allowance",
+      category: "use_of_home",
+      claimedPence: 1000,
+      working: "£10 confirmed",
+      reason: null,
+    },
+    {
+      id: "personal",
+      source: "Personal shop",
+      category: "not_claimed",
+      claimedPence: 0,
+      working: "£0 claimed",
+      reason: "Personal spending",
+    },
+  ];
+  const text = calculationReportBlocks(
+    prepareSa103sReturn(SAMPLE_RETURN_INPUT),
+    [],
+    { ...demoSnapshot, calculationBreakdown: breakdown },
+  )
+    .map((block) => block.text)
+    .join("\n");
+  expect(text).toContain("Phone & internet subtotal: £100.00");
+  expect(text).toContain("Working from home subtotal: £10.00");
+  expect(text).toContain("Not claimed subtotal: £0.00");
+  expect(text.indexOf("Phone & internet subtotal")).toBeLessThan(
+    text.indexOf("Statement phone bill"),
+  );
+  expect(text.indexOf("Confirmed phone top-up")).toBeLessThan(
+    text.indexOf("Working from home subtotal"),
+  );
+  expect(text).toContain("Expense components");
+  expect(text).not.toContain("Expense categories (these components");
 });
