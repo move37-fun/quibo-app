@@ -2707,6 +2707,82 @@ describe("linked amount after excluding a merchant payment", () => {
 });
 
 describe("payment-by-payment merchant decisions", () => {
+  it("saves a payment rescued from personal spending into travel by line", async () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "tesco stores 3241",
+            exampleDescription: "TESCO STORES 3241",
+            totalPence: 4_000,
+            lines: [
+              {
+                date: "2025-06-01",
+                description: "TESCO STORES 3241",
+                moneyOutPence: 4_000,
+              },
+            ],
+          },
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Household shopping.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "personal_spend:tesco stores 3241",
+          kind: "personal_spend",
+          category: "travel_and_subsistence",
+        },
+        { questionId: "stays_away", kind: "stays_away", staysAway: true },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find(
+      (candidate) => candidate.id === "tesco stores 3241",
+    );
+    if (!card) throw new Error("missing recategorized Tesco card");
+    const onSave = vi.fn(async () => true);
+    const onSaveDispositions = vi.fn(async () => true);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          compact
+          paymentSelection
+          ownership={{ kind: "token", token: "tok" }}
+          ledgerRows={[selectedPayment("tesco stores 3241", null, "tesco-1")]}
+          onSaveDispositions={onSaveDispositions}
+          paymentDisclosureOpen
+        />
+      </Collapsible>,
+    );
+    const payment = within(screen.getByRole("table"))
+      .getAllByRole("row")[1]
+      .querySelector('[role="checkbox"]');
+    if (!payment) throw new Error("missing payment checkbox");
+    await userEvent.click(payment);
+    await waitFor(() =>
+      expect(onSaveDispositions).toHaveBeenCalledWith([
+        {
+          lineKey: "tesco-1",
+          merchantKey: "tesco stores 3241",
+          category: "travel_and_subsistence",
+          workUsePercent: 100,
+        },
+      ]),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(payment.getAttribute("aria-checked")).toBe("true");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("uses travel payment ticks instead of a merchant Yes/No choice", async () => {
     const form = buildExpenseForm({
       proposals: [

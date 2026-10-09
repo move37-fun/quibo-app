@@ -2442,6 +2442,13 @@ export function ExpenseCardView({
     (card.presentationCategory === "travel" ||
       card.presentationCategory === "subsistence" ||
       card.presentationCategory === "accommodation") &&
+    // Rescued merchants keep their category-correction question and save
+    // payment choices as dispositions, without a merchant confirmation.
+    card.fields.some(
+      (field) =>
+        field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:"),
+    ) &&
     card.groups.length === 1 &&
     card.groups[0].lines.length > 0 &&
     ledgerRows.some((row) => row.merchantKey === card.groups[0].merchantKey);
