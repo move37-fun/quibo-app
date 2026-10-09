@@ -122,6 +122,8 @@ import type {
   ApportionmentWorkUseDraft,
   VehicleWorkUseDraft,
 } from "@/lib/live-questions/types";
+import { authorizeRevisionEdit } from "@/lib/return-revisions/edit-guard";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
 import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 
 // Never prerender / cache — this mutates.
@@ -971,6 +973,7 @@ export async function POST(request: Request) {
     answer?: unknown;
     /** The confirm+amount pair only — see `parseAnswerPair`. */
     answers?: unknown;
+    revisionId?: unknown;
   };
   try {
     body = await request.json();
@@ -1088,7 +1091,6 @@ export async function POST(request: Request) {
       // A failed promotion is deliberately NOT fatal: the artefacts stay
       // lead-scoped, the next request retries, and refusing the answer would
       // punish the customer for our write failure.
-      await promoteLeadArtefacts(ownedCase.leadId, profile.id);
 
       leadId = ownedCase.leadId;
       taxYear = ownedCase.taxYear;
@@ -1152,6 +1154,18 @@ export async function POST(request: Request) {
     );
   }
 
+  if (body.revisionId !== undefined && typeof body.revisionId !== "string")
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const edit = await authorizeRevisionEdit(
+    { leadId, taxYear },
+    body.revisionId as string | undefined,
+  );
+  if (edit.kind === "error") return revisionErrorResponse(edit);
+  const returnRevisionId = edit.kind === "draft" ? edit.draftId : undefined;
+  // Adoption also mutates source ownership, so run it after the paid-edit guard.
+  if (answeredByProfileId)
+    await promoteLeadArtefacts(leadId, answeredByProfileId);
+
   // A stale Questions tab or direct POST must obey the same live job gate.
   if (!(await loadAiReviewCompletion(leadId))) {
     return NextResponse.json(
@@ -1214,6 +1228,7 @@ export async function POST(request: Request) {
         entry.kind,
         leadId,
         taxYear,
+        ...(returnRevisionId ? ([returnRevisionId] as const) : ([] as const)),
       );
       if (!created) {
         return NextResponse.json({ error: "save_failed" }, { status: 500 });
@@ -1537,6 +1552,7 @@ export async function POST(request: Request) {
     }
 
     const saveInput: SaveAnswerInput = {
+      ...(returnRevisionId ? { returnRevisionId } : {}),
       leadId,
       // NULL on the token path — see SaveAnswerInput.profileId. It is never
       // backfilled on a later sign-in: the table is append-only and the answer
@@ -1703,6 +1719,7 @@ export async function POST(request: Request) {
     for (const lineKey of dispositionKeys(proposal.group.lines)) {
       const existing = existingDispositions.get(lineKey);
       const base = {
+        ...(returnRevisionId ? { returnRevisionId } : {}),
         leadId,
         profileId: answeredByProfileId,
         batchId: proposalsResult.batchId,

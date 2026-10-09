@@ -82,7 +82,8 @@ export class SupabaseDispositionStore implements DispositionStore {
         (input) =>
           input.leadId !== first.leadId ||
           input.profileId !== first.profileId ||
-          input.batchId !== first.batchId,
+          input.batchId !== first.batchId ||
+          input.returnRevisionId !== first.returnRevisionId,
       ) ||
       new Set(inputs.map((input) => input.lineKey)).size !== inputs.length
     )
@@ -92,6 +93,9 @@ export class SupabaseDispositionStore implements DispositionStore {
       profileId: first.profileId,
       taxYear: null,
       source: "transaction",
+      ...(first.returnRevisionId
+        ? { returnRevisionId: first.returnRevisionId }
+        : {}),
       entries: inputs.map((input) => ({
         type: "disposition",
         lineKey: input.lineKey,

@@ -23,8 +23,8 @@ beforeAll(async () => {
       declaration_version text);
     create table prepared_return_artifacts (id uuid primary key, lead_id uuid,
       status text, figure_digest text, expires_at timestamptz);
-    create table question_submissions (id uuid primary key default gen_random_uuid(), lead_id uuid, profile_id uuid, tax_year text, payload jsonb);
-    create table vehicles (id uuid primary key, lead_id uuid, profile_id uuid, created_lead_id uuid);
+    create table question_submissions (id uuid primary key default gen_random_uuid(), lead_id uuid, profile_id uuid, tax_year text, source text, payload jsonb);
+    create table vehicles (id uuid primary key default gen_random_uuid(), lead_id uuid, profile_id uuid, created_lead_id uuid);
     create function tg_question_submissions_before_authorization() returns trigger language plpgsql as $$ begin return new; end; $$;
     create trigger question_submissions_before_authorization before insert on question_submissions for each row execute function tg_question_submissions_before_authorization();
   `);
@@ -218,6 +218,29 @@ describe("paid revision database protections", () => {
     ).rows[0].v;
     expect(await publish(a.id, v)).toMatchObject({ kind: "published" });
     await expect(insert(a.id)).rejects.toThrow("revision_required");
+  });
+  it("creates a vehicle and its declaration atomically inside the active revision only", async () => {
+    const call = (id: string | null) =>
+      db.query<{ id: string }>(
+        `select create_vehicle_with_submission($1,null,'Work van','van','2025/26',$2) id`,
+        [lead, id],
+      );
+    await expect(call(null)).rejects.toThrow("revision_required");
+    expect(
+      (await db.query<{ n: number }>(`select count(*)::int n from vehicles`))
+        .rows[0].n,
+    ).toBe(0);
+    const draft = await start();
+    const vehicle = await call(draft.id);
+    expect(vehicle.rows[0].id).toBeTruthy();
+    expect(
+      (
+        await db.query<{ id: string }>(
+          `select return_revision_id id from question_submissions where lead_id=$1`,
+          [lead],
+        )
+      ).rows[0].id,
+    ).toBe(draft.id);
   });
   it("enables RLS and denies application roles every evidence/RPC permission", async () => {
     for (const table of [

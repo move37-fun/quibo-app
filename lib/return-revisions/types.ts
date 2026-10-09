@@ -42,6 +42,7 @@ export interface RevisionCandidate {
   flags: readonly SecondCheckFlag[];
 }
 export type RevisionErrorCode =
+  | "not_found"
   | "unavailable"
   | "purchase_unavailable"
   | "revision_required"

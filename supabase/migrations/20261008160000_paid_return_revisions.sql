@@ -253,3 +253,28 @@ begin
 end; $$;
 revoke all on function public.publish_paid_return_revision(uuid,uuid,jsonb,text,bigint,uuid,uuid,text[],text[],integer,text) from public,anon,authenticated;
 grant execute on function public.publish_paid_return_revision(uuid,uuid,jsonb,text,bigint,uuid,uuid,text[],text[],integer,text) to service_role;
+
+-- Preserve old named-argument callers through a defaulted additive parameter.
+-- Creating a vehicle and its revision-tagged declaration is one transaction.
+drop function if exists public.create_vehicle_with_submission(uuid,uuid,text,text,text);
+create function public.create_vehicle_with_submission(
+  p_lead_id uuid,p_profile_id uuid,p_label text,p_kind text,p_tax_year text,
+  p_return_revision_id uuid default null
+) returns uuid language plpgsql security invoker set search_path='' as $$
+declare v_id uuid;
+begin
+  if length(btrim(p_label)) not between 1 and 60 or p_kind not in ('car','van','motorcycle')
+    or p_lead_id is null then raise exception 'invalid vehicle declaration'; end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_lead_id::text,9172026));
+  if p_profile_id is not null and not exists(select 1 from public.leads
+    where id=p_lead_id and verified_profile_id=p_profile_id) then raise exception 'vehicle lead is not owned by verified profile'; end if;
+  insert into public.vehicles(profile_id,lead_id,created_lead_id)
+    values(p_profile_id,case when p_profile_id is null then p_lead_id else null end,p_lead_id) returning id into v_id;
+  insert into public.question_submissions(lead_id,profile_id,tax_year,source,payload,return_revision_id)
+    values(p_lead_id,p_profile_id,p_tax_year,'questions',
+      jsonb_build_object('version',1,'entries',jsonb_build_array(jsonb_build_object('type','vehicle',
+        'vehicleId',v_id,'label',btrim(p_label),'kind',p_kind))),p_return_revision_id);
+  return v_id;
+end; $$;
+revoke all on function public.create_vehicle_with_submission(uuid,uuid,text,text,text,uuid) from public,anon,authenticated;
+grant execute on function public.create_vehicle_with_submission(uuid,uuid,text,text,text,uuid) to service_role;

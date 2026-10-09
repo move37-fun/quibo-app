@@ -68,9 +68,12 @@ export function revisionErrorResponse(failure: RevisionFailure) {
   return NextResponse.json(
     { error: failure.code, ...(failure.flags ? { flags: failure.flags } : {}) },
     {
-      status: ["unavailable", "pdf_unavailable"].includes(failure.code)
-        ? 503
-        : 409,
+      status:
+        failure.code === "not_found"
+          ? 404
+          : ["unavailable", "pdf_unavailable"].includes(failure.code)
+            ? 503
+            : 409,
     },
   );
 }

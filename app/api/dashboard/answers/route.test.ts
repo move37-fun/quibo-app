@@ -7,6 +7,16 @@ import { EXPENSE_FORM_RULE_VERSION } from "@/lib/expense-form/types";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
 
+const paidEdit = vi.hoisted(() => ({ paid: false }));
+vi.mock("@/lib/return-revisions/edit-guard", () => ({
+  authorizeRevisionEdit: async (_owner: unknown, id?: string) =>
+    !paidEdit.paid
+      ? { kind: "unpaid" }
+      : id === "draft"
+        ? { kind: "draft", draftId: "draft" }
+        : { kind: "error", code: "revision_required" },
+}));
+
 /**
  * The one security property this route exists to enforce: `lead_id` in the
  * body is NEVER trusted directly. `findAdoptableCases` is mocked so the test
@@ -510,6 +520,7 @@ const VALID_ANSWER = {
 };
 
 beforeEach(() => {
+  paidEdit.paid = false;
   state.profile = {
     id: "profile-1",
     email: "subbie@example.com",
@@ -559,6 +570,26 @@ beforeEach(() => {
   // silently disabled the fan-out for every test that ran after it.
   listDispositions.mockClear();
   listDispositions.mockResolvedValue(new Map());
+});
+
+it("refuses a paid answer save outside an active draft before any mutation", async () => {
+  paidEdit.paid = true;
+  const response = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: "revision_required" });
+  expect(saveAnswer).not.toHaveBeenCalled();
+  expect(saveAnswers).not.toHaveBeenCalled();
+  expect(promoteLeadArtefacts).not.toHaveBeenCalled();
+});
+it("carries the active draft into a paid answer write", async () => {
+  paidEdit.paid = true;
+  const response = await POST(
+    post({ leadId: "lead-1", answer: VALID_ANSWER, revisionId: "draft" }),
+  );
+  expect(response.status).toBe(201);
+  expect(saveAnswer).toHaveBeenCalledWith(
+    expect.objectContaining({ returnRevisionId: "draft" }),
+  );
 });
 
 describe("POST /api/dashboard/answers", () => {
