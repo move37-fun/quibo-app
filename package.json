@@ -42,7 +42,9 @@
     "export:brandmark": "node scripts/export-brandmark-png.mjs",
     "render:emails": "tsx scripts/render-emails.tsx",
     "push:email-templates": "node scripts/push-email-templates.mjs",
-    "configure:mailgun-smtp": "node scripts/configure-mailgun-smtp.mjs"
+    "configure:mailgun-smtp": "node scripts/configure-mailgun-smtp.mjs",
+    "deploy:renderer:staging": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env staging",
+    "deploy:renderer:production": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env production"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
