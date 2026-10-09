@@ -7,7 +7,7 @@ it("container_and_transport_use_the_same_binary_input_limit", () => {
   );
 });
 
-it("binds_each_environment_privately_with_new_preparation_closed", async () => {
+it("binds_each_environment_privately_for_the_approved_rollout", async () => {
   const { default: ts } = await import("typescript");
   const read = (path: string) =>
     ts.parseConfigFileTextToJson(path, readFileSync(path, "utf8")).config;
@@ -23,7 +23,7 @@ it("binds_each_environment_privately_with_new_preparation_closed", async () => {
       binding: "GOTENBERG_V1",
       service,
     });
-    expect(app.env[environment].vars.GOTENBERG_PDF_PAGES_ENABLED).toBe("false");
+    expect(app.env[environment].vars.GOTENBERG_PDF_PAGES_ENABLED).toBe("true");
   }
   for (const config of [
     renderer,
