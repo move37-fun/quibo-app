@@ -20,7 +20,7 @@ export const runtimeTiming: Timing = {
 const starting = new WeakMap<RendererContainer, Promise<void>>();
 const transient = (error: unknown) =>
   error instanceof Error &&
-  /could not provide an instance|container is not running|connection refused|connection reset|container.*not ready|container.*starting/i.test(
+  /could not provide an instance|container is not running|container is not listening in the TCP address|connection refused|connection reset|container.*not ready|container.*starting/i.test(
     error.message,
   );
 
