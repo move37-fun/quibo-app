@@ -11,7 +11,7 @@
   "containers": [
     {
       "class_name": "Gotenberg",
-      "image": "./Dockerfile",
+      "image": "registry.cloudflare.com/cfed206b3690d5baeb89e248191f81af/quibo-gotenberg-v1-staging-gotenberg-staging@sha256:e1b908ef0cdc18f643635803534a219557e9e3d391099ede637c42372ed68a41",
       "max_instances": 1,
       "instance_type": "basic",
       "constraints": {
@@ -42,7 +42,7 @@
       "containers": [
         {
           "class_name": "Gotenberg",
-          "image": "./Dockerfile",
+          "image": "registry.cloudflare.com/cfed206b3690d5baeb89e248191f81af/quibo-gotenberg-v1-staging-gotenberg-staging@sha256:e1b908ef0cdc18f643635803534a219557e9e3d391099ede637c42372ed68a41",
           "max_instances": 1,
           "instance_type": "basic",
           "constraints": {
@@ -67,7 +67,7 @@
       "containers": [
         {
           "class_name": "Gotenberg",
-          "image": "./Dockerfile",
+          "image": "registry.cloudflare.com/cfed206b3690d5baeb89e248191f81af/quibo-gotenberg-v1-staging-gotenberg-staging@sha256:e1b908ef0cdc18f643635803534a219557e9e3d391099ede637c42372ed68a41",
           "max_instances": 1,
           "instance_type": "basic",
           "constraints": {

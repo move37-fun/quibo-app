@@ -43,6 +43,7 @@
     "render:emails": "tsx scripts/render-emails.tsx",
     "push:email-templates": "node scripts/push-email-templates.mjs",
     "configure:mailgun-smtp": "node scripts/configure-mailgun-smtp.mjs",
+    "verify:pdf-rendering": "tsx --tsconfig scripts/pdf-verification.tsconfig.json scripts/verify-gotenberg-pdf.mts",
     "deploy:renderer:staging": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env staging",
     "deploy:renderer:production": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env production"
   },
