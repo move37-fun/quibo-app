@@ -32,6 +32,21 @@ const result = {
 } as unknown as RecomputeResult;
 
 describe("formCalculationExplanation", () => {
+  it("identifies declared income sources and keeps box 10 generic", () => {
+    const rows = formCalculationExplanation(result, "rest_of_uk", "2025/26");
+    expect(rows.find((row) => row.box === "9")?.inputs.join(" ")).toMatch(
+      /declared/i,
+    );
+    expect(rows.find((row) => row.box === "38")?.inputs.join(" ")).toMatch(
+      /declared/i,
+    );
+    expect(rows.find((row) => row.box === "10")?.reason).not.toMatch(
+      /equipment|disposal|sale/i,
+    );
+    expect(rows.find((row) => row.id === "tax")?.destination).not.toContain(
+      "Preview",
+    );
+  });
   it("explains zero claims from confirmed decisions and excluded groups", () => {
     const applied = {
       confirmed: [

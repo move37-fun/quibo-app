@@ -165,7 +165,7 @@ export function ReviewSummaryRail({
   const cannotContinue = hasMissingAnswers || Boolean(blockedReason);
   return (
     <aside
-      className="space-y-4 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto lg:pb-4 lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden"
+      className="space-y-4 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-8rem)] lg:self-start lg:overflow-y-auto lg:pb-4"
       aria-label="Your work costs summary"
     >
       <div className="border-border bg-card rounded-2xl border p-5">

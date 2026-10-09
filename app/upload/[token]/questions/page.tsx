@@ -53,6 +53,7 @@ import {
 } from "@/components/dashboard/QuestionsFormNavigation";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
+import { revisionQuestionsPage } from "@/components/return-revisions/QuestionsRevisionBoundary";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -128,12 +129,18 @@ function LoadFailureNotice() {
   );
 }
 
-export default async function TokenQuestionsPage({
+async function TokenQuestionsPageContent({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams?: Promise<{ revision?: string }>;
 }) {
   const { token } = await params;
+  const revisionSelector = (await searchParams)?.revision;
+  const revisionQuery = revisionSelector
+    ? `?revision=${encodeURIComponent(revisionSelector)}`
+    : "";
 
   // See the module doc: the taxonomy gate, and deliberately not the dashboard's.
   if (!EXPENSE_TAXONOMY_SIGNED_OFF) notFound();
@@ -357,7 +364,7 @@ export default async function TokenQuestionsPage({
       (cisDraft?.status === "ready" && cisDraft.confirmed));
   const formHref =
     TOKEN_JOURNEY_STEPPED && PAPER_POST_FLOW_ENABLED
-      ? `/upload/${encodeURIComponent(token)}/return`
+      ? `/upload/${encodeURIComponent(token)}/return${revisionQuery}`
       : undefined;
   // Form remains actionable here so an unfinished customer gets validation
   // feedback rather than an inert rail. The server still guards the route.
@@ -515,7 +522,7 @@ export default async function TokenQuestionsPage({
                         !staleManualVanCost &&
                         TOKEN_JOURNEY_STEPPED &&
                         PAPER_POST_FLOW_ENABLED
-                          ? `/upload/${token}/return`
+                          ? `/upload/${token}/return${revisionQuery}`
                           : undefined
                       }
                       manualVanEligible={manualVanEligible(
@@ -589,5 +596,15 @@ export default async function TokenQuestionsPage({
         </main>
       </QuestionsFormNavigation>
     </QuestionsReviewGate>
+  );
+}
+
+export default async function TokenQuestionsPage(
+  props: Parameters<typeof TokenQuestionsPageContent>[0],
+) {
+  const { token } = await props.params;
+  const selector = (await props.searchParams)?.revision;
+  return revisionQuestionsPage({ kind: "token", token }, selector, () =>
+    TokenQuestionsPageContent(props),
   );
 }

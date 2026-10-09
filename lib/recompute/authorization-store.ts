@@ -19,10 +19,15 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TaxRegion } from "@/config/tax-rates";
+import {
+  type CalculationBreakdown,
+  parseCalculationBreakdown,
+} from "@/lib/filing/calculation-breakdown";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { RecomputeResult } from "./types";
 
 export interface SaveAuthorizationInput {
+  calculationBreakdown?: CalculationBreakdown;
   leadId: string;
   /**
    * WHO authorised. NULL when the holder of the upload token did, with no
@@ -70,6 +75,7 @@ export interface SaveAuthorizationInput {
  * figure that has already been signed off.
  */
 export interface AuthorizedFigures {
+  calculationBreakdown?: CalculationBreakdown;
   taxYear: string;
   /** An input to the figures, so it travels with them and cannot disagree. */
   taxRegion: TaxRegion;
@@ -107,6 +113,17 @@ export interface AuthorizedFigures {
 }
 
 export interface AuthorizationStore {
+  /** Save once and return the immutable row that this payment will purchase. */
+  saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string } | "stale_documents" | null>;
+  recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null | "unavailable">;
+  recordsForLead(
+    leadId: string,
+  ): Promise<AuthorizationRecord[] | "unavailable">;
   saveAuthorization(
     input: SaveAuthorizationInput,
   ): Promise<boolean | "stale_documents">;
@@ -144,6 +161,31 @@ export interface AuthorizationStore {
    * a large number (which would start charging).
    */
   servedClientCount(): Promise<number | null>;
+}
+
+export interface AuthorizationRecord {
+  id: string;
+  figures: AuthorizedFigures;
+  artifactId: string | null;
+  authorizedAt: string;
+  seq: number;
+}
+function toAuthorizationRecord(
+  row: Record<string, unknown>,
+): AuthorizationRecord | null {
+  const figures = toAuthorizedFigures(row);
+  return figures && typeof row.id === "string"
+    ? {
+        id: row.id,
+        figures,
+        artifactId:
+          typeof row.prepared_artifact_id === "string"
+            ? row.prepared_artifact_id
+            : null,
+        authorizedAt: String(row.authorised_at),
+        seq: Number(row.seq),
+      }
+    : null;
 }
 
 /**
@@ -188,6 +230,9 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     disposition_revision: input.dispositionRevision,
     document_removal_revision: input.documentRemovalRevision,
     answer_summary: input.answerSummary ?? [],
+    calculation_breakdown: input.calculationBreakdown
+      ? structuredClone(input.calculationBreakdown)
+      : null,
     ...(input.preparedArtifactId
       ? { prepared_artifact_id: input.preparedArtifactId }
       : {}),
@@ -205,6 +250,12 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
 function toAuthorizedFigures(
   row: Record<string, unknown>,
 ): AuthorizedFigures | null {
+  // SQL null identifies historical purchases; malformed present data must refuse.
+  const breakdown =
+    row.calculation_breakdown === null
+      ? undefined
+      : parseCalculationBreakdown(row.calculation_breakdown);
+  if (breakdown === null) return null;
   const { tax_year, tax_region, box9, box10, box20, box38, box25, box24_1 } =
     row;
   if (typeof tax_year !== "string" || typeof tax_region !== "string") {
@@ -234,6 +285,7 @@ function toAuthorizedFigures(
   }
   return {
     taxYear: tax_year,
+    ...(breakdown ? { calculationBreakdown: breakdown } : {}),
     // Narrowed by the caller, which holds the region vocabulary; the store
     // deliberately does not import the predicate just to re-check a value it
     // wrote itself.
@@ -261,8 +313,33 @@ class MemoryAuthorizationStore implements AuthorizationStore {
   private readonly rows: Record<string, unknown>[] = [];
 
   async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
-    this.rows.push(toRow(input));
-    return true;
+    return !!(await this.saveAuthorizationRecord(input));
+  }
+  async saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string }> {
+    const id = crypto.randomUUID();
+    this.rows.push({
+      ...toRow(input),
+      id,
+      authorised_at: new Date().toISOString(),
+      seq: this.rows.length + 1,
+    });
+    return { id };
+  }
+  async recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null> {
+    const row = this.rows.find((r) => r.id === id && r.lead_id === leadId);
+    return row ? structuredClone(toAuthorizationRecord(row)) : null;
+  }
+  async recordsForLead(leadId: string): Promise<AuthorizationRecord[]> {
+    return this.rows
+      .filter((r) => r.lead_id === leadId)
+      .map(toAuthorizationRecord)
+      .filter((r): r is AuthorizationRecord => r !== null)
+      .map((r) => structuredClone(r));
   }
 
   async documentRemovalRevision(): Promise<number> {
@@ -309,6 +386,52 @@ class MemoryAuthorizationStore implements AuthorizationStore {
 export class SupabaseAuthorizationStore implements AuthorizationStore {
   constructor(private readonly client: SupabaseClient) {}
 
+  async saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string } | "stale_documents" | null> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .insert(toRow(input))
+      .select("id")
+      .single();
+    if (error)
+      return error.message.includes("document revision is stale")
+        ? "stale_documents"
+        : null;
+    return data ? { id: String(data.id) } : null;
+  }
+  async recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null | "unavailable"> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("*")
+      .eq("id", id)
+      .eq("lead_id", leadId)
+      .maybeSingle();
+    return error
+      ? "unavailable"
+      : data
+        ? (toAuthorizationRecord(data) ?? "unavailable")
+        : null;
+  }
+  async recordsForLead(
+    leadId: string,
+  ): Promise<AuthorizationRecord[] | "unavailable"> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("*")
+      .eq("lead_id", leadId)
+      .order("authorised_at")
+      .order("seq");
+    if (error || !data) return "unavailable";
+    const rows = data.map(toAuthorizationRecord);
+    return rows.some((r) => !r)
+      ? "unavailable"
+      : (rows as AuthorizationRecord[]);
+  }
+
   async documentRemovalRevision(leadId: string): Promise<number | null> {
     const { count, error } = await this.client
       .from("customer_document_removals")
@@ -354,16 +477,35 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
    * with them.
    */
   async latestForLead(leadId: string): Promise<AuthorizedFigures | null> {
-    const { data, error } = await this.client
-      .from("return_authorizations")
-      .select(
-        "tax_year, tax_region, box9, box10, box20, box38, box25, box24_1, answer_summary, tax_due_pence, overpaid_pence",
-      )
-      .eq("lead_id", leadId)
-      .order("authorised_at", { ascending: false })
-      .order("seq", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const columns =
+      "tax_year, tax_region, box9, box10, box20, box38, box25, box24_1, answer_summary, tax_due_pence, overpaid_pence";
+    const read = async (selected: string) => {
+      const response = await this.client
+        .from("return_authorizations")
+        .select(selected)
+        .eq("lead_id", leadId)
+        .order("authorised_at", { ascending: false })
+        .order("seq", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return {
+        data: response.data as unknown as Record<string, unknown> | null,
+        error: response.error,
+      };
+    };
+    let { data, error } = await read(`${columns}, calculation_breakdown`);
+    // The previous schema can serve historical purchases; new inserts still fail closed.
+    if (
+      error &&
+      ["42703", "PGRST204"].includes(error.code) &&
+      error.message.includes("calculation_breakdown")
+    ) {
+      const legacy = await read(columns);
+      data = legacy.data
+        ? { ...legacy.data, calculation_breakdown: null }
+        : null;
+      error = legacy.error;
+    }
 
     if (error) {
       // Message only — never the row, which carries a customer's figures.

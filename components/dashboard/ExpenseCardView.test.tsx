@@ -2780,6 +2780,39 @@ describe("payment-by-payment merchant decisions", () => {
 });
 
 describe("merchant category choices", () => {
+  it("shows only the merchant category dropdown on a single-merchant van card", () => {
+    const form = buildExpenseForm({
+      proposals: specimenProposals(),
+      answers: specimenAnswers(),
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find(
+      (item) => item.presentationCategory === "vehicle",
+    );
+    if (!card) throw new Error("Missing van card");
+    expect(card.groups).toHaveLength(1);
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        compact
+      />,
+    );
+    expect(
+      screen.getAllByRole("combobox", { name: /Category for/ }),
+    ).toHaveLength(1);
+    const merchant = screen.getByRole("region", {
+      name: `${card.groups[0].exampleDescription} vehicle costs`,
+    });
+    expect(
+      within(merchant).getByRole("combobox", { name: /Category for/ }),
+    ).toBeTruthy();
+  });
+
   it("offers one merged Travel, accommodation & food category", async () => {
     const form = buildExpenseForm({
       proposals: specimenProposals(),

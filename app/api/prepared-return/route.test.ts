@@ -55,6 +55,10 @@ const authState = vi.hoisted(() => ({
     box20: number;
     box38: number;
     box25: number | null;
+    box24_1?: number | null;
+    calculationBreakdown?: import("@/lib/filing/calculation-breakdown").CalculationBreakdown;
+    taxDuePence?: number;
+    overpaidPence?: number;
   } | null,
   /**
    * Which lead the snapshot above belongs to. Null means "any", which is what
@@ -130,10 +134,30 @@ const liveFigure = vi.hoisted(() =>
           box38: 6_200,
           box25: null,
           box24_1: null,
+          box21: 24500,
+          box28: 24500,
+          box31: 24500,
         },
-        expenses: { withheld: [] },
+        expenses: {
+          withheld: [],
+          confirmedClaimsPence: 725000,
+          manualCostsPence: 0,
+          manualCosts: [],
+          missingVehiclePence: 0,
+          mileagePence: 0,
+          totalPence: 725000,
+        },
+        taxDuePence: 310180,
+        overpaidPence: 309820,
         capitalAllowances: [],
       },
+      applied: {
+        confirmed: [],
+        excluded: [],
+        outstanding: [],
+        removedVehicleMiles: [],
+      },
+      flags: [],
     },
     scopedAnswers: [],
   })),
@@ -1653,6 +1677,59 @@ describe("question-free paid pack", () => {
     artifactStore.markReady.mockClear();
   });
   it.each(["token", "session"])(
+    "recovers purchased source detail without consulting live documents for %s",
+    async (kind) => {
+      const { demoSnapshot, demoResult, demoAnswers, demoApplied } =
+        await import("@/app/dev/return-preview/fixture");
+      const { buildCalculationBreakdown } = await import(
+        "@/lib/filing/calculation-breakdown"
+      );
+      authState.authorised = {
+        ...demoSnapshot,
+        calculationBreakdown: buildCalculationBreakdown(
+          demoResult,
+          "rest_of_uk",
+          "2025/26",
+          demoAnswers,
+          demoApplied,
+        ),
+      };
+      authState.email = "owner@example.com";
+      authState.caseIds = ["lead-paid"];
+      liveFigure.mockClear();
+      const response = await POST(
+        new Request("http://localhost/api/prepared-return?format=pdf", {
+          method: "POST",
+          body: JSON.stringify({
+            ownership:
+              kind === "token"
+                ? { kind, token: "tok_live" }
+                : { kind, leadId: "lead-paid" },
+          }),
+        }),
+      );
+      expect(response.status).toBe(200);
+      const { PDF } = await import("@libpdf/core");
+      const pdf = await PDF.load(new Uint8Array(await response.arrayBuffer()));
+      const text = pdf
+        .getPages()
+        .slice(11)
+        .flatMap((page) =>
+          page
+            .extractText()
+            .lines.flatMap((line) =>
+              line.spans.flatMap((span) => span.chars.map((char) => char.char)),
+            ),
+        )
+        .join("");
+      expect(text).toContain("Public liability insurance");
+      expect(text).toContain("Exact expense total");
+      expect(text).toContain("£5,000.00");
+      expect(text).toContain("20%");
+      expect(liveFigure).not.toHaveBeenCalled();
+    },
+  );
+  it.each(["token", "session"])(
     "prepares privately without identity or declaration for %s",
     async (kind) => {
       authState.email = "owner@example.com";
@@ -1718,4 +1795,120 @@ describe("question-free paid pack", () => {
       expect(artifactStore.stage).not.toHaveBeenCalled();
     },
   );
+});
+
+const revisionDownload = vi.hoisted(() => ({
+  owned: true,
+  result: { kind: "error", code: "revision_required" } as Record<
+    string,
+    unknown
+  >,
+  download: vi.fn(),
+  original: vi.fn(async () => null),
+}));
+vi.mock("@/lib/return-revisions/ownership", () => ({
+  resolveRevisionOwnership: async () =>
+    revisionDownload.owned ? { leadId: "lead", taxYear: "2025/26" } : null,
+}));
+vi.mock("@/lib/return-revisions/download", () => ({
+  downloadRevision: revisionDownload.download,
+  downloadDependencies: () => ({}),
+}));
+vi.mock("@/lib/return-revisions/original", () => ({
+  readOriginalPaidReturn: revisionDownload.original,
+}));
+describe("selected revised PDF", () => {
+  beforeEach(() => {
+    state.flag = true;
+    revisionDownload.owned = true;
+    revisionDownload.download.mockReset();
+    revisionDownload.download.mockImplementation(
+      async () => revisionDownload.result,
+    );
+  });
+  function revisionRequest() {
+    return new Request("http://localhost/api/prepared-return?format=pdf", {
+      method: "POST",
+      body: JSON.stringify({
+        ownership: { kind: "token", token: "private" },
+        revisionId: "revision",
+      }),
+    });
+  }
+  it("refuses draft PDFs", async () => {
+    revisionDownload.result = { kind: "error", code: "revision_required" };
+    expect((await POST(revisionRequest())).status).toBe(409);
+  });
+  it("returns selected published bytes", async () => {
+    revisionDownload.result = {
+      id: "pdf",
+      bytes: new Uint8Array([37, 80, 68, 70]),
+    };
+    const res = await POST(revisionRequest());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+      revisionDownload.result.bytes,
+    );
+  });
+  it("refuses foreign proof before reading a revision", async () => {
+    revisionDownload.owned = false;
+    expect((await POST(revisionRequest())).status).toBe(404);
+    expect(revisionDownload.download).not.toHaveBeenCalled();
+  });
+});
+
+it("regenerates an expired original from the bound original instead of a later authorization", async () => {
+  state.flag = true;
+  entitlementState.kind = "ready";
+  const original = {
+    taxYear: "2025/26",
+    taxRegion: "rest_of_uk",
+    box9: 30000,
+    box10: 0,
+    box20: 5000,
+    box38: 6000,
+    box25: null,
+    box24_1: null,
+  };
+  authState.email = "customer@example.com";
+  authState.caseIds = ["lead"];
+  authState.authorised = { ...original, box20: 15000 };
+  revisionDownload.original.mockResolvedValue({
+    id: "original",
+    figures: original,
+    artifactId: "original-pdf",
+  } as never);
+  try {
+    const res = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        body: JSON.stringify({
+          ownership: { kind: "session", leadId: "lead" },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(artifactStore.stage).toHaveBeenCalledWith(
+      expect.objectContaining({ replacesArtifactId: "original-pdf" }),
+    );
+    const { PDF } = await import("@libpdf/core");
+    const pages = (
+      await PDF.load(new Uint8Array(await res.arrayBuffer()))
+    ).getPages();
+    const text = pages
+      .map((p) =>
+        p
+          .extractText()
+          .lines.map((l) =>
+            l.spans.map((s) => s.chars.map((c) => c.char).join("")).join(""),
+          )
+          .join(" "),
+      )
+      .join(" ");
+    expect(text).toContain("5000");
+    expect(text).not.toContain("revision");
+  } finally {
+    revisionDownload.original.mockResolvedValue(null);
+  }
 });

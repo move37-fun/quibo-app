@@ -4,6 +4,7 @@ paths:
   - "components/cis-documents/**"
   - "components/declaration/**"
   - "components/upload/**"
+  - "components/shadcn-studio/spinner/**"
   - "lib/bank-statements/**"
   - "lib/pipeline/**"
   - "lib/statement-parse/**"
@@ -24,6 +25,8 @@ paths:
 ---
 
 # Document Intake
+
+- **Putting `overflow-hidden` on the Questions loading shell** creates a scrolling ancestor that prevents the summary rail from sticking to page scroll. Keep the shell overflow visible. Let the rail show its full height when it fits, and scroll internally when it exceeds the available viewport; verify both behaviours in a browser. Incident: [corrections log](../../docs/corrections-log.md).
 
 **Local pipeline routing:** `lib/pipeline/base-url.ts` uses the incoming request’s
 loopback origin in Next development, including its port. Bank/card and CIS runners

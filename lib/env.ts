@@ -292,6 +292,8 @@ export interface AppEnv {
    * `/upload/[token]/review` exist. Anything else keeps the single CIS page.
    */
   TOKEN_JOURNEY_STEPPED?: string;
+  /** Paid return amendment entry points, enabled after the additive migration. */
+  RETURN_REVISIONS_ENABLED?: string;
   /**
    * Whether a missing authorise code refuses the authorise on the tokenised
    * journey's paid step. Unset/absent ⇒ off, deliberately: UK SMS

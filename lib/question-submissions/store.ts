@@ -68,6 +68,7 @@ export interface QuestionSubmission {
 }
 
 export interface AppendSubmissionInput {
+  returnRevisionId?: string;
   leadId: string;
   profileId: string | null;
   taxYear: string | null;
@@ -144,6 +145,10 @@ export async function appendSubmission(
     tax_year: input.taxYear,
     source: input.source,
     payload: { version: 1, entries: input.entries },
+    // Omit the additive column for old-schema/unpaid callers during rollout.
+    ...(input.returnRevisionId
+      ? { return_revision_id: input.returnRevisionId }
+      : {}),
   });
   if (error) {
     console.error("[questions] submission write failed", error.message);

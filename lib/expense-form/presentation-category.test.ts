@@ -86,3 +86,20 @@ describe("presentationCategoryFor", () => {
     );
   });
 });
+
+it("preserves food and accommodation guidance after choosing the combined travel category", () => {
+  expect(
+    presentationCategoryFor(
+      "travel_and_subsistence",
+      group("GREGGS PLC"),
+      "travel_and_accommodation",
+    ),
+  ).toBe("subsistence");
+  expect(
+    presentationCategoryFor(
+      "travel_and_subsistence",
+      group("PREMIER INN"),
+      "travel_and_accommodation",
+    ),
+  ).toBe("accommodation");
+});

@@ -33,6 +33,7 @@ export type DispositionEdit = Pick<
 
 /** Input to a transaction-decision entry in the immutable JSON submission. */
 export interface SaveDispositionInput {
+  returnRevisionId?: string;
   leadId: string;
   /**
    * WHO decided this. NULL means the holder of the upload token minted for
@@ -98,6 +99,13 @@ export class InMemoryDispositionStore implements DispositionStore {
   async saveDispositions(
     inputs: readonly SaveDispositionInput[],
   ): Promise<boolean> {
+    // Match the single revision selector carried by the SQL batch row.
+    if (
+      inputs.some(
+        (input) => input.returnRevisionId !== inputs[0]?.returnRevisionId,
+      )
+    )
+      return false;
     // Build every row BEFORE touching `this.rows` — never push as we go — so
     // there is no interleaved state a concurrent read could observe partway
     // through the batch. One synchronous splice lands all rows together.

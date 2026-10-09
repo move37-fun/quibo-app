@@ -51,7 +51,8 @@ export function presentationCategoryFor(
         : "other";
     case "travel_and_subsistence":
       if (reviewGroup === "food") return "subsistence";
-      if (reviewGroup === "travel_and_accommodation") return "travel";
+      // The combined visible category must retain food and hotel guidance.
+      // An explicit legacy Food choice still identifies an ambiguous merchant.
       // Accommodation is checked BEFORE suppression: a hotel is a trigger for
       // the overnight-trip question, and suppressing it would lose the only
       // route by which travel meals can legitimately be claimed.

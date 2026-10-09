@@ -1,5 +1,33 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
+const consent = vi.hoisted(() => ({ recorded: true }));
+const revisions = vi.hoisted(() => ({ enabled: false, available: true }));
+const boundOriginal = vi.hoisted(() =>
+  vi.fn(async () =>
+    revisions.available
+      ? {
+          id: "original-authorization",
+          figures: { taxYear: "2025/26" },
+          artifactId: "artifact-1",
+        }
+      : { kind: "error", code: "purchase_unavailable" },
+  ),
+);
+vi.mock("@/config/return-revisions", () => ({
+  get RETURN_REVISIONS_ENABLED() {
+    return revisions.enabled;
+  },
+}));
+vi.mock("@/lib/return-revisions/purchase", () => ({
+  bindAuthorizationForCharge: boundOriginal,
+  resolvePaidPurchase: async () => ({ kind: "error", code: "unavailable" }),
+}));
+vi.mock("@/lib/declarations/store", () => ({
+  getDeclarationStore: () => ({
+    hasCurrentForLead: async () => consent.recorded,
+  }),
+}));
+
 const state = vi.hoisted(() => ({
   sessionEmail: "owned@example.com" as string | null,
   sessionCases: [{ leadId: "lead-1" }] as { leadId: string }[],
@@ -68,7 +96,18 @@ vi.mock("@/lib/billing/store", () => ({
             stripePaymentIntentId: "pi_older",
           }
         : null,
-    latestMandateForLead: async () => state.mandate,
+    get: async (id: string) => ({
+      id,
+      leadId: id === "replacement-confirmed" ? "lead-1" : "another-lead",
+      cohort: "paid",
+      status: "mandate_pending",
+      stripeCustomerId: "cus",
+      stripeSetupIntentId: "seti",
+      amountPence: 9900,
+    }),
+    attachPaymentMethod: async () => ({ ok: true }),
+    latestMandateForLead: async () =>
+      state.mandate ? { ...state.mandate, leadId: "lead-1" } : null,
     successfulPaymentForLead: async () =>
       state.previousSuccess ? { id: "pay-1", status: "succeeded" } : null,
   }),
@@ -88,6 +127,10 @@ const request = () =>
   });
 
 beforeEach(() => {
+  revisions.enabled = false;
+  revisions.available = true;
+  boundOriginal.mockClear();
+  consent.recorded = true;
   state.sessionEmail = "owned@example.com";
   state.sessionCases = [{ leadId: "lead-1" }];
   state.tokenLead = "lead-1";
@@ -102,6 +145,32 @@ beforeEach(() => {
   preflight.mockResolvedValue(
     new Response(JSON.stringify({ error: "pdf_unavailable" }), { status: 503 }),
   );
+});
+
+it("requires the bound original for a retry and stops before charging if unavailable", async () => {
+  revisions.enabled = true;
+  revisions.available = false;
+  const response = await POST(request());
+  expect(response.status).toBe(503);
+  expect(await response.json()).toMatchObject({
+    error: "purchase_unavailable",
+  });
+  expect(charge).not.toHaveBeenCalled();
+});
+it("uses the payment's exact original authorization during a replacement retry", async () => {
+  revisions.enabled = true;
+  const response = await POST(request());
+  expect(response.status).toBe(200);
+  expect(boundOriginal).toHaveBeenCalledWith("pay-2", "lead-1");
+  expect(boundOriginal.mock.invocationCallOrder[0]).toBeLessThan(
+    charge.mock.invocationCallOrder[0],
+  );
+});
+
+it("does not charge an existing saved card without recorded consent", async () => {
+  consent.recorded = false;
+  expect((await POST(request())).status).toBe(409);
+  expect(charge).not.toHaveBeenCalled();
 });
 
 it("retries an owned dashboard case without an upload token", async () => {
@@ -204,3 +273,40 @@ it("blocks a replacement mandate when an older charge is still pending", async (
   expect(charge).not.toHaveBeenCalled();
   expect(preflight).not.toHaveBeenCalled();
 });
+
+vi.mock("@/lib/stripe/server", () => ({
+  getStripe: () => ({
+    setupIntents: {
+      retrieve: async () => ({
+        status: "succeeded",
+        customer: "cus",
+        payment_method: "pm",
+        metadata: { leadId: "lead-1" },
+      }),
+    },
+  }),
+}));
+it.each(["replacement-confirmed", "another-payment"])(
+  "verifies ownership before retrying selected setup %s",
+  async (paymentId) => {
+    state.mandate = {
+      id: "unused-newer",
+      status: "mandate_pending",
+      amountPence: 9900,
+    };
+    const response = await POST(
+      new Request("http://localhost/api/billing/retry", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token: "tok_live", paymentId }),
+      }),
+    );
+    if (paymentId === "replacement-confirmed") {
+      expect(response.status).toBe(200);
+      expect(charge).toHaveBeenCalledExactlyOnceWith({ paymentId });
+    } else {
+      expect(response.status).toBe(409);
+      expect(charge).not.toHaveBeenCalled();
+    }
+  },
+);

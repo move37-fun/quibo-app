@@ -96,6 +96,20 @@ vi.mock("@/components/billing/CardMandateForm", () => ({
 
 import { ReturnCloseBody } from "./ReturnCloseBody";
 
+async function confirmDeclaration() {
+  for (const checkbox of screen.getAllByRole("checkbox")) {
+    fireEvent.click(checkbox);
+  }
+  fireEvent.click(
+    screen.getByRole("button", { name: "Confirm and continue to payment" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Confirm and continue to payment" }),
+    ).toBeNull(),
+  );
+}
+
 const RESULT = {
   overpaidPence: 250_000,
   taxDuePence: 350_000,
@@ -203,7 +217,11 @@ it("shows the exact calculated refund, flat fee and guarantee with no Form quest
   const { container } = renderBody();
   expect(screen.getByText("Your calculated refund")).toBeTruthy();
   expect(screen.getByText("£2,500.00")).toBeTruthy();
-  expect(screen.getByText(/One-time PDF download fee: £99/)).toBeTruthy();
+  expect(screen.queryByText("£2,401.00")).toBeNull();
+  expect(
+    screen.queryByText("Your calculated refund after the £99 fee"),
+  ).toBeNull();
+  expect(screen.getByText("£99")).toBeTruthy();
   expect(
     screen.getByText(
       "Claim a full refund of your £99 fee within three months of your filing date if HMRC pays you nothing or less than £99.",
@@ -211,18 +229,86 @@ it("shows the exact calculated refund, flat fee and guarantee with no Form quest
   ).toBeTruthy();
   expect(
     container.querySelector(
-      "object, iframe, input, [data-slot=return-preview]",
+      "object, iframe, input:not([type=checkbox]), [data-slot=return-preview]",
     ),
   ).toBeNull();
   expect(screen.queryByTestId("identity-form")).toBeNull();
-  expect(screen.queryByText("Confirm your declaration")).toBeNull();
+  expect(screen.getAllByRole("checkbox")).toHaveLength(4);
   expect(fetchMock).not.toHaveBeenCalledWith(
     "/api/upload/return-preview",
     expect.anything(),
   );
-  expect(
-    screen.getByTestId("payment-control").closest('[data-slot="return-offer"]'),
-  ).toBeTruthy();
+  expect(screen.queryByTestId("payment-control")).toBeNull();
+});
+it.each([false, true])(
+  "blocks payment until all four confirmations are saved, including recovery=%s",
+  async (alreadyAuthorized) => {
+    renderBody({
+      alreadyAuthorized,
+      declarationRecorded: true,
+      initialPaymentState: alreadyAuthorized
+        ? "payment_failed"
+        : "card_required",
+    });
+    const boxes = screen.getAllByRole("checkbox");
+    const continueButton = screen.getByRole("button", {
+      name: "Confirm and continue to payment",
+    });
+    expect((continueButton as HTMLButtonElement).disabled).toBe(true);
+    for (const box of boxes.slice(0, 3)) fireEvent.click(box);
+    expect((continueButton as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId("payment-control")).toBeNull();
+    expect(screen.queryByTestId("new-card")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(boxes[3]);
+    fireEvent.click(boxes[0]);
+    expect((continueButton as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(boxes[0]);
+    let resolveSave!: (value: unknown) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    fireEvent.click(continueButton);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    for (const box of screen.getAllByRole("checkbox")) {
+      expect(
+        box.hasAttribute("disabled") ||
+          box.getAttribute("aria-disabled") === "true",
+      ).toBe(true);
+    }
+    expect(screen.queryByTestId("payment-control")).toBeNull();
+    expect(screen.queryByTestId("new-card")).toBeNull();
+    resolveSave({ ok: true, json: async () => ({ ok: true, id: "decl_2" }) });
+    await screen.findByTestId(
+      alreadyAuthorized ? "new-card" : "payment-control",
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      ownership: { kind: "token", token: "tok_live" },
+      confirmations: {
+        accurate: true,
+        personally_responsible: true,
+        checked_income_expenses: true,
+        nothing_omitted: true,
+      },
+    });
+  },
+);
+it("keeps payment inaccessible when saving consent fails", async () => {
+  fetchMock.mockResolvedValueOnce({
+    ok: false,
+    json: async () => ({ ok: false, error: "Could not save confirmation." }),
+  });
+  renderBody();
+  for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Confirm and continue to payment" }),
+  );
+  await screen.findByText("Could not save confirmation.");
+  expect(screen.queryByTestId("payment-control")).toBeNull();
+  expect(screen.queryByTestId("new-card")).toBeNull();
 });
 it("starts the calculation explanation collapsed", () => {
   renderBody();
@@ -240,6 +326,7 @@ it.each(["token", "session"])(
         ? { token: undefined, ownership: { kind: "session", leadId: "mine" } }
         : {},
     );
+    await confirmDeclaration();
     fireEvent.click(screen.getByRole("button", { name: "Pay successfully" }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -262,6 +349,7 @@ it.each(["token", "session"])(
 );
 it("never downloads after a failed payment", async () => {
   renderBody();
+  await confirmDeclaration();
   fireEvent.click(screen.getByRole("button", { name: "Payment declined" }));
   await screen.findByText("Payment was not taken");
   expect(fetchMock.mock.calls.some(([url]) => url.includes("format=pdf"))).toBe(
@@ -288,4 +376,28 @@ it("offers a paid download after reload without charging or collecting details",
   );
   expect(screen.queryByTestId("identity-form")).toBeNull();
   expect(screen.queryByTestId("payment-control")).toBeNull();
+});
+
+it("retries the exact replacement setup confirmed by the card form", async () => {
+  renderBody({
+    alreadyAuthorized: true,
+    initialPaymentState: "payment_failed",
+  });
+  await confirmDeclaration();
+  fireEvent.click(screen.getByRole("button", { name: "Save another card" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
+  );
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(([url]) => url === "/api/billing/retry"),
+    ).toBe(true),
+  );
+  const call = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/billing/retry",
+  );
+  expect(JSON.parse(call?.[1].body)).toMatchObject({
+    ownership: { kind: "token", token: "tok_live" },
+    paymentId: "replacement-1",
+  });
 });

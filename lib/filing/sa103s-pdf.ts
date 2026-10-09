@@ -1,3 +1,9 @@
+import {
+  AMENDMENT_GUIDANCE,
+  AMENDMENT_GUIDANCE_URL,
+  type RevisionPdfContext,
+  revisionTitle,
+} from "@/lib/return-revisions/filing-guidance";
 /**
  * SA100 + SA103S official-PDF FILLER (engine only).
  *
@@ -83,6 +89,8 @@ import {
   STANDARD_COVER_KEEP_BACK,
   STANDARD_COVER_PREPARED_BY,
 } from "@/lib/filing/sa103s-return";
+import { appendCalculationAppendix } from "./calculation-appendix-pdf";
+import type { CalculationReportBlock } from "./calculation-report";
 
 /** The two official templates, as raw bytes. Supplied by the caller (never read here). */
 export interface FilingTemplates {
@@ -99,6 +107,9 @@ export interface FilingTemplates {
 }
 
 export interface FillPdfOptions {
+  revision?: RevisionPdfContext;
+  /** Versioned saved explanation, rendered with measured wrapping and pagination. */
+  calculationBlocks?: readonly CalculationReportBlock[];
   /**
    * Draw the coordinate overlays — the SA103S figures and header, and the SA100 fields HMRC
    * leaves flat (date of birth, office address, the box 2 / box 21 ticks, the repayment
@@ -355,6 +366,7 @@ function drawCoverSheet(
   page: PDFPage,
   prepared: PreparedReturn,
   variant: NonNullable<FillPdfOptions["coverVariant"]> = "standard",
+  revision?: RevisionPdfContext,
 ): void {
   // The preview cover is the SAME sheet with every filing instruction removed, rather than a
   // second drawing routine, so the two can never drift about what a cover sheet looks like.
@@ -380,7 +392,9 @@ function drawCoverSheet(
   line(
     preview
       ? PREVIEW_COVER_TITLE
-      : coverSheetTitleFor(prepared.sa100.identifiers),
+      : revision
+        ? revisionTitle(revision)
+        : coverSheetTitleFor(prepared.sa100.identifiers),
     17,
     StandardFonts.HelveticaBold,
     26,
@@ -398,6 +412,25 @@ function drawCoverSheet(
     16,
     rgb(0.7, 0.1, 0.1),
   );
+  if (revision?.filingStatus === "filed" && !preview) {
+    y -= 18;
+    for (const text of [
+      AMENDMENT_GUIDANCE,
+      AMENDMENT_GUIDANCE_URL,
+      "Check the revised figures against your records. Personal fields remain blank for you to complete. Keep this cover and the calculation record; send only the corrected official pages required by HMRC.",
+    ]) {
+      page.drawText(text, {
+        x: left,
+        y,
+        size: COVER_BODY_SIZE,
+        font: StandardFonts.Helvetica,
+        maxWidth: width,
+        lineHeight: COVER_LINE_HEIGHT,
+      });
+      y -= checklistItemGap(text) + 16;
+    }
+    return;
+  }
   if (preview) {
     // The preview's own orientation line replaces the "post only the pages that follow"
     // instruction: naming which pages go in the envelope is itself a filing instruction.
@@ -635,6 +668,7 @@ export async function fillPreparedReturnPdf(
     sa100.addPage({ size: "a4", insertAt: 0 }),
     prepared,
     options.coverVariant ?? "standard",
+    options.revision,
   );
   const sa100Bytes = await sa100.save();
 
@@ -744,7 +778,9 @@ export async function fillPreparedReturnPdf(
       ? [sa100Bytes, sa103sBytes, sa110Bytes]
       : [sa100Bytes, sa103sBytes],
   );
-  if (options.calculationLines?.length) {
+  if (options.calculationBlocks?.length) {
+    appendCalculationAppendix(combined, options.calculationBlocks);
+  } else if (options.calculationLines?.length) {
     let page = combined.addPage({ size: "a4" });
     let y = page.height - 52;
     page.drawText("Calculation and answers record - keep this section", {

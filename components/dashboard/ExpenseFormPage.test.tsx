@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RevisionProvider } from "@/components/return-revisions/RevisionContext";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
@@ -752,11 +753,7 @@ describe("ExpenseFormPage", () => {
     expect(
       category.querySelector('[data-slot="merchant-review-header"]'),
     ).not.toBeNull();
-    expect(
-      within(category).getByText(
-        "Tick only food expenses that happened while you stayed overnight.",
-      ),
-    ).toBeTruthy();
+    expect(within(category).queryByRole("note")).toBeNull();
   });
 
   it("shows no Travel or Food merchants after a No answer", async () => {
@@ -2249,10 +2246,10 @@ describe("ExpenseFormPage — excluded cards", () => {
     );
     expect(categories).toHaveLength(1);
     const category = categories[0] as HTMLElement;
-    expect(within(category).getByText("Never allowable")).toBeTruthy();
+    expect(within(category).getByText("Other work costs")).toBeTruthy();
     expect(
       category.querySelector('[data-slot="category-description"]')?.textContent,
-    ).toMatch(/fine, a tax payment or money you drew out/);
+    ).toMatch(/fines, tax payments or money you drew out/);
     expect(within(category).getByText("Travis Perkins")).toBeTruthy();
 
     const paymentToggle = within(excluded as HTMLElement).getByRole("button", {
@@ -2265,7 +2262,7 @@ describe("ExpenseFormPage — excluded cards", () => {
     expect(within(table).getByText("1 Jan 26")).toBeTruthy();
   });
 
-  it("shows one shared Never allowable alert above its merchants", async () => {
+  it("shows one shared deny-list alert above its merchants", async () => {
     render(
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
@@ -2277,12 +2274,12 @@ describe("ExpenseFormPage — excluded cards", () => {
       screen.getByRole("button", { name: "Toggle not counted as expenses" }),
     );
     const category = screen
-      .getByText("Never allowable")
+      .getByText("Other work costs")
       .closest('[data-slot="category-group"]') as HTMLElement | null;
-    if (!category) throw new Error("expected Never allowable category");
+    if (!category) throw new Error("expected Other work costs category");
     const alert = within(category).getByRole("note");
     expect(alert.textContent).toBe(
-      "We left these out because the payment mentions a fine, a tax payment or money you drew out, none of which can go on a tax return.",
+      "Payments that are fines, tax payments or money you drew out cannot go on a tax return. If we classified a merchant incorrectly, correct its category below.",
     );
     expect(within(category).getAllByRole("note")).toHaveLength(1);
 
@@ -3798,4 +3795,34 @@ it("keeps unfinished van details visible under Not sorted", async () => {
   );
   await userEvent.click(screen.getByRole("button", { name: "Not sorted (0)" }));
   expect(document.getElementById("review-van")?.hidden).toBe(false);
+});
+
+it("keeps paid review search and payment disclosures usable while inputs stay locked", async () => {
+  const proposals = twoMaterialsProposals();
+  render(
+    <RevisionProvider
+      revisionId={null}
+      editable={false}
+      disableControls={false}
+    >
+      <ExpenseFormPage
+        presentation="review"
+        ledgerRows={buildLedger(
+          proposals.map((p) => p.group),
+          new Map(proposals.map((p) => [p.group.merchantKey, p])),
+          new Map(),
+        )}
+        form={buildExpenseForm({ proposals, answers: [], taxYear: "2025/26" })}
+        ownership={{ kind: "token", token: "private" }}
+      />
+    </RevisionProvider>,
+  );
+  const search = screen.getByLabelText("Search merchants");
+  expect((search as HTMLInputElement).disabled).toBe(false);
+  const reveal = screen.getAllByRole("button", { name: /View .* payment/ })[0];
+  expect(reveal.matches(":disabled")).toBe(false);
+  await userEvent.click(reveal);
+  for (const checkbox of screen.getAllByRole("checkbox"))
+    expect(checkbox.getAttribute("aria-disabled")).toBe("true");
+  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
 });

@@ -31,6 +31,11 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  RevisionFields,
+  useRevisionContext,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -2184,12 +2189,14 @@ export interface LiveQuestionsFlowProps {
  * API route receives — the route is what actually re-derives and checks
  * ownership before writing anything; this component is display only.
  */
-export function LiveQuestionsFlow({
+function LiveQuestionsFlowBody({
   ownership,
   initialQuestions,
   embedded = false,
   autoSaveVanMethod = false,
 }: LiveQuestionsFlowProps) {
+  const revisionState = useRevisionContext();
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const automaticMethod = initialQuestions.find(
@@ -2209,7 +2216,7 @@ export function LiveQuestionsFlow({
   async function handleAnswer(answer: AnswerDraft): Promise<boolean> {
     setError(null);
     try {
-      const res = await fetch("/api/dashboard/answers", {
+      const res = await revisionFetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ownership, answer }),
@@ -2245,11 +2252,15 @@ export function LiveQuestionsFlow({
   }
   const saveMethodFromEffect = useEffectEvent(saveAutomaticMethod);
   useEffect(() => {
-    if (!automaticMethod || attemptedMethods.current.has(automaticMethod.id))
+    if (
+      !revisionState.editable ||
+      !automaticMethod ||
+      attemptedMethods.current.has(automaticMethod.id)
+    )
       return;
     attemptedMethods.current.add(automaticMethod.id);
     void saveMethodFromEffect();
-  }, [automaticMethod]);
+  }, [automaticMethod, revisionState.editable]);
 
   if (automaticMethod && visibleQuestions.length === 0 && !error) return null;
 
@@ -2575,5 +2586,15 @@ function PersonalSweep({
         </Button>
       </CardFooter>
     </Card>
+  );
+}
+
+export function LiveQuestionsFlow(
+  props: Parameters<typeof LiveQuestionsFlowBody>[0],
+) {
+  return (
+    <RevisionFields>
+      <LiveQuestionsFlowBody {...props} />
+    </RevisionFields>
   );
 }

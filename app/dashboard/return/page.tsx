@@ -1,12 +1,14 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { JourneyRail } from "@/components/journey/JourneyRail";
+import { paidRevisionBody } from "@/components/return-revisions/PaidRevisionBody";
 import { Card } from "@/components/ui/card";
 import { ReturnCloseBody } from "@/components/upload/ReturnCloseBody";
 import { isBillingEligible, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { RETURN_REVISIONS_ENABLED } from "@/config/return-revisions";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
@@ -26,6 +28,7 @@ import {
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
+import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +52,7 @@ function Notice({
 export default async function PreparedReturnPage({
   searchParams,
 }: {
-  searchParams: Promise<{ case?: string }>;
+  searchParams: Promise<{ case?: string; revision?: string }>;
 }) {
   if (
     !CUSTOMER_DASHBOARD_ENABLED ||
@@ -61,7 +64,8 @@ export default async function PreparedReturnPage({
 
   const profile = await requireCustomerSession();
   const cases = profile.email ? await findAdoptableCases(profile.email) : [];
-  const { case: selectedCaseId } = await searchParams;
+  const { case: selectedCaseId, revision: revisionSelector } =
+    await searchParams;
   const selected = cases.find((entry) => entry.leadId === selectedCaseId);
   if (!selected) redirect("/dashboard");
 
@@ -103,7 +107,21 @@ export default async function PreparedReturnPage({
     : null;
 
   let body: React.ReactNode;
-  if (authorization) {
+  const revisionOwner =
+    RETURN_REVISIONS_ENABLED &&
+    authorization &&
+    (await returnEntitlement(leadId)).kind === "ready"
+      ? await resolveRevisionOwnership({ kind: "session", leadId }, "archive")
+      : null;
+  if (revisionSelector && !revisionOwner) notFound();
+  if (revisionOwner) {
+    body = await paidRevisionBody(
+      revisionOwner,
+      `/dashboard/return?case=${encodeURIComponent(leadId)}`,
+      questionsHref,
+      revisionSelector,
+    );
+  } else if (authorization) {
     const cohort = await resolveCohortForLead(leadId);
     const mandate = await getPaymentStore().latestMandateForLead(leadId);
     const pending = await getPaymentStore().pendingPaymentForLead(leadId);

@@ -45,6 +45,10 @@ import {
   questionId,
 } from "./types";
 
+/** An unticked merchant remains editable; this is not a double-claim refusal. */
+export const NO_SELECTED_WORK_PAYMENTS_REASON =
+  "No payments selected for work.";
+
 export interface ExcludedGroup {
   group: MerchantGroup;
   /** Why it is not claimed — shown to the customer and stored in the backup pack. */
@@ -1000,7 +1004,7 @@ export function applyAnswers(
           Boolean(dispositions.get(key)?.category),
         )
       ) {
-        excluded.push({ group, reason: "No payments selected for work." });
+        excluded.push({ group, reason: NO_SELECTED_WORK_PAYMENTS_REASON });
       }
       continue;
     }

@@ -2205,6 +2205,13 @@ it("sorts unticked travel payments at zero once staying away is answered", () =>
   expect(form.cards.find((card) => card.id === "hotel")?.status).toBe(
     "excluded",
   );
+  // Unticked travel is excluded at zero, but has not been claimed by mileage.
+  expect(
+    form.cards.find((card) => card.id === "hotel")?.exclusionReason,
+  ).toBeNull();
+  expect(
+    form.cards.find((card) => card.id === "hotel")?.fields.length,
+  ).toBeGreaterThan(0);
   expect(form.draftTotalPence).toBe(0);
   expect(
     applyAnswers(proposals, answers).outstanding.some(

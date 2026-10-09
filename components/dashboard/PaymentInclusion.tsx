@@ -3,6 +3,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  RevisionFields,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
+import {
   ExpenseTable,
   ExpenseTableRow,
 } from "@/components/shadcn-studio/table/table-01";
@@ -52,7 +56,7 @@ function selected(row: LedgerRow): boolean {
  * `reconciledWorkUsePercent` never corrects for a `"line"` row. See
  * `LedgerRow.groupWorkUsePercent`'s own doc.
  */
-export function PaymentInclusion({
+function PaymentInclusionBody({
   rows,
   category,
   ownership,
@@ -77,6 +81,7 @@ export function PaymentInclusion({
   selectionLocked?: boolean;
   showInstruction?: boolean;
 }) {
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
@@ -95,7 +100,7 @@ export function PaymentInclusion({
 
   async function saveEdits(edits: readonly DispositionEdit[]) {
     if (onSave) return onSave(edits);
-    const response = await fetch("/api/dashboard/dispositions", {
+    const response = await revisionFetch("/api/dashboard/dispositions", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ownership, edits }),
@@ -246,13 +251,14 @@ export function PaymentInclusion({
       <ExpenseTable
         caption={`Payments from ${merchantName ?? "this merchant"}`}
         selectAll={
-          !selectionLocked && correctable.length > 0
+          correctable.length > 0
             ? {
                 checked: selectedCorrectableCount === correctable.length,
                 indeterminate:
                   selectedCorrectableCount > 0 &&
                   selectedCorrectableCount < correctable.length,
-                disabled: saving.size > 0,
+                // Keep the header control mounted while preventing concurrent saves.
+                disabled: selectionLocked || saving.size > 0,
                 onCheckedChange: (checked) => void setAll(checked),
               }
             : undefined
@@ -374,5 +380,15 @@ function InclusionRow({
         ) : null
       }
     />
+  );
+}
+
+export function PaymentInclusion(
+  props: Parameters<typeof PaymentInclusionBody>[0],
+) {
+  return (
+    <RevisionFields>
+      <PaymentInclusionBody {...props} />
+    </RevisionFields>
   );
 }

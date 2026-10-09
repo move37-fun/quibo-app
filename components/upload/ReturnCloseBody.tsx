@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
+import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
+import { ReturnOfferDetails } from "@/components/upload/ReturnOfferDetails";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
-import { formatPence } from "@/lib/expense-form/copy";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
@@ -24,9 +25,10 @@ type PaymentState =
   | "payment_failed"
   | "payment_pending";
 
-/** Shared final Form: payment controls and a paid download, with no tax questionnaire. */
+/** Shared final Form: declarations, payment controls and a paid download. */
 export function ReturnCloseBody({
   token,
+  revisionId,
   ownership,
   reviewHref,
   result,
@@ -41,6 +43,7 @@ export function ReturnCloseBody({
   billingAvailable = true,
 }: {
   token?: string;
+  revisionId?: string;
   ownership?: CaseOwnership;
   reviewHref?: string;
   result?: RecomputeResult;
@@ -70,8 +73,14 @@ export function ReturnCloseBody({
     reviewHref ??
     (token ? `/upload/${encodeURIComponent(token)}/questions` : "/dashboard");
   const [authorized, setAuthorized] = useState(alreadyAuthorized);
+  // Require an explicit declaration this visit before mounting any payment UI,
+  // including replacement cards. Historical evidence never preselects the boxes.
+  const [declared, setDeclared] = useState(false);
   const [paymentState, setPaymentState] = useState(initialPaymentState);
   const [replacementSaved, setReplacementSaved] = useState(false);
+  const [replacementPaymentId, setReplacementPaymentId] = useState<
+    string | null
+  >(null);
   const [retrying, setRetrying] = useState(false);
   const retryInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +104,10 @@ export function ReturnCloseBody({
       const response = await fetch("/api/prepared-return?format=pdf", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ownership: proof }),
+        body: JSON.stringify({
+          ownership: proof,
+          ...(revisionId ? { revisionId } : {}),
+        }),
       });
       if (!response.ok) throw new Error("download_unavailable");
       const blob = await response.blob();
@@ -116,7 +128,7 @@ export function ReturnCloseBody({
       downloadInFlight.current = false;
       setDownloading(false);
     }
-  }, [proof]);
+  }, [proof, revisionId]);
 
   useEffect(() => {
     if (paid && automaticDownload) {
@@ -134,7 +146,10 @@ export function ReturnCloseBody({
       const response = await fetch("/api/billing/retry", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ownership: proof }),
+        body: JSON.stringify({
+          ownership: proof,
+          ...(replacementPaymentId ? { paymentId: replacementPaymentId } : {}),
+        }),
       });
       const body = (await response.json().catch(() => null)) as {
         charge?: string;
@@ -178,27 +193,7 @@ export function ReturnCloseBody({
         <Badge variant={paid ? "success" : "warning"}>
           {paid ? "Payment complete" : "Your 2025/26 return"}
         </Badge>
-        <div>
-          <h2 className="text-base font-medium text-muted-foreground">
-            Your calculated refund
-          </h2>
-          <p className="font-heading mt-1 text-4xl font-semibold tabular-nums text-foreground sm:text-5xl">
-            {formatPence(calculatedRefundPence)}
-          </p>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Calculated from your confirmed answers and documents. HMRC decides
-            the amount it repays.
-          </p>
-        </div>
-        {!paid && (
-          <div className="rounded-xl border border-primary/30 bg-primary/10 p-4">
-            <p className="font-semibold">One-time PDF download fee: £99</p>
-            <p className="mt-2 text-sm leading-relaxed">
-              Claim a full refund of your £99 fee within three months of your
-              filing date if HMRC pays you nothing or less than £99.
-            </p>
-          </div>
-        )}
+        <ReturnOfferDetails refundPence={calculatedRefundPence} paid={paid} />
         <p className="text-sm leading-relaxed text-muted-foreground">
           Your PDF includes your financial figures. After downloading, fill in
           your personal details and the remaining blank fields, check the
@@ -236,6 +231,21 @@ export function ReturnCloseBody({
             Payments are currently unavailable. Please come back shortly to pay
             and download your PDF.
           </p>
+        ) : authorized && paymentState === "payment_pending" && !needsCard ? (
+          <p role="status" className="text-sm text-muted-foreground">
+            Your bank is confirming payment. Your PDF will be available once it
+            succeeds.
+          </p>
+        ) : !declared ? (
+          <DeclarationGate
+            ownership={proof}
+            heading="Confirm your declaration"
+            intro="Check your figures, then confirm all four statements before continuing to secure payment."
+            ctaLabel="Confirm and continue to payment"
+            source="return-form"
+            framed={false}
+            onConfirmed={() => setDeclared(true)}
+          />
         ) : !authorized && result && applied ? (
           <AuthorizationFlow
             ownership={proof}
@@ -284,7 +294,8 @@ export function ReturnCloseBody({
               <CardMandateForm
                 ownership={proof}
                 claimPence={calculatedRefundPence}
-                onSaved={(_id, amountPence) => {
+                onSaved={(paymentId, amountPence) => {
+                  setReplacementPaymentId(paymentId);
                   if (amountPence !== 9900) {
                     setError("Please refresh to confirm the £99 download fee.");
                     return;

@@ -53,6 +53,8 @@ import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import { authorizeRevisionEdit } from "@/lib/return-revisions/edit-guard";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
 import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 import {
   type CaseOwnership,
@@ -150,7 +152,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  let body: { ownership?: unknown; edits?: unknown };
+  let body: { ownership?: unknown; edits?: unknown; revisionId?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -253,6 +255,15 @@ export async function POST(request: Request) {
     }
   }
 
+  if (body.revisionId !== undefined && typeof body.revisionId !== "string")
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const edit = await authorizeRevisionEdit(
+    { leadId },
+    body.revisionId as string | undefined,
+  );
+  if (edit.kind === "error") return revisionErrorResponse(edit);
+  const returnRevisionId = edit.kind === "draft" ? edit.draftId : undefined;
+
   if (!(await loadAiReviewCompletion(leadId))) {
     return NextResponse.json(
       { error: "ai_review_incomplete" },
@@ -272,7 +283,7 @@ export async function POST(request: Request) {
       { status: 503 },
     );
   }
-  if (authorizationStatus === "present") {
+  if (authorizationStatus === "present" && edit.kind !== "draft") {
     return NextResponse.json({ error: "already_authorized" }, { status: 409 });
   }
 
@@ -466,6 +477,7 @@ export async function POST(request: Request) {
   }
 
   const inputs: SaveDispositionInput[] = parsed.map((edit) => ({
+    ...(returnRevisionId ? { returnRevisionId } : {}),
     leadId,
     profileId: decidedByProfileId,
     batchId,

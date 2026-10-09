@@ -40,7 +40,25 @@ it("has every AI-excluded reason in the opt-in preview, backed by an openable so
     isSpecimen: true,
   });
   const groups = excludedReviewGroups(form);
-  expect(groups.map((group) => group.id)).toEqual(
+  expect(groups.map((group) => group.id)).toEqual([
+    "protective_clothing",
+    "travel_and_accommodation",
+    "other",
+  ]);
+  // Reasons remain available as evidence, rather than creating extra categories.
+  expect(
+    groups.flatMap((group) =>
+      group.cards.map((card) => {
+        const origin = card.aiExclusionOrigin;
+        if (origin?.kind === "personal") {
+          if (origin.personalReason === "food_shopping") return "food";
+          if (origin.personalReason === "ordinary_clothing")
+            return "ordinary_clothing";
+        }
+        return origin?.kind;
+      }),
+    ),
+  ).toEqual(
     expect.arrayContaining([
       "never_allowable",
       "food",

@@ -21,6 +21,16 @@ const input = (
 });
 
 describe("InMemoryDispositionStore", () => {
+  it("refuses transaction batches from different revision drafts atomically", async () => {
+    const store = new InMemoryDispositionStore();
+    expect(
+      await store.saveDispositions([
+        input({ returnRevisionId: "a" }),
+        input({ lineKey: "k2", returnRevisionId: "b" }),
+      ]),
+    ).toBe(false);
+    expect(await store.listDispositions(LEAD)).toEqual(new Map());
+  });
   it("returns an EMPTY map for a lead that has decided nothing, never null", async () => {
     const store = new InMemoryDispositionStore();
     const got = await store.listDispositions(LEAD);

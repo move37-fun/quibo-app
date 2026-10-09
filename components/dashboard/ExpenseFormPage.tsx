@@ -19,6 +19,10 @@ import {
   useFormNavigation,
   useFormValidation,
 } from "@/components/dashboard/QuestionsFormNavigation";
+import {
+  RevisionFields,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -250,7 +254,7 @@ function isAlwaysOpen(card: ExpenseCard): boolean {
   return card.id === ALWAYS_OPEN_CARD_ID;
 }
 
-export function ExpenseFormPage(props: ExpenseFormPageProps) {
+function ExpenseFormPageBody(props: ExpenseFormPageProps) {
   const navigation = useFormNavigation();
   return navigation ? (
     <ExpenseFormBody {...props} />
@@ -281,6 +285,7 @@ function ExpenseFormBody({
   onSaveRequest,
   onSaveDispositions,
 }: ExpenseFormPageProps) {
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
   const [pendingSaves, setPendingSaves] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -476,7 +481,7 @@ function ExpenseFormBody({
       const ok = onSaveRequest
         ? await onSaveRequest(answersOf(body))
         : (
-            await fetch("/api/dashboard/answers", {
+            await revisionFetch("/api/dashboard/answers", {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify(body),
@@ -1267,18 +1272,20 @@ function ExpenseFormBody({
                         ) : group.id === "travel_and_accommodation" &&
                           form.stayAwayRelevant ? (
                           <FormValidationField id="validation-stays-away">
-                            <StayAwayQuestion
-                              value={form.staysAway ?? null}
-                              embedded
-                              onChosenChange={setStaysAwayDraft}
-                              onSave={(staysAway) =>
-                                handleSave({
-                                  questionId: "stays_away",
-                                  kind: "stays_away",
-                                  staysAway,
-                                })
-                              }
-                            />
+                            <RevisionFields>
+                              <StayAwayQuestion
+                                value={form.staysAway ?? null}
+                                embedded
+                                onChosenChange={setStaysAwayDraft}
+                                onSave={(staysAway) =>
+                                  handleSave({
+                                    questionId: "stays_away",
+                                    kind: "stays_away",
+                                    staysAway,
+                                  })
+                                }
+                              />
+                            </RevisionFields>
                           </FormValidationField>
                         ) : undefined
                       }
@@ -1406,10 +1413,15 @@ function ExpenseFormBody({
                               ?.cards.map((card) => card.id),
                           )
                         }
-                        reviewGroupId="other"
+                        reviewGroupId={group.id}
                         excluded
-                        excludedRows={excludedSummary?.rows.filter(
-                          (row) => row.reasonId === group.id,
+                        excludedRows={excludedSummary?.rows.filter((row) =>
+                          group.cards.some((card) =>
+                            card.groups.some(
+                              (merchant) =>
+                                merchant.merchantKey === row.merchantKey,
+                            ),
+                          ),
                         )}
                         valuesFor={valuesFor}
                         onChange={handleChange}
@@ -1735,4 +1747,10 @@ function ExpenseFormBody({
       </div>
     </div>
   );
+}
+
+export function ExpenseFormPage(
+  props: Parameters<typeof ExpenseFormPageBody>[0],
+) {
+  return <ExpenseFormPageBody {...props} />;
 }

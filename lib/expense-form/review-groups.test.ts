@@ -133,12 +133,12 @@ describe("review groups", () => {
         cards: group.cards.map((item) => item.id),
       })),
     ).toEqual([
-      { id: "never_allowable", cards: ["tax"] },
-      { id: "food", cards: ["shopping"] },
+      { id: "travel_and_accommodation", cards: ["shopping"] },
+      { id: "other", cards: ["tax"] },
     ]);
   });
 
-  it("keeps an AI-excluded clothing merchant in its original reason group after rescue", () => {
+  it("keeps an AI-excluded clothing merchant in its standard workwear category after rescue", () => {
     const clothing = {
       ...card("clothing", "protective_clothing", "clothing"),
       aiExclusionOrigin: {
@@ -151,7 +151,11 @@ describe("review groups", () => {
       manualCosts: [],
     } as unknown as ExpenseForm;
     expect(excludedReviewGroups(form)).toMatchObject([
-      { id: "ordinary_clothing", cards: [{ id: "clothing" }] },
+      {
+        id: "protective_clothing",
+        title: "Workwear & boots",
+        cards: [{ id: "clothing" }],
+      },
     ]);
     expect(excludedReviewGroups(form)[0].description).toContain("Safety boots");
     expect(
@@ -159,4 +163,29 @@ describe("review groups", () => {
         ?.cards,
     ).toContain(clothing);
   });
+});
+
+it("uses one standard travel category for excluded food and accommodation", () => {
+  const food = {
+    ...card("food", "travel_and_subsistence", "subsistence"),
+    status: "excluded",
+    aiExclusionOrigin: { kind: "personal", personalReason: "food_shopping" },
+  } as ExpenseCard;
+  const hotel = {
+    ...card("hotel", "travel_and_subsistence", "accommodation"),
+    status: "excluded",
+    stayAwayExcluded: true,
+  } as ExpenseCard;
+  const form = {
+    cards: [food, hotel],
+    manualCosts: [],
+  } as unknown as ExpenseForm;
+  expect(excludedReviewGroups(form)).toMatchObject([
+    {
+      id: "travel_and_accommodation",
+      title: "Travel, accommodation & food",
+      cards: [{ id: "food" }, { id: "hotel" }],
+    },
+  ]);
+  expect(excludedReviewGroups(form)).toHaveLength(1);
 });

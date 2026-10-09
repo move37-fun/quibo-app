@@ -2,7 +2,7 @@
  * Record that a customer authorised their computed return figure.
  *
  * ⛔ THE FIGURE IS NEVER TAKEN FROM THE REQUEST. The body carries a proof of
- * ownership and nothing else: this route re-loads the answers and proposals and
+ * ownership and an optional setup-record selector: this route re-loads the answers and proposals and
  * RECOMPUTES server-side, then stores what it computed. A client-supplied box 20
  * would let anyone authorise any number against their own case — and it would
  * render perfectly on every later screen, because nothing downstream re-derives
@@ -31,17 +31,21 @@ import {
 } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { RETURN_REVISIONS_ENABLED } from "@/config/return-revisions";
 import type { TaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
+import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDeclarationStore } from "@/lib/declarations/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { filingAnswerSummary } from "@/lib/filing/answer-summary";
+import { buildCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
@@ -52,6 +56,7 @@ import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
+import { resolvePaidPurchase } from "@/lib/return-revisions/purchase";
 import {
   checkAuthorizeCode,
   codeUsability,
@@ -107,6 +112,7 @@ export async function POST(request: Request) {
     leadId?: unknown;
     ownership?: unknown;
     acknowledgedFlagCodes?: unknown;
+    paymentId?: unknown;
     code?: unknown;
   };
   try {
@@ -352,6 +358,14 @@ export async function POST(request: Request) {
   // enumerating 404, since that caller has proved nothing about who they are
   // and a useful 400 would leak that the token was real. A signed-in caller
   // has already proved their identity and deserves the specific error.
+  // Consent is required even when a card was saved before this gate returned.
+  if (!(await getDeclarationStore().hasCurrentForLead(leadId))) {
+    return NextResponse.json(
+      { error: "declaration_required" },
+      { status: 409 },
+    );
+  }
+
   if (!taxYear) {
     return NextResponse.json(
       { error: "lead_missing_tax_year" },
@@ -558,6 +572,14 @@ export async function POST(request: Request) {
   }
 
   const answerSummary = filingAnswerSummary(scopedAnswers);
+  // Freeze the exact Form explanation before comparing the preflight or charging.
+  const calculationBreakdown = buildCalculationBreakdown(
+    figure.result,
+    figure.region,
+    taxYear,
+    scopedAnswers,
+    figure.applied,
+  );
   let preparedArtifactId: string | null = null;
   let preparedFigureDigest: string | null = null;
 
@@ -605,6 +627,7 @@ export async function POST(request: Request) {
       taxDuePence: figure.result.taxDuePence,
       overpaidPence: figure.result.overpaidPence,
       answerSummary,
+      calculationBreakdown,
     });
     if (!refusal?.artifactId || refusal.figureDigest !== expectedDigest) {
       return NextResponse.json({ error: "figure_changed" }, { status: 409 });
@@ -636,9 +659,9 @@ export async function POST(request: Request) {
   // must not be priced. Reaching here means the figure IS ready, so this is the
   // same moment the page prices them.
   //
-  // ONE mandate read for two answers, reused by the charge below: reading the
-  // row twice would let the guard and the charge disagree about the same person
-  // in the same request.
+  // The form's payment id selects its completed setup, which can be older than
+  // an unused concurrent setup. The shared resolver verifies case ownership and
+  // Stripe success before persisting it; an id alone never permits a charge.
   const cohort = await resolveCohortForLead(leadId);
   if (cohort === null) {
     return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
@@ -646,7 +669,10 @@ export async function POST(request: Request) {
   if (!isBillingEligible(cohort) && !isFreeFilingCohort(cohort)) {
     return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
   }
-  const payment = await getPaymentStore().latestMandateForLead(leadId);
+  const payment = await confirmedMandateForLead(
+    leadId,
+    typeof body.paymentId === "string" ? body.paymentId : undefined,
+  );
   if (isBillingEligible(cohort) && payment === null) {
     return NextResponse.json({ error: "card_required" }, { status: 409 });
   }
@@ -699,7 +725,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
   }
 
-  const saved = await getAuthorizationStore().saveAuthorization({
+  const saveInput = {
     leadId,
     // NULL from the token branch, meaning "authorised by the holder of the
     // upload link for this lead". Never backfilled: a later sign-in does not
@@ -717,14 +743,36 @@ export async function POST(request: Request) {
     dispositionRevision,
     documentRemovalRevision,
     answerSummary,
+    calculationBreakdown,
     ...(preparedArtifactId ? { preparedArtifactId } : {}),
-  });
+  };
+  const saved =
+    RETURN_REVISIONS_ENABLED && payment
+      ? await getAuthorizationStore().saveAuthorizationRecord(saveInput)
+      : await getAuthorizationStore().saveAuthorization(saveInput);
 
   if (saved === "stale_documents") {
     return NextResponse.json({ error: "documents_changed" }, { status: 409 });
   }
   if (!saved) {
     return NextResponse.json({ error: "not_saved" }, { status: 500 });
+  }
+
+  // A failed binding is recoverable, but it must stop before taking any money.
+  if (
+    RETURN_REVISIONS_ENABLED &&
+    payment &&
+    (typeof saved !== "object" ||
+      !(await getPaymentStore().bindPaymentAuthorization(
+        payment.id,
+        saved.id,
+        leadId,
+      )))
+  ) {
+    return NextResponse.json(
+      { error: "purchase_unavailable" },
+      { status: 503 },
+    );
   }
 
   // ── The charge, at handover ────────────────────────────────────────────────
@@ -754,6 +802,10 @@ export async function POST(request: Request) {
   const charge = payment
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;
+  if (RETURN_REVISIONS_ENABLED && payment && charge?.status === "succeeded") {
+    // Recovery also runs on paid page reads; a storage outage never retries a charge.
+    await resolvePaidPurchase(leadId, taxYear);
+  }
 
   // ⛔ THE CUSTOMER IS NO LONGER TOLD THEY HAVE BEEN CHARGED. A receipt text fired
   // here, on BOTH doors, naming the amount and pointing at /contact if it was not

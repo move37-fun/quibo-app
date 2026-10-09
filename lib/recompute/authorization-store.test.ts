@@ -14,12 +14,49 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: () => null }));
 
 import {
+  demoAnswers,
+  demoApplied,
+  demoResult,
+} from "@/app/dev/return-preview/fixture";
+import { buildCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
+import {
   getAuthorizationStore,
   type SaveAuthorizationInput,
   SupabaseAuthorizationStore,
   toRow,
 } from "./authorization-store";
 import type { RecomputeResult } from "./types";
+
+it("returns the exact authorization ID and retrieves its frozen figures after another save", async () => {
+  const store = getAuthorizationStore();
+  expect(typeof store.saveAuthorizationRecord).toBe("function");
+  const input: SaveAuthorizationInput = {
+    leadId: "paid-exact-original",
+    profileId: null,
+    taxYear: "2025/26",
+    taxRegion: "rest_of_uk",
+    result: result(5000),
+    claimCount: 1,
+    acknowledgedFlagCodes: [],
+    dispositionRevision: 0,
+    documentRemovalRevision: 0,
+    preparedArtifactId: "original-artifact",
+  };
+  const saved = await store.saveAuthorizationRecord(input);
+  if (!saved || saved === "stale_documents")
+    throw new Error("Fixture authorization missing");
+  await store.saveAuthorization({
+    ...input,
+    result: result(9000),
+    preparedArtifactId: "later-artifact",
+  });
+  expect(await store.recordById(saved.id, input.leadId)).toMatchObject({
+    id: saved.id,
+    figures: { box20: 5000 },
+    artifactId: "original-artifact",
+  });
+  expect(await store.recordById(saved.id, "foreign")).toBeNull();
+});
 
 /** A minimal recompute result whose boxes are what we assert on. */
 function result(box20: number): RecomputeResult {
@@ -238,6 +275,74 @@ const baseInput: SaveAuthorizationInput = {
   documentRemovalRevision: 0,
 };
 
+it("keeps purchased detail immutable through writes and reads", async () => {
+  const detail = buildCalculationBreakdown(
+    demoResult,
+    "rest_of_uk",
+    "2025/26",
+    demoAnswers,
+    demoApplied,
+  );
+  const input = {
+    ...baseInput,
+    leadId: "detail-immutable",
+    calculationBreakdown: detail,
+  };
+  await getAuthorizationStore().saveAuthorization(input);
+  detail.rows[0].label = "MUTATED INPUT";
+  const first = await getAuthorizationStore().latestForLead(input.leadId);
+  expect(first?.calculationBreakdown?.rows[0].label).not.toBe("MUTATED INPUT");
+  if (!first?.calculationBreakdown) throw new Error("Missing saved detail");
+  first.calculationBreakdown.rows[0].label = "MUTATED READ";
+  expect(
+    (await getAuthorizationStore().latestForLead(input.leadId))
+      ?.calculationBreakdown?.rows[0].label,
+  ).not.toBe("MUTATED READ");
+});
+
+it("writes the versioned explanation alongside its financial snapshot", async () => {
+  const detail = buildCalculationBreakdown(
+    demoResult,
+    "rest_of_uk",
+    "2025/26",
+    demoAnswers,
+    demoApplied,
+  );
+  const inserted: Record<string, unknown>[] = [];
+  await new SupabaseAuthorizationStore(
+    fakeClient((row) => inserted.push(row)),
+  ).saveAuthorization({ ...baseInput, calculationBreakdown: detail });
+  expect(inserted[0].calculation_breakdown).toEqual(detail);
+});
+
+it.each([
+  null,
+  undefined,
+  { version: 2, rows: [] },
+  { version: 1, rows: [{ id: "incomplete" }] },
+])(
+  "distinguishes absent historical detail from corrupted present data: %j",
+  async (detail) => {
+    const row = { ...toRow(baseInput), calculation_breakdown: detail };
+    const query = {
+      select: vi.fn(() => query),
+      eq: () => query,
+      order: () => query,
+      limit: () => query,
+      maybeSingle: async () => ({ data: row, error: null }),
+    };
+    const store = new SupabaseAuthorizationStore({
+      from: () => query,
+    } as unknown as SupabaseClient);
+    const saved = await store.latestForLead("lead-1");
+    if (detail === null) expect(saved?.box20).toBe(5000);
+    else expect(saved).toBeNull();
+    expect(query.select).toHaveBeenCalledWith(
+      expect.stringContaining("calculation_breakdown"),
+    );
+  },
+);
+
 /**
  * A fake Supabase client that records the ACTUAL insert payload rather than
  * merely that insert was called — this repo's fakes have discarded column
@@ -256,6 +361,33 @@ function fakeClient(
     }),
   } as unknown as SupabaseClient;
 }
+
+it("keeps historical downloads readable before the new column is deployed", async () => {
+  let hasDetail = false;
+  const query = {
+    select: (columns: string) => {
+      hasDetail = columns.includes("calculation_breakdown");
+      return query;
+    },
+    eq: () => query,
+    order: () => query,
+    limit: () => query,
+    maybeSingle: async () =>
+      hasDetail
+        ? {
+            data: null,
+            error: {
+              code: "42703",
+              message: "column calculation_breakdown does not exist",
+            },
+          }
+        : { data: toRow(baseInput), error: null },
+  };
+  const store = new SupabaseAuthorizationStore({
+    from: () => query,
+  } as unknown as SupabaseClient);
+  expect((await store.latestForLead("lead-1"))?.box20).toBe(5000);
+});
 
 describe("SupabaseAuthorizationStore.saveAuthorization", () => {
   it("writes profile_id NULL when the token-holder authorised", async () => {

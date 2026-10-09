@@ -10,6 +10,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
+import { paidRevisionBody } from "@/components/return-revisions/PaidRevisionBody";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Card } from "@/components/ui/card";
@@ -17,6 +18,7 @@ import { ReturnCloseBody } from "@/components/upload/ReturnCloseBody";
 import { isBillingEligible, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { RETURN_REVISIONS_ENABLED } from "@/config/return-revisions";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
@@ -40,6 +42,7 @@ import {
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
+import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
 
 // Per-token live state (validity, figure, mandate) — must never be cached.
 export const dynamic = "force-dynamic";
@@ -81,8 +84,10 @@ function LoadFailureNotice() {
 
 export default async function ReturnStepPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams?: Promise<{ revision?: string }>;
 }) {
   // ⛔ FLAGS FIRST, BEFORE ANY OTHER WORK. This route is reachable directly and
   // not only through the redirector, so it must 404 exactly as its sibling
@@ -97,6 +102,7 @@ export default async function ReturnStepPage({
   }
 
   const { token } = await params;
+  const revisionSelector = (await searchParams)?.revision;
   const documents = getCisDocumentStore();
   const resolved = await documents.resolveToken(token);
 
@@ -191,7 +197,22 @@ export default async function ReturnStepPage({
   // branch, which matters for `resolveCohortForLead`: see its comment below.
   let body: React.ReactNode;
 
-  if (resolved.status === "expired") {
+  const revisionOwner =
+    RETURN_REVISIONS_ENABLED &&
+    leadId &&
+    authorization &&
+    (await returnEntitlement(leadId)).kind === "ready"
+      ? await resolveRevisionOwnership({ kind: "token", token }, "archive")
+      : null;
+  if (revisionSelector && !revisionOwner) notFound();
+  if (revisionOwner) {
+    body = await paidRevisionBody(
+      revisionOwner,
+      `/upload/${encodeURIComponent(token)}/return`,
+      `/upload/${encodeURIComponent(token)}/questions`,
+      revisionSelector,
+    );
+  } else if (resolved.status === "expired") {
     body = (
       <Card className="rounded-3xl p-8 text-center">
         <h2 className="text-xl font-bold">This link has expired</h2>

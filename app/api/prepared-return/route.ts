@@ -31,7 +31,7 @@ import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { calculationReportLines } from "@/lib/filing/calculation-report";
+import { calculationReportBlocks } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
@@ -58,6 +58,13 @@ import {
   type CaseFigureSubject,
   loadCaseFigure,
 } from "@/lib/recompute/load-case-figure";
+import {
+  downloadDependencies,
+  downloadRevision,
+} from "@/lib/return-revisions/download";
+import { readOriginalPaidReturn } from "@/lib/return-revisions/original";
+import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -234,6 +241,33 @@ export async function POST(request: Request) {
     );
   }
 
+  if (body.revisionId !== undefined) {
+    const owner = ownership
+      ? await resolveRevisionOwnership(ownership, "archive")
+      : null;
+    if (!owner)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    if (
+      format !== "pdf" ||
+      typeof body.revisionId !== "string" ||
+      !body.revisionId
+    )
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    const result = await downloadRevision(
+      owner,
+      body.revisionId,
+      downloadDependencies(request),
+    );
+    if ("kind" in result) return revisionErrorResponse(result);
+    return new Response(new Uint8Array(result.bytes), {
+      headers: {
+        "content-type": "application/pdf",
+        "cache-control": "private, no-store",
+        "content-disposition": 'attachment; filename="revised-tax-return.pdf"',
+      },
+    });
+  }
+
   /** The lead a verified proof resolved to, or null in the anonymous mode. */
   let authorizedLeadId: string | null = null;
   let authorized: AuthorizedFigures | null = null;
@@ -321,6 +355,13 @@ export async function POST(request: Request) {
     }
     authorizedLeadId = resolvedLeadId;
 
+    const original = await readOriginalPaidReturn(authorizedLeadId);
+    if (original === "unavailable")
+      return NextResponse.json(
+        { ok: false, error: "Please try again shortly." },
+        { status: 503 },
+      );
+
     // ⛔ ONE SNAPSHOT READ FOR BOTH PROOFS, deliberately below the switch. The
     // 409 is the same refusal, with the same wording, whichever door the caller
     // came through — a token does not relax it, and the two cannot drift.
@@ -328,7 +369,10 @@ export async function POST(request: Request) {
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    if (format === "preflight") {
+    if (original) {
+      authorized = original.figures;
+      hadAuthorizationBeforePreflight = true;
+    } else if (format === "preflight") {
       // Both close routes ask for all filing details before taking a fee. The
       // figure is computed from the live case before authorisation, or from
       // the immutable authorisation on a paid/failed-payment retry.
@@ -411,8 +455,11 @@ export async function POST(request: Request) {
     // Keep historical paid artifacts intact. New packs contain financials only;
     // all personal and unanswered fields are deliberately left for handwriting.
     const digest = await preparedArtifactDigest(authorized);
-    const artifactId =
-      await getAuthorizationStore().latestPreparedArtifactId(authorizedLeadId);
+    const artifactId = original
+      ? original.artifactId
+      : await getAuthorizationStore().latestPreparedArtifactId(
+          authorizedLeadId,
+        );
     if (artifactId === "unavailable") {
       return NextResponse.json(
         { ok: false, error: "Please try again shortly." },
@@ -445,7 +492,7 @@ export async function POST(request: Request) {
 
     let prepared: ReturnType<typeof preparePaidReturn>;
     try {
-      prepared = preparePaidReturn(authorized);
+      prepared = preparePaidReturn(authorized, { retained: true });
     } catch (error) {
       const code =
         error instanceof Error ? error.message : "return_unavailable";
@@ -456,12 +503,15 @@ export async function POST(request: Request) {
     }
     if (format === "preflight" || format === "pdf") {
       try {
-        const templates = await loadFilingTemplates(request);
+        const templates = await loadFilingTemplates(
+          request,
+          authorized.taxYear,
+        );
         const bytes = await fillPreparedReturnPdf(prepared, templates, {
           overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
-          calculationLines: calculationReportLines(
+          calculationBlocks: calculationReportBlocks(
             prepared,
-            authorized.answerSummary,
+            authorized.answerSummary ?? [],
             authorized,
           ),
         });
@@ -487,7 +537,8 @@ export async function POST(request: Request) {
               artifactId: stagedId,
               figureDigest: digest,
             });
-      } catch {
+      } catch (error) {
+        console.error("[filing] PDF preparation failed", error);
         return NextResponse.json(
           {
             ok: false,

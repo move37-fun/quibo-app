@@ -76,6 +76,46 @@ function fakeClient(
 }
 
 describe("question submission projections", () => {
+  it("writes answer and transaction evidence under one paid revision selector", async () => {
+    const inserted: RawRow[] = [];
+    const store = new SupabaseLiveQuestionStore(fakeClient([], inserted));
+    const saved = await store.saveAnswersWithDispositions(
+      [
+        {
+          leadId: "lead-1",
+          profileId: null,
+          taxYear: "2025/26",
+          returnRevisionId: "draft",
+          answer: {
+            questionId: "use_of_home_hours",
+            kind: "use_of_home_hours",
+            hoursPerMonth: 8,
+          },
+        },
+      ],
+      [
+        {
+          leadId: "lead-1",
+          profileId: null,
+          batchId: "batch",
+          returnRevisionId: "draft",
+          lineKey: "line",
+          merchantKey: "merchant",
+          category: "materials",
+          workUsePercent: 100,
+          exclusionReason: null,
+          decidedBy: "line",
+          ruleVersion: "3.3",
+        },
+      ],
+    );
+    expect(saved).toBe(true);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({
+      return_revision_id: "draft",
+      payload: { entries: [{ type: "answer" }, { type: "disposition" }] },
+    });
+  });
   it("keeps corrections in history and resolves the latest answer and scope", async () => {
     const client = fakeClient([
       row(1, [
