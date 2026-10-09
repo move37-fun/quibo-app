@@ -81,3 +81,8 @@ BANK_FEED_SANDBOX_ROUTES_ENABLED="true"
 # scripts/push-email-templates.mjs to PATCH the auth email templates onto a project.
 # Not an app-runtime secret. Also configured as a GitHub Actions secret for CI.
 SUPABASE_ACCESS_TOKEN="sbp_your-supabase-personal-access-token"
+
+# Branded PDFs: deploy the private staging renderer first, or use pinned local Docker.
+GOTENBERG_PDF_PAGES_ENABLED=false
+# Development only; exact loopback HTTP origin, no credentials/path/query.
+# GOTENBERG_LOCAL_URL=http://127.0.0.1:3091

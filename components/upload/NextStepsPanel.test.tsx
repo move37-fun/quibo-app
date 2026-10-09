@@ -61,7 +61,9 @@ describe("NextStepsPanel", () => {
         new RegExp(`${lower}.*${upper}.*${boundary} or more`, "s"),
       ),
     ).toBeTruthy();
-    expect(screen.getByText(/only.*when your return is ready/i)).toBeTruthy();
+    expect(
+      screen.getByText(/when you confirm payment.*exact fee before you pay/i),
+    ).toBeTruthy();
     // A BUTTON, not a link to /signup: the subbie types nothing.
     const cta = screen.getByRole("button", { name: /see my refund/i });
     expect(cta).toBeTruthy();

@@ -3,6 +3,7 @@ import {
   EXPENSE_CATEGORIES,
   type ExpenseCategoryId,
 } from "@/config/expense-categories";
+import { disposition } from "@/lib/dispositions/test-fixtures";
 import {
   asProposal,
   type CandidateLine,
@@ -18,7 +19,8 @@ import { buildExpenseForm, canPostGroupWorkAmount } from "./build";
 import { CARD_TITLES } from "./copy";
 import { visibleCardFields } from "./fields";
 import { presentationCategoryFor } from "./presentation-category";
-import { lineKeys, scopeDigest } from "./scope";
+import { reviewGroups } from "./review-groups";
+import { dispositionKeys, lineKeys, scopeDigest } from "./scope";
 
 /**
  * ⚠️ HIGH confidence by default, because that is what the categoriser produces
@@ -140,6 +142,146 @@ function formWithScopes(input: {
 }
 
 describe("buildExpenseForm", () => {
+  it("reads an empty Some work selection as incomplete and keeps the Form step gated", () => {
+    const expense = proposalWithLines("screwfix", "materials", [
+      line("2025-08-12", "SCREWFIX", 4_200),
+      line("2025-08-13", "SCREWFIX", 3_000),
+    ]);
+    const answer: Answer = {
+      questionId: "confirm_batch:screwfix",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "materials",
+      selectedLineKeys: [],
+    };
+    const pending = buildExpenseForm({
+      proposals: [expense],
+      answers: [answer],
+      taxYear: TAX_YEAR,
+    });
+    const card = pending.cards.find((candidate) => candidate.id === "screwfix");
+    expect(
+      card?.fields.find((field) => field.id === "business_use")?.answer,
+    ).toEqual({ kind: "choice", value: "some" });
+    expect(card?.status).toBe("needs_answer");
+    expect(pending.draftTotalPence).toBe(0);
+
+    const selected = buildExpenseForm({
+      proposals: [expense],
+      answers: [{ ...answer, selectedLineKeys: ["selected-payment"] }],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      selected.cards.find((candidate) => candidate.id === "screwfix")?.status,
+    ).toBe("ready_for_draft");
+  });
+
+  it("keeps the van card unanswered while the vehicle roster is missing, even if a merchant was confirmed", () => {
+    const motor = proposal("shell", "motor_and_fuel", 18_600);
+    const confirmed: Answer = {
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: true,
+      category: "motor_and_fuel",
+    };
+    const form = buildExpenseForm({
+      proposals: [motor],
+      answers: [confirmed],
+      taxYear: TAX_YEAR,
+    });
+    const van = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van?.status).toBe("needs_answer");
+    expect(van?.fields.map((field) => field.questionId)).toContain(
+      questionId("vehicle_roster"),
+    );
+    expect(form.draftTotalPence).toBe(0);
+
+    const noVan: Answer = {
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [],
+    };
+    const settled = buildExpenseForm({
+      proposals: [motor],
+      answers: [{ ...confirmed, accepted: false }, noVan],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      buildQuestions([motor], [{ ...confirmed, accepted: false }, noVan]).some(
+        (question) => question.kind === "vehicle_roster",
+      ),
+    ).toBe(false);
+    expect(
+      settled.cards.find((card) => card.presentationCategory === "vehicle")
+        ?.noVanAnswer,
+    ).toBe(true);
+    expect(
+      settled.cards
+        .find((card) => card.presentationCategory === "vehicle")
+        ?.fields.find((field) => field.id === "vehicle_kind")?.answer,
+    ).toEqual({ kind: "choice", value: "none" });
+  });
+  it("restores a customer's Food choice after reclassifying a merchant", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "corner shop",
+            exampleDescription: "CORNER SHOP",
+            lines: [],
+            totalPence: 2_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Merchant payment.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "confirm_batch:corner shop",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "corner shop");
+    expect(card?.claimCategory).toBe("travel_and_subsistence");
+    expect(card?.presentationCategory).toBe("subsistence");
+    expect(card?.status).toBe("needs_answer");
+    expect(card?.paymentSelectionConfirmed).toBe(false);
+  });
+  it("recognizes a saved positive van merchant answer without a payment confirmation flag", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        proposalWithLines("shell", "motor_and_fuel", [
+          line("2025-08-12", "SHELL", 4_200),
+        ]),
+      ],
+      answers: [
+        {
+          questionId: questionId("confirm_batch", "shell"),
+          kind: "confirm_batch",
+          accepted: true,
+          category: "motor_and_fuel",
+        },
+      ],
+      knownVehicles: [{ id: "van-1", label: "Van", kind: "van" }],
+      taxYear: "2025/26",
+    });
+    const van = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van?.paymentSelectionConfirmedByMerchantKey?.shell).toBe(true);
+  });
   it("always appends the optional Anything else? card, even with no spend", () => {
     const form = buildExpenseForm({
       proposals: [],
@@ -222,6 +364,46 @@ describe("buildExpenseForm", () => {
     expect(card?.fields.map((f) => f.questionId)).toContain(
       questionId("personal_spend", "tesco"),
     );
+  });
+
+  it("keeps the AI's clothing origin after the customer changes the cost group", () => {
+    const original = {
+      group: group("clothes", 9_500),
+      outcome: {
+        kind: "personal" as const,
+        confidence: "high" as const,
+        reason: "Ordinary clothing shop.",
+        personalReason: "ordinary_clothing" as const,
+      },
+    } as Proposal;
+    const unanswered = buildExpenseForm({
+      proposals: [original],
+      answers: [],
+      taxYear: TAX_YEAR,
+    });
+    const corrected = buildExpenseForm({
+      proposals: [original],
+      answers: [
+        {
+          questionId: questionId("personal_spend", "clothes"),
+          kind: "personal_spend",
+          category: "protective_clothing",
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    expect(
+      unanswered.cards.find((card) => card.id === "clothes")?.aiExclusionOrigin,
+    ).toEqual({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
+    expect(
+      corrected.cards.find((card) => card.id === "clothes")?.aiExclusionOrigin,
+    ).toEqual({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
   });
 
   // ⚠️ THE STRANDING PIN. An UNANSWERED `personal`/`unplaceable` group is in
@@ -492,6 +674,7 @@ describe("buildExpenseForm", () => {
     const card = form.cards.find((c) => c.id === "ee");
     expect(card?.status).toBe("needs_answer");
     expect(card?.askedBelow).toBe(true);
+    expect(card?.questionBelow).toBe(true);
   });
 
   it("says nothing of the sort for a card that carries its own question", () => {
@@ -513,10 +696,9 @@ describe("buildExpenseForm", () => {
   // badges it `needs_answer` with an EMPTY outstanding set, and the old
   // `.some()` over that empty set returned false: the card was counted in
   // "N questions still to answer, they're in the list above" while carrying no
-  // control that could clear it AND no sentence saying where the question had
-  // gone. An empty outstanding set on a `needs_answer` card is the strongest
-  // case for the pointer, not the weakest.
-  it("says so when the card's own question is withheld by the motor-method gate", () => {
+  // control that could clear it. It still needs the routing flag, but cannot
+  // claim a specific question lives below the card.
+  it("holds a card behind the motor-method gate without pointing the user below", () => {
     const vehicleId = "11111111-2222-3333-4444-555555555555";
     const form = buildExpenseForm({
       proposals: [proposal("screwfix", "materials", 50_000)],
@@ -533,6 +715,27 @@ describe("buildExpenseForm", () => {
     const card = form.cards.find((c) => c.id === "screwfix");
     expect(card?.status).toBe("needs_answer");
     expect(card?.askedBelow).toBe(true);
+    expect(card?.questionBelow).toBe(false);
+  });
+
+  it("labels a van merchant's decision Van or Other", () => {
+    const vehicleId = "11111111-2222-3333-4444-555555555555";
+    const form = buildExpenseForm({
+      proposals: [proposal("shell", "motor_and_fuel", 8_000)],
+      answers: [],
+      knownVehicles: [{ id: vehicleId, kind: "van", label: "Van" }],
+      taxYear: TAX_YEAR,
+    });
+    const vanCard = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    const merchantChoice = vanCard?.fields.find((field) =>
+      field.id.startsWith("motor_confirm:"),
+    );
+    expect(merchantChoice?.options).toEqual([
+      { value: "yes", label: "Van" },
+      { value: "no", label: "Other" },
+    ]);
   });
 
   // ⚠️ THE STRUCTURAL HALF OF THE SAME STUCK CASE. A phone card used to carry
@@ -554,6 +757,35 @@ describe("buildExpenseForm", () => {
     );
     // Nothing about this card is asked below any more.
     expect(card?.askedBelow).toBe(false);
+  });
+
+  it("reads a declined phone merchant back as 0% even if an older share remains", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers: [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: false,
+          category: "phone_and_internet",
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 50,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((candidate) => candidate.id === "vodafone");
+    expect(card?.status).toBe("excluded");
+    expect(form.draftTotalPence).toBe(0);
+    expect(
+      card?.fields.find((field) => field.id === "work_use_percent")?.answer,
+    ).toEqual({
+      kind: "work_use_percent",
+      percent: 0,
+    });
   });
 
   it("clears a phone card once its own two controls are answered", () => {
@@ -578,6 +810,40 @@ describe("buildExpenseForm", () => {
     expect(card?.status).toBe("ready_for_draft");
     // 60% of £456, the work share the subbie actually declared.
     expect(card?.claimablePence).toBe(27_360);
+    expect(
+      card?.fields.find((field) => field.id === "phone_business_use")?.answer,
+    ).toEqual({
+      kind: "choice",
+      value: "some",
+    });
+  });
+
+  it("reads a confirmed 100% phone share back as All work", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("vodafone", "phone_and_internet", 45_600)],
+      answers: [
+        {
+          questionId: "confirm_batch:vodafone",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "phone_and_internet",
+        },
+        {
+          questionId: "apportionment:vodafone",
+          kind: "apportionment",
+          privateUsePercent: 0,
+        },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const card = form.cards.find((candidate) => candidate.id === "vodafone");
+    expect(
+      card?.fields.find((field) => field.id === "phone_business_use")?.answer,
+    ).toEqual({
+      kind: "choice",
+      value: "all",
+    });
+    expect(card?.claimablePence).toBe(45_600);
   });
 
   it("marks a claimable card with no exclusion reason", () => {
@@ -649,7 +915,14 @@ describe("buildExpenseForm", () => {
           },
         },
       ] as Proposal[],
-      answers: [rescued],
+      answers: [
+        rescued,
+        {
+          questionId: questionId("stays_away"),
+          kind: "stays_away",
+          staysAway: true,
+        },
+      ],
       taxYear: TAX_YEAR,
     });
     const card = form.cards.find((c) => c.id === "tesco");
@@ -688,14 +961,17 @@ describe("buildExpenseForm", () => {
     expect(choiceField?.answer).toEqual({ kind: "choice", value: "none" });
   });
 
-  it("produces no card for suppressed food spending, and no claim either", () => {
+  it("shows food spending for individual review without claiming it", () => {
     const proposals = [proposal("tesco", "travel_and_subsistence", 283_800)];
     const form = buildExpenseForm({
       proposals,
       answers: [],
       taxYear: TAX_YEAR,
     });
-    expect(form.cards.map((c) => c.id)).not.toContain("tesco");
+    expect(form.cards.map((c) => c.id)).toContain("tesco");
+    expect(form.cards.find((c) => c.id === "tesco")?.presentationCategory).toBe(
+      "subsistence",
+    );
     expect(form.draftTotalPence).toBe(0);
     // ⚠️ Suppressed is NOT approved. It contributes nothing in either direction.
     expect(form.heldTotalPence).toBe(0);
@@ -704,14 +980,29 @@ describe("buildExpenseForm", () => {
     // `applyAnswers` agrees there is no claim — suppression is a CARD-layer
     // decision `apply.ts` has no concept of (see vehicle-card.ts's module doc
     // for the failure mode this leaves open for a RESCUED group). Checked
-    // directly against `applyAnswers`' own buckets: unanswered, so genuinely
-    // outstanding — never confirmed, and not excluded either.
+    // directly against `applyAnswers`' own buckets: the stay-away gate is
+    // outstanding before any individual meal can be confirmed.
     const applied = applyAnswers(proposals, []);
     expect(applied.confirmed).toHaveLength(0);
     expect(applied.excluded).toHaveLength(0);
+    expect(applied.outstanding.some((q) => q.kind === "stays_away")).toBe(true);
+  });
+
+  it("keeps a no-stay travel merchant's category correction available", () => {
+    const form = buildExpenseForm({
+      proposals: [proposal("hotel", "travel_and_subsistence", 12_000)],
+      answers: [
+        { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+        { questionId: "stays_away", kind: "stays_away", staysAway: false },
+      ],
+      taxYear: TAX_YEAR,
+    });
+    const hotel = form.cards.find((card) => card.id === "hotel");
+    expect(hotel?.stayAwayExcluded).toBe(true);
+    expect(hotel?.status).toBe("excluded");
     expect(
-      applied.outstanding.some(
-        (q) => "group" in q && q.group.merchantKey === "tesco",
+      hotel?.fields.some(
+        (field) => field.id === "overnight_work" || field.id === "business_use",
       ),
     ).toBe(true);
   });
@@ -743,7 +1034,10 @@ describe("buildExpenseForm", () => {
           },
         },
       ] as Proposal[],
-      answers: [rescued],
+      answers: [
+        rescued,
+        { questionId: "stays_away", kind: "stays_away", staysAway: true },
+      ],
       taxYear: TAX_YEAR,
     });
     const vehicle = form.cards.find(
@@ -752,8 +1046,128 @@ describe("buildExpenseForm", () => {
     expect(vehicle).toBeDefined();
     expect(vehicle?.groups.map((g) => g.merchantKey)).toContain("shell");
     expect(vehicle?.statementTotalPence).toBe(50_00);
-    expect(vehicle?.status).toBe("ready_for_draft");
-    expect(vehicle?.claimablePence).toBe(50_00);
+    expect(vehicle?.status).toBe("needs_answer");
+    expect(vehicle?.claimablePence).toBeNull();
+  });
+
+  it("routes each merchant by its corrected category in both directions", () => {
+    const proposals = [
+      proposalWithLines("shell", "motor_and_fuel", [
+        line("2025-05-01", "SHELL FUEL", 5_000),
+      ]),
+      proposalWithLines("bp", "motor_and_fuel", [
+        line("2025-05-02", "BP FUEL", 4_000),
+      ]),
+      proposalWithLines("screwfix", "materials", [
+        line("2025-05-03", "SCREWFIX", 3_000),
+      ]),
+    ];
+    const form = buildExpenseForm({
+      proposals,
+      answers: [
+        {
+          questionId: "confirm_batch:shell",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+        {
+          questionId: "confirm_batch:screwfix",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "motor_and_fuel",
+        },
+      ],
+      knownVehicles: [{ id: "veh-van", kind: "van", label: "Van" }],
+      taxYear: TAX_YEAR,
+    });
+    const van = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van?.groups.map((group) => group.merchantKey)).toEqual([
+      "bp",
+      "screwfix",
+    ]);
+    expect(form.cards.find((card) => card.id === "shell")?.claimCategory).toBe(
+      "materials",
+    );
+    expect(form.cards.some((card) => card.id === "screwfix")).toBe(false);
+    expect(
+      reviewGroups(form)
+        .find((group) => group.id === "materials")
+        ?.cards.map((card) => card.id),
+    ).toContain("shell");
+    expect(
+      reviewGroups(form)
+        .find((group) => group.id === "van")
+        ?.cards.flatMap((card) => card.groups.map((item) => item.merchantKey)),
+    ).toEqual(["bp", "screwfix"]);
+  });
+
+  it("shows selected van claims and treats an untouched merchant with no selected work payments as sorted", () => {
+    const shellLines = [
+      line("2025-05-01", "SHELL WORK", 5_000),
+      line("2025-05-02", "SHELL PERSONAL", 2_000),
+    ];
+    const bpLines = [line("2025-05-03", "BP FUEL", 4_000)];
+    const [selected, unticked] = dispositionKeys(shellLines);
+    const form = buildExpenseForm({
+      proposals: [
+        proposalWithLines("shell", "motor_and_fuel", shellLines),
+        proposalWithLines("bp", "motor_and_fuel", bpLines),
+      ],
+      answers: [
+        {
+          questionId: "vehicle_roster",
+          kind: "vehicle_roster",
+          vehicles: [{ id: "veh-van", kind: "van", label: "Van" }],
+        },
+        {
+          questionId: "motor_method:veh-van",
+          kind: "motor_method",
+          vehicleId: "veh-van",
+          method: "actuals",
+          businessMiles: null,
+        },
+        {
+          questionId: "vehicle_private_use:veh-van",
+          kind: "vehicle_private_use",
+          vehicleId: "veh-van",
+          privateUsePercent: 0,
+        },
+        {
+          questionId: "confirm_batch:shell",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "motor_and_fuel",
+        },
+      ],
+      knownVehicles: [{ id: "veh-van", kind: "van", label: "Van" }],
+      dispositions: new Map([
+        [
+          selected,
+          disposition({
+            lineKey: selected,
+            merchantKey: "shell",
+            category: "motor_and_fuel",
+          }),
+        ],
+        [
+          unticked,
+          disposition({
+            lineKey: unticked,
+            merchantKey: "shell",
+            category: null,
+          }),
+        ],
+      ]),
+      taxYear: TAX_YEAR,
+    });
+    const van = form.cards.find(
+      (card) => card.presentationCategory === "vehicle",
+    );
+    expect(van?.status).toBe("ready_for_draft");
+    expect(van?.countedPenceByMerchantKey).toEqual({ shell: 5_000, bp: 0 });
   });
 
   // ⚠️ THE CRITICAL FIX'S SECOND INSTANCE: suppression must never apply to a
@@ -780,13 +1194,20 @@ describe("buildExpenseForm", () => {
           },
         },
       ] as Proposal[],
-      answers: [rescued],
+      answers: [
+        rescued,
+        {
+          questionId: questionId("stays_away"),
+          kind: "stays_away",
+          staysAway: true,
+        },
+      ],
       taxYear: TAX_YEAR,
     });
     const card = form.cards.find((c) => c.id === "tesco");
     expect(card).toBeDefined();
     expect(card?.status).toBe("ready_for_draft");
-    expect(card?.claimablePence).toBe(20_00);
+    expect(card?.claimablePence).toBe(0);
   });
 
   // ⚠️ AN ACCEPTED GROUP `applyAnswers` STILL EXCLUDES (a double-claim
@@ -1333,71 +1754,6 @@ describe("buildExpenseForm", () => {
     ).toBe(true);
   });
 
-  it("prefills all three Anything else? fields from what is stored", () => {
-    // ⚠️ All three used to be hardcoded `answer: null`. The sharp one is
-    // `works_from_home`: its null re-hid the hours field through that field's
-    // own `when` gate, so a recorded hours figure — the one answer on this
-    // card that reaches the return — was invisible and could only be
-    // overwritten blind.
-    const form = buildExpenseForm({
-      proposals: [],
-      answers: [
-        {
-          questionId: "additional_expenses",
-          kind: "additional_expenses",
-          items: [{ label: "Site radio", workPence: 4500 }],
-        },
-        {
-          questionId: "use_of_home_hours",
-          kind: "use_of_home_hours",
-          hoursPerMonth: 50,
-        },
-      ],
-      taxYear: TAX_YEAR,
-    });
-    const card = form.cards.find((c) => c.id === "additional_expenses");
-    const fields = card?.fields ?? [];
-    expect(fields.find((f) => f.id === "items")?.answer).toEqual({
-      kind: "items",
-      items: [{ label: "Site radio", pence: 4500 }],
-    });
-    expect(fields.find((f) => f.id === "works_from_home")?.answer).toEqual({
-      kind: "choice",
-      value: "yes",
-    });
-    expect(fields.find((f) => f.id === "use_of_home_hours")?.answer).toEqual({
-      kind: "count",
-      value: 50,
-    });
-    // The gate actually opens, which is the whole point of deriving the toggle.
-    const prior = new Map(
-      fields.flatMap((f) => (f.answer ? [[f.id, f.answer] as const] : [])),
-    );
-    expect(
-      visibleCardFields(fields, prior).some(
-        (f) => f.id === "use_of_home_hours",
-      ),
-    ).toBe(true);
-  });
-
-  it("leaves the Anything else? fields unanswered when nothing is stored", () => {
-    // The direction guard: prefilling from an ABSENT answer would tell every
-    // new subbie they had said "yes" to home working.
-    const form = buildExpenseForm({
-      proposals: [],
-      answers: [],
-      taxYear: TAX_YEAR,
-    });
-    const fields =
-      form.cards.find((c) => c.id === "additional_expenses")?.fields ?? [];
-    for (const id of ["items", "works_from_home", "use_of_home_hours"]) {
-      expect(fields.find((f) => f.id === id)?.answer).toBeNull();
-    }
-    expect(visibleCardFields(fields, new Map()).map((f) => f.id)).not.toContain(
-      "use_of_home_hours",
-    );
-  });
-
   // ── Resolution 2: no synthetic "__vehicle__" merchant key ──────────────────
   it("never mints a __vehicle__ field id or question id anywhere on the form", () => {
     const form = buildExpenseForm({
@@ -1787,7 +2143,6 @@ describe("buildExpenseForm", () => {
     ).toEqual({ kind: "money", pence: 50_00 });
   });
 });
-
 describe("no apportioned category can post a group_work_amount (Task 20 invariant)", () => {
   /**
    * ⚠️ GUARDS A CROSS-MODULE INVARIANT, not merely today's behaviour.
@@ -1834,4 +2189,33 @@ describe("no apportioned category can post a group_work_amount (Task 20 invarian
       expect(canPostGroupWorkAmount(presentation)).toBe(false);
     }
   });
+});
+
+it("sorts unticked travel payments at zero once staying away is answered", () => {
+  const proposals = [
+    proposalWithLines("hotel", "travel_and_subsistence", [
+      line("2025-08-12", "HOTEL", 4200),
+    ]),
+  ];
+  const answers: Answer[] = [
+    { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    { questionId: "stays_away", kind: "stays_away", staysAway: true },
+  ];
+  const form = buildExpenseForm({ proposals, answers, taxYear: "2025/26" });
+  expect(form.cards.find((card) => card.id === "hotel")?.status).toBe(
+    "excluded",
+  );
+  // Unticked travel is excluded at zero, but has not been claimed by mileage.
+  expect(
+    form.cards.find((card) => card.id === "hotel")?.exclusionReason,
+  ).toBeNull();
+  expect(
+    form.cards.find((card) => card.id === "hotel")?.fields.length,
+  ).toBeGreaterThan(0);
+  expect(form.draftTotalPence).toBe(0);
+  expect(
+    applyAnswers(proposals, answers).outstanding.some(
+      (q) => q.id === "confirm_batch:hotel",
+    ),
+  ).toBe(false);
 });

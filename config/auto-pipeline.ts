@@ -123,19 +123,13 @@ export const MAX_CHAIN_DEPTH = 10;
 export const MAX_PIPELINE_STEPS_PER_BATCH =
   MAX_BANK_STATEMENT_FILES + MAX_CARD_STATEMENT_FILES + 3;
 
-/**
- * Batches per lead per day, THIS ONE INCLUDED. A subbie re-uploading repeatedly must
- * not re-run the pipeline unboundedly — re-uploading is a normal response to "that
- * didn't work", so this is an expected path rather than an abusive one.
- *
- * It is counted against `batchesForLeadToday`, which EXCLUDES the batch currently
- * running (see `countPipelineClaims`), so three full batches a day complete and the
- * fourth is refused at its first hop, before anything is claimed or transmitted.
- * Counting the running batch instead would let the third one parse exactly one file
- * and then strand itself mid-batch — a stall only an admin click could clear, on the
- * very path this ceiling calls expected.
+/** Shared bank/card processing attempts per claim per rolling 24 hours.
+ * Preserves the former maximum envelope: three full 29-step batches.
+ * Upload grouping and account creation do not reset this allowance.
+ * Failed and expired reservations count; rejected duplicate uploads do not.
+ * Mirrored by claim_bank_pipeline_step in the budget migration.
  */
-export const MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY = 3;
+export const MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY = 87;
 
 /**
  * Global steps per rolling 24 hours: roughly 20 full batches. Far above expected
@@ -207,7 +201,7 @@ export const PIPELINE_RESUME_GIVE_UP_AFTER_MS = 30 * 60_000;
  * the day stalled and each sweep would otherwise try to restart all of them.
  *
  * Ten is generous against real volume: 28 leads arrived in six weeks before launch,
- * and MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY is 3. It is also small against
+ * and MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY is 87. It is also small against
  * MAX_PIPELINE_STEPS_PER_DAY (300), so a frequent sweep cannot spend the day's step
  * budget on retries and starve a genuine upload — the ceiling a resume must never
  * compete with, because a customer waiting on a fresh batch outranks one waiting on
@@ -218,12 +212,8 @@ export const MAX_PIPELINE_RESUMES_PER_SWEEP = 10;
 export interface PipelineCapCounts {
   /** Claim rows already recorded for this batch, at any outcome. */
   stepsForBatch: number;
-  /**
-   * Distinct OTHER batches of this lead that have claimed a step in the last 24h —
-   * the batch being advanced right now is excluded, so this reads as "how many
-   * batches has this lead already put through today".
-   */
-  batchesForLeadToday: number;
+  /** Attempts across every bank/card batch belonging to this lead. */
+  stepsForLeadToday: number;
   /** Claim rows recorded across all leads in the last 24h. */
   stepsToday: number;
 }
@@ -232,7 +222,7 @@ export type PipelineCapVerdict =
   | { kind: "within" }
   | {
       kind: "exceeded";
-      cap: "batch_steps" | "lead_batches_today" | "steps_today";
+      cap: "batch_steps" | "lead_steps_today" | "steps_today";
     };
 
 /**
@@ -247,8 +237,8 @@ export function isWithinPipelineCaps(
   if (counts.stepsForBatch >= MAX_PIPELINE_STEPS_PER_BATCH) {
     return { kind: "exceeded", cap: "batch_steps" };
   }
-  if (counts.batchesForLeadToday >= MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY) {
-    return { kind: "exceeded", cap: "lead_batches_today" };
+  if (counts.stepsForLeadToday >= MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY) {
+    return { kind: "exceeded", cap: "lead_steps_today" };
   }
   if (counts.stepsToday >= MAX_PIPELINE_STEPS_PER_DAY) {
     return { kind: "exceeded", cap: "steps_today" };

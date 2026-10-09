@@ -50,6 +50,7 @@ import { getLeadStore } from "@/lib/leads/store";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import type { Answer } from "@/lib/live-questions/types";
 import { type CaseFigureOutcome, caseFigureFrom } from "./case-figures";
 
 /**
@@ -70,6 +71,8 @@ export type LoadedCaseFigure =
       taxYear: string;
       /** The same resolved lines the figure was derived from. */
       ledgerRows: readonly LedgerRow[];
+      /** Only answers still in scope for this figure, for its calculation explanation. */
+      scopedAnswers: readonly Answer[];
     }
   /** No tax year on the lead, a failed scopes read, or a failed proposals read. */
   | { kind: "unreadable" }
@@ -206,6 +209,7 @@ export async function loadCaseFigure(
     kind: "figure",
     taxYear: context.taxYear,
     figure,
+    scopedAnswers,
     ledgerRows: buildLedger(
       proposals.map((proposal) => proposal.group),
       new Map(

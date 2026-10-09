@@ -15,6 +15,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   DECLARATION_STATEMENT_IDS,
+  DECLARATION_VERSION,
   type DeclarationStatementId,
 } from "@/config/declaration";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -23,6 +24,8 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 export type DeclarationConfirmations = Record<DeclarationStatementId, boolean>;
 
 export interface Declaration {
+  revisionId?: string;
+  figureDigest?: string;
   /** Each required statement, confirmed (true) by the user. */
   confirmations: DeclarationConfirmations;
   /** Version of the statement wording shown (config/declaration.ts). */
@@ -48,7 +51,13 @@ export interface SaveDeclarationResult {
 }
 
 export interface DeclarationStore {
+  currentForRevision(
+    draftId: string,
+    digest: string,
+  ): Promise<{ id: string; leadId: string } | null | "unavailable">;
   save(declaration: Declaration): Promise<SaveDeclarationResult>;
+  /** Payment requires saved evidence for this lead and the current wording. */
+  hasCurrentForLead(leadId: string): Promise<boolean>;
 }
 
 /** True only if EVERY required statement was confirmed. The authoritative gate. */
@@ -63,6 +72,34 @@ export function allStatementsConfirmed(c: DeclarationConfirmations): boolean {
 class MemoryDeclarationStore implements DeclarationStore {
   private declarations: (Declaration & { id: string })[] = [];
   private seq = 0;
+
+  async currentForRevision(
+    draftId: string,
+    digest: string,
+  ): Promise<{ id: string; leadId: string } | null> {
+    for (let i = this.declarations.length - 1; i >= 0; i--) {
+      const d = this.declarations[i];
+      if (
+        d.revisionId === draftId &&
+        d.figureDigest === digest &&
+        d.leadId &&
+        d.declarationVersion === DECLARATION_VERSION &&
+        allStatementsConfirmed(d.confirmations)
+      ) {
+        return { id: d.id, leadId: d.leadId };
+      }
+    }
+    return null;
+  }
+
+  async hasCurrentForLead(leadId: string): Promise<boolean> {
+    return this.declarations.some(
+      (declaration) =>
+        declaration.leadId === leadId &&
+        declaration.declarationVersion === DECLARATION_VERSION &&
+        allStatementsConfirmed(declaration.confirmations),
+    );
+  }
 
   async save(declaration: Declaration): Promise<SaveDeclarationResult> {
     if (!allStatementsConfirmed(declaration.confirmations)) {
@@ -95,6 +132,51 @@ export const memoryDeclarationStore: DeclarationStore =
 export class SupabaseDeclarationStore implements DeclarationStore {
   constructor(private readonly client: SupabaseClient) {}
 
+  async currentForRevision(
+    draftId: string,
+    digest: string,
+  ): Promise<{ id: string; leadId: string } | null | "unavailable"> {
+    const { data, error } = await this.client
+      .from("return_declarations")
+      .select("id, lead_id")
+      .eq("revision_id", draftId)
+      .eq("figure_digest", digest)
+      .eq("declaration_version", DECLARATION_VERSION)
+      .eq("confirm_accurate", true)
+      .eq("confirm_personally_responsible", true)
+      .eq("confirm_checked_income_expenses", true)
+      .eq("confirm_nothing_omitted", true)
+      .order("declared_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return error
+      ? "unavailable"
+      : data
+        ? { id: String(data.id), leadId: String(data.lead_id) }
+        : null;
+  }
+
+  async hasCurrentForLead(leadId: string): Promise<boolean> {
+    // Verify persisted consent, never a client boolean. An unavailable store
+    // stays closed so Stripe cannot start while evidence cannot be checked.
+    try {
+      const { data, error } = await this.client
+        .from("return_declarations")
+        .select("id")
+        .eq("lead_id", leadId)
+        .eq("declaration_version", DECLARATION_VERSION)
+        .eq("confirm_accurate", true)
+        .eq("confirm_personally_responsible", true)
+        .eq("confirm_checked_income_expenses", true)
+        .eq("confirm_nothing_omitted", true)
+        .limit(1)
+        .maybeSingle();
+      return !error && data !== null;
+    } catch {
+      return false;
+    }
+  }
+
   async save(declaration: Declaration): Promise<SaveDeclarationResult> {
     if (!allStatementsConfirmed(declaration.confirmations)) {
       return { ok: false, error: "All statements must be confirmed." };
@@ -113,6 +195,12 @@ export class SupabaseDeclarationStore implements DeclarationStore {
         confirm_nothing_omitted: confirmations.nothing_omitted,
         declaration_version: declaration.declarationVersion,
         declared_at: declaration.declaredAt,
+        ...(declaration.revisionId
+          ? {
+              revision_id: declaration.revisionId,
+              figure_digest: declaration.figureDigest,
+            }
+          : {}),
       })
       .select("id")
       .single();

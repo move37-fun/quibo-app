@@ -59,6 +59,44 @@ describe("form copy", () => {
     }
   });
 
+  it("uses the HTML decision wording and counts for generic merchant choices", () => {
+    const expected = [
+      { value: "all", label: "All work" },
+      { value: "some", label: "Some work" },
+      { value: "none", label: "All personal" },
+    ];
+    expect(CHOICE_OPTIONS.toolsBusinessUse).toEqual(expected);
+    expect(CHOICE_OPTIONS.qualifyingClothing).toEqual(expected);
+    expect(CHOICE_OPTIONS.paymentWorkUse).toHaveLength(2);
+  });
+
+  it("orders accountancy work-use choices from all work to all personal", () => {
+    expect(CHOICE_OPTIONS.accountancyService).toEqual([
+      { value: "business_accounts", label: "All work" },
+      { value: "both", label: "Some work" },
+      { value: "personal_tax_return", label: "All personal" },
+    ]);
+  });
+
+  it("offers all three work-use choices for phone bills", () => {
+    expect(CHOICE_OPTIONS.phoneBusinessUse).toEqual([
+      { value: "all", label: "All work" },
+      { value: "some", label: "Some work" },
+      { value: "none", label: "All personal" },
+    ]);
+  });
+
+  it("does not offer a Not sure yet choice on the Questions cards", () => {
+    for (const options of Object.values(CHOICE_OPTIONS)) {
+      expect(options.map((option) => option.label)).not.toContain(
+        "Not sure yet",
+      );
+    }
+    expect(CHOICE_OPTIONS.accountancyService).toHaveLength(3);
+    expect(CHOICE_OPTIONS.overnightWork).toHaveLength(2);
+    expect(CHOICE_OPTIONS.phoneBusinessUse).toHaveLength(3);
+  });
+
   it("formats pence as pounds", () => {
     expect(formatPence(31_920)).toBe("£319.20");
     expect(formatPence(0)).toBe("£0.00");

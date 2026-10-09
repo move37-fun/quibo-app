@@ -30,6 +30,7 @@ import { requireAdminApi } from "@/lib/admin/api-guard";
 import { logAdminAction } from "@/lib/admin/audit";
 import { leadIdFromStoragePath } from "@/lib/admin/audit-fields";
 import { createSignedUrl, isAdminBucket } from "@/lib/admin/files";
+import { getDocumentStore } from "@/lib/documents/store";
 
 export async function POST(request: NextRequest) {
   const gate = await requireAdminApi();
@@ -37,11 +38,27 @@ export async function POST(request: NextRequest) {
   const { profile } = gate.session;
 
   const body = (await request.json().catch(() => null)) as {
+    documentId?: unknown;
     bucket?: unknown;
     path?: unknown;
   } | null;
-  const bucket = body?.bucket;
-  const path = body?.path;
+  let bucket = body?.bucket;
+  let path = body?.path;
+  let documentLeadId: string | null | undefined;
+  if (body?.documentId !== undefined) {
+    if (typeof body.documentId !== "string" || !body.documentId.trim())
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    try {
+      const document = await getDocumentStore().getById(body.documentId);
+      if (!document)
+        return NextResponse.json({ error: "not_available" }, { status: 404 });
+      bucket = document.storageBucket;
+      path = document.storagePath;
+      documentLeadId = document.leadId;
+    } catch {
+      return NextResponse.json({ error: "read_failed" }, { status: 503 });
+    }
+  }
   if (
     typeof bucket !== "string" ||
     typeof path !== "string" ||
@@ -52,7 +69,8 @@ export async function POST(request: NextRequest) {
 
   // Both admin buckets prefix objects with the lead id, so the trail gets its lead
   // reference from the path itself — no extra query, no new trust in client input.
-  const leadId = leadIdFromStoragePath(path);
+  const leadId =
+    documentLeadId === undefined ? leadIdFromStoragePath(path) : documentLeadId;
   const subjectId = `${bucket}/${path}`;
 
   const url = await createSignedUrl(bucket, path, 60);

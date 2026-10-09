@@ -1,44 +1,13 @@
 /**
- * POST /api/prepared-return — prepare a print-ready SA100 + SA103S from the subbie's
- * details + the figures already in their calculator state, and return the HTML they
- * print, sign and post themselves. Software-not-agent: we prepare, they file.
+ * Prepare the official SA100/SA103S pack. Verified case owners preflight a
+ * private handwritten pack without identity or declaration questions; document
+ * output requires successful payment and the immutable authorization binding.
+ * Both session/MFA and unexpired token proofs retain the year, region, turnover
+ * and loss gates. Preflight returns identifiers only, never PDF bytes or a URL.
  *
- * TWO FIGURE SOURCES, one output. An AUTHORISED caller posts a proof of ownership and no
- * figures, and the money is then loaded SERVER-SIDE from the `return_authorizations`
- * snapshot they already authorised, so an evidence-backed box 20 reaches the form instead
- * of a self-reported one. See the note above the branch for why the body is ignored rather
- * than preferred in that mode.
- *
- * ⛔ THERE ARE TWO AUTHORISED DOORS SINCE 16 SEP 2026, and a token does NOT relax a single
- * refusal below it. The signed-in DASHBOARD offers `{ kind: "session", leadId }` (and still
- * the older `authorizedCase: { leadId }`, which means the same thing); the holder of an
- * upload link offers `{ kind: "token", token }` and never signs in at all. The full identity
- * validation, the £90k short-form ceiling, the net-loss refusal, the region gate, the
- * tax-year gate and the declaration gate all stand unchanged for both.
- *
- * The route also still accepts a self-supplied `figures` + `personal` body with neither a
- * session nor a token — call it the ANONYMOUS mode. That is not a leak: every field comes
- * from the caller and no server state is read on this path. But Stage 1 (14 Sep 2026)
- * deleted its only caller — the calculator no longer renders `PrepareReturnForm` at all —
- * so this mode is currently ORPHANED rather than live: nothing in the app posts a bare
- * `figures` body today. It is kept because a later stage is expected to build a new caller
- * on it; do not remove it, and do not read its continued presence as evidence of a live
- * calculator path.
- *
- * STATELESS by design, and still is: the personal details (name / UTR / NI / address)
- * flow through this request only — they are used to render the return and are NEVER
- * persisted. There is no store write and no PII at rest. The authorised path adds a
- * READ of a row this app already wrote; it does not add anything to it. Mirrors the
- * shape of app/api/return-declaration/route.ts (manual server-side validation,
- * `{ ok, ... }` body).
- *
- * Gated by PAPER_POST_FLOW_ENABLED: while the flag is false this endpoint responds 404, so
- * the whole flow is dark in production. The client guard is a courtesy; this route
- * re-validates everything and is authoritative — including the pre-submit DECLARATION: it
- * refuses to prepare a return unless every fixed statement (config/declaration.ts) is
- * confirmed for the current DECLARATION_VERSION. The confirmation is validated, not stored.
- *
- * IMPORTANT: never log the personal details or the figures.
+ * The independent anonymous printed-form mode accepts only caller-supplied
+ * figures and keeps its full identity, trading and declaration validation.
+ * No private case state is exposed through that path. Never log personal data.
  */
 
 import { NextResponse } from "next/server";
@@ -57,14 +26,18 @@ import {
   SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { newPreparationProfile } from "@/config/pdf-rendering";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
-import { getCurrentProfile } from "@/lib/admin/session";
+import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { isValidNino, isValidUtr } from "@/lib/cis-documents/validation";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
-import { getRefusalStore } from "@/lib/filing/refusal-store";
+import { preparePaidReturn } from "@/lib/filing/paid-return";
+import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
+import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
+import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
   type FilingBankDetails,
@@ -74,15 +47,31 @@ import {
   type FilingTradingPeriod,
   prepareSa103sReturn,
   renderPreparedReturnHtml,
-  unsupportedSupplementaryPageKeys,
-  unsupportedSupplementaryPages,
-  unsupportedSupplementaryPagesMessage,
 } from "@/lib/filing/sa103s-return";
+import { snapshotFromCaseFigure } from "@/lib/filing/snapshot-from-case-figure";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { getRenderingProfileStore } from "@/lib/pdf-rendering/profile-store";
+import {
+  profileFromLookup,
+  RenderFailure,
+  type RenderingProfileId,
+} from "@/lib/pdf-rendering/profiles";
+import { renderPreparedPack } from "@/lib/pdf-rendering/render-pack";
 import {
   type AuthorizedFigures,
   getAuthorizationStore,
 } from "@/lib/recompute/authorization-store";
+import {
+  type CaseFigureSubject,
+  loadCaseFigure,
+} from "@/lib/recompute/load-case-figure";
+import {
+  downloadDependencies,
+  downloadRevision,
+} from "@/lib/return-revisions/download";
+import { readOriginalPaidReturn } from "@/lib/return-revisions/original";
+import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -200,6 +189,7 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  const format = new URL(request.url).searchParams.get("format");
 
   // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
   // difference is the whole point of this branch:
@@ -247,9 +237,49 @@ export async function POST(request: Request) {
     parseCaseOwnership(body.ownership) ??
     (legacyLeadId ? { kind: "session", leadId: legacyLeadId } : null);
 
+  // Explicit but malformed proof must never become an anonymous request.
+  if (
+    (body.ownership !== undefined && !parseCaseOwnership(body.ownership)) ||
+    (rawAuthorized !== undefined && !legacyLeadId)
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Invalid ownership." },
+      { status: 400 },
+    );
+  }
+
+  if (body.revisionId !== undefined) {
+    const owner = ownership
+      ? await resolveRevisionOwnership(ownership, "archive")
+      : null;
+    if (!owner)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    if (
+      format !== "pdf" ||
+      typeof body.revisionId !== "string" ||
+      !body.revisionId
+    )
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    const result = await downloadRevision(
+      owner,
+      body.revisionId,
+      downloadDependencies(request),
+    );
+    if ("kind" in result) return revisionErrorResponse(result);
+    return new Response(new Uint8Array(result.bytes), {
+      headers: {
+        "content-type": "application/pdf",
+        "cache-control": "private, no-store",
+        "content-disposition": 'attachment; filename="revised-tax-return.pdf"',
+      },
+    });
+  }
+
   /** The lead a verified proof resolved to, or null in the anonymous mode. */
   let authorizedLeadId: string | null = null;
   let authorized: AuthorizedFigures | null = null;
+  let hadAuthorizationBeforePreflight = false;
+  let preflightSubject: CaseFigureSubject | null = null;
   if (ownership) {
     /** Narrowed to a real lead by every branch of the exhaustive switch below. */
     let resolvedLeadId: string;
@@ -259,19 +289,29 @@ export async function POST(request: Request) {
         // session's own lookup rather than trusted — the same discipline as
         // /dashboard's `?case=` re-check. findAdoptableCases has no session of
         // its own and trusts its caller to have verified the address, which
-        // getCurrentProfile has. 404 rather than 403 on a case they don't own,
+        // the customer API gate has. 404 on a case they don't own,
         // so the response does not confirm that the lead exists.
-        const profile = await getCurrentProfile();
+        const gate = await requireCustomerApiSession();
+        if (gate.status === "mfa-required") return gate.response;
+        const profile = gate.status === "ok" ? gate.profile : null;
         const cases = profile?.email
           ? await findAdoptableCases(profile.email)
           : [];
-        if (!cases.some((c) => c.leadId === ownership.leadId)) {
+        const matched = cases.find((c) => c.leadId === ownership.leadId);
+        if (!matched || !profile) {
           return NextResponse.json(
             { ok: false, error: "Not found." },
             { status: 404 },
           );
         }
         resolvedLeadId = ownership.leadId;
+        preflightSubject = {
+          kind: "profile",
+          leadId: ownership.leadId,
+          profileId: profile.id,
+          taxYear: matched.taxYear,
+          taxRegion: matched.taxRegion,
+        };
         break;
       }
       case "token": {
@@ -316,10 +356,18 @@ export async function POST(request: Request) {
           );
         }
         resolvedLeadId = resolved;
+        preflightSubject = { kind: "lead", leadId: resolved };
         break;
       }
     }
     authorizedLeadId = resolvedLeadId;
+
+    const original = await readOriginalPaidReturn(authorizedLeadId);
+    if (original === "unavailable")
+      return NextResponse.json(
+        { ok: false, error: "Please try again shortly." },
+        { status: 503 },
+      );
 
     // ⛔ ONE SNAPSHOT READ FOR BOTH PROOFS, deliberately below the switch. The
     // 409 is the same refusal, with the same wording, whichever door the caller
@@ -328,7 +376,64 @@ export async function POST(request: Request) {
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    authorized = await getAuthorizationStore().latestForLead(authorizedLeadId);
+    if (original) {
+      authorized = original.figures;
+      hadAuthorizationBeforePreflight = true;
+    } else if (format === "preflight") {
+      // Both close routes ask for all filing details before taking a fee. The
+      // figure is computed from the live case before authorisation, or from
+      // the immutable authorisation on a paid/failed-payment retry.
+      const authorizationStatus =
+        await getAuthorizationStore().authorizationStatus(authorizedLeadId);
+      if (authorizationStatus === "unavailable") {
+        return NextResponse.json(
+          { ok: false, error: "Please try again shortly." },
+          { status: 503 },
+        );
+      }
+      authorized =
+        authorizationStatus === "present"
+          ? await getAuthorizationStore().latestForLead(authorizedLeadId)
+          : null;
+      if (authorizationStatus === "present" && !authorized) {
+        return NextResponse.json(
+          { ok: false, error: "Please try again shortly." },
+          { status: 503 },
+        );
+      }
+      hadAuthorizationBeforePreflight = authorizationStatus === "present";
+      if (authorizationStatus === "absent") {
+        if (!preflightSubject)
+          throw new Error("Missing verified preflight subject");
+        const loaded = await loadCaseFigure(preflightSubject);
+        if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                "Complete your questions and document review before continuing.",
+            },
+            { status: 409 },
+          );
+        }
+        const omitted = incompleteReturnReason(loaded.figure.result);
+        if (omitted) {
+          return NextResponse.json(
+            {
+              ok: false,
+              error:
+                "Some claim details are unresolved. Please review your answers before payment.",
+              code: omitted,
+            },
+            { status: 409 },
+          );
+        }
+        authorized = snapshotFromCaseFigure(loaded);
+      }
+    } else {
+      authorized =
+        await getAuthorizationStore().latestForLead(authorizedLeadId);
+    }
     if (!authorized) {
       return NextResponse.json(
         {
@@ -339,6 +444,144 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
+    const entitlement =
+      format === "preflight"
+        ? { kind: "ready" }
+        : await returnEntitlement(authorizedLeadId);
+    if (entitlement.kind !== "ready") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Payment must be confirmed before your completed return is available.",
+          code: entitlement.kind,
+        },
+        { status: 409 },
+      );
+    }
+    // Keep historical paid artifacts intact. New packs contain financials only;
+    // all personal and unanswered fields are deliberately left for handwriting.
+    const digest = await preparedArtifactDigest(authorized);
+    const artifactId = original
+      ? original.artifactId
+      : await getAuthorizationStore().latestPreparedArtifactId(
+          authorizedLeadId,
+        );
+    if (artifactId === "unavailable") {
+      return NextResponse.json(
+        { ok: false, error: "Please try again shortly." },
+        { status: 503 },
+      );
+    }
+    const store = getPreparedArtifactStore();
+    // An intact purchased original remains available during registry/renderer outages.
+    const existing =
+      format === "pdf" && artifactId
+        ? await store.readyById(artifactId, authorizedLeadId, digest)
+        : null;
+    const pdfResponse = (bytes: Uint8Array) =>
+      new Response(new Uint8Array(bytes), {
+        status: 200,
+        headers: {
+          "content-type": "application/pdf",
+          "cache-control": "private, no-store",
+          "content-disposition":
+            'attachment; filename="prepared-tax-return.pdf"',
+        },
+      });
+    if (existing) return pdfResponse(existing.bytes);
+
+    let prepared: ReturnType<typeof preparePaidReturn>;
+    try {
+      prepared = preparePaidReturn(authorized, { retained: true });
+    } catch (error) {
+      const code =
+        error instanceof Error ? error.message : "return_unavailable";
+      return NextResponse.json(
+        { ok: false, error: code, code },
+        { status: 400 },
+      );
+    }
+    if (format === "preflight" || format === "pdf") {
+      try {
+        let profile: RenderingProfileId;
+        if (artifactId) {
+          profile = profileFromLookup(
+            await getRenderingProfileStore().lookup(
+              artifactId,
+              authorizedLeadId,
+              digest,
+            ),
+          );
+        } else {
+          profile =
+            hadAuthorizationBeforePreflight || format === "pdf"
+              ? "legacy-v1"
+              : newPreparationProfile();
+        }
+        if (format === "pdf") {
+          const replacement = await store.latestReady(
+            authorizedLeadId,
+            digest,
+            artifactId ?? undefined,
+            profile,
+          );
+          if (replacement) return pdfResponse(replacement.bytes);
+        }
+        const bytes = await renderPreparedPack({
+          snapshot: authorized,
+          request,
+          profile,
+        });
+        const stagedId = await store.stage({
+          leadId: authorizedLeadId,
+          figureDigest: digest,
+          bytes,
+          renderingProfile: profile,
+          ...(artifactId ? { replacesArtifactId: artifactId } : {}),
+        });
+        if (!stagedId) throw new Error("PDF staging failed");
+        // A replacement belongs to the same immutable authorization, and is
+        // readable only through its digest/previous-artifact binding after payment.
+        if (
+          (hadAuthorizationBeforePreflight || format === "pdf") &&
+          !(await store.markReady(stagedId, authorizedLeadId, digest))
+        ) {
+          throw new Error("PDF readiness failed");
+        }
+        return format === "pdf"
+          ? pdfResponse(bytes)
+          : NextResponse.json({
+              ok: true,
+              artifactId: stagedId,
+              figureDigest: digest,
+            });
+      } catch (error) {
+        console.error("[filing] PDF preparation failed", {
+          outcome:
+            error instanceof RenderFailure ? error.code : "conversion_failed",
+        });
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "We couldn't prepare your PDF. Please try again before paying.",
+          },
+          { status: 503 },
+        );
+      }
+    }
+    // Existing paid API consumers may still request an HTML/box handover.
+    // Every format has passed the same successful-payment guard above.
+    if (format === "boxes")
+      return NextResponse.json({
+        ok: true,
+        handover: onlineHandoverFrom(prepared),
+      });
+    return NextResponse.json({
+      ok: true,
+      html: renderPreparedReturnHtml(prepared),
+    });
   }
 
   // Which lead a REFUSAL is attributed to, if any. Prefers the authorised case,
@@ -354,7 +597,6 @@ export async function POST(request: Request) {
   // response. Null is an ordinary outcome, not a fault — a caller on the
   // anonymous path (there is none today; see the header comment) need not
   // have captured a lead at all.
-  const refusalLeadId = authorizedLeadId ?? asRequired(body.leadId);
 
   const rawPersonal = body.personal;
   const rawFigures = body.figures;
@@ -363,8 +605,8 @@ export async function POST(request: Request) {
     rawPersonal === null ||
     // Figures are required ONLY in the anonymous mode — the dashboard has none
     // to send, which is the point.
-    (authorized === null &&
-      (typeof rawFigures !== "object" || rawFigures === null))
+    typeof rawFigures !== "object" ||
+    rawFigures === null
   ) {
     return NextResponse.json(
       { ok: false, error: "Missing your details or figures." },
@@ -381,8 +623,6 @@ export async function POST(request: Request) {
   // Personal details — re-validated server-side using the SAME UTR/NI rules as the CIS
   // upload flow (lib/cis-documents/validation) so client and server can't drift.
   const fullName = asRequired(p.fullName);
-  const utr = asRequired(p.utr);
-  const nino = asRequired(p.nino);
   const line1 = asRequired(addr.line1);
   const town = asRequired(addr.town);
   const postcode = asRequired(addr.postcode);
@@ -392,7 +632,7 @@ export async function POST(request: Request) {
   // table they were computed on. Every existing year refusal below still runs
   // against it — a snapshot from a year we no longer hold a form for must be
   // rejected exactly like a hand-posted one.
-  const taxYear = authorized ? authorized.taxYear : asRequired(p.taxYear);
+  const taxYear = asRequired(p.taxYear);
   // Which income tax bands the SA110 figures are computed against. Anything that
   // isn't a region we offer is REJECTED below rather than defaulted: silently
   // falling back to rest-of-UK would print understated tax for a Scottish subbie on
@@ -402,7 +642,7 @@ export async function POST(request: Request) {
   // rather than trusted: the store widens the stored text to `TaxRegion` on the
   // way out without checking it, so an old row holding a region we have since
   // stopped recognising must fail the gate below, not slip past it.
-  const regionSource = authorized ? authorized.taxRegion : p.region;
+  const regionSource = p.region;
   const region = isTaxRegion(regionSource) ? regionSource : null;
   const dateOfBirth = asDateOfBirth(p.dateOfBirth);
   const businessDescription = asRequired(p.businessDescription);
@@ -412,24 +652,6 @@ export async function POST(request: Request) {
   if (!fullName) {
     return NextResponse.json(
       { ok: false, error: "Please enter your full name." },
-      { status: 400 },
-    );
-  }
-  if (!utr || !isValidUtr(utr)) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "That UTR doesn't look right. It should be 10 digits.",
-      },
-      { status: 400 },
-    );
-  }
-  if (!nino || !isValidNino(nino)) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: "That National Insurance number doesn't look right.",
-      },
       { status: 400 },
     );
   }
@@ -585,12 +807,7 @@ export async function POST(request: Request) {
     ...(ceaseDate ? { ceaseDate } : {}),
   };
 
-  // The nine TR2 questions — ALL required, strict booleans, and this route is where a "Yes"
-  // stops the return. Aaron, 6 Aug 2026, overruling the blanket "No" that shipped in PR #213:
-  // "We need to ask the client and anything other than a no at this stage we cannot proceed.
-  // (We can add these later)." Authoritative HERE rather than only in the client, matching the
-  // declaration and wrong-tax-year gates: a request that skips the form must not get a return
-  // the form would have refused to ask for.
+  // Every TR2 answer is required; additional return types do not prevent preparation.
   const rawSupplementary = p.supplementaryPages;
   const s = (
     typeof rawSupplementary === "object" && rawSupplementary !== null
@@ -616,40 +833,8 @@ export async function POST(request: Request) {
   }
   const supplementaryPages = answers as FilingSupplementaryPages;
 
-  // REFUSE, rather than warn and continue. A "Yes" to anything but Self-employment means HMRC
-  // expects supplementary pages this flow does not generate, so the pack would be incomplete
-  // however loudly we flagged it — and the subbie would only find out when HMRC queried the
-  // return months later. The message NAMES the blocking questions and gives an ops route,
-  // because this is a dead end for a real person who still has a return to file: a bare
-  // "we can't do that" invites them to go back and change answers until the software relents.
-  const unsupported = unsupportedSupplementaryPages(supplementaryPages);
-  if (unsupported.length > 0) {
-    // RECORD the refusal before answering. Until this existed a refusal left no
-    // trace at all: we did not know it had happened, let alone which question
-    // caused it. Aaron's use for that (2026-08-10) is the count by blocking
-    // question — the signal for which return segment is worth building next.
-    //
-    // AWAITED but never load-bearing: the store swallows its own errors and the
-    // response below is identical either way. The refusal is already correct
-    // and decided, so a failure to write our own analytics must not turn a
-    // clear 400 into a 500 for someone who cannot use this flow anyway.
-    //
-    // The keys come from the same filter as the labels above, so what we count
-    // can never disagree with what the customer was told blocked them.
-    await getRefusalStore().recordRefusal({
-      leadId: refusalLeadId,
-      taxYear,
-      blockedKeys: unsupportedSupplementaryPageKeys(supplementaryPages),
-    });
-
-    return NextResponse.json(
-      {
-        ok: false,
-        error: unsupportedSupplementaryPagesMessage(unsupported),
-      },
-      { status: 400 },
-    );
-  }
+  // TR2 answers are printed truthfully. Customers complete any additional schedules
+  // themselves before filing; the cover sheet explains what this pack contains.
 
   // Repayment details (SA100 boxes 4–7) are OPTIONAL: an absent or entirely blank block means
   // "don't fill those boxes" and HMRC repays another way. But a PARTIAL block is rejected —
@@ -690,11 +875,9 @@ export async function POST(request: Request) {
   // The snapshot's boxes are already whole pounds, which is the same unit
   // `FilingFigures` wants, so nothing is re-rounded on the way through.
   const f = (rawFigures ?? {}) as Record<string, unknown>;
-  const turnover = authorized ? authorized.box9 : asMoney(f.turnover);
-  const totalAllowableExpenses = authorized
-    ? authorized.box20
-    : asMoney(f.totalAllowableExpenses);
-  const cisDeducted = authorized ? authorized.box38 : asMoney(f.cisDeducted);
+  const turnover = asMoney(f.turnover);
+  const totalAllowableExpenses = asMoney(f.totalAllowableExpenses);
+  const cisDeducted = asMoney(f.cisDeducted);
   if (
     turnover === null ||
     totalAllowableExpenses === null ||
@@ -726,7 +909,8 @@ export async function POST(request: Request) {
   // has a "-" that would be drawn into a whole-pound comb cell as if it were a digit. A loss
   // belongs in SA103S box 22, which this simplified flow does not model at all, so refuse
   // rather than print a nonsense figure in the profit box.
-  if (totalAllowableExpenses > turnover) {
+  const otherBusinessIncome = 0;
+  if (totalAllowableExpenses > turnover + otherBusinessIncome) {
     return NextResponse.json(
       {
         ok: false,
@@ -741,7 +925,7 @@ export async function POST(request: Request) {
   // return (Aaron's requirement). This route is the AUTHORITATIVE gate, exactly like the
   // UTR/NI/figures checks above: it re-validates the confirmations carried in this request
   // and refuses to prepare anything (pdf OR html) unless they all pass. The confirmation is
-  // NOT persisted here — the flow stays stateless; DeclarationGate records its own evidence
+  // NOT persisted here; DeclarationGate records its own evidence
   // via /api/return-declaration. Mirrors the loop in app/api/return-declaration/route.ts.
   const rawDeclaration = body.declaration;
   if (typeof rawDeclaration !== "object" || rawDeclaration === null) {
@@ -787,13 +971,9 @@ export async function POST(request: Request) {
   }
 
   const personal: FilingPersonalDetails = {
-    // The customer-facing flow always PRINTS: it has just validated a real UTR and NI number,
-    // so there is nothing to leave blank. The handwritten route is an ops path for a subbie who
-    // has not given their identifiers, and is not reachable from this endpoint.
+    // Print the supplied details; tax identifiers are completed by hand.
     identifiers: "printed",
     fullName,
-    utr,
-    nino,
     dateOfBirth,
     address: { line1, line2, town, postcode },
     businessPostcode,
@@ -812,12 +992,12 @@ export async function POST(request: Request) {
   // the point where `computeSa103sBoxes` needs a number, not a place that
   // turns "no car" into "a nil allowance" upstream — `authorized.box25` itself
   // stays `number | null` all the way from the row.
-  const capitalAllowances = authorized ? (authorized.box25 ?? 0) : 0;
+  const capitalAllowances = 0;
   // Box 24.1 comes from the snapshot too, never recomputed here — same reason as
   // box 25: the figure must be the one the customer authorised, not one derived
   // from a request body. Zero when there is no authorisation, which is the
   // calculator path, where nothing about a vehicle is ever asked.
-  const zeroEmissionCarAllowance = authorized ? (authorized.box24_1 ?? 0) : 0;
+  const zeroEmissionCarAllowance = 0;
 
   const figures: FilingFigures = {
     turnover,
@@ -825,18 +1005,14 @@ export async function POST(request: Request) {
     cisDeducted,
     capitalAllowances,
     zeroEmissionCarAllowance,
-    // Box 10 is NOT part of an authorised snapshot yet, so the paper return carries
-    // none. A snapshot predating the column reads the same way, and 0 is right for
-    // the calculator path, which never asks about selling kit.
+    // The authorized snapshot is the source for box 10 as well as turnover and
+    // expenses; recomputing it from a later answer would change a paid return.
     otherBusinessIncome: 0,
   };
 
-  // Pure generator — no store, no Supabase, no persistence. The output (HTML or PDF) is the
-  // only thing produced; the personal details are discarded when this request ends.
+  // The generator is pure. Case-owned preflight persists the finished PDF;
+  // other formats continue to discard the personal details after the request.
   const prepared = prepareSa103sReturn({ personal, figures });
-
-  // One parse of the URL, shared by both format branches below.
-  const format = new URL(request.url).searchParams.get("format");
 
   // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; `?format=boxes`
   // (below) returns the online handover; anything else keeps the existing HTML preparation aid
@@ -873,7 +1049,7 @@ export async function POST(request: Request) {
 
   // `?format=boxes` — the ONLINE handover: the same `prepared` object the PDF branch just
   // used, reshaped for someone typing into their own HMRC account. It sits AFTER every check
-  // above deliberately, so the tax-year, turnover, loss, TR2 and declaration refusals are
+  // above deliberately, so the tax-year, turnover, loss and declaration refusals are
   // shared with the paper route rather than reimplemented for this one.
   //
   // THE TAX-YEAR CHECK LOOKS RELAXABLE HERE AND IS NOT. This branch needs no PDF template, so

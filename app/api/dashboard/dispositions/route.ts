@@ -4,7 +4,7 @@
  * THE POINT OF THE WHOLE PLAN. Until now a subbie could answer a merchant group
  * ("all of Screwfix was materials") and nothing narrower. This route is how they
  * say "that one £310 payment was a fridge for the house", and it writes the
- * per-line `transaction_dispositions` rows `applyAnswers` now reads.
+ * per-line decisions in `question_submissions` that `applyAnswers` reads.
  *
  * ⚠️ TWO OWNERSHIP PROOFS, ONE WRITE PATH, mirroring
  * `POST /api/dashboard/answers` exactly — the same `CaseOwnership` discriminant,
@@ -53,6 +53,9 @@ import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import { authorizeRevisionEdit } from "@/lib/return-revisions/edit-guard";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
+import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -76,15 +79,7 @@ interface ParsedEdit {
   workUsePercent: number;
 }
 
-/**
- * ⚠️ NARROWER THAN `expenseCategoryById`, DELIBERATELY. `use_of_home` is a real
- * `ExpenseCategoryId` and must still be refused here: its claim is HMRC's
- * hours-banded flat rate over the hours the customer declares, never a share of
- * a transaction's value, so routing a payment into it claims a household bill in
- * full AND stacks on top of the flat rate. `TRANSACTION_CATEGORIES` is the one
- * definition of "categories a customer may route a TRANSACTION into", shared
- * with the runner and the card pickers — see its module doc.
- */
+/** Accept only active transaction categories, never retired household costs. */
 function isRoutableCategory(v: unknown): v is ExpenseCategoryId {
   return (
     typeof v === "string" && TRANSACTION_CATEGORIES.some((c) => c.id === v)
@@ -157,7 +152,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "not_found" }, { status: 404 });
   }
 
-  let body: { ownership?: unknown; edits?: unknown };
+  let body: { ownership?: unknown; edits?: unknown; revisionId?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -260,6 +255,22 @@ export async function POST(request: Request) {
     }
   }
 
+  if (body.revisionId !== undefined && typeof body.revisionId !== "string")
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const edit = await authorizeRevisionEdit(
+    { leadId },
+    body.revisionId as string | undefined,
+  );
+  if (edit.kind === "error") return revisionErrorResponse(edit);
+  const returnRevisionId = edit.kind === "draft" ? edit.draftId : undefined;
+
+  if (!(await loadAiReviewCompletion(leadId))) {
+    return NextResponse.json(
+      { error: "ai_review_incomplete" },
+      { status: 409 },
+    );
+  }
+
   // ⛔ AN AUTHORISATION IS A SNAPSHOT. Letting either a signed-in customer or
   // a token holder change dispositions afterwards would leave the live case
   // disagreeing with the return they approved. The UI removes its controls too,
@@ -272,12 +283,14 @@ export async function POST(request: Request) {
       { status: 503 },
     );
   }
-  if (authorizationStatus === "present") {
+  if (authorizationStatus === "present" && edit.kind !== "draft") {
     return NextResponse.json({ error: "already_authorized" }, { status: 409 });
   }
 
   // ── The lines this lead actually owns ────────────────────────────────────
-  const loaded = await loadCaseProposals(leadId);
+  const loaded = await loadCaseProposals(leadId, {
+    allowIncompleteForQuestions: true,
+  });
   if (loaded.kind === "unavailable") {
     // ⚠️ NOT A 400. "We could not read this case's lines" must never be
     // reported as "that line is not yours": the caller would be told their own
@@ -464,6 +477,7 @@ export async function POST(request: Request) {
   }
 
   const inputs: SaveDispositionInput[] = parsed.map((edit) => ({
+    ...(returnRevisionId ? { returnRevisionId } : {}),
     leadId,
     profileId: decidedByProfileId,
     batchId,

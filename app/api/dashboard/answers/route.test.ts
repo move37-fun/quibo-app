@@ -7,6 +7,16 @@ import { EXPENSE_FORM_RULE_VERSION } from "@/lib/expense-form/types";
 import { buildQuestions } from "@/lib/live-questions/questions";
 import type { Answer } from "@/lib/live-questions/types";
 
+const paidEdit = vi.hoisted(() => ({ paid: false }));
+vi.mock("@/lib/return-revisions/edit-guard", () => ({
+  authorizeRevisionEdit: async (_owner: unknown, id?: string) =>
+    !paidEdit.paid
+      ? { kind: "unpaid" }
+      : id === "draft"
+        ? { kind: "draft", draftId: "draft" }
+        : { kind: "error", code: "revision_required" },
+}));
+
 /**
  * The one security property this route exists to enforce: `lead_id` in the
  * body is NEVER trusted directly. `findAdoptableCases` is mocked so the test
@@ -68,6 +78,7 @@ const state = vi.hoisted(() => ({
     maskedName: string;
     capturedAt: string;
   }[],
+  reviewComplete: true,
   saveAnswerResult: true,
   saveMethodLockResult: true,
   /** What `leads.tax_year` reports for the token path's resolved lead. */
@@ -503,12 +514,13 @@ function post(body: unknown): NextRequest {
 }
 
 const VALID_ANSWER = {
-  questionId: "use_of_home_hours",
-  kind: "use_of_home_hours",
-  hoursPerMonth: 10,
+  questionId: "cis_materials_declared",
+  kind: "cis_materials_declared",
+  materialsPence: 1000,
 };
 
 beforeEach(() => {
+  paidEdit.paid = false;
   state.profile = {
     id: "profile-1",
     email: "subbie@example.com",
@@ -524,6 +536,7 @@ beforeEach(() => {
       capturedAt: "2026-01-01",
     },
   ];
+  state.reviewComplete = true;
   state.saveAnswerResult = true;
   state.saveMethodLockResult = true;
   state.tokenLeadTaxYear = "2025/26";
@@ -557,6 +570,26 @@ beforeEach(() => {
   // silently disabled the fan-out for every test that ran after it.
   listDispositions.mockClear();
   listDispositions.mockResolvedValue(new Map());
+});
+
+it("refuses a paid answer save outside an active draft before any mutation", async () => {
+  paidEdit.paid = true;
+  const response = await POST(post({ leadId: "lead-1", answer: VALID_ANSWER }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: "revision_required" });
+  expect(saveAnswer).not.toHaveBeenCalled();
+  expect(saveAnswers).not.toHaveBeenCalled();
+  expect(promoteLeadArtefacts).not.toHaveBeenCalled();
+});
+it("carries the active draft into a paid answer write", async () => {
+  paidEdit.paid = true;
+  const response = await POST(
+    post({ leadId: "lead-1", answer: VALID_ANSWER, revisionId: "draft" }),
+  );
+  expect(response.status).toBe(201);
+  expect(saveAnswer).toHaveBeenCalledWith(
+    expect.objectContaining({ returnRevisionId: "draft" }),
+  );
 });
 
 describe("POST /api/dashboard/answers", () => {
@@ -595,6 +628,9 @@ describe("POST /api/dashboard/answers", () => {
       profileId: "profile-1",
       taxYear: "2025/26",
       answer: VALID_ANSWER,
+      prompt: null,
+      questionVersion: "3.3",
+      choices: null,
     });
   });
 
@@ -1055,6 +1091,39 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
+  it("saves one van's finance provider and rejects a purchase outside the tax year", async () => {
+    const finance = {
+      questionId: `van_details:${OWNED_VEHICLE.id}`,
+      kind: "van_details",
+      vehicleId: OWNED_VEHICLE.id,
+      onFinance: true,
+      financeProvider: "Close Brothers",
+      boughtMonth: null,
+      purchasePence: null,
+    };
+    const accepted = await POST(post({ leadId: "lead-1", answer: finance }));
+    expect(accepted.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({ answer: finance }),
+    );
+
+    saveAnswer.mockClear();
+    const outsideYear = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...finance,
+          onFinance: false,
+          financeProvider: null,
+          boughtMonth: "2024-05",
+          purchasePence: 695_000,
+        },
+      }),
+    );
+    expect(outsideYear.status).toBe(400);
+    expect(saveAnswer).not.toHaveBeenCalled();
+  });
+
   it("rejects an acquisition cost on a car NOT bought this year", async () => {
     // A cost on a car bought earlier would be read as a pool balance it isn't.
     const res = await POST(
@@ -1252,38 +1321,6 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
-  it("rejects a month count above the twelve a tax year has", async () => {
-    // Unbounded, a 120 here would inflate the use-of-home flat rate tenfold
-    // with nothing downstream noticing — the figure renders perfectly.
-    const res = await POST(
-      post({
-        leadId: "lead-1",
-        answer: {
-          questionId: "use_of_home_months",
-          kind: "use_of_home_months",
-          monthsWorkedFromHome: 13,
-        },
-      }),
-    );
-    expect(res.status).toBe(400);
-    expect(saveAnswer).not.toHaveBeenCalled();
-  });
-
-  it("accepts a fractional month count — starting mid-month is ordinary", async () => {
-    const res = await POST(
-      post({
-        leadId: "lead-1",
-        answer: {
-          questionId: "use_of_home_months",
-          kind: "use_of_home_months",
-          monthsWorkedFromHome: 7.5,
-        },
-      }),
-    );
-    expect(res.status).toBe(201);
-    expect(saveAnswer).toHaveBeenCalled();
-  });
-
   it("rejects a negative Pence amount", async () => {
     const res = await POST(
       post({
@@ -1300,22 +1337,7 @@ describe("POST /api/dashboard/answers", () => {
     expect(saveAnswer).not.toHaveBeenCalled();
   });
 
-  it("ACCEPTS a fractional count field (hours, miles) — they are counts, not pence", async () => {
-    // 37.5 hours a month and 8,200.5 miles are ordinary answers. Holding them
-    // to the integer rule that protects Pence made the UI's own decimal input
-    // 400, and the question came back unanswerable on every reload.
-    const fractionalHours = await POST(
-      post({
-        leadId: "lead-1",
-        answer: {
-          questionId: "use_of_home_hours",
-          kind: "use_of_home_hours",
-          hoursPerMonth: 37.5,
-        },
-      }),
-    );
-    expect(fractionalHours.status).toBe(201);
-
+  it("ACCEPTS a fractional mileage count — they are counts, not pence", async () => {
     // ⚠️ NEEDS A LOCK IN PLACE (22 Sep 2026). This test is about the
     // VALIDATOR accepting a fractional count, not about the method, but
     // mileage is the only kind that carries miles at all — so the vehicle has
@@ -1456,6 +1478,30 @@ describe("isValidAnswer — the new expense-form kinds", () => {
     );
   }
 
+  it("stores a boolean stay-away answer and rejects a string", async () => {
+    const accepted = await post({
+      questionId: "stays_away",
+      kind: "stays_away",
+      staysAway: false,
+    });
+    expect(accepted.status).toBe(201);
+    expect(saveAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        answer: {
+          questionId: "stays_away",
+          kind: "stays_away",
+          staysAway: false,
+        },
+      }),
+    );
+    const invalid = await post({
+      questionId: "stays_away",
+      kind: "stays_away",
+      staysAway: "false",
+    });
+    expect(invalid.status).toBe(400);
+  });
+
   it("accepts a group work amount in whole pence", async () => {
     const res = await post({
       questionId: "group_work_amount:travis perkins",
@@ -1479,7 +1525,19 @@ describe("isValidAnswer — the new expense-form kinds", () => {
   });
 
   it("accepts additional expense rows and an empty list", async () => {
-    for (const items of [[], [{ label: "Site radio", workPence: 4_500 }]]) {
+    for (const items of [
+      [],
+      [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Site radio",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
+    ]) {
       const res = await post({
         questionId: "additional_expenses",
         kind: "additional_expenses",
@@ -1493,9 +1551,64 @@ describe("isValidAnswer — the new expense-form kinds", () => {
     const res = await post({
       questionId: "additional_expenses",
       kind: "additional_expenses",
-      items: [{ label: "  ", workPence: 4_500 }],
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "  ",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
     });
     expect(res.status).toBe(400);
+  });
+
+  it("applies the same month and category validation to session and token writes", async () => {
+    const valid = {
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [
+        {
+          id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+          label: "Site radio",
+          group: "tools_and_equipment",
+          category: "tools_and_equipment",
+          month: "2025-09",
+          workPence: 4_500,
+        },
+      ],
+    };
+    for (const ownership of [
+      { kind: "session", leadId: "lead-1" },
+      { kind: "token", token: "tok-good" },
+    ]) {
+      const good = await POST(
+        new Request("http://localhost/api/dashboard/answers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ownership, answer: valid }),
+        }),
+      );
+      expect(good.status).toBe(201);
+      for (const changes of [{ month: "2026-04" }, { group: "food" }]) {
+        const bad = await POST(
+          new Request("http://localhost/api/dashboard/answers", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              ownership,
+              answer: {
+                ...valid,
+                items: [{ ...valid.items[0], ...changes }],
+              },
+            }),
+          }),
+        );
+        expect(bad.status).toBe(400);
+      }
+    }
   });
 
   // ⚠️ The drafts must NOT be accepted AS-IS. They carry a WORK-use
@@ -2525,6 +2638,70 @@ describe("POST /api/dashboard/answers — the confirm-and-amount pair", () => {
     ]);
   });
 
+  it.each([50, 100])(
+    "atomically saves a phone confirmation with a %s%% work share",
+    async (workUsePercent) => {
+      state.proposals = [VODAFONE_PROPOSAL];
+      const res = await POST(
+        post({
+          leadId: "lead-1",
+          answers: [
+            {
+              questionId: "confirm_batch:vodafone",
+              kind: "confirm_batch",
+              accepted: true,
+              category: "phone_and_internet",
+            },
+            {
+              questionId: "apportionment:vodafone",
+              kind: "apportionment_work_use",
+              merchantKey: "vodafone",
+              workUsePercent,
+            },
+          ],
+        }),
+      );
+
+      expect(res.status).toBe(201);
+      expect(saveAnswers).toHaveBeenCalledTimes(1);
+      expect(saveAnswer).not.toHaveBeenCalled();
+      expect(savedRows.map((row) => row.answer)).toEqual([
+        expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+        expect.objectContaining({
+          kind: "apportionment",
+          questionId: "apportionment:vodafone",
+          privateUsePercent: 100 - workUsePercent,
+        }),
+      ]);
+    },
+  );
+
+  it("refuses a phone-share pair whose two answers name different merchants", async () => {
+    state.proposals = [VODAFONE_PROPOSAL];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          {
+            questionId: "confirm_batch:vodafone",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "phone_and_internet",
+          },
+          {
+            questionId: "apportionment:someone-else",
+            kind: "apportionment_work_use",
+            merchantKey: "someone-else",
+            workUsePercent: 50,
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "bad_request" });
+    expect(saveAnswers).not.toHaveBeenCalled();
+  });
+
   it("judges the pair's visibility with BOTH members folded in", async () => {
     // ⚠️ THE ASSERTION THAT SEPARATES A WORKING PAIR FROM A PLAUSIBLE ONE.
     // `work_amount_minor` is revealed by `business_use === "some"`, and
@@ -2707,6 +2884,46 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
     expect(saveDispositions.mock.calls[0][0]).toHaveLength(3);
   });
 
+  it("saves exactly the selected merchant payments with the confirmation", async () => {
+    const keys = dispositionKeys(SCREWFIX_GROUP.lines as never);
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          selectedLineKeys: [keys[1]],
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+    }[];
+    expect(
+      inputs.map((item) => [item.lineKey, item.category, item.workUsePercent]),
+    ).toEqual([
+      [keys[0], null, 0],
+      [keys[1], "materials", 100],
+      [keys[2], null, 0],
+    ]);
+  });
+
+  it("rejects selected payment keys from outside the merchant", async () => {
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          selectedLineKeys: ["a payment from another case"],
+        },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+
   it("stamps decidedBy 'bulk' and the confirmed category for a group answer", async () => {
     await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
 
@@ -2718,6 +2935,333 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
       expect(input.decidedBy).toBe("bulk");
       expect(input.category).toBe("materials");
     }
+  });
+
+  it("restores every payment after a line is unticked, the merchant is made personal, then All work is selected", async () => {
+    const lineKeys = dispositionKeys(SCREWFIX_GROUP.lines as never);
+    const initial = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          CONFIRM_SCREWFIX,
+          {
+            questionId: "group_work_amount:screwfix",
+            kind: "group_work_amount",
+            merchantKey: "screwfix",
+            workPence: 18_500,
+          },
+        ],
+      }),
+    );
+    expect(initial.status).toBe(201);
+
+    // One individually unticked payment is now newer than the first group
+    // answer, matching the payment-table gesture before "Untick all".
+    listDispositions.mockResolvedValue(
+      new Map([
+        [
+          lineKeys[1],
+          {
+            lineKey: lineKeys[1],
+            merchantKey: "screwfix",
+            category: null,
+            workUsePercent: 0,
+            exclusionReason: "declined",
+            decidedBy: "line",
+            decidedAt: "2026-09-15T10:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    saveDispositions.mockClear();
+    const personal = await POST(
+      post({
+        leadId: "lead-1",
+        answer: { ...CONFIRM_SCREWFIX, accepted: false },
+      }),
+    );
+    expect(personal.status).toBe(201);
+    const declined = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+      decidedBy: string;
+    }[];
+    expect(declined).toHaveLength(3);
+    expect(declined.map((entry) => entry.lineKey)).toEqual(lineKeys);
+    expect(
+      declined.every(
+        (entry) =>
+          entry.category === null &&
+          entry.workUsePercent === 0 &&
+          entry.decidedBy === "bulk",
+      ),
+    ).toBe(true);
+
+    listDispositions.mockResolvedValue(
+      new Map(
+        declined.map((entry) => [
+          entry.lineKey,
+          {
+            ...entry,
+            merchantKey: "screwfix",
+            decidedAt: "2026-09-15T11:00:00.000Z",
+          },
+        ]),
+      ),
+    );
+    saveDispositions.mockClear();
+    const allWork = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          CONFIRM_SCREWFIX,
+          {
+            questionId: "group_work_amount:screwfix",
+            kind: "group_work_amount",
+            merchantKey: "screwfix",
+            workPence: 37_000,
+          },
+        ],
+      }),
+    );
+    expect(allWork.status).toBe(201);
+    const restored = saveDispositions.mock.calls.at(-1)?.[0] as {
+      lineKey: string;
+      category: string | null;
+      workUsePercent: number;
+      decidedBy: string;
+    }[];
+    expect(restored).toHaveLength(3);
+    expect(restored.map((entry) => entry.lineKey)).toEqual(lineKeys);
+    expect(
+      restored.every(
+        (entry) =>
+          entry.category === "materials" &&
+          entry.workUsePercent === 100 &&
+          entry.decidedBy === "bulk",
+      ),
+    ).toBe(true);
+  });
+
+  it("leaves payments unticked when a merchant moves into Food", async () => {
+    const first = await POST(
+      post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }),
+    );
+    expect(first.status).toBe(201);
+    saveDispositions.mockClear();
+
+    const second = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      }),
+    );
+    expect(second.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      category: string | null;
+    }[];
+    expect(inputs).toHaveLength(3);
+    expect(inputs.every((input) => input.category === null)).toBe(true);
+
+    const confirmed = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: true,
+        },
+      }),
+    );
+    expect(confirmed.status).toBe(201);
+  });
+
+  it("saves only ticked Food payments when a merchant is reclassified", async () => {
+    const keys = dispositionKeys(SCREWFIX_GROUP.lines as never);
+    state.proposals = [
+      {
+        ...SCREWFIX_PROPOSAL,
+        outcome: {
+          kind: "proposed",
+          category: "travel_and_subsistence",
+          confidence: "high",
+          reason: "Possible overnight expense.",
+        },
+      },
+    ];
+    const stayAway = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          questionId: "stays_away",
+          kind: "stays_away",
+          staysAway: true,
+        },
+      }),
+    );
+    expect(stayAway.status).toBe(201);
+    const materials = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          accepted: false,
+          selectedLineKeys: [],
+        },
+      }),
+    );
+    expect(materials.status).toBe(201);
+    saveDispositions.mockClear();
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: true,
+          selectedLineKeys: [keys[1]],
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+      decidedBy: string;
+    }[];
+    expect(
+      inputs.map(({ lineKey, category, decidedBy }) => [
+        lineKey,
+        category,
+        decidedBy,
+      ]),
+    ).toEqual([
+      [keys[0], null, "line"],
+      [keys[1], "travel_and_subsistence", "line"],
+      [keys[2], null, "line"],
+    ]);
+  });
+
+  it("clears an individually ticked payment when its merchant moves into Food", async () => {
+    const selectedLineKey = dispositionKeys(SCREWFIX_GROUP.lines as never)[1];
+    await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+    saveDispositions.mockClear();
+    listDispositions.mockResolvedValue(
+      new Map([
+        [
+          selectedLineKey,
+          {
+            lineKey: selectedLineKey,
+            merchantKey: "screwfix",
+            category: "materials",
+            workUsePercent: 100,
+            exclusionReason: null,
+            decidedBy: "line",
+            decidedAt: "2026-09-15T10:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answer: {
+          ...CONFIRM_SCREWFIX,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls[0][0] as {
+      lineKey: string;
+      category: string | null;
+    }[];
+    expect(
+      inputs.find((input) => input.lineKey === selectedLineKey)?.category,
+    ).toBeNull();
+  });
+
+  it("keeps the new merchant category through a confirm-and-percentage pair", async () => {
+    const selectedLineKey = dispositionKeys(SCREWFIX_GROUP.lines as never)[1];
+    await POST(post({ leadId: "lead-1", answer: CONFIRM_SCREWFIX }));
+    saveDispositions.mockClear();
+    listDispositions.mockResolvedValue(
+      new Map([
+        [
+          selectedLineKey,
+          {
+            lineKey: selectedLineKey,
+            merchantKey: "screwfix",
+            category: "materials",
+            workUsePercent: 100,
+            exclusionReason: null,
+            decidedBy: "line",
+            decidedAt: "2026-09-15T10:00:00.000Z",
+          },
+        ],
+      ]),
+    );
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          { ...CONFIRM_SCREWFIX, category: "phone_and_internet" },
+          {
+            questionId: "apportionment:screwfix",
+            kind: "apportionment_work_use",
+            merchantKey: "screwfix",
+            workUsePercent: 50,
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(saveDispositions).toHaveBeenCalledTimes(2);
+    for (const [inputs] of saveDispositions.mock.calls) {
+      const selected = (
+        inputs as { lineKey: string; category: string | null }[]
+      ).find((input) => input.lineKey === selectedLineKey);
+      expect(selected?.category).toBe("phone_and_internet");
+    }
+  });
+
+  it("accepts a phone work share when moving the merchant to Materials", async () => {
+    state.proposals = [VODAFONE_PROPOSAL];
+    const res = await POST(
+      post({
+        leadId: "lead-1",
+        answers: [
+          {
+            questionId: "confirm_batch:vodafone",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "materials",
+          },
+          {
+            questionId: "group_work_amount:vodafone",
+            kind: "group_work_amount",
+            merchantKey: "vodafone",
+            workPence: 2_000,
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(201);
+    const inputs = saveDispositions.mock.calls.at(-1)?.[0] as
+      | { category: string | null; workUsePercent: number }[]
+      | undefined;
+    expect(inputs?.every((input) => input.category === "materials")).toBe(true);
+    expect(inputs?.every((input) => input.workUsePercent === 50)).toBe(true);
   });
 
   it("stamps profileId NULL on the token branch and the profile on the session branch", async () => {
@@ -3132,3 +3676,33 @@ describe("POST /api/dashboard/answers — disposition fan-out", () => {
     }
   });
 });
+
+vi.mock("@/lib/upload/ai-review-completion", () => ({
+  loadAiReviewCompletion: async () => state.reviewComplete,
+}));
+
+it.each(["session", "token"] as const)(
+  "blocks a direct %s answer POST until AI review finishes",
+  async (kind) => {
+    state.reviewComplete = false;
+    const ownership =
+      kind === "token"
+        ? { kind, token: "tok-good" }
+        : { kind, leadId: "lead-1" };
+    const result = await POST(
+      post({
+        ownership,
+        answer: {
+          kind: "turnover_declared",
+          questionId: "turnover_declared",
+          turnoverPence: 100_000,
+          cisDeductedPence: 20_000,
+        },
+      }),
+    );
+    expect(result.status).toBe(409);
+    expect(await result.json()).toEqual({ error: "ai_review_incomplete" });
+    expect(saveAnswer).not.toHaveBeenCalled();
+    expect(saveAnswers).not.toHaveBeenCalled();
+  },
+);

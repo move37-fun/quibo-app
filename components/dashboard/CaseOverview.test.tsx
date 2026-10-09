@@ -14,7 +14,14 @@ describe("CaseOverview", () => {
     // THE distinction that must not collapse: zero questions because we have
     // not started is NOT zero questions because they are done. Getting this
     // wrong tells a subbie their return is complete before we have begun.
-    render(<CaseOverview leadId="lead-1" proposalCount={0} outstanding={[]} />);
+    render(
+      <CaseOverview
+        reviewComplete
+        leadId="lead-1"
+        proposalCount={0}
+        outstanding={[]}
+      />,
+    );
     expect(screen.getByText(/still reading your statements/i)).toBeTruthy();
     expect(screen.queryByText(/all done/i)).toBeNull();
   });
@@ -26,7 +33,12 @@ describe("CaseOverview", () => {
   // reach their own figure again. "All done" was true and useless.
   it("sends an all-answered case on to check its figure", () => {
     render(
-      <CaseOverview leadId="lead-1" proposalCount={12} outstanding={[]} />,
+      <CaseOverview
+        reviewComplete
+        leadId="lead-1"
+        proposalCount={12}
+        outstanding={[]}
+      />,
     );
     expect(screen.getByText(/ready to check/i)).toBeTruthy();
     const link = screen.getByRole("link", { name: /check my figure/i });
@@ -40,6 +52,7 @@ describe("CaseOverview", () => {
     // authorisation artefact, which survives a reload.
     render(
       <CaseOverview
+        reviewComplete
         leadId="lead-9"
         proposalCount={12}
         outstanding={[]}
@@ -57,6 +70,7 @@ describe("CaseOverview", () => {
     // in, because pretending nothing happened would be worse.
     render(
       <CaseOverview
+        reviewComplete
         leadId="lead-9"
         proposalCount={12}
         outstanding={[]}
@@ -74,9 +88,12 @@ describe("CaseOverview", () => {
     // between "still reading" and "all done" would be untested.
     render(
       <CaseOverview
+        reviewComplete
         leadId="lead-1"
         proposalCount={5}
-        outstanding={[{ id: "use_of_home_hours", kind: "use_of_home_hours" }]}
+        outstanding={[
+          { id: "cis_materials_declared", kind: "cis_materials_declared" },
+        ]}
       />,
     );
     expect(screen.getByText(/1 question/i)).toBeTruthy();
@@ -90,9 +107,12 @@ describe("CaseOverview", () => {
     // reachable only by typing the URL, `?case=` param included.
     render(
       <CaseOverview
+        reviewComplete
         leadId="lead-42"
         proposalCount={5}
-        outstanding={[{ id: "use_of_home_hours", kind: "use_of_home_hours" }]}
+        outstanding={[
+          { id: "cis_materials_declared", kind: "cis_materials_declared" },
+        ]}
       />,
     );
     // Base UI's Button keeps role="button" on the rendered <a>, so this is
@@ -114,9 +134,12 @@ describe("CaseOverview", () => {
     // every case while EXPENSE_CATEGORIZE_ENABLED defaults off.
     render(
       <CaseOverview
+        reviewComplete
         leadId="lead-7"
         proposalCount={0}
-        outstanding={[{ id: "use_of_home_hours", kind: "use_of_home_hours" }]}
+        outstanding={[
+          { id: "cis_materials_declared", kind: "cis_materials_declared" },
+        ]}
       />,
     );
     expect(screen.getByText(/1 question/i)).toBeTruthy();
@@ -129,7 +152,27 @@ describe("CaseOverview", () => {
     // Nothing categorised and nothing outstanding. This is now the ONLY
     // linkless state — the all-answered case deliberately gained one, since
     // that was where customers were getting stranded.
-    render(<CaseOverview leadId="lead-1" proposalCount={0} outstanding={[]} />);
+    render(
+      <CaseOverview
+        reviewComplete
+        leadId="lead-1"
+        proposalCount={0}
+        outstanding={[]}
+      />,
+    );
     expect(screen.queryByRole("link")).toBeNull();
   });
+});
+
+it("withholds Questions even when old proposals and answers exist during a new AI job", () => {
+  render(
+    <CaseOverview
+      reviewComplete={false}
+      leadId="lead-1"
+      proposalCount={12}
+      outstanding={[]}
+    />,
+  );
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.getByText(/still reading your statements/i)).toBeTruthy();
 });

@@ -1,5 +1,60 @@
 "use client";
 
+import { ChevronDown } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
+import {
+  ConfirmAnswersAction,
+  type FormIssue,
+  FormValidationField,
+  FormValidationScope,
+  QuestionsFormNavigation,
+  useFormNavigation,
+  useFormValidation,
+} from "@/components/dashboard/QuestionsFormNavigation";
+import {
+  RevisionFields,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import { VanSetup } from "@/components/upload/VanSetup";
+import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
+import type { Proposal } from "@/lib/expense-categorize/types";
+import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import { excludedReviewSummary } from "@/lib/expense-form/excluded-review-summary";
+import { visibleCardFields } from "@/lib/expense-form/fields";
+import {
+  REVIEW_COST_GROUPS,
+  type ReviewCostGroupId,
+} from "@/lib/expense-form/manual-costs";
+import { asWorkUsePercent } from "@/lib/expense-form/percent";
+import {
+  mergeTravelFoodSummaries,
+  reviewGroupSummaries,
+} from "@/lib/expense-form/review-group-summary";
+import {
+  excludedReviewGroups,
+  isAiExcludedCard,
+  mergeTravelFoodGroups,
+  reviewGroupForCard,
+  reviewGroups,
+  TRAVEL_FOOD_LABEL,
+} from "@/lib/expense-form/review-groups";
 /**
  * Rich's page of cards — the whole "check your main work costs" screen.
  *
@@ -27,48 +82,41 @@
  * category is decided by the classifier and no answer can change it, so
  * bucketing on it keeps a card where the subbie left it.
  *
- * ⚠️ ONE ANSWER STILL MOVES ITS OWN CARD, DELIBERATELY, AND THE EARLIER
- * WORDING HERE CLAIMED OTHERWISE. Answering "not a business cost", or
- * declining a group, pushes it to `excluded` (lib/live-questions/apply.ts),
- * and the loop below skips `excluded` before bucketing — so that card leaves
- * its category for the "Not counted as expenses" slot. That is Rich's design
- * and it is the feedback the answer earns: the subbie said it was not a work
- * cost, and the screen shows them where it went. The invariant is narrower
- * than "nothing ever moves": a card moves only where the SUBBIE'S OWN ANSWER
- * is what moved it, never as a side effect of saving something else. The
- * bystander half of that — the sibling left behind when a two-merchant
- * category drops to one — is held by `CategoryCardGroup`, which renders
- * `MerchantSection` unconditionally so the surviving card is not remounted.
+ * A customer's "All personal" answer stays in its original category, with a
+ * zero-counted flag and the same control available to reverse it. Only AI-origin
+ * exclusions move to the separate "Not counted as expenses" section.
  *
  * Two slots stay OUTSIDE the category groups, both because they are
  * cross-category and would lose their meaning filed under one heading:
  *  - "Anything else?" — always open, always last of the answerable cards.
  *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
-import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
-import { Separator } from "@/components/ui/separator";
-import type { LedgerRow } from "@/lib/dispositions/ledger";
-import { CARD_TITLES, FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import { reviewProgress } from "@/lib/expense-form/review-progress";
+import { reviewTotals } from "@/lib/expense-form/review-totals";
 import { statementSweepCards } from "@/lib/expense-form/sweep";
 import {
   ALWAYS_OPEN_CARD_ID,
   type CardAnswerValue,
+  type CardField,
   type ExpenseCard,
   type ExpenseForm,
   type PresentationCategory,
 } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
-import type { AnswerDraft } from "@/lib/live-questions/types";
+import type { AppliedAnswers } from "@/lib/live-questions/apply";
+import type { Vehicle } from "@/lib/live-questions/method-lock";
+import type { AnswerDraft, Question } from "@/lib/live-questions/types";
+import type { VanDetailsAnswer } from "@/lib/live-questions/van-setup";
 import { CategoryCardGroup } from "./CategoryCardGroup";
-import { ExpenseCardView } from "./ExpenseCardView";
+import {
+  categoryAnswerDraft,
+  confirmAnswerDraft,
+  ExpenseCardView,
+} from "./ExpenseCardView";
+import { ManualCostsControl } from "./ManualCostsControl";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
+import { ReviewSummaryRail } from "./ReviewSummaryRail";
+import { StayAwayQuestion } from "./StayAwayQuestion";
 
 export interface ExpenseFormPageProps {
   /**
@@ -82,6 +130,8 @@ export interface ExpenseFormPageProps {
    */
   ownership: AnswerOwnership;
   form: ExpenseForm;
+  proposals?: readonly Proposal[];
+  applied?: AppliedAnswers;
   /**
    * Every payment in this case, across every merchant group — Task 13's
    * mount of the editable ledger behind a card's payment disclosure. Built
@@ -96,8 +146,30 @@ export interface ExpenseFormPageProps {
    * nothing behind its trigger.
    */
   ledgerRows?: readonly LedgerRow[];
-  /** The token journey uses distinct sweep/interview beats; existing callers keep cards. */
-  presentation?: "cards" | "sweep" | "interview";
+  /** The HTML-inspired single-page review shares the existing card and answer logic. */
+  presentation?: "cards" | "sweep" | "interview" | "review";
+  financeProvider?: string | null;
+  vanSetup?: {
+    van: Vehicle | null;
+    decided: boolean;
+    privateUsePercent: number | null;
+    details: VanDetailsAnswer | null;
+    taxYear: string | null;
+  };
+  /** Outstanding van follow-ups, placed inside Van costs instead of the lower runner. */
+  vanQuestions?: readonly Question[];
+  vanPurchasePence?: number;
+  manualVanEligible?: boolean;
+  requiredQuestions?: readonly Question[];
+  remainingQuestions?: readonly Question[];
+  externallyHandledQuestions?: readonly Question[];
+  continuationBlockedReason?: string;
+  /** Server-approved destination once every required question is answered. */
+  nextStepHref?: string;
+  /** Development preview only: stores sample answers in the preview tab. */
+  onSaveRequest?: (answers: readonly AnswerDraft[]) => Promise<boolean>;
+  /** Development preview only: saves sample payment corrections in browser state. */
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
 }
 
 // Kept as a re-export for existing component callers and tests. The Questions
@@ -125,33 +197,6 @@ function answersOf(body: AnswersRequest): readonly AnswerDraft[] {
 }
 
 /**
- * Which draft keys a set of answers covers — the fields whose `questionId` the
- * server has just been told about.
- *
- * ⚠️ KEYED BY QUESTION ID, NEVER BY THE CARD THE SAVE CAME FROM. The control
- * that fires a save is not always the field the answer lands on: the
- * home-working toggle has no `questionId` of its own and writes
- * `use_of_home_hours`. Card-scoped clearing looks equivalent and is not — it
- * would clear `additional_expenses:works_from_home` when the customer blurs an
- * ITEM ROW on that same card, so a "Yes" clicked but not yet given its hours
- * would be dropped by the next reseed and the hours field would re-hide. That
- * is this task's own bug, on a different field.
- *
- * A field with a null `questionId` matches nothing here and so stays dirty for
- * the session. `works_from_home` is the only one that can reach that state —
- * `trip_costs` is also null-`questionId` but renders as static text with no
- * `onChange`, so it never becomes dirty at all.
- *
- * The seed can disagree with such a draft only where the customer's own click
- * is the LATER statement, which is why leaving it dirty is the safe direction.
- * There is one reachable disagreement: click "Yes", then type `0` into the
- * hours box. `BoundedNumberControl` accepts 0 and posts `hoursPerMonth: 0`,
- * `buildExpenseForm` derives `worksFromHome` from `hours > 0` and seeds "no",
- * and the dirty draft still says "yes" — so the toggle reads Yes above a 0.
- * DISPLAY-ONLY, no claim effect: the toggle posts nothing by itself, and
- * `useOfHomeMonthlyRate` withholds the allowance below the 25-hour floor on
- * either reading. A reload corrects the display, because `dirtyKeys` is
- * component state and no client state survives a navigation.
  */
 function draftKeysForAnswers(
   form: ExpenseForm,
@@ -204,32 +249,56 @@ function outstandingCardsOf(form: ExpenseForm): readonly ExpenseCard[] {
   );
 }
 
-/**
- * "Anything else?" is never held, however `buildExpenseForm` status-tags it.
- *
- * ⚠️ RESOLUTION 2. `editableAnswers` decides what a subbie may still change by
- * probing `buildQuestions`, and home working is no longer a question there —
- * it is reached only through this card's own `use_of_home_hours` field. If the
- * card disappeared into the collapsed "still being checked" bucket once the
- * rest of the form clears, an hours answer given through it would become
- * WRITE-ONCE: someone who typed 5 hours meaning 50 would have no route back,
- * costing them roughly £216 a year with nothing on screen to say so. The card
- * is optional and never "answered" in the outstanding sense, so it always
- * renders open — also truer to the product owner's page, where it sits at the
- * bottom unconditionally.
- */
+/** Optional extra costs always remain open and editable. */
 function isAlwaysOpen(card: ExpenseCard): boolean {
   return card.id === ALWAYS_OPEN_CARD_ID;
 }
 
-export function ExpenseFormPage({
+function ExpenseFormPageBody(props: ExpenseFormPageProps) {
+  const navigation = useFormNavigation();
+  return navigation ? (
+    <ExpenseFormBody {...props} />
+  ) : (
+    <QuestionsFormNavigation>
+      <ExpenseFormBody {...props} />
+    </QuestionsFormNavigation>
+  );
+}
+
+function ExpenseFormBody({
   ownership,
   form,
+  proposals,
+  applied,
   ledgerRows = [],
   presentation = "cards",
+  financeProvider = null,
+  vanSetup,
+  vanQuestions = [],
+  vanPurchasePence = 0,
+  manualVanEligible = false,
+  requiredQuestions = [],
+  remainingQuestions = [],
+  externallyHandledQuestions = [],
+  continuationBlockedReason,
+  nextStepHref,
+  onSaveRequest,
+  onSaveDispositions,
 }: ExpenseFormPageProps) {
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
+  const [pendingSaves, setPendingSaves] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [usesVanDraft, setUsesVanDraft] = useState<boolean | null>(
+    vanSetup?.decided ? vanSetup.van !== null : null,
+  );
+  const [staysAwayDraft, setStaysAwayDraft] = useState<boolean | null>(
+    form.staysAway ?? null,
+  );
+  useEffect(() => {
+    setUsesVanDraft(vanSetup?.decided ? vanSetup.van !== null : null);
+  }, [vanSetup?.decided, vanSetup?.van]);
+  useEffect(() => setStaysAwayDraft(form.staysAway ?? null), [form.staysAway]);
   /**
    * Whether "Confirm answers" has been pressed since outstanding work last
    * went to zero. The VISIBLE message is a derived value below
@@ -250,6 +319,57 @@ export function ExpenseFormPage({
    * would then jump the subbie forward off the card they had just answered.
    */
   const [activeStepId, setActiveStepId] = useState<string | null>(null);
+  const [reviewSearch, setReviewSearch] = useState("");
+  const [reviewFilter, setReviewFilter] = useState<"all" | "todo" | "done">(
+    "all",
+  );
+  const [excludedOpen, setExcludedOpen] = useState(false);
+  const [revealTarget, setRevealTarget] = useState<{
+    groupId: ReviewCostGroupId | "excluded";
+    cardId?: string;
+    manualId?: string;
+  } | null>(null);
+
+  function revealGroup(
+    groupId: ReviewCostGroupId,
+    cardId?: string,
+    manualId?: string,
+  ) {
+    setReviewFilter("all");
+    setReviewSearch("");
+    setRevealTarget({ groupId, cardId, manualId });
+  }
+
+  function revealExcluded(cardId: string) {
+    setReviewFilter("all");
+    setReviewSearch("");
+    setExcludedOpen(true);
+    setRevealTarget({ groupId: "excluded", cardId });
+  }
+
+  useLayoutEffect(() => {
+    if (!revealTarget) return;
+    const group = document.getElementById(`review-${revealTarget.groupId}`);
+    const focusTarget = revealTarget.cardId
+      ? group?.querySelector<HTMLElement>(
+          `[data-merchant-focus="${CSS.escape(revealTarget.cardId)}"]`,
+        )
+      : revealTarget.manualId
+        ? document.getElementById(`manual-cost-${revealTarget.manualId}`)
+        : group?.querySelector<HTMLElement>("[data-category-trigger]");
+    if (!focusTarget) return;
+    const reduce =
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    const scrollTarget =
+      revealTarget.cardId || revealTarget.manualId ? focusTarget : group;
+    scrollTarget?.scrollIntoView?.({
+      behavior: reduce ? "auto" : "smooth",
+      block: scrollTarget === group ? "start" : "center",
+    });
+    focusTarget.focus({ preventScroll: true });
+    const timer = window.setTimeout(() => setRevealTarget(null), 0);
+    return () => window.clearTimeout(timer);
+  }, [revealTarget]);
 
   // Re-seed the draft map whenever a NEW `form` prop arrives (after a save
   // triggers `router.refresh()`) — the same "re-seed on a fresh server prop"
@@ -356,23 +476,30 @@ export function ExpenseFormPage({
    */
   async function post(body: AnswersRequest) {
     setError(null);
+    setPendingSaves((count) => count + 1);
     try {
-      const res = await fetch("/api/dashboard/answers", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
+      const ok = onSaveRequest
+        ? await onSaveRequest(answersOf(body))
+        : (
+            await revisionFetch("/api/dashboard/answers", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(body),
+            })
+          ).ok;
+      if (!ok) {
         setError(
           "We couldn't save that answer. Please try again, or come back later and we'll ask again.",
         );
-        return;
+        return false;
       }
     } catch {
       setError(
         "Network error. Please try again, or come back later and we'll ask again.",
       );
-      return;
+      return false;
+    } finally {
+      setPendingSaves((count) => count - 1);
     }
     // SAVED, so these keys go back to being the server's to own — the refresh
     // below will re-seed them from what actually landed. Only on success: a
@@ -396,12 +523,13 @@ export function ExpenseFormPage({
       for (const key of saved) next.delete(key);
       return next;
     });
-    router.refresh();
+    if (!onSaveRequest) router.refresh();
+    return true;
   }
 
   /** One field's answer — every control on the page except the paired money box. */
   async function handleSave(answer: AnswerDraft) {
-    await post({ ownership, answer });
+    return await post({ ownership, answer });
   }
 
   /**
@@ -412,6 +540,107 @@ export function ExpenseFormPage({
   async function handleSavePair(confirm: AnswerDraft, amount: AnswerDraft) {
     await post({ ownership, answers: [confirm, amount] });
   }
+
+  const savePhoneDefault = useEffectEvent(
+    (card: ExpenseCard, confirm: CardField, share: CardField) => {
+      const percent = asWorkUsePercent(50);
+      if (percent === null || !confirm.questionId || !share.questionId) return;
+      handleChange(card, confirm.id, { kind: "choice", value: "some" });
+      handleChange(card, share.id, { kind: "work_use_percent", percent });
+      void handleSavePair(
+        confirmAnswerDraft(card, confirm.questionId, "some"),
+        {
+          questionId: share.questionId,
+          kind: "apportionment_work_use",
+          merchantKey: card.groups[0].merchantKey,
+          workUsePercent: percent,
+        },
+      );
+    },
+  );
+  const appliedPhoneDefaults = useRef(new Set<string>());
+  useEffect(() => {
+    if (presentation !== "review") return;
+    for (const card of form.cards) {
+      if (
+        card.presentationCategory !== "phone" ||
+        card.claimCategory !== "phone_and_internet" ||
+        card.status !== "needs_answer" ||
+        appliedPhoneDefaults.current.has(card.id)
+      )
+        continue;
+      const confirm = card.fields.find(
+        (field) => field.id === "phone_business_use",
+      );
+      const share = card.fields.find(
+        (field) => field.id === "work_use_percent",
+      );
+      if (
+        !confirm?.questionId ||
+        !share?.questionId ||
+        confirm.answer !== null ||
+        share.answer !== null ||
+        confirm.suggestion !== null ||
+        share.suggestion !== null ||
+        dirtyKeys.has(`${card.id}:${confirm.id}`) ||
+        dirtyKeys.has(`${card.id}:${share.id}`)
+      )
+        continue;
+      // The displayed default must become a real, atomic merchant confirmation
+      // and share, so every phone bill counts at 50% without individual ticks.
+      // Attempt once per mount: failures use the normal save error and can be
+      // retried by editing/blurring the percentage, without a refresh loop.
+      appliedPhoneDefaults.current.add(card.id);
+      savePhoneDefault(card, confirm, share);
+    }
+  }, [form, presentation, dirtyKeys]);
+
+  const saveExcludedDefault = useEffectEvent(
+    (card: ExpenseCard, field: CardField) => {
+      if (!field.questionId) return;
+      if (field.control === "cash_withdrawal") {
+        const answer = {
+          kind: "cash_withdrawal" as const,
+          category: null,
+          spentPence: 0,
+        };
+        handleChange(card, field.id, answer);
+        void handleSave({ questionId: field.questionId, ...answer });
+      } else {
+        handleChange(card, field.id, { kind: "category", category: null });
+        void handleSave(categoryAnswerDraft(field.questionId, null));
+      }
+    },
+  );
+  const appliedExclusionDefaults = useRef(new Set<string>());
+  useEffect(() => {
+    if (presentation !== "review") return;
+    for (const card of form.cards) {
+      if (
+        !isAiExcludedCard(card) ||
+        card.status !== "needs_answer" ||
+        appliedExclusionDefaults.current.has(card.id)
+      )
+        continue;
+      const field = card.fields.find(
+        (candidate) =>
+          candidate.control === "category" ||
+          candidate.control === "cash_withdrawal",
+      );
+      if (
+        !field?.questionId ||
+        field.answer !== null ||
+        dirtyKeys.has(`${card.id}:${field.id}`)
+      )
+        continue;
+      // Exclusions require no customer action. Persist the reversible default
+      // through the normal answer path so server questions and the Form gate
+      // agree with the dropdown and count, without claiming any of this spend.
+      // Attempt once, using the standard save error rather than a retry loop.
+      appliedExclusionDefaults.current.add(card.id);
+      saveExcludedDefault(card, field);
+    }
+  }, [form, presentation, dirtyKeys]);
 
   // ⚠️ BUCKETED BY CATEGORY, NOT BY STATUS, AND THAT IS THE FIX — see the
   // module doc for the jump this removes. `presentationCategory` is decided by
@@ -441,17 +670,15 @@ export function ExpenseFormPage({
     // ordering too: it is cross-category by definition (any cost the
     // statements missed), so filing it under one category's heading would
     // state something untrue about it. `isAlwaysOpen` still decides whether it
-    // renders open (see its own doc: a collapsed one makes an hours answer
-    // write-once), and that is unchanged here.
+    // renders open for adding or editing extra costs.
     if (isAlwaysOpen(card)) continue;
     if (!grouped.has(card.presentationCategory)) {
       order.push(card.presentationCategory);
       grouped.set(card.presentationCategory, []);
     }
-    // ⛔ THE EXCLUDED SKIP LIVES HERE, not above. An excluded card holds its
-    // category's PLACE without appearing in it — it renders in the excluded
-    // slot, which spans every category at once.
-    if (card.status === "excluded") continue;
+    // AI-left-out costs have their own reason groups. A customer's own decline
+    // keeps this category and its reversible All personal control.
+    if (isAiExcludedCard(card) && card.status !== "needs_answer") continue;
     grouped.get(card.presentationCategory)?.push(card);
   }
   // Empties dropped: a category whose every card is excluded has nothing to
@@ -460,11 +687,19 @@ export function ExpenseFormPage({
     .map((category) => [category, grouped.get(category) ?? []] as const)
     .filter(([, cards]) => cards.length > 0);
 
-  const excludedCards = form.cards.filter((c) => c.status === "excluded");
+  const excludedCards = form.cards.filter(
+    (card) => isAiExcludedCard(card) && card.status !== "needs_answer",
+  );
   // Task 14's reorder, unchanged: the one always-open card sits last of the
   // answerable slots. `find`, not `filter`: `isAlwaysOpen` matches exactly one
   // card id.
   const anythingElseCard = form.cards.find(isAlwaysOpen) ?? null;
+  const otherCostsCard = anythingElseCard
+    ? {
+        ...anythingElseCard,
+        fields: anythingElseCard.fields.filter((field) => field.id === "items"),
+      }
+    : null;
   const outstandingCards = outstandingCardsOf(form);
   /**
    * How many cards in a set still need an answer.
@@ -492,6 +727,97 @@ export function ExpenseFormPage({
     ? (form.cards.find((card) => card.id === lastSweepCardId) ?? null)
     : null;
   const sweepCard = revisitingLast ? previousSweepCard : normalSweepCard;
+
+  const formNavigation = useFormValidation(() => {
+    if (presentation !== "review") return [];
+    const issues: FormIssue[] = [];
+    const revealCard = (card: ExpenseCard) => () =>
+      isAiExcludedCard(card)
+        ? revealExcluded(card.id)
+        : revealGroup(reviewGroupForCard(card), card.id);
+    for (const card of form.cards) {
+      const fields = visibleCardFields(card.fields, valuesFor(card));
+      const missing = fields.filter(
+        (field) =>
+          field.questionId !== null &&
+          (dirtyKeys.has(`${card.id}:${field.id}`) ||
+            (!isAlwaysOpen(card) &&
+              card.status === "needs_answer" &&
+              field.answer === null)),
+      );
+      for (const field of missing) {
+        issues.push({
+          target: `validation-${card.id}-${field.id}`,
+          message: `Answer “${field.label}” for ${card.merchants.join(", ") || card.title}.`,
+          reveal: revealCard(card),
+        });
+      }
+      if (
+        !isAlwaysOpen(card) &&
+        card.status === "needs_answer" &&
+        missing.length === 0 &&
+        !card.askedBelow
+      ) {
+        issues.push({
+          target: `validation-card-${card.id}`,
+          message: `Check the work payments for ${card.merchants.join(", ") || card.title}.`,
+          reveal: revealCard(card),
+        });
+      }
+    }
+    const elsewhere = new Set(
+      externallyHandledQuestions.map((question) => question.id),
+    );
+    const reachable = new Set(
+      form.cards.flatMap((card) =>
+        card.fields.map((field) => field.questionId),
+      ),
+    );
+    const questions = new Map(
+      [...requiredQuestions, ...remainingQuestions].map((question) => [
+        question.id,
+        question,
+      ]),
+    );
+    for (const question of questions.values()) {
+      if (elsewhere.has(question.id) || reachable.has(question.id)) continue;
+      const inVan = vanQuestions.some((item) => item.id === question.id);
+      const labels: Partial<Record<Question["kind"], string>> = {
+        turnover_declared: "your turnover and CIS deducted",
+        cis_materials_declared: "the materials shown on your CIS statements",
+        vehicle_roster: "whether you use a van for work",
+        motor_method: "your vehicle expense method",
+        vehicle_private_use: "your vehicle's work-use percentage",
+        stays_away: "whether you stayed away for work",
+      };
+      issues.push({
+        target: inVan
+          ? "validation-van-followups"
+          : question.kind === "stays_away"
+            ? "validation-stays-away"
+            : "return-questions",
+        message: `Answer the question about ${labels[question.kind] ?? question.kind.replaceAll("_", " ")}.`,
+        reveal: inVan
+          ? () => revealGroup("van")
+          : question.kind === "stays_away"
+            ? () => revealGroup("travel_and_accommodation")
+            : undefined,
+      });
+    }
+    if (continuationBlockedReason)
+      issues.push({
+        target: "cis-review-validation",
+        message: continuationBlockedReason,
+      });
+    if (pendingSaves > 0)
+      issues.push({
+        target: "expense-review",
+        message:
+          "Your answers are still saving. Wait for them to finish before continuing to Form.",
+      });
+    if (error) issues.push({ target: "expense-review", message: error });
+    return issues;
+  });
 
   if (presentation === "sweep") {
     if (!sweepCard) return null;
@@ -628,6 +954,7 @@ export function ExpenseFormPage({
         }}
         ledgerRows={ledgerRows}
         ownership={ownership}
+        financeProvider={financeProvider}
       />
     ),
   }));
@@ -643,6 +970,502 @@ export function ExpenseFormPage({
    */
   const defaultStepId =
     steps.find((step) => step.outstanding > 0)?.id ?? steps[0]?.id ?? "";
+
+  if (presentation === "review") {
+    const excludedSummary =
+      proposals && applied ? excludedReviewSummary(proposals, applied) : null;
+    const groupSummaries = mergeTravelFoodSummaries(
+      reviewGroupSummaries(
+        form,
+        vanPurchasePence,
+        excludedSummary ?? undefined,
+      ),
+    );
+    const existingGroups = mergeTravelFoodGroups(reviewGroups(form));
+    const allReviewGroups = REVIEW_COST_GROUPS.filter(
+      (group) => group.id !== "food",
+    ).flatMap((group) => {
+      const existing = existingGroups.find((item) => item.id === group.id);
+      const summary = groupSummaries.find((item) => item.id === group.id);
+      const hasGate =
+        (group.id === "van" && vanSetup !== undefined) ||
+        (group.id === "travel_and_accommodation" && form.stayAwayRelevant);
+      if (!existing && !summary && !hasGate) return [];
+      return [
+        existing ?? {
+          id: group.id,
+          title:
+            group.id === "travel_and_accommodation"
+              ? TRAVEL_FOOD_LABEL
+              : group.label,
+          cards: [],
+          manualCosts: [],
+        },
+      ];
+    });
+    const allExcludedCategories = excludedReviewGroups(form);
+    const excludedCount = allExcludedCategories.reduce(
+      (sum, group) => sum + group.cards.length,
+      0,
+    );
+    // Unsaved corrections are customer work even if the last saved answer was sorted.
+    // Keep money based on saved answers while progress reflects the visible drafts.
+    const progressCards = form.cards.map((card) =>
+      !isAlwaysOpen(card) &&
+      [...dirtyKeys].some((key) => key.startsWith(`${card.id}:`))
+        ? { ...card, status: "needs_answer" as const }
+        : card,
+    );
+    const isUnsorted = (card: ExpenseCard) =>
+      progressCards.some(
+        (candidate) =>
+          candidate.id === card.id && candidate.status === "needs_answer",
+      );
+    const firstReviewOutstandingCard = progressCards.find(
+      (card) => !isAlwaysOpen(card) && card.status === "needs_answer",
+    );
+    const progress = reviewProgress(
+      { ...form, cards: progressCards },
+      requiredQuestions,
+      remainingQuestions,
+      externallyHandledQuestions,
+    );
+    const totals = {
+      ...reviewTotals(form, ledgerRows, vanPurchasePence),
+      totalCount: progress.totalCount,
+      sortedCount: progress.sortedCount,
+    };
+    const belowCount = progress.runnerQuestionCount;
+    const blockedReason =
+      continuationBlockedReason ??
+      (pendingSaves > 0
+        ? "Saving your answers…"
+        : form.cards.some((card) =>
+              card.fields.some(
+                (field) =>
+                  field.questionId !== null &&
+                  dirtyKeys.has(`${card.id}:${field.id}`),
+              ),
+            )
+          ? "Finish and save your changes before continuing."
+          : undefined);
+    const hasRequiredActions = progress.hasRequiredActions || belowCount > 0;
+    const confirmAnswers = () => {
+      if (!formNavigation?.validate()) return;
+      if (hasRequiredActions || blockedReason) return;
+      if (nextStepHref) {
+        router.push(nextStepHref);
+        return;
+      }
+      router.refresh();
+      setPressedWithOutstanding(true);
+    };
+    const filterCounts = {
+      all: progress.totalCount,
+      todo: progress.pendingCount,
+      done: progress.sortedCount,
+    };
+    const query = reviewSearch.trim().toLowerCase();
+    const excludedCategories = allExcludedCategories
+      .map((group) => ({
+        ...group,
+        cards: group.cards.filter(
+          (card) =>
+            (reviewFilter !== "todo" || isUnsorted(card)) &&
+            (reviewFilter !== "done" || !isUnsorted(card)) &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              card.merchants.some((merchant) =>
+                merchant.toLowerCase().includes(query),
+              )),
+        ),
+      }))
+      .filter((group) => group.cards.length > 0);
+    const visibleCategories = allReviewGroups
+      .map((group) => ({
+        ...group,
+        cards: group.cards.filter(
+          (card) =>
+            (reviewFilter !== "todo" || isUnsorted(card)) &&
+            (reviewFilter !== "done" || !isUnsorted(card)) &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              card.merchants.some((merchant) =>
+                merchant.toLowerCase().includes(query),
+              )),
+        ),
+        manualCosts: group.manualCosts.filter(
+          (item) =>
+            reviewFilter !== "todo" &&
+            (!query ||
+              group.title.toLowerCase().includes(query) ||
+              item.label.toLowerCase().includes(query)),
+        ),
+      }))
+      .filter(
+        (group) =>
+          group.cards.length > 0 ||
+          group.manualCosts.length > 0 ||
+          (group.id === "van" &&
+            vanSetup !== undefined &&
+            (reviewFilter !== "todo" ||
+              !vanSetup.decided ||
+              (vanSetup.van !== null &&
+                (vanSetup.privateUsePercent === null ||
+                  vanSetup.details === null)) ||
+              requiredQuestions.some(
+                (question) =>
+                  question.kind === "vehicle_roster" ||
+                  vanQuestions.some(
+                    (vanQuestion) => vanQuestion.id === question.id,
+                  ),
+              ))) ||
+          (group.id === "travel_and_accommodation" &&
+            form.stayAwayRelevant &&
+            (reviewFilter !== "todo" || form.staysAway === null)) ||
+          (group.id === "van" &&
+            vanPurchasePence > 0 &&
+            reviewFilter !== "todo" &&
+            (!query || group.title.toLowerCase().includes(query))),
+      );
+    return (
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <ConfirmAnswersAction onConfirm={confirmAnswers} />
+        <div className="min-w-0 space-y-5">
+          <div>
+            <h2 className="text-2xl font-semibold">Check your work costs</h2>
+            <p className="text-muted-foreground mt-1 text-sm">
+              Open a merchant to check the payments we found. Your answers save
+              as you go. Spending found is not an approved tax deduction.
+            </p>
+          </div>
+          {error ? (
+            <p role="alert" className="text-destructive text-sm font-medium">
+              {error}
+            </p>
+          ) : null}
+          <div className="border-border bg-card flex flex-wrap items-center gap-3 rounded-2xl border p-4">
+            <label className="sr-only" htmlFor="review-search">
+              Search merchants
+            </label>
+            <Input
+              id="review-search"
+              type="search"
+              value={reviewSearch}
+              onChange={(event) => setReviewSearch(event.target.value)}
+              placeholder="Search a merchant"
+              className="min-w-44 flex-1"
+            />
+            <fieldset className="flex gap-1" aria-label="Filter merchants">
+              {(["all", "todo", "done"] as const).map((filter) => (
+                <Button
+                  key={filter}
+                  type="button"
+                  size="sm"
+                  variant={reviewFilter === filter ? "default" : "outline"}
+                  aria-pressed={reviewFilter === filter}
+                  onClick={() => setReviewFilter(filter)}
+                >
+                  {filter === "all"
+                    ? "All"
+                    : filter === "todo"
+                      ? "Not sorted"
+                      : "Sorted"}{" "}
+                  ({filterCounts[filter]})
+                </Button>
+              ))}
+            </fieldset>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                firstReviewOutstandingCard &&
+                (isAiExcludedCard(firstReviewOutstandingCard)
+                  ? revealExcluded(firstReviewOutstandingCard.id)
+                  : revealGroup(
+                      reviewGroupForCard(firstReviewOutstandingCard),
+                      firstReviewOutstandingCard.id,
+                    ))
+              }
+              disabled={!firstReviewOutstandingCard}
+            >
+              Go to next unsorted
+            </Button>
+          </div>
+          <p className="text-muted-foreground text-sm">
+            Not sorted means a required answer or payment check is still
+            missing. Merchants left out as personal spending are sorted.
+          </p>
+          <div ref={cardsRef} className="space-y-4">
+            {allReviewGroups.map((group) => {
+              const visible = visibleCategories.find(
+                (candidate) => candidate.id === group.id,
+              );
+              return (
+                <div
+                  key={group.id}
+                  hidden={!visible}
+                  id={`review-${group.id}`}
+                  data-testid="review-group"
+                  className="scroll-mt-6"
+                >
+                  <FormValidationScope reveal={() => revealGroup(group.id)}>
+                    <CategoryCardGroup
+                      title={group.title}
+                      cards={group.cards}
+                      visibleCardIds={
+                        new Set(visible?.cards.map((card) => card.id))
+                      }
+                      reviewGroupId={group.id}
+                      summary={groupSummaries.find(
+                        (item) => item.id === group.id,
+                      )}
+                      vanPurchasePence={
+                        group.id === "van" ? vanPurchasePence : 0
+                      }
+                      manualCosts={visible?.manualCosts ?? []}
+                      forceOpen={revealTarget?.groupId === group.id}
+                      revealCardId={revealTarget?.cardId}
+                      valuesFor={valuesFor}
+                      onChange={handleChange}
+                      onSave={handleSave}
+                      onSavePair={(confirm, amount) =>
+                        void handleSavePair(confirm, amount)
+                      }
+                      ledgerRows={ledgerRows}
+                      onSaveDispositions={onSaveDispositions}
+                      ownership={ownership}
+                      paymentSelection
+                      financeProvider={financeProvider}
+                      vehicleQuestionsHere={
+                        group.id === "van" && vanQuestions.length > 0
+                      }
+                      initiallyOpen={
+                        group.id === "van" ||
+                        group.id === "travel_and_accommodation"
+                          ? true
+                          : undefined
+                      }
+                      gate={
+                        group.id === "van" && vanSetup ? (
+                          <div className="space-y-5">
+                            <VanSetup
+                              ownership={ownership}
+                              {...vanSetup}
+                              embedded
+                              onUsesVanChange={setUsesVanDraft}
+                              onValidationReveal={() => revealGroup("van")}
+                            />
+                            {usesVanDraft === true &&
+                            vanQuestions.length > 0 ? (
+                              <FormValidationField id="validation-van-followups">
+                                <LiveQuestionsFlow
+                                  ownership={ownership}
+                                  initialQuestions={vanQuestions}
+                                  embedded
+                                  autoSaveVanMethod
+                                />
+                              </FormValidationField>
+                            ) : null}
+                          </div>
+                        ) : group.id === "travel_and_accommodation" &&
+                          form.stayAwayRelevant ? (
+                          <FormValidationField id="validation-stays-away">
+                            <RevisionFields>
+                              <StayAwayQuestion
+                                value={form.staysAway ?? null}
+                                embedded
+                                onChosenChange={setStaysAwayDraft}
+                                onSave={(staysAway) =>
+                                  handleSave({
+                                    questionId: "stays_away",
+                                    kind: "stays_away",
+                                    staysAway,
+                                  })
+                                }
+                              />
+                            </RevisionFields>
+                          </FormValidationField>
+                        ) : undefined
+                      }
+                      showDetails={
+                        group.id === "van"
+                          ? vanSetup === undefined || usesVanDraft === true
+                          : group.id === "travel_and_accommodation"
+                            ? staysAwayDraft === true
+                            : true
+                      }
+                    />
+                  </FormValidationScope>
+                </div>
+              );
+            })}
+            {visibleCategories.length === 0 ? (
+              <div className="border-border bg-card rounded-2xl border p-6 text-sm">
+                <p>Nothing matches. Clear the search or choose All.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-3"
+                  onClick={() => {
+                    setReviewSearch("");
+                    setReviewFilter("all");
+                  }}
+                >
+                  Clear filters
+                </Button>
+              </div>
+            ) : null}
+          </div>
+          {otherCostsCard && anythingElseCard ? (
+            <div id="manual-costs" className="scroll-mt-6">
+              {/* This shadcn Card defaults to a ring; review surfaces use
+                  the same flat border as the sidebar. */}
+              <ExpenseCardView
+                card={otherCostsCard}
+                className="border border-border ring-0"
+                values={valuesFor(anythingElseCard)}
+                onChange={(fieldId, value) =>
+                  handleChange(anythingElseCard, fieldId, value)
+                }
+                onSave={handleSave}
+                onSavePair={(confirm, amount) =>
+                  void handleSavePair(confirm, amount)
+                }
+                ledgerRows={ledgerRows}
+                onSaveDispositions={onSaveDispositions}
+                ownership={ownership}
+                manualCostsControl={
+                  <ManualCostsControl
+                    key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
+                    items={form.manualCosts}
+                    taxYear={form.taxYear}
+                    manualVanEligible={manualVanEligible}
+                    onSave={handleSave}
+                    onJumpToManualCost={(id) => {
+                      const item = form.manualCosts.find(
+                        (candidate) => candidate.id === id,
+                      );
+                      if (item) revealGroup(item.group, undefined, id);
+                    }}
+                  />
+                }
+              />
+            </div>
+          ) : null}
+          {allExcludedCategories.length > 0 ? (
+            <Collapsible
+              hidden={excludedCategories.length === 0}
+              id="review-excluded"
+              open={excludedOpen}
+              onOpenChange={setExcludedOpen}
+              className="border-border bg-card rounded-2xl border p-5"
+            >
+              <div className="flex items-center gap-2">
+                <CollapsibleTrigger
+                  render={<Button variant="ghost" size="icon" />}
+                  className="group shrink-0"
+                  aria-label="Toggle not counted as expenses"
+                >
+                  <ChevronDown
+                    aria-hidden
+                    className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+                  />
+                </CollapsibleTrigger>
+                <h3 className="text-base font-semibold">
+                  Not counted as expenses ({excludedCount})
+                </h3>
+                {excludedSummary ? (
+                  <span className="ml-auto text-sm font-medium tabular-nums">
+                    {formatPence(excludedSummary.leftOutPence)} left out
+                    {excludedSummary.rescuedPaymentCount
+                      ? ` · ${excludedSummary.rescuedPaymentCount} put back (${formatPence(excludedSummary.rescuedFoundPence)})`
+                      : ""}
+                  </span>
+                ) : null}
+              </div>
+              <CollapsibleContent keepMounted className="space-y-4 pt-4">
+                <p className="text-muted-foreground text-sm">
+                  If we left out a work payment, open it here and put it right.
+                </p>
+                {allExcludedCategories.map((group) => (
+                  <div
+                    key={group.id}
+                    hidden={
+                      !excludedCategories.some(
+                        (candidate) => candidate.id === group.id,
+                      )
+                    }
+                  >
+                    <FormValidationScope
+                      reveal={() => revealExcluded(group.cards[0].id)}
+                    >
+                      <CategoryCardGroup
+                        title={group.title}
+                        description={group.description}
+                        cards={group.cards}
+                        visibleCardIds={
+                          new Set(
+                            excludedCategories
+                              .find((candidate) => candidate.id === group.id)
+                              ?.cards.map((card) => card.id),
+                          )
+                        }
+                        reviewGroupId={group.id}
+                        excluded
+                        excludedRows={excludedSummary?.rows.filter((row) =>
+                          group.cards.some((card) =>
+                            card.groups.some(
+                              (merchant) =>
+                                merchant.merchantKey === row.merchantKey,
+                            ),
+                          ),
+                        )}
+                        valuesFor={valuesFor}
+                        onChange={handleChange}
+                        onSave={(draft) => void handleSave(draft)}
+                        onSavePair={(confirm, amount) =>
+                          void handleSavePair(confirm, amount)
+                        }
+                        ledgerRows={ledgerRows}
+                        onSaveDispositions={onSaveDispositions}
+                        ownership={ownership}
+                        paymentSelection
+                        financeProvider={financeProvider}
+                      />
+                    </FormValidationScope>
+                  </div>
+                ))}
+              </CollapsibleContent>
+            </Collapsible>
+          ) : null}
+          <p className="text-muted-foreground text-sm">
+            Your answers are saved as you go. Nothing is filed until you check
+            and post your finished return.
+          </p>
+        </div>
+
+        <ReviewSummaryRail
+          totals={totals}
+          groups={allReviewGroups}
+          groupSummaries={groupSummaries}
+          onConfirm={confirmAnswers}
+          onJumpToGroup={(id) => revealGroup(id)}
+          showConfirmed={
+            pressedWithOutstanding && !hasRequiredActions && !blockedReason
+          }
+          outstandingCount={progress.pendingCount}
+          costQuestionCount={progress.costQuestionCount}
+          runnerQuestionCount={belowCount}
+          blockedReason={blockedReason}
+          hasRequiredActions={hasRequiredActions}
+          vanPurchasePence={vanPurchasePence}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -765,13 +1588,13 @@ export function ExpenseFormPage({
           answerable cards, immediately before the excluded section, and never
           inside a category group (it is cross-category by definition). Still
           always open (`isAlwaysOpen`, unchanged) — see that function's own doc
-          for why: a collapsed one makes an hours answer write-once. */}
-      {anythingElseCard !== null ? (
+          for why optional costs remain editable. */}
+      {anythingElseCard !== null && otherCostsCard ? (
         <>
           <Separator />
           <ExpenseCardView
             key={anythingElseCard.id}
-            card={anythingElseCard}
+            card={otherCostsCard}
             values={valuesFor(anythingElseCard)}
             onChange={(fieldId, value) =>
               handleChange(anythingElseCard, fieldId, value)
@@ -900,9 +1723,7 @@ export function ExpenseFormPage({
                   ?.querySelectorAll<HTMLElement>(
                     '[data-slot="category-group"]',
                   )
-                  [index]?.querySelector<HTMLElement>(
-                    ':scope > [data-slot="collapsible-trigger"]',
-                  )
+                  [index]?.querySelector<HTMLElement>("[data-category-trigger]")
                   ?.focus();
               }
             }
@@ -926,4 +1747,10 @@ export function ExpenseFormPage({
       </div>
     </div>
   );
+}
+
+export function ExpenseFormPage(
+  props: Parameters<typeof ExpenseFormPageBody>[0],
+) {
+  return <ExpenseFormPageBody {...props} />;
 }

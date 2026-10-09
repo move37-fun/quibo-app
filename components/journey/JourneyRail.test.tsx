@@ -200,8 +200,11 @@ describe("JourneyRail — navigable stations", () => {
     );
     const { container } = render(<JourneyRail stations={rail} />);
     const link = container.querySelector('a[href="/upload/tok-1/bank"]');
-    expect(link?.className).toContain("underline");
-    expect(link?.className).not.toContain("hover:underline");
+    const title =
+      link?.querySelector("[data-slot=stepper-title]") ??
+      link?.lastElementChild;
+    expect(title?.className).toContain("underline");
+    expect(title?.className).not.toContain("hover:underline");
   });
 
   it("leaves a station with no destination as plain text", () => {

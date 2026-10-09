@@ -47,7 +47,8 @@
  *
  * THE JUNK-FOLDER SENTENCE IS LOAD-BEARING, NOT POLITENESS. Quibo's auth mail passes SPF,
  * DKIM and DMARC and Outlook still junks it (SCL 5) — rewriting the content did not move
- * that, and SendGrid click tracking is the standing suspect. Hotmail/Outlook addresses are
+ * that. SendGrid click tracking was a suspect in the August 2026 probe; keep link
+ * tracking off when changing SMTP providers too. Hotmail/Outlook addresses are
  * common among subbies, so this is the likeliest silent failure in the whole journey; the
  * sent state names the folder explicitly and shows the masked address so someone who gave
  * a wrong or stale one can tell immediately, rather than waiting on mail that never comes.
@@ -149,8 +150,7 @@ export function NextStepsPanel({
           <span className="text-foreground font-semibold">
             2. You answer a few questions.
           </span>{" "}
-          A handful of things only you know: your van, working from home,
-          materials.
+          A handful of things only you know: your van, materials.
         </li>
         <li>
           <span className="text-foreground font-semibold">
@@ -177,8 +177,8 @@ export function NextStepsPanel({
       </p>
 
       {/* Value before price: the fee is named last, with its trigger, so the
-          card step later confirms this rather than surprising anyone. Kept in
-          step with CardMandateForm's mandate sentence and Terms §3.
+          payment step later confirms this rather than surprising anyone. Kept
+          in step with CardMandateForm and Terms §3.
 
           BOTH BANDS ARE NAMED, not "from £49". The panel's whole design is to
           name the fee with its trigger so nothing is a surprise at the card
@@ -190,8 +190,9 @@ export function NextStepsPanel({
         It costs {formatGBP(QUIBO_FEE_LOWER_BAND_AMOUNT / 100)}, or{" "}
         {formatGBP(QUIBO_FEE_AMOUNT / 100)} if your refund comes to{" "}
         {formatGBP(FEE_BAND_BOUNDARY_PENCE / 100)} or more, and we only take it
-        when your return is ready: the moment we hand you the completed return
-        to file with HMRC. If we never produce one, you pay nothing.
+        when you confirm payment. We show you the exact fee before you pay.
+        After payment succeeds, you can get your completed return to file with
+        HMRC yourself.
       </p>
 
       {!accountsEnabled ? (

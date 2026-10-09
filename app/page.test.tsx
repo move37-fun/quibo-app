@@ -177,7 +177,6 @@ describe("landing page — Rich's 4 Sep 2026 layout", () => {
       "Workwear & PPE",
       "Certification & training",
       "Phone, internet & admin",
-      "Use of home as office",
     ]);
   });
 

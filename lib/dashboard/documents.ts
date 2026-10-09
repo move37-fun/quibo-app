@@ -27,6 +27,7 @@
 import "server-only";
 import { listCisFiles } from "@/lib/admin/files";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 
 /** One file inside a group, named for display and addressed by its index. */
 export interface CaseDocumentFile {
@@ -35,14 +36,14 @@ export interface CaseDocumentFile {
   sizeBytes: number | null;
   /** Position in the group's own ordering — what the download route indexes on. */
   index: number;
+  /** Opaque reference for a verified session to remove this exact file. */
+  removeRef: string | null;
 }
 
 /** A bank-statement batch: one upload action, one account, one or more files. */
 export interface CaseStatementGroup {
   id: string;
   accountLabel: string | null;
-  periodStart: string | null;
-  periodEnd: string | null;
   uploadedAt: string | null;
   files: CaseDocumentFile[];
 }
@@ -94,32 +95,16 @@ export async function loadCaseDocuments(
     const [batches, cisRows] = await Promise.all([
       client
         .from("bank_statement_uploads")
-        .select(
-          "id, account_label, period_start, period_end, files, uploaded_at",
-        )
+        .select("id, account_label, files, uploaded_at")
         .eq("lead_id", leadId)
+        .is("superseded_at", null)
         .order("uploaded_at", { ascending: false }),
-      // Rows where documents have actually ARRIVED, matching loadCaseArtefacts: a
-      // minted-but-unused row is a link we sent, not a document they returned —
-      // showing it would tell a subbie they had already sent their CIS statements
-      // when they had not. Either of the two arrival markers proves they did:
-      // `submitted_at` is the identity-bearing tokenised submission, and
-      // `statements_received_at` is the in-calculator files-only step. ⚠️ Narrow this
-      // back to `submitted_at` alone and a subbie who has just uploaded twelve
-      // statements gets NO CIS section at all — on a page where
-      // `loadCaseArtefacts`, reading the same row, says `documents_received`.
-      //
-      // Ordered on `created_at`, NOT on either marker: both markers are nullable, so
-      // ordering on one puts every row of the other kind in an undefined position,
-      // and PostgREST cannot coalesce two columns in `order`. `created_at` is
-      // non-null on every row and is the order the links themselves were minted in,
-      // so it sorts both kinds deterministically. (One row per upload token, so this
-      // is at most a handful of rows per lead.)
+      // Only received documents: a minted link alone is not an upload.
       client
         .from("cis_documents")
-        .select("id, upload_token, submitted_at, statements_received_at")
+        .select("id, upload_token, statements_received_at")
         .eq("lead_id", leadId)
-        .or("submitted_at.not.is.null,statements_received_at.not.is.null")
+        .not("statements_received_at", "is", null)
         .order("created_at", { ascending: false }),
     ]);
 
@@ -136,12 +121,11 @@ export async function loadCaseDocuments(
       const files = (row.files ?? []) as {
         name?: string;
         size?: number;
+        path?: string;
       }[];
       return {
         id: String(row.id),
         accountLabel: row.account_label ? String(row.account_label) : null,
-        periodStart: row.period_start ? String(row.period_start) : null,
-        periodEnd: row.period_end ? String(row.period_end) : null,
         uploadedAt: row.uploaded_at ? String(row.uploaded_at) : null,
         // Index is the array position, NOT a filtered one — the download route indexes
         // the same jsonb array, so dropping an entry here would point every later file
@@ -150,6 +134,9 @@ export async function loadCaseDocuments(
           name: file.name ? String(file.name) : `Document ${index + 1}`,
           sizeBytes: typeof file.size === "number" ? file.size : null,
           index,
+          removeRef: file.path
+            ? documentRemovalReference(leadId, String(row.id), file.path)
+            : null,
         })),
       };
     });
@@ -167,6 +154,9 @@ export async function loadCaseDocuments(
             name: file.name,
             sizeBytes: null,
             index,
+            removeRef: file.path
+              ? documentRemovalReference(leadId, String(row.id), file.path)
+              : null,
           }));
         } catch (err) {
           // A storage listing failure must not hide the submission itself — the row
@@ -178,13 +168,9 @@ export async function loadCaseDocuments(
           );
         }
       }
-      // FIRST arrival wins: the files-only step runs before the identity form, so
-      // when both markers are set `statements_received_at` is the earlier one and is
-      // the date the subbie actually sent these files.
-      const receivedAt =
-        (row.statements_received_at
-          ? String(row.statements_received_at)
-          : null) ?? (row.submitted_at ? String(row.submitted_at) : null);
+      const receivedAt = row.statements_received_at
+        ? String(row.statements_received_at)
+        : null;
       cis.push({
         id: String(row.id),
         receivedAt,

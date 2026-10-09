@@ -14,8 +14,8 @@
 
 import "server-only";
 import {
-  feeToChargePence,
   isBillingEligible,
+  QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
 } from "@/config/billing";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
@@ -54,7 +54,7 @@ export interface CreateMandateInput {
   email?: string;
   /**
    * The claim being made — the estimated refund, in integer pence. REQUIRED: the
-   * fee is banded by claim size, so without it there is no price to authorise.
+   * refund must come from a verified case, even though new purchases use the flat £99 fee.
    * Deliberately not optional and with no default, so a missing claim is a refusal
    * rather than a guessed price.
    */
@@ -85,8 +85,7 @@ export type CreateMandateResult =
  * Create the Customer + SetupIntent and persist a mandate record.
  *
  * Double-gated: refuses unless billing is enabled AND the lead's cohort is one of
- * the two chargeable ones — the launch cohort (£10) or the paid cohort (the £49/£99
- * bands). An absent or unrecognised cohort gets no mandate. Returns the SetupIntent
+ * the two chargeable ones — the launch or paid cohort. Both now save new mandates at £99. An absent or unrecognised cohort gets no mandate. Returns the SetupIntent
  * client secret + customer id (the return contract), plus our payment id and the
  * publishable key the client needs.
  */
@@ -118,19 +117,12 @@ export async function createMandate(
     return { ok: false, error: "Billing is not configured." };
   }
 
-  // Resolve the price ONCE, here, and persist it — this is the figure the subbie
-  // authorises, and chargeFilingFee later charges the stored value rather than
-  // re-deriving it. The price comes from the RESOLVED cohort (£10 for the launch
-  // cohort, the band for the paid one), so a customer's price is fixed the moment
-  // they save a card and cannot drift with the served-client count afterwards.
-  // Throws on an invalid claim, which the route has already rejected; caught below
-  // and reported as a client-safe refusal.
-  let amountPence: number;
-  try {
-    amountPence = feeToChargePence(cohort, input.claimPence);
-  } catch {
+  // New PDF purchases have one price. Historic payment rows keep their saved
+  // amount; replacing an unpaid discounted mandate requires a new confirmation.
+  if (!Number.isSafeInteger(input.claimPence) || input.claimPence < 0) {
     return { ok: false, error: "Could not price this claim." };
   }
+  const amountPence = QUIBO_FEE_AMOUNT;
 
   try {
     // The Stripe calls themselves live in ./stripe-transport (ungated, so the

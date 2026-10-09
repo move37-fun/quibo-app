@@ -33,6 +33,7 @@ export function CollapsibleSection({
   title,
   count,
   defaultOpen = true,
+  documentFamily,
   trailing,
   className,
   children,
@@ -40,6 +41,7 @@ export function CollapsibleSection({
   title: string;
   count?: number;
   defaultOpen?: boolean;
+  documentFamily?: "bank" | "credit_card";
   trailing?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
@@ -47,6 +49,7 @@ export function CollapsibleSection({
   return (
     <Collapsible
       data-slot="collapsible-section"
+      data-document-family={documentFamily}
       defaultOpen={defaultOpen}
       className={className}
     >

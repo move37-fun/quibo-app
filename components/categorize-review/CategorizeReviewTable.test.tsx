@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { BatchReviewClient } from "@/components/admin/BatchReviewClient";
 import type {
   CategorizeReview,
   ReviewLine,
@@ -67,6 +68,41 @@ function review(overrides: Partial<CategorizeReview> = {}): CategorizeReview {
 }
 
 describe("CategorizeReviewTable's source link", () => {
+  it("keeps the admin review view-only while exposing AI reasoning and source transactions", () => {
+    const base = review();
+    const group = base.groups[0];
+    if (!group) throw new Error("Missing review group fixture");
+    render(
+      <BatchReviewClient
+        review={review({
+          groups: [{ ...group, modelProposalId: "proposal-1" }],
+        })}
+        filePaths={["lead/statement.pdf"]}
+      />,
+    );
+    expect(
+      screen.getAllByRole("columnheader").map((cell) => cell.textContent),
+    ).toEqual([
+      "",
+      "Merchant",
+      "Total",
+      "Payments",
+      "What we concluded",
+      "Category",
+    ]);
+    expect(
+      screen.queryByRole("combobox", { name: /Correct the category/ }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Confirm AI answer" }),
+    ).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText("Materials")).toBeTruthy();
+    expect(screen.getByText("“Trade counter”")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Show payments/ }));
+    expect(screen.getByRole("button", { name: "Statement" })).toBeTruthy();
+  });
+
   it("offers a link for file index 0 once the row is expanded", () => {
     render(
       <CategorizeReviewTable
@@ -111,8 +147,7 @@ describe("CategorizeReviewTable's source link", () => {
     expect(onOpenSource).toHaveBeenCalledWith(1);
   });
 
-  // A read-only mount — which is what the batch page renders while the taxonomy is
-  // unsigned, since there is no client wrapper there to mint a URL.
+  // Shared mounts without a source minter cannot offer file access.
   it("offers no link without a minter", () => {
     render(<CategorizeReviewTable review={review()} />);
 

@@ -7,6 +7,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
   getParsedStatementsForBatch: vi.fn(),
 }));
+const readSubmissions = vi.fn(
+  async (_client: unknown, _leadId: string): Promise<unknown[]> => [],
+);
+vi.mock("@/lib/question-submissions/store", () => ({
+  readSubmissions: (...args: [unknown, string]) => readSubmissions(...args),
+}));
 // assessBatchForGrouping feeds `chain`. Mocked alongside summarizeParsedFiles for
 // the same reason: its own gap/overlap behaviour is unit-tested next to
 // reconcileBankBatch (lib/bank-statements/parsed-status.test.ts), so what is under
@@ -49,8 +55,6 @@ const CIS_RAW_ROW = {
   submitted_at: "2026-08-01T00:00:00.000Z",
   consent_at: "2026-08-01T00:00:00.000Z",
   created_at: "2026-08-01T00:00:00.000Z",
-  utr_encrypted: null,
-  ni_encrypted: null,
 };
 const fetchById = vi.fn(
   async (table: string, _id?: string, _select?: string) =>
@@ -568,6 +572,7 @@ describe("getLeadDetail — CIS parse view (Fix 4)", () => {
     loadCisDocumentParse.mockReset().mockResolvedValue(CIS_PARSE_FIXTURE);
     fetchById.mockClear();
     fetchWhere.mockClear();
+    readSubmissions.mockClear().mockResolvedValue([]);
     listCisFiles.mockClear();
     listProfiles.mockClear();
     listLeadNotes.mockClear();
@@ -591,13 +596,91 @@ describe("getLeadDetail — CIS parse view (Fix 4)", () => {
     expect(loadCisDocumentParse).toHaveBeenCalledWith("doc-1");
   });
 
-  it("leaves parse null, and never calls the resolver, when the transport flag is off", async () => {
+  it("loads the lead's submission history for the admin page", async () => {
+    const history = [
+      {
+        id: "s-1",
+        seq: 1,
+        leadId: "lead-1",
+        profileId: null,
+        taxYear: "2025/26",
+        source: "questions",
+        entries: [
+          {
+            type: "answer",
+            questionId: "turnover_declared",
+            answer: {
+              questionId: "turnover_declared",
+              kind: "turnover_declared",
+              turnoverPence: 100,
+            },
+          },
+        ],
+      },
+    ];
+    readSubmissions.mockResolvedValueOnce(history);
+
+    const result = await getLeadDetail("lead-1");
+
+    expect(readSubmissions).toHaveBeenCalledWith(expect.anything(), "lead-1");
+    expect(result?.submissions).toEqual(history);
+  });
+
+  it("keeps stored parse statuses readable when the transport flag is off", async () => {
     cisState.aiParseEnabled = false;
 
     const result = await getLeadDetail("lead-1");
 
     expect(result?.cisDocuments).toHaveLength(1);
-    expect(result?.cisDocuments[0].parse).toBeNull();
-    expect(loadCisDocumentParse).not.toHaveBeenCalled();
+    expect(result?.cisDocuments[0].parse?.files[0].status).toBe("reconciled");
+    expect(loadCisDocumentParse).toHaveBeenCalledWith("doc-1");
+  });
+  it("identifies automation from raw audit identity even when staff use its display name", async () => {
+    listProfiles.mockResolvedValueOnce([
+      { id: "admin-1", display_name: "system:auto-pipeline" },
+    ]);
+    fetchWhere.mockImplementation(async (...args: unknown[]) =>
+      args[0] === "admin_audit_log"
+        ? [
+            {
+              id: "staff",
+              actor_id: "admin-1",
+              actor_email: "sam@example.com",
+              action: "statements_parsed",
+              outcome: "success",
+            },
+            {
+              id: "auto",
+              actor_id: null,
+              actor_email: "system:auto-pipeline",
+              action: "statements_parsed",
+              outcome: "success",
+            },
+            {
+              id: "unknown",
+              actor_id: null,
+              actor_email: null,
+              action: "statements_parsed",
+              outcome: "success",
+            },
+          ]
+        : [],
+    );
+    try {
+      const result = await getLeadDetail("lead-1");
+      expect(result?.auditTrail).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "staff",
+            actorName: "system:auto-pipeline",
+            isAutomation: false,
+          }),
+          expect.objectContaining({ id: "auto", isAutomation: true }),
+          expect.objectContaining({ id: "unknown", isAutomation: false }),
+        ]),
+      );
+    } finally {
+      fetchWhere.mockImplementation(async (..._args: unknown[]) => []);
+    }
   });
 });

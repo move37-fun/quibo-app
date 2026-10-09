@@ -111,11 +111,14 @@ export function CategorizeButton({
   batchId,
   disabledReason,
   alreadyCategorized,
+  appearance = "default",
 }: {
   batchId: string;
   /** Why the button can't be used yet, or `null` when the route should accept it. */
   disabledReason: string | null;
   alreadyCategorized: boolean;
+  /** Document modal action layout with the batch-wide effect explained beside the button. */
+  appearance?: "default" | "document";
 }) {
   const router = useRouter();
   const [state, setState] = React.useState<RunState>({ kind: "idle" });
@@ -171,15 +174,32 @@ export function CategorizeButton({
   const running = state.kind === "running";
 
   return (
-    <div className="mt-3 space-y-2 border-t border-border pt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">
-          AI categorise
+    <div
+      className={
+        appearance === "document"
+          ? "space-y-2 py-3"
+          : "mt-3 space-y-2 border-t border-border pt-3"
+      }
+    >
+      <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <span
+          className={
+            appearance === "document"
+              ? "text-sm text-muted-foreground"
+              : "text-xs font-medium text-muted-foreground"
+          }
+        >
+          {appearance === "document"
+            ? alreadyCategorized
+              ? "Rerun AI categorisation for all documents in this upload. You'll confirm before merchant details are sent again."
+              : "Ask AI to assign expense categories to merchants across all documents in this upload."
+            : "AI categorise"}
         </span>
         <Button
           type="button"
           variant="outline"
           size="sm"
+          className="shrink-0"
           disabled={disabledReason !== null || running}
           onClick={onClick}
         >

@@ -26,6 +26,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { type ComponentProps, useState } from "react";
 import type { Mock } from "vitest";
@@ -106,11 +107,7 @@ function labeled(text: string) {
  */
 function answer(question: string, choice: "Yes" | "No") {
   const group = screen.getByRole("radiogroup", { name: question });
-  fireEvent.click(
-    Array.from(group.querySelectorAll('[role="radio"]')).find(
-      (radio) => radio.textContent?.trim() === choice,
-    ) as HTMLElement,
-  );
+  fireEvent.click(within(group).getByRole("radio", { name: choice }));
 }
 
 /**
@@ -124,13 +121,11 @@ function answer(question: string, choice: "Yes" | "No") {
 async function fillAndSubmit(
   props?: Partial<ComponentProps<typeof PrepareReturnForm>>,
 ) {
-  renderForm(props);
+  const view = renderForm(props);
+  await screen.findByText("Full name", { selector: "label" });
 
   for (const [label, value] of [
     ["Full name", "Dave Smith"],
-    ["Unique Taxpayer Reference (UTR)", "1234567890"],
-    ["National Insurance number", "AB123456C"],
-    ["Date of birth", "1985-06-01"],
     ["Address line 1", "1 Example Street"],
     ["Town or city", "Newcastle"],
     ["Postcode", "NE1 4ST"],
@@ -141,6 +136,18 @@ async function fillAndSubmit(
       target: { value },
     });
   }
+
+  // The shared date picker stores the same ISO value as the former native input.
+  fireEvent.click(labeled("Date of birth") as HTMLButtonElement);
+  const calendar = document.querySelector(
+    '[data-slot="calendar"]',
+  ) as HTMLElement;
+  const dropdowns = within(calendar).getAllByRole("combobox");
+  fireEvent.change(dropdowns[0], { target: { value: "5" } });
+  fireEvent.change(dropdowns[1], { target: { value: "1985" } });
+  fireEvent.click(
+    within(calendar).getByRole("button", { name: "Saturday, 1 June 1985" }),
+  );
 
   // SA103S 5Q/6Q — traded the whole year, which leaves boxes 5/6 blank.
   answer("Did this business start after 5 April 2025?", "No");
@@ -163,6 +170,7 @@ async function fillAndSubmit(
   // The submit is async — the zod resolver runs, then the request. Waiting for the fetch
   // means a missed field fails here (nothing was requested) rather than in the assertion.
   await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+  return view;
 }
 
 afterEach(() => {
@@ -171,6 +179,122 @@ afterEach(() => {
   // restoreAllMocks does NOT undo vi.stubGlobal, so a stubbed fetch would leak into the
   // next test and answer a request it never made.
   vi.unstubAllGlobals();
+});
+
+it("preflights all filing details before offering the paid return", async () => {
+  const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => ({
+    ok: true,
+    json: async () => ({ ok: true }),
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  const onPreflight = vi.fn();
+  await fillAndSubmit({
+    ownership: { kind: "token", token: "tok_live" },
+    preflightOnly: true,
+    onPreflight,
+  });
+  await screen.findByText(/check the details on your return/i);
+  expect(onPreflight).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: /these details are correct/i }),
+  );
+  expect(
+    fetchMock.mock.calls.filter(
+      ([url]) => url === "/api/prepared-return?format=preflight",
+    ),
+  ).toHaveLength(1);
+  const preflightCall = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/prepared-return?format=preflight",
+  );
+  expect(preflightCall?.[0]).toBe("/api/prepared-return?format=preflight");
+  const body = JSON.parse(String(preflightCall?.[1]?.body));
+  expect(body.personal.supplementaryPages.selfEmployment).toBe(true);
+  expect(body.personal.supplementaryPages.ukProperty).toBe(false);
+  expect(onPreflight).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ownership: { kind: "token", token: "tok_live" },
+    }),
+  );
+  expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+});
+
+it("moves focus and scrolls to the details review after preparation", async () => {
+  const scrollIntoView = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => ({
+      ok: true,
+      json: async () => ({ ok: true }),
+    })),
+  );
+  Element.prototype.scrollIntoView = scrollIntoView;
+
+  await fillAndSubmit({
+    ownership: { kind: "token", token: "tok_live" },
+    preflightOnly: true,
+  });
+
+  const heading = await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+  expect(scrollIntoView).toHaveBeenCalledWith({
+    behavior: "smooth",
+    block: "start",
+  });
+});
+
+it("restores the prepared details review after a reload without another preflight", async () => {
+  let savedValues: Record<string, string> | null = null;
+  const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === "/api/filing-draft") {
+      const body = JSON.parse(String(init.body));
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          draft:
+            body.action === "load" && savedValues
+              ? { values: savedValues, reviewed: true }
+              : null,
+        }),
+      };
+    }
+    if (url === "/api/prepared-return?format=preflight") {
+      savedValues = JSON.parse(String(init.body)).draftValues;
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  const props = {
+    ownership: { kind: "session" as const, leadId: "lead-1" },
+    preflightOnly: true,
+  };
+  const first = await fillAndSubmit(props);
+  await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  first.unmount();
+
+  const onPreflight = vi.fn();
+  renderForm({ ...props, onPreflight });
+  await screen.findByRole("heading", {
+    name: "Check the details on your return",
+  });
+  expect(screen.getByText("Dave Smith")).toBeTruthy();
+  expect(
+    fetchMock.mock.calls.filter(
+      ([url]) => url === "/api/prepared-return?format=preflight",
+    ),
+  ).toHaveLength(1);
+  fireEvent.click(
+    screen.getByRole("button", { name: /these details are correct/i }),
+  );
+  expect(onPreflight).toHaveBeenCalledWith(
+    expect.objectContaining({
+      ownership: { kind: "session", leadId: "lead-1" },
+    }),
+  );
 });
 
 describe("PrepareReturnForm — the nine TR2 questions", () => {
@@ -262,17 +386,27 @@ describe("PrepareReturnForm — the nine TR2 questions", () => {
     expect(screen.getByText(/0 of 9 answered/i)).toBeTruthy();
 
     const first = questionControl(SA100_TR2_QUESTIONS[0].label);
-    fireEvent.click(
-      Array.from(first.querySelectorAll('[role="radio"]')).find(
-        (radio) => radio.textContent?.trim() === "No",
-      ) as HTMLElement,
-    );
+    fireEvent.click(within(first).getByRole("radio", { name: "No" }));
 
     expect(screen.getByText(/1 of 9 answered/i)).toBeTruthy();
   });
 });
 
 describe("PrepareReturnForm — the personal details", () => {
+  it("prefills the captured full name and lets the customer correct it", () => {
+    renderForm({ initialFullName: "  Jane Smith  " });
+    const name = labeled("Full name") as HTMLInputElement;
+    expect(name.value).toBe("Jane Smith");
+
+    fireEvent.change(name, { target: { value: "Jane A. Smith" } });
+    expect(name.value).toBe("Jane A. Smith");
+  });
+
+  it("leaves the full name blank when the captured name is unavailable", () => {
+    renderForm({ initialFullName: null });
+    expect((labeled("Full name") as HTMLInputElement).value).toBe("");
+  });
+
   it("groups the fields under named sections", () => {
     renderForm();
     for (const legend of [
@@ -284,15 +418,23 @@ describe("PrepareReturnForm — the personal details", () => {
     }
   });
 
+  it("does not collect tax identifiers and explains how to complete them", () => {
+    renderForm();
+    expect(
+      document.querySelector('input[name="utr"], input[name="nino"]'),
+    ).toBeNull();
+    expect(
+      screen.getAllByText(/Add your UTR and National Insurance number by hand/)
+        .length,
+    ).toBeGreaterThan(0);
+  });
+
   it("gives every input a visible label, not just a placeholder", () => {
     // A placeholder is not a label: it is gone as soon as they type, on a form asking
     // for a UTR and a National Insurance number in adjacent boxes.
     renderForm();
     for (const label of [
       "Full name",
-      "Unique Taxpayer Reference (UTR)",
-      "National Insurance number",
-      "Date of birth",
       "Address line 1",
       "Address line 2 (optional)",
       "Town or city",
@@ -302,6 +444,32 @@ describe("PrepareReturnForm — the personal details", () => {
     ]) {
       expect(labeled(label)?.tagName).toBe("INPUT");
     }
+    expect(screen.getByRole("button", { name: "Date of birth" })).toBeTruthy();
+  });
+
+  it("uses the shared date picker for birth and trading dates", () => {
+    renderForm();
+    const birth = screen.getByRole("button", { name: "Date of birth" });
+    expect(birth.getAttribute("data-slot")).toBe("form-control");
+    expect(birth.getAttribute("aria-describedby")).toBeTruthy();
+
+    fireEvent.click(
+      within(
+        questionControl("Did this business start after 5 April 2025?"),
+      ).getByRole("radio", { name: "Yes" }),
+    );
+    fireEvent.click(
+      within(
+        questionControl("Did this business cease before 6 April 2026?"),
+      ).getByRole("radio", { name: "Yes" }),
+    );
+    expect(
+      screen.getByRole("button", { name: "Date your business started" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Your final date of trading" }),
+    ).toBeTruthy();
+    expect(document.querySelector('input[type="date"]')).toBeNull();
   });
 
   it("still prefills the business postcode from the home postcode, and never overwrites", () => {
@@ -371,10 +539,10 @@ describe("PrepareReturnForm — the retention notice", () => {
   it("says why HMRC needs these details, on the screen that collects them", () => {
     // Art. 13 wants this at the time of collection, not behind a link to /privacy.
     renderForm();
+    expect(noticeText()).toContain("We need your date of birth and address");
     expect(noticeText()).toContain(
-      "We need your UTR, National Insurance number, date of birth and address",
+      "Add your UTR and National Insurance number by hand",
     );
-    expect(noticeText()).toContain("We can't file without them");
   });
 
   it("gives our workings the enquiry-window period, from config", () => {
@@ -456,6 +624,37 @@ describe("PrepareReturnForm — the finished return", () => {
       status: 200,
       headers: { "content-type": "application/pdf" },
     });
+
+  it("automatically requests the paid boxes and PDF after preflight and payment", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ ok: true, draft: null }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }))
+      .mockResolvedValueOnce(preparedResponse())
+      .mockResolvedValueOnce(pdfResponse());
+    vi.stubGlobal("fetch", fetchMock);
+    const props = {
+      ownership: { kind: "token" as const, token: "tok_live" },
+      autoDownloadWhenReady: true,
+    };
+    const view = await fillAndSubmit({ ...props, preflightOnly: true });
+    await screen.findByText(/check the details on your return/i);
+    fireEvent.click(
+      screen.getByRole("button", { name: /these details are correct/i }),
+    );
+
+    view.rerender(<PaneHost {...props} preflightOnly={false} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(5));
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      "/api/filing-draft",
+      "/api/filing-draft",
+      "/api/prepared-return?format=preflight",
+      "/api/prepared-return?format=boxes",
+      "/api/prepared-return?format=pdf",
+    ]);
+    expect(screen.getByRole("button", { name: /download/i })).toBeTruthy();
+  });
 
   /**
    * A fetch that always prepares successfully. `mockImplementation`, not
@@ -700,9 +899,6 @@ describe("PrepareReturnForm — the finished return", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
     expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
-    expect(
-      (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
-    ).toBe("1234567890");
     expect((labeled("Postcode") as HTMLInputElement).value).toBe("NE1 4ST");
   });
 
@@ -738,12 +934,6 @@ describe("PrepareReturnForm — the finished return", () => {
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
     expect((labeled("Full name") as HTMLInputElement).value).toBe("Dave Smith");
-    expect(
-      (labeled("Unique Taxpayer Reference (UTR)") as HTMLInputElement).value,
-    ).toBe("1234567890");
-    expect(
-      (labeled("National Insurance number") as HTMLInputElement).value,
-    ).toBe("AB123456C");
   });
 
   it("walks ready → form in one hop, not out of the flow", async () => {

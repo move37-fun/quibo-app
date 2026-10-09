@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,6 +21,10 @@ import {
   type ExpenseCategoryId,
 } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import {
+  manualCostMonthLabel,
+  REVIEW_COST_GROUPS,
+} from "@/lib/expense-form/manual-costs";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
@@ -49,10 +54,6 @@ const WITHHELD_TEXT: Record<WithheldReason, string> = {
   // over-claim this whole question exists to prevent.
   mileage_motorcycle_not_supported:
     "Motorcycles are paid at a different rate from cars and vans, so we work those miles out by hand. They're not in this total yet. We'll come back to you with the figure.",
-  use_of_home_below_minimum:
-    "You told us you work fewer than 25 hours a month at home, so the use-of-home allowance doesn't apply.",
-  use_of_home_months_not_answered:
-    "Tell us how many months you worked from home and we'll add your use-of-home allowance to this total.",
   vehicle_private_use_not_answered:
     "Tell us how much you use your vehicle privately and we'll add its running costs to this total.",
 };
@@ -240,7 +241,9 @@ export function AuthorizationSummary({
   applied,
   flags,
   onAuthorize,
+  nextStepHref,
   savedFeePence,
+  payToDownload = false,
   ledgerRows = [],
   ledgerOwnership,
   reviewHref,
@@ -258,6 +261,8 @@ export function AuthorizationSummary({
    * purpose is that the customer can trust what it says.
    */
   onAuthorize?: () => void;
+  /** Route to the shared Form step when this is the Questions recap. */
+  nextStepHref?: string;
   /**
    * The filing fee to show against the authorise action, in pence, or null/absent
    * when there is none to show.
@@ -275,6 +280,7 @@ export function AuthorizationSummary({
    * with no mandate yet — `CardMandateForm` shows the figure on that path instead.
    */
   savedFeePence?: number | null;
+  payToDownload?: boolean;
   /** The case-wide ledger behind the category totals. */
   ledgerRows?: readonly LedgerRow[];
   /** Present only while corrections are still allowed. */
@@ -298,27 +304,19 @@ export function AuthorizationSummary({
    * The parts of box 20 that are NOT merchant claims.
    *
    * `lib/recompute/expenses.ts` builds the total as
-   * `confirmedClaims + missingVehicle + mileage + useOfHome`, but the
+   * `confirmedClaims + missingVehicle + mileage`, but the
    * itemisation below listed only the claims — so the lines on screen summed to
    * LESS than the figure above them, with nothing naming the difference. In the
-   * worst case (a subbie with no statements and a use-of-home answer) the whole
-   * total was one of these and the itemisation was empty.
+   * case with no statement claims, the whole total can come from allowances.
    *
    * Aaron, 10 Aug 2026, made this itemisation a CORRECTNESS requirement — "for
    * them to reliably authorise them" — so anything that reaches the total has to
    * be nameable here. These three have no merchant lines behind them, hence a
    * flat label-and-amount row rather than a `GroupLines` disclosure.
    *
-   * Zero is filtered out rather than shown: a £0 row reads as a decided nil
-   * claim, which is the same reason `useOfHomeMonthlyRate` returns null rather
-   * than 0 below the hours floor.
+   * Zero allowances are filtered out rather than shown.
    */
   const allowances = [
-    {
-      key: "use-of-home",
-      label: "Working from home allowance",
-      pence: result.expenses.useOfHomePence ?? 0,
-    },
     {
       key: "mileage",
       label: "Mileage allowance",
@@ -328,6 +326,11 @@ export function AuthorizationSummary({
       key: "vehicle-running-costs",
       label: "Vehicle running costs",
       pence: result.expenses.missingVehiclePence,
+    },
+    {
+      key: "van-purchase",
+      label: "Van bought outright (work-use share)",
+      pence: result.expenses.vanPurchasePence ?? 0,
     },
   ].filter((a) => a.pence > 0);
 
@@ -370,7 +373,7 @@ export function AuthorizationSummary({
     // `applied.excluded`.
     if (row.category === null && row.source !== "suggested") return true;
     if (!excludedMerchantKeys.has(row.merchantKey)) return false;
-    // Policy exclusions (mileage already claimed, use of home handled by the
+    // Policy exclusions (mileage already claimed, retired household costs handled by the
     // allowance) retain a category. In a split merchant, categories that also
     // produced claims are not part of the excluded amount.
     return !confirmedCategoriesByMerchant
@@ -454,6 +457,14 @@ export function AuthorizationSummary({
           </>
         )}
         <CardDescription>Estimate: confirm before you file.</CardDescription>
+        {reviewHref && !ledgerOwnership && (
+          <a
+            href={reviewHref}
+            className="text-sm font-medium underline underline-offset-4"
+          >
+            Edit answers and expenses in Questions
+          </a>
+        )}
       </CardHeader>
 
       <CardContent className="flex flex-col gap-6">
@@ -535,28 +546,6 @@ export function AuthorizationSummary({
           </ul>
         )}
 
-        {/* The INCOME side, kept out of the list above on purpose: every entry
-            there is an expense left out, so a reader takes them to mean "your
-            total could be higher". A withheld disposal means the opposite —
-            income not yet added — and merging the two would point a customer
-            in exactly the wrong direction about their figure. */}
-        {result.withheldDisposalPence !== null && (
-          <p
-            data-slot="withheld-disposal"
-            className="text-sm text-muted-foreground"
-          >
-            {/* THE REASON DECIDES THE SENTENCE. Until 2026-08-21 there was only one
-                way to withhold a disposal — we did not know the box — and that is
-                now the unreachable case. A customer who told us they sold a CAR
-                needs to hear that a person is pricing it against their capital
-                allowance, not that we are still deciding where it goes: the second
-                invites them to wait for a box number that is already settled. */}
-            {result.withheldDisposalReason === "capital_allowance_asset"
-              ? `You told us you sold a car, or something else you claim a capital allowance on, for ${formatPence(result.withheldDisposalPence)}. That isn't in these figures: selling it has to be worked out against the allowance on the car rather than added as income, so one of us will do that with you before anything is filed.`
-              : `You told us you sold ${formatPence(result.withheldDisposalPence)} of tools or equipment. That counts as income, and it isn't in these figures yet. We're confirming how it should be shown on your return and will come back to you before anything is filed.`}
-          </p>
-        )}
-
         {/* Aaron, 2026-08-13: "We should also make it clear we do not use that
             figure as the cost, so they need to tell us the cost separately."
             Said HERE as well as on the question, because this is the screen
@@ -598,7 +587,9 @@ export function AuthorizationSummary({
             and no allowances previously got "What makes up this figure" over
             nothing at all — which reads as a broken control rather than an
             empty list. */}
-        {(categoryRows.length > 0 || allowances.length > 0) && (
+        {(categoryRows.length > 0 ||
+          allowances.length > 0 ||
+          result.expenses.manualCostsPence > 0) && (
           <div className="flex flex-col gap-4">
             <h3 className="font-medium">Your expenses by category</h3>
             {categoryRows.map((row) => (
@@ -681,6 +672,46 @@ export function AuthorizationSummary({
                 </Collapsible>
               </div>
             ))}
+            {result.expenses.manualCostsPence > 0 && (
+              <Collapsible
+                data-slot="manual-cost-summary"
+                className="border-border border-b pb-3"
+              >
+                <CollapsibleTrigger className="flex w-full items-center justify-between gap-4 text-left">
+                  <span className="font-medium">Added by you</span>
+                  <span className="font-semibold tabular-nums">
+                    {formatPence(result.expenses.manualCostsPence)}
+                  </span>
+                </CollapsibleTrigger>
+                <CollapsibleContent className="space-y-3 pt-3">
+                  <p className="text-sm text-muted-foreground">
+                    You told us these were work costs missing from your
+                    statements.
+                  </p>
+                  {result.expenses.manualCosts.map((item) => (
+                    <div
+                      key={item.id}
+                      className="flex justify-between gap-4 text-sm"
+                    >
+                      <div>
+                        <p>{item.label}</p>
+                        <p className="text-muted-foreground">
+                          {
+                            REVIEW_COST_GROUPS.find(
+                              (group) => group.id === item.group,
+                            )?.label
+                          }{" "}
+                          · {manualCostMonthLabel(item.month)}
+                        </p>
+                      </div>
+                      <span className="shrink-0 tabular-nums">
+                        {formatPence(item.workPence)}
+                      </span>
+                    </div>
+                  ))}
+                </CollapsibleContent>
+              </Collapsible>
+            )}
             {/* Flat rows, no disclosure: these have no payment lines to expand.
                 Listed AFTER the merchant claims so the order reads the way the
                 total is built. */}
@@ -720,7 +751,9 @@ export function AuthorizationSummary({
               </span>
             </CollapsibleTrigger>
             <p className="mt-1 text-muted-foreground text-sm">
-              We left these out, and why. You can change any that are wrong.
+              {reviewHref && !ledgerOwnership
+                ? "We left these out, and why. Review your answers in Questions if any are wrong."
+                : "We left these out, and why. You can change any that are wrong."}
             </p>
             <CollapsibleContent className="flex flex-col gap-3 pt-3">
               <ul data-slot="excluded" className="flex flex-col gap-2 text-sm">
@@ -752,7 +785,7 @@ export function AuthorizationSummary({
                   />
                 ))
               )}
-              {reviewHref ? (
+              {reviewHref && ledgerOwnership ? (
                 <a
                   href={reviewHref}
                   className="text-sm underline underline-offset-4"
@@ -776,6 +809,10 @@ export function AuthorizationSummary({
             {result.outstandingCount === 1 ? "" : "s"} to answer before you can
             authorise this figure.
           </p>
+        ) : nextStepHref ? (
+          <Button render={<Link href={nextStepHref} />} className="w-full">
+            Continue to Form
+          </Button>
         ) : flags.length > 0 ? (
           // A second-check flag BLOCKS, it does not annotate. A check that
           // gates nothing is decorative, and these flags exist to catch a total
@@ -814,7 +851,8 @@ export function AuthorizationSummary({
               </span>
             </div>
             <Button onClick={onAuthorize} className="w-full">
-              Pay {formatPence(savedFeePence)} and see my form
+              Pay {formatPence(savedFeePence)} and{" "}
+              {payToDownload ? "download my return" : "see my form"}
             </Button>
           </div>
         ) : onAuthorize ? (

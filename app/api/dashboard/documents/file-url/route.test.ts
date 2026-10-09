@@ -39,7 +39,7 @@ const state = vi.hoisted(() => ({
   cisRow: {
     lead_id: "lead-1",
     upload_token: "tok-1",
-    submitted_at: "2026-08-01T10:00:00Z",
+    statements_received_at: "2026-08-01T10:00:00Z",
   } as Record<string, unknown> | null,
   cisFiles: [{ name: "cis.pdf", path: "lead-1/tok-1/cis.pdf" }] as {
     name: string;
@@ -75,7 +75,10 @@ vi.mock("@/lib/live-questions/adopt", () => ({
 }));
 
 vi.mock("@/lib/bank-statements/store", () => ({
-  getBankStatementStore: () => ({ getBatch: async () => state.batch }),
+  getBankStatementStore: () => ({
+    getBatch: async () => state.batch,
+    listBatchIdsForLead: async () => (state.batch ? [state.batch.id] : []),
+  }),
 }));
 
 vi.mock("@/lib/cis-documents/store", () => ({
@@ -103,12 +106,16 @@ vi.mock("@/lib/supabase/server", () => ({
       select: () => ({
         eq: () => ({
           maybeSingle: async () => ({ data: state.cisRow, error: null }),
+          not: () => ({
+            maybeSingle: async () => ({ data: state.cisRow, error: null }),
+          }),
         }),
       }),
     }),
   }),
 }));
 
+import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { POST } from "./route";
 
 const post = (body: unknown) =>
@@ -144,8 +151,7 @@ beforeEach(() => {
   state.cisRow = {
     lead_id: "lead-1",
     upload_token: "tok-1",
-    submitted_at: "2026-08-01T10:00:00Z",
-    statements_received_at: null,
+    statements_received_at: "2026-08-01T10:00:00Z",
   };
   state.cisFiles = [{ name: "cis.pdf", path: "lead-1/tok-1/cis.pdf" }];
   state.signedUrl = "https://signed.example/a.pdf";
@@ -258,7 +264,6 @@ describe("POST /api/dashboard/documents/file-url", () => {
     state.cisRow = {
       lead_id: "lead-1",
       upload_token: "tok-1",
-      submitted_at: null,
       statements_received_at: "2026-09-07T10:00:00Z",
     };
 
@@ -277,7 +282,6 @@ describe("POST /api/dashboard/documents/file-url", () => {
     state.cisRow = {
       lead_id: "lead-1",
       upload_token: "tok-1",
-      submitted_at: null,
       statements_received_at: null,
     };
 
@@ -295,7 +299,7 @@ describe("POST /api/dashboard/documents/file-url", () => {
     state.cisRow = {
       lead_id: "lead-2",
       upload_token: "tok-1",
-      submitted_at: "2026-08-01T10:00:00Z",
+      statements_received_at: "2026-08-01T10:00:00Z",
     };
 
     const res = await post({
@@ -369,6 +373,30 @@ describe("POST /api/dashboard/documents/file-url — the token door", () => {
       ok: true,
       url: "https://signed.example/a.pdf",
     });
+  });
+
+  it("resolves an opaque file reference without exposing a batch ID", async () => {
+    const res = await post({
+      ownership: { kind: "token", token: "tok-live" },
+      kind: "statement",
+      fileRef: holdReference("tok-live", "batch-1", 0),
+    });
+
+    expect(res.status).toBe(200);
+    expect(auditCalls.entries.at(-1)).toMatchObject({
+      subjectId: "bank-statements/lead-1/batch-1/a.pdf",
+    });
+  });
+
+  it("404s a file reference that does not belong to the token's batches", async () => {
+    const res = await post({
+      ownership: { kind: "token", token: "tok-live" },
+      kind: "statement",
+      fileRef: "unknown-file-reference",
+    });
+
+    expect(res.status).toBe(404);
+    expect(auditCalls.entries).toHaveLength(0);
   });
 
   it("needs no session at all, which is the whole point of the branch", async () => {

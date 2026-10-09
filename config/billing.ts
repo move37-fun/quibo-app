@@ -531,6 +531,15 @@ export function isBillingEligible(
   return INTRODUCTORY_PRICING_ACTIVE && cohort === LAUNCH_COHORT;
 }
 
+/** Only named free cohorts may receive a return without a successful charge. */
+export function isFreeFilingCohort(cohort: string | null): boolean {
+  if (cohort === LEGACY_FREE_COHORT || cohort === INTERNAL_COHORT) return true;
+  if (cohort === LAUNCH_COHORT && !INTRODUCTORY_PRICING_ACTIVE) return true;
+  return (
+    !BILLING_ENABLED && (cohort === LAUNCH_COHORT || cohort === PAID_COHORT)
+  );
+}
+
 /**
  * REFUND GUARANTEE / MONEY-BACK — NOT BUILT.
  *

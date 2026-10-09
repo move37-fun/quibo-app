@@ -24,7 +24,6 @@
 
 import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
-import { normalizeNarrative } from "@/lib/expense-categorize/merchant";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import type {
@@ -145,8 +144,9 @@ export function buildCategorizeReview(input: {
   // Newest row per merchant, for the "edited by a human" marker. Same
   // latest-wins ordering summarizeProposals applies, for the same reason.
   const newest = new Map<string, ProposalRecord>();
-  for (const row of [...proposalRows].sort((a, b) =>
-    a.proposedAt.localeCompare(b.proposedAt),
+  for (const row of [...proposalRows].sort(
+    (a, b) =>
+      a.proposedAt.localeCompare(b.proposedAt) || (a.seq ?? 0) - (b.seq ?? 0),
   )) {
     newest.set(row.merchantKey, row);
   }
@@ -155,13 +155,19 @@ export function buildCategorizeReview(input: {
   // its rows rather than reading `outcome`/`category` off the record directly. That
   // reuse is the point: `outcomeFor` drops a row whose stored category no longer exists
   // in this build (`capital_item`, deleted with the cash-basis decision) or whose
-  // confidence band is unrecognised, so reading raw would offer a revert to a category
-  // the rest of the pipeline would then silently discard.
+  // confidence band is unrecognised, so reading raw would display a model category
+  // the rest of the pipeline would silently discard.
   //
   // `proposedBy === null` IS the model — the column's documented resting state. Where
   // the model has been re-run, this is its LATEST opinion, not its first; that is the
-  // one worth reverting to, and it is also what the customer would be asked today.
+  // baseline used to distinguish historical staff corrections from AI decisions.
   const modelRows = proposalRows.filter((row) => row.proposedBy === null);
+  const latestModelRows = new Map<string, ProposalRecord>();
+  for (const row of [...modelRows].sort(
+    (a, b) =>
+      a.proposedAt.localeCompare(b.proposedAt) || (a.seq ?? 0) - (b.seq ?? 0),
+  ))
+    latestModelRows.set(row.merchantKey, row);
   const modelByKey = new Map<string, Proposal>(
     summarizeProposals(groups, modelRows).proposals.map((p) => [
       p.group.merchantKey,
@@ -185,6 +191,7 @@ export function buildCategorizeReview(input: {
       totalPence: group.totalPence,
       status,
       modelStatus,
+      modelProposalId: latestModelRows.get(group.merchantKey)?.id ?? null,
       provenance:
         by === null
           ? { kind: "model" }
@@ -268,11 +275,3 @@ export function buildCategorizeReview(input: {
     attempted: summary.attempted,
   };
 }
-
-/**
- * The merchant key a raw narrative would group under.
- *
- * Re-exported so a caller validating an override against a batch uses the SAME
- * derivation the grouping used, rather than trusting a key from a request body.
- */
-export { normalizeNarrative };

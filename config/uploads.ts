@@ -130,26 +130,8 @@ export const MAX_BANK_STATEMENT_FILES = 13;
  */
 export const MAX_CARD_STATEMENT_FILES = 13;
 
-/**
- * How many accounts the statement form will stack on the page at once (Rich,
- * 2026-09-11: an "add account" button on the form, instead of a page after it).
- *
- * ⚠️ THIS IS NOT A UI PREFERENCE, IT IS THE PIPELINE'S CEILING WEARING A UI HAT. One
- * account is ONE BATCH and one POST, so N accounts is N batches, and
- * MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY (config/auto-pipeline.ts) is 3. The batch past
- * that ceiling still STORES: it is refused at its first pipeline hop, which fires an
- * ops alert (a billed SMS) and leaves it for the admin fallback to run by hand. Nothing
- * is lost, but nothing is automatic either.
- *
- * Before the add button, reaching a fourth account meant four deliberate round trips
- * through the success panel, so it effectively never happened. An inline button makes
- * it one click, which is exactly why the bound has to be stated here rather than left
- * to chance. Raise this ONLY together with MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY, and
- * with the per-lead parse spend that implies (each batch is up to
- * MAX_PIPELINE_STEPS_PER_BATCH paid model calls).
- *
- * It bounds ONE sitting, not a lead: the success panel still offers another round, and
- * the tokenised upload page can be revisited, both of which were already true.
+/** Accounts offered per family in one upload sitting. Additional uploads share
+ * the claim's processing-attempt allowance; this is not a lifetime account cap.
  */
 export const MAX_ACCOUNTS_PER_SUBMISSION = 3;
 

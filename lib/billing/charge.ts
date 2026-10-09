@@ -8,7 +8,7 @@
  *
  * Contract (important):
  *  - Double-gated: `isBillingEligible(cohort)` must pass (BILLING_ENABLED AND a
- *    chargeable cohort — the launch cohort at £10, or the paid cohort at its band).
+ *    chargeable cohort). New mandates cost £99; historical rows retain their amount.
  *    An absent or unrecognised cohort can never be charged.
  *  - Idempotent: uses a stable idempotency key (`filing-fee-<paymentId>`) so a
  *    retry can't double-charge.
@@ -81,7 +81,15 @@ export async function chargeFilingFee(
   // `failed` is deliberately NOT refused: a declined card is a legitimate retry,
   // and the authorisation it belongs to is already recorded. Only money that
   // exists or is pending blocks another attempt.
-  if (record.status === "succeeded" || record.status === "charge_pending") {
+  const resumable =
+    record.status === "charge_pending" &&
+    !record.stripePaymentIntentId &&
+    !!record.updatedAt &&
+    Date.now() - Date.parse(record.updatedAt) < 23 * 60 * 60 * 1000;
+  if (
+    record.status === "succeeded" ||
+    (record.status === "charge_pending" && !resumable)
+  ) {
     return { status: "skipped" };
   }
 
@@ -112,9 +120,8 @@ export async function chargeFilingFee(
   }
 
   // Charge the amount the subbie AUTHORISED at mandate time, persisted on the
-  // payment row — never the current config value. The fee is banded by claim size
-  // and an introductory price currently overrides it, so re-deriving the figure
-  // here would charge something other than what was agreed, and any later edit to
+  // payment row — never the current config value. Historical purchases retain
+  // their agreed price, and any later edit to
   // the config would silently re-price mandates already signed. An unpriced
   // mandate is a broken record: fail rather than fall back to a default.
   const amountPence = record.amountPence;
@@ -125,6 +132,8 @@ export async function chargeFilingFee(
     );
     return { status: "failed" };
   }
+
+  if (!(await store.claimCharge(record.id))) return { status: "skipped" };
 
   try {
     const intent = await createOffSessionPaymentIntent(stripe, {
@@ -162,13 +171,15 @@ export async function chargeFilingFee(
           err.code ?? err.message,
         );
       }
+      if (!intentId) await store.releaseUnsentCharge(record.id);
       return { status: "failed", paymentIntentId: intentId };
     }
-    // Non-card errors (network, config) — log and report failure without throwing.
+    // A timeout may have reached Stripe. Keep the claim pending to prevent a
+    // replacement card taking a second payment while the first settles.
     console.error(
       "[billing] chargeFilingFee failed",
       err instanceof Error ? err.message : String(err),
     );
-    return { status: "failed" };
+    return { status: "processing" };
   }
 }

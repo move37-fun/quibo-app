@@ -1,3 +1,5 @@
+import { readCustomerProcessing } from "@/lib/bank-statements/customer-processing";
+import { readPipelinePauses } from "@/lib/bank-statements/pipeline-queue";
 /**
  * POST /api/upload/parse-status — how far the reading of a subbie's statements has
  * got, for the holder of an upload token.
@@ -72,9 +74,9 @@
  * distinct shape, status or message would itself be an enumeration channel — it
  * would tell a caller "that id parses as a lead id" even while refusing it.
  *
- * NO PII AND NO MONEY leave this route — see lib/upload/parse-progress.ts, which is
- * the boundary. The hold endpoint gets only a one-way, token-scoped file reference;
- * it resolves the batch, index and path server-side.
+ * NO PII, MONEY, BATCH ID OR STORAGE PATH leave this route — see
+ * lib/upload/parse-progress.ts, which is the boundary. A file's opaque one-way
+ * token-scoped reference is resolved to its batch, index and path server-side.
  */
 
 import { NextResponse } from "next/server";
@@ -82,13 +84,15 @@ import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
-import { proposalsAttempted } from "@/lib/bank-statements/proposal-status";
+import { batchCategorizationAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
+import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import {
   buildMergedParseProgress,
+  isAiReviewComplete,
   type ParseProgressBatch,
 } from "@/lib/upload/parse-progress";
 
@@ -126,7 +130,7 @@ export async function POST(request: Request) {
   // the caller already knows what they sent — so no 400, no distinct message.
   if (!token) return noProgress();
 
-  // `findLeadForUnexpiredToken` deliberately ignores `submitted_at`, so a
+  // `findLeadForUnexpiredToken` deliberately ignores `identity_claimed`, so a
   // subbie who has already submitted their CIS identity still gets an answer —
   // they are the likeliest person to be watching.
   const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
@@ -137,7 +141,7 @@ export async function POST(request: Request) {
   // list rather than adding a second round trip to every tick.
   const [batchIds, cis] = await Promise.all([
     store.listBatchIdsForLead(leadId),
-    loadCisArrival(leadId),
+    loadCisArrival(leadId, token),
   ]);
 
   /**
@@ -158,6 +162,7 @@ export async function POST(request: Request) {
           ok: true,
           progress: {
             ...buildMergedParseProgress([], null, cis),
+            reviewComplete: false,
             // ALWAYS false, which since the multi-batch loop is a deliberate
             // UNDER-claim rather than a statement of fact. A resume now runs per
             // batch and BEFORE that batch's read, so batch 1 can genuinely
@@ -202,6 +207,7 @@ export async function POST(request: Request) {
     const batch = await store.getBatch(batchId);
     if (!batch) return cisOnly();
 
+    const processing = await readCustomerProcessing(batchId);
     const parsedRows = await getParsedStatementsForBatch(batchId);
     // null is never the empty array — see the null-is-never-zeros note above. A
     // failure on ONE batch takes the WHOLE list down rather than reporting a
@@ -229,8 +235,41 @@ export async function POST(request: Request) {
     // unreadable for one batch.
     const proposalRows = await getProposalsForBatch(batchId);
     batches.push({
+      processingKnown: processing !== null,
+      processingActive: processing?.live,
+      sortingActive: processing?.sortingActive,
+      queueState: processing?.queueState,
+      uploadedAt: batch.uploadedAt,
+      accountLabel: batch.accountLabel,
+      bankAccount: batch.bankAccount,
+      cardAccount: batch.cardAccount,
       files: batch.files.map((file, fileIndex) => ({
         ...file,
+        fileRef: holdReference(token, batchId, fileIndex),
+        openRef: holdReference(token, batchId, fileIndex),
+        removeRef: file.path
+          ? documentRemovalReference(token, batchId, file.path)
+          : undefined,
+        retryRequested: processing?.retries.some(
+          (retry) =>
+            retry.file_index === fileIndex &&
+            (!retry.claimed_at ||
+              processing.readingIndices.includes(fileIndex)),
+        ),
+        ...(processing &&
+        !processing.live &&
+        processing.attemptCount < 29 &&
+        proposalRows?.length === 0 &&
+        !processing.retries.some((retry) => retry.file_index === fileIndex) &&
+        statuses[fileIndex]?.kind === "failed" &&
+        parsedRows.filter((row) => row.filePath === file.path).at(-1)
+          ?.reconCode === "invalid_response" &&
+        !parsedRows
+          .filter((row) => row.filePath === file.path)
+          .at(-1)
+          ?.detail?.startsWith("source_mismatch:")
+          ? { retryRef: holdReference(token, batchId, fileIndex) }
+          : {}),
         ...(statuses[fileIndex]?.kind === "failed"
           ? { holdRef: holdReference(token, batchId, fileIndex) }
           : {}),
@@ -248,18 +287,43 @@ export async function POST(request: Request) {
       // No `proposalsUnreadable` guard here: the null check at the point of USE
       // is what makes an unreadable read win, so a second guard would be inert
       // and would read as the protection rather than the ternary that provides it.
-      proposalsExist = proposalsExist && proposalsAttempted(proposalRows);
+      proposalsExist =
+        proposalsExist && batchCategorizationAttempted(statuses, proposalRows);
     }
   }
 
+  const pauses = await readPipelinePauses(batchIds);
+  const pausedIds = new Set(pauses?.map((pause) => pause.batchId) ?? []);
+  const pausedRefs = new Set<string>();
+  for (let index = 0; index < batchIds.length; index += 1) {
+    if (pausedIds.has(batchIds[index])) {
+      for (const file of batches[index].files) {
+        if (file.openRef) pausedRefs.add(file.openRef);
+      }
+    }
+  }
+  const merged = buildMergedParseProgress(
+    batches,
+    proposalsUnreadable ? null : proposalsExist,
+    cis,
+  );
+  const markPause = (file: (typeof merged.files)[number]) =>
+    file.state === "waiting" && file.openRef && pausedRefs.has(file.openRef)
+      ? { ...file, processingPaused: true }
+      : file;
   return NextResponse.json({
     ok: true,
     progress: {
-      ...buildMergedParseProgress(
-        batches,
-        proposalsUnreadable ? null : proposalsExist,
-        cis,
-      ),
+      ...merged,
+      reviewComplete: isAiReviewComplete(merged, batches),
+      files: merged.files.map(markPause),
+      uploads: merged.uploads?.map((upload) => ({
+        ...upload,
+        files: upload.files.map(markPause),
+      })),
+      processingPauses: pauses?.length
+        ? pauses.map(({ retryAt }) => ({ retryAt }))
+        : undefined,
       // TRUE WHEN ANY BATCH ACTUALLY DISPATCHED A HOP. The screen says "we've
       // picked it back up", so anything weaker would be a claim we cannot back: a
       // resume blocked at the hop ceiling means nothing automatic is coming (ops

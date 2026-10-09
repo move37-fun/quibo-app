@@ -2,6 +2,9 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // The local Questions preview is also shared via 127.0.0.1. Next dev must
+  // accept its HMR origin or the page renders without interactive controls.
+  allowedDevOrigins: ["127.0.0.1"],
   // Pin the file-tracing root to this project: a stray lockfile in $HOME
   // otherwise makes Next infer the wrong workspace root.
   outputFileTracingRoot: __dirname,

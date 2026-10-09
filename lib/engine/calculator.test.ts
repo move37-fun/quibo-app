@@ -479,7 +479,6 @@ describe("calculateRefund", () => {
     const withAssets = {
       ...base,
       assetPurchases: 12_000,
-      assetDisposals: 3_000,
     } as RefundInput;
     expect(calculateRefund(withAssets)).toEqual(calculateRefund(base));
   });

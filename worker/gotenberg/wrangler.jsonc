@@ -1,0 +1,91 @@
+{
+  "name": "quibo-gotenberg-v1-staging",
+  "account_id": "cfed206b3690d5baeb89e248191f81af",
+  "main": "index.js",
+  "compatibility_date": "2026-10-08",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+  "containers": [
+    {
+      "class_name": "Gotenberg",
+      "image": "registry.cloudflare.com/cfed206b3690d5baeb89e248191f81af/quibo-gotenberg-v1-staging-gotenberg-staging@sha256:e1b908ef0cdc18f643635803534a219557e9e3d391099ede637c42372ed68a41",
+      "max_instances": 1,
+      "instance_type": "basic",
+      "constraints": {
+        "jurisdiction": "eu"
+      },
+      "observability": {
+        "enabled": false
+      }
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RENDERER",
+        "class_name": "Gotenberg"
+      }
+    ]
+  },
+  "exports": {
+    "Gotenberg": {
+      "type": "durable-object",
+      "storage": "sqlite"
+    }
+  },
+  "env": {
+    "staging": {
+      "name": "quibo-gotenberg-v1-staging",
+      "containers": [
+        {
+          "class_name": "Gotenberg",
+          "image": "registry.cloudflare.com/cfed206b3690d5baeb89e248191f81af/quibo-gotenberg-v1-staging-gotenberg-staging@sha256:e1b908ef0cdc18f643635803534a219557e9e3d391099ede637c42372ed68a41",
+          "max_instances": 1,
+          "instance_type": "basic",
+          "constraints": {
+            "jurisdiction": "eu"
+          },
+          "observability": {
+            "enabled": false
+          }
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "RENDERER",
+            "class_name": "Gotenberg"
+          }
+        ]
+      }
+    },
+    "production": {
+      "name": "quibo-gotenberg-v1-production",
+      "containers": [
+        {
+          "class_name": "Gotenberg",
+          "image": "registry.cloudflare.com/cfed206b3690d5baeb89e248191f81af/quibo-gotenberg-v1-staging-gotenberg-staging@sha256:e1b908ef0cdc18f643635803534a219557e9e3d391099ede637c42372ed68a41",
+          "max_instances": 1,
+          "instance_type": "basic",
+          "constraints": {
+            "jurisdiction": "eu"
+          },
+          "observability": {
+            "enabled": false
+          }
+        }
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "RENDERER",
+            "class_name": "Gotenberg"
+          }
+        ]
+      }
+    }
+  }
+}

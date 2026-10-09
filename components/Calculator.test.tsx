@@ -49,7 +49,6 @@ function stored(overrides: Partial<ResumeState> = {}): ResumeState {
       materials: "",
       expenses: "3,500",
       assetPurchases: "",
-      assetDisposals: "",
     },
     taxYear: "2025/26",
     showAdvanced: false,
@@ -128,14 +127,7 @@ describe("Calculator resume", () => {
     expect(raw).not.toBeNull();
     const written = JSON.parse(raw as string) as ResumeState;
     expect(Object.keys(written.figures).sort()).toEqual(
-      [
-        "assetDisposals",
-        "assetPurchases",
-        "cis",
-        "expenses",
-        "materials",
-        "monthlyPay",
-      ].sort(),
+      ["assetPurchases", "cis", "expenses", "materials", "monthlyPay"].sort(),
     );
   });
 
@@ -607,10 +599,10 @@ async function captureWithoutToken(
  * isolation, not this call site's actual props.
  */
 describe("Calculator — journey rail wiring", () => {
-  it("always shows the full five-step rail when the form is unavailable", async () => {
+  it("shows four customer steps with AI review merged into Documents", async () => {
     await mountAt(`/${trade.slug}`, false);
     expect(screen.getByText("Form")).toBeTruthy();
-    expect(screen.getAllByRole("listitem")).toHaveLength(5);
+    expect(screen.getAllByRole("listitem")).toHaveLength(4);
     expect(
       screen.getByText("Form").closest("li")?.getAttribute("data-state"),
     ).toBe("upcoming");

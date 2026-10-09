@@ -11,8 +11,8 @@
  * note. No backfill is possible from the database alone, because sizes and types live only
  * on the storage objects.
  *
- * ⚠️ A listed object carries NO MIME type (`StoredFile` is `{name, path}`), so those files
- * come back with `type: ""`. The caller resolves it from the signed-URL response's
+ * Legacy bucket entries may carry display MIME metadata, but this resolver deliberately
+ * returns `type: ""` for them. The caller resolves it from the signed-URL response's
  * content-type and lets `buildStatementBlock` refuse anything unsupported — deliberately
  * no extension-guessing here, which would invent a fact about a customer's document.
  */
@@ -57,7 +57,7 @@ export async function getCisParseTarget(
   try {
     const { data, error } = await getAdminSupabase()
       .from("cis_documents")
-      .select("id, lead_id, upload_token, files")
+      .select("id, lead_id, upload_token, files, manifest_locked")
       .eq("id", documentId)
       .maybeSingle();
     if (error) {
@@ -81,7 +81,7 @@ export async function getCisParseTarget(
     ? (row.files as StoredFileEntry[])
     : [];
 
-  if (stored.length > 0) {
+  if (stored.length > 0 || row.manifest_locked === true) {
     return {
       ok: true,
       target: {

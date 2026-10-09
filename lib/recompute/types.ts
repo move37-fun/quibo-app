@@ -9,9 +9,9 @@
  */
 
 import type { AllowanceTreatment } from "@/config/capital-allowances";
-import type { DisposalWithheldReason } from "@/config/disposal";
 import type { Sa103sBoxFigures } from "@/config/hmrc-boxes";
 import type { TaxRegion } from "@/config/tax-rates";
+import type { ManualCostItem } from "@/lib/expense-form/manual-costs";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { Answer } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
@@ -38,24 +38,12 @@ export type WithheldReason =
    * about build cost, never about which direction to be wrong in.
    */
   | "mileage_motorcycle_not_supported"
-  | "use_of_home_below_minimum"
-  /**
-   * The hours qualify but the month count has not been given yet.
-   *
-   * A distinct reason from the below-minimum one, because the two mean opposite
-   * things to the customer: one says the method does not apply to them, the
-   * other says we are still waiting on them. Collapsing them — or defaulting the
-   * count to zero — would render a £0 use-of-home line that looks like a
-   * decided nil claim.
-   */
-  | "use_of_home_months_not_answered"
   /**
    * Vehicle costs given, but the private-use share for that vehicle is not.
    *
    * These costs used to be claimed WHOLE, which over-claimed for anyone with
    * any private use. Withholding rather than claiming at 100% is the same
-   * "absent is not zero" rule as use_of_home_months_not_answered — and here it
-   * errs toward under-claiming, which is the safe direction.
+   * "absent is not zero" rule; it errs toward under-claiming.
    */
   | "vehicle_private_use_not_answered";
 
@@ -63,6 +51,7 @@ export type WithheldReason =
 export type RecomputeRefusal =
   | "unsupported_tax_year"
   | "missing_turnover"
+  | "manual_van_cost_needs_correction"
   /**
    * A region we hold no signed-off band table for — Scotland today.
    *
@@ -108,32 +97,23 @@ export interface RecomputeInput {
    */
   cisDeductedPence: Pence;
   applied: AppliedAnswers;
-  /** Case-level answers: motor_method, use_of_home_hours, missing_vehicle_costs. */
+  /** Case-level answers: motor_method, missing_vehicle_costs. */
   answers: readonly Answer[];
-  /**
-   * Months the customer worked from home, or `null` when they have not said.
-   *
-   * REQUIRED to pass and never defaulted to 12: HMRC's flat rate is per month,
-   * so a subbie who started trading in January would otherwise claim a full
-   * year. Same instinct as `mileageClaimPence` requiring the tax year rather
-   * than assuming the current one.
-   *
-   * `null` is not zero. Zero would assert they worked no months from home;
-   * null withholds the component and says so — see
-   * `use_of_home_months_not_answered`.
-   */
-  monthsWorkedFromHome: number | null;
 }
 
 export interface ExpenseComponents {
   /** Σ claimablePence over every ConfirmedClaim. */
   confirmedClaimsPence: Pence;
+  /** Saved work costs missing from the statements, declared by the customer. */
+  manualCostsPence: Pence;
+  /** Itemisation and customer-assertion evidence for that component. */
+  manualCosts: readonly ManualCostItem[];
   /** Vehicle costs the statement never saw. Only claimable on ACTUALS. */
   missingVehiclePence: Pence;
+  /** Outright van purchase bought in this tax year, after the van's work share. Optional on older saved return snapshots. */
+  vanPurchasePence?: Pence;
   /** null = withheld (rates not signed off for this year), never a nil claim. */
   mileagePence: Pence | null;
-  /** null = withheld (below the 25-hour floor), never a nil claim. */
-  useOfHomePence: Pence | null;
   /** The figure that becomes box 20. Withheld components contribute nothing. */
   totalPence: Pence;
   withheld: readonly WithheldReason[];
@@ -154,29 +134,6 @@ export interface RecomputeResult {
   /** cisDeducted − taxDue. Negative means more tax is owed, not a refund. */
   overpaidPence: Pence;
   /**
-   * Sale proceeds of previously-expensed kit that the customer DECLARED but
-   * that reach no box, because `DISPOSAL_BOX_SIGNED_OFF` is closed. Null when
-   * they declared none, or once the box is settled and the proceeds are in the
-   * figures.
-   *
-   * Deliberately NOT a `WithheldReason`: that list lives on `ExpenseComponents`
-   * and every entry there reduces box 20. A disposal is INCOME, so filing it
-   * alongside the expense withholdings would read as an expense we left out —
-   * the opposite direction, and a reader would draw the wrong conclusion about
-   * which way the total is incomplete.
-   */
-  withheldDisposalPence: Pence | null;
-  /**
-   * WHY those proceeds are not in the figures, or null when none are withheld.
-   *
-   * Carried beside the amount so the customer-facing copy is chosen from the actual
-   * cause rather than from whichever cause was live when the sentence was written.
-   * The reasons point at different next steps — "a person will price your car
-   * against the allowance" is not "we are still confirming the box" — and the old
-   * single sentence covered only the second, which is now the unreachable one.
-   */
-  withheldDisposalReason: DisposalWithheldReason | null;
-  /**
    * The materials figure the customer read off their CIS statements, carried
    * here EXPLICITLY SO IT IS VISIBLE THAT IT REACHES NO BOX. Null when they
    * declared none or have not been asked yet.
@@ -187,7 +144,7 @@ export interface RecomputeResult {
    * subtracted anywhere; carrying it lets the second check compare what they
    * said was on their statements against what they actually claimed.
    *
-   * Like `withheldDisposalPence` and for the same reason, this is deliberately
+   * This is deliberately
    * not a `WithheldReason`: that list is expenses-only and every entry there
    * reduces box 20, so a reader would take this as a cost we left out when it
    * is the opposite — a cost we were never entitled to count.
@@ -201,7 +158,7 @@ export interface RecomputeResult {
    * box 20, and every entry in its `withheld` list documents something that
    * would otherwise have reduced box 20. A capital allowance reduces box 28
    * instead, so filing it alongside the expense withholdings would tell a
-   * reader the opposite of the truth — the same argument `withheldDisposalPence`
+   * reader the opposite of the truth — the same argument the CIS materials figure
    * and `declaredCisMaterialsPence` already make for their own reasons.
    */
   capitalAllowancePence: Pence;
@@ -225,7 +182,7 @@ export type RecomputeOutcome =
  * and every entry there reduces box 20; a capital allowance reaches box 25 and
  * reduces box 28 instead. Filing them together would read as an expense we left
  * out, which is a different statement about a different box — the same argument
- * `withheldDisposalPence` and `declaredCisMaterialsPence` already make.
+ * `declaredCisMaterialsPence` already makes.
  */
 export type CapitalAllowanceWithheldReason =
   /** No signed-off rates for this tax year. Only 2025/26 exists. */

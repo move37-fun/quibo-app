@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Action in the CIS documents card on /admin/leads/[id]: mint a tokenised upload link for
+ * Action in the separate Links card above the Documents list on /admin/leads/[id]: mint a tokenised upload link for
  * this lead, to paste into WhatsApp. Replaces a curl against the CIS_OPS_TOKEN endpoint with
  * a button on the page that already shows the lead's record.
  *
@@ -87,7 +87,7 @@ export function UploadLinkButton({
         setLink(data.link);
         setState({ kind: "idle" });
         // Unlike a login link, this mint inserted a cis_documents row that the surrounding
-        // card renders — so refresh to show the pending link (Submitted —, Expires <date>)
+        // list renders — refresh to show the pending link and its expiry
         // and the updated live count. React preserves this component's state across a
         // refresh, so the URL above stays on screen.
         router.refresh();
@@ -158,7 +158,7 @@ export function UploadLinkButton({
         <Input
           readOnly
           value={link}
-          aria-label="CIS upload link"
+          aria-label="Document upload link"
           onFocus={(e) => e.currentTarget.select()}
           className="w-56 font-mono text-xs"
         />

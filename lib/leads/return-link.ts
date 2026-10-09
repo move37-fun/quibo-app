@@ -62,7 +62,7 @@ export interface SendReturnLinkInput {
    * before it reaches Twilio; callers pass the stored value unchanged.
    */
   mobile: string | null;
-  /** `leads.declared_monthly_pay`, or null when the calculator never asked. */
+  /** Monthly pay from the capture submission, or null when it was never asked. */
   declaredMonthlyPay: number | null;
 }
 
@@ -195,7 +195,7 @@ export async function sendReturnLink({
     return { sent: false, maskedMobile };
   }
 
-  // 2. REUSE THE LIVE TOKEN. `findActiveTokenForLead` ignores `submitted_at` on
+  // 2. REUSE THE LIVE TOKEN. `findActiveTokenForLead` ignores `identity_claimed` on
   // purpose, so a subbie who already submitted their CIS details — precisely the
   // person trying to get back in — still resolves. 3. Mint only when there is none,
   // and mint it on THIS lead: a fresh token on a fresh lead is the duplication this

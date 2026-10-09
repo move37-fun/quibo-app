@@ -1,19 +1,62 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { ChevronDown, Info } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
+import type { ExcludedMerchantSummary } from "@/lib/expense-form/excluded-review-summary";
+import {
+  type ManualCostItem,
+  manualCostMonthLabel,
+  type ReviewCostGroupId,
+} from "@/lib/expense-form/manual-costs";
+import { requiresPaymentSelection } from "@/lib/expense-form/payment-selection";
+import type { ReviewGroupSummary } from "@/lib/expense-form/review-group-summary";
 import type { CardAnswerValue, ExpenseCard } from "@/lib/expense-form/types";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import type { AnswerDraft } from "@/lib/live-questions/types";
 import { ExpenseCardView } from "./ExpenseCardView";
+import { MerchantAmountSummary } from "./MerchantAmountSummary";
+import { PaymentSelectionNotice } from "./PaymentSelection";
+import {
+  FormValidationField,
+  useFormNavigation,
+} from "./QuestionsFormNavigation";
+
+const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
+  tools_and_equipment:
+    "Tools count in the year you paid for them, however big the purchase.",
+  materials:
+    "Only materials you paid for yourself. Anything the contractor supplied should not be here.",
+  van: "Your van method and work-use answers decide how much of these costs is counted.",
+  protective_clothing:
+    "Safety boots, protective clothing, and uniforms can count. Everyday clothes do not, even if worn on site.",
+  phone_and_internet:
+    "Only the work share of phone and internet bills counts, including calls and data.",
+  travel_and_accommodation:
+    "Getting to a job and staying over can count. Your normal commute to one regular place does not.",
+  food: FORM_COPY.foodQualifies,
+  professional_fees:
+    "Accountancy, trade body membership and public liability count. Personal advice does not. Tick only payments for business accounts or bookkeeping.",
+  other:
+    "Tick only payments that were wholly for work. Leave mixed personal and work payments unticked if you cannot separate the work cost.",
+};
 
 /**
  * One presentation category, collapsible, holding its merchants.
@@ -23,16 +66,14 @@ import { ExpenseCardView } from "./ExpenseCardView";
  * so a subbie with three builders'-merchant cards sees three sibling cards
  * all headed "Tools & materials" with no way to tell them apart above the
  * fold. This groups every card sharing one `presentationCategory` under a
- * single trigger, nesting each merchant in its own collapsible — unless the
- * category holds exactly one card, in which case the merchant TRIGGER is
- * flattened away rather than forcing a pointless two-click path to it. (The
- * collapsible itself still renders; see `MerchantSection`.)
+ * single trigger. In review mode, each merchant keeps its answer controls
+ * visible while a labeled button below the answers shows only payments. The non-review layout
+ * flattens the merchant trigger for a single-card category.
  *
  * ⛔ GROUPING IS PRESENTATION ONLY. Each merchant keeps its own `ExpenseCard`,
  * its own `questionId`s and its own answer scope — nothing here merges two
- * groups' answers or invents a combined figure. `ExpenseCardView` is
- * rendered unmodified, once per card; this component only decides how many
- * collapsibles wrap it.
+ * groups' answers or invents a combined figure. `ExpenseCardView` still
+ * renders once per card; this component controls its disclosure boundary.
  *
  * OPEN STATE IS OWNED HERE, SEEDED ONCE per mount via `useState`'s lazy
  * initialiser — never re-derived from `cards` on every render, so a card a
@@ -55,35 +96,130 @@ import { ExpenseCardView } from "./ExpenseCardView";
  */
 export interface CategoryCardGroupProps {
   title: string;
+  description?: string;
   cards: readonly ExpenseCard[];
+  visibleCardIds?: ReadonlySet<string>;
+  reviewGroupId?: ReviewCostGroupId;
+  summary?: ReviewGroupSummary;
+  vanPurchasePence?: number;
+  excluded?: boolean;
+  excludedRows?: readonly ExcludedMerchantSummary[];
+  manualCosts?: readonly ManualCostItem[];
+  revealCardId?: string | null;
+  forceOpen?: boolean;
   valuesFor: (card: ExpenseCard) => ReadonlyMap<string, CardAnswerValue>;
   onChange: (
     card: ExpenseCard,
     fieldId: string,
     value: CardAnswerValue | null,
   ) => void;
-  onSave: (draft: AnswerDraft) => void;
+  onSave: (draft: AnswerDraft) => void | Promise<boolean>;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   ledgerRows?: readonly LedgerRow[];
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
   ownership: AnswerOwnership;
+  paymentSelection?: boolean;
+  financeProvider?: string | null;
+  gate?: React.ReactNode;
+  vehicleQuestionsHere?: boolean;
+  showDetails?: boolean;
+  initiallyOpen?: boolean;
 }
 
 export function CategoryCardGroup({
   title,
+  description,
   cards,
+  visibleCardIds,
+  reviewGroupId,
+  summary,
+  vanPurchasePence = 0,
+  excluded = false,
+  excludedRows = [],
+  manualCosts = [],
+  revealCardId = null,
+  forceOpen = false,
   valuesFor,
   onChange,
   onSave,
   onSavePair,
   ledgerRows,
+  onSaveDispositions,
   ownership,
+  paymentSelection = false,
+  financeProvider = null,
+  gate,
+  vehicleQuestionsHere = false,
+  showDetails = true,
+  initiallyOpen,
 }: CategoryCardGroupProps) {
   // Starts open when the category still has something to answer, so a
   // subbie lands straight in the cards that need them.
-  const [open, setOpen] = useState(() =>
-    cards.some((card) => card.status === "needs_answer"),
+  const validation = useFormNavigation();
+  const hasValidationErrors = validation?.issues.some(
+    (issue) =>
+      cards.some(
+        (card) =>
+          issue.target === `validation-card-${card.id}` ||
+          issue.target.startsWith(`validation-${card.id}-`),
+      ) ||
+      (reviewGroupId === "van" &&
+        (issue.target.startsWith("validation-van-") ||
+          issue.target === "review-van")),
   );
-  const total = cards.reduce((sum, card) => sum + card.statementTotalPence, 0);
+  const [open, setOpen] = useState(
+    () =>
+      initiallyOpen ??
+      (Boolean(reviewGroupId) ||
+        cards.some((card) => card.status === "needs_answer")),
+  );
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
+  const manualTotal = manualCosts.reduce(
+    (sum, item) => sum + item.workPence,
+    0,
+  );
+  const cardTotal =
+    cards.reduce((sum, card) => sum + card.statementTotalPence, 0) +
+    manualTotal;
+  const cardCounted =
+    cards.reduce((sum, card) => sum + (card.claimablePence ?? 0), 0) +
+    manualTotal;
+  const cardWaiting = cards.reduce(
+    (sum, card) =>
+      sum +
+      (card.status === "needs_answer" || card.status === "needs_review"
+        ? (card.possiblePence ?? card.statementTotalPence)
+        : 0),
+    0,
+  );
+  const total = summary?.foundPence ?? cardTotal;
+  const leftOut =
+    excluded && excludedRows.length
+      ? cards.reduce((sum, card) => {
+          // Standard categories can mix AI exclusions (with rescue summaries)
+          // and no-van/no-stay exclusions, which still need their full amount.
+          const cardLeftOut =
+            card.groups.length > 0
+              ? card.groups.reduce(
+                  (subtotal, group) =>
+                    subtotal +
+                    (excludedRows.find(
+                      (row) => row.merchantKey === group.merchantKey,
+                    )?.leftOutPence ?? group.totalPence),
+                  0,
+                )
+              : card.statementTotalPence;
+          return sum + cardLeftOut;
+        }, 0)
+      : total;
+  const putBack = excludedRows.reduce(
+    (sum, row) => sum + row.rescuedPaymentCount,
+    0,
+  );
+  const counted = summary?.countedPence ?? cardCounted;
+  const waiting = summary?.waitingPence ?? cardWaiting;
   const outstanding = cards.filter(
     (card) => card.status === "needs_answer",
   ).length;
@@ -94,7 +230,27 @@ export function CategoryCardGroup({
   // card inside it. An earlier version latched this in a ref precisely because
   // the shape used to flip; that latch is gone, and with it the one
   // render-phase ref mutation in this file.
-  const flatten = cards.length === 1;
+  const flatten = !reviewGroupId && cards.length === 1;
+
+  // ⛔ KEYED OFF THE PRESENTATION CATEGORY, NEVER OFF `title`. `title` is
+  // `CARD_TITLES[presentation]`, display copy that has already been renamed
+  // once this release ("Food & shopping" to "Food"); matching it by string
+  // means the next rename silently drops the guidance on the one grey-area
+  // category that most needs it, with nothing failing to say so.
+  const isFood = cards.some(
+    (card) => card.presentationCategory === "subsistence",
+  );
+  const hasNeverAllowableCard = cards.some(
+    (card) => card.exclusionReason === "never_allowable",
+  );
+  const hasPaymentSelection =
+    paymentSelection &&
+    // Travel guidance belongs to food merchants, directly above their tables.
+    cards.some(
+      (card) =>
+        card.claimCategory === "motor_and_fuel" &&
+        requiresPaymentSelection(card.claimCategory),
+    );
 
   // ⚠️ NEVER AN EMPTY STRING. A closed row showing only a title and a total
   // reads as a static summary line rather than a control, which is what the
@@ -136,76 +292,289 @@ export function CategoryCardGroup({
   // own doc). A subbie with Shell, a garage and the DVLA was being told
   // "Vehicle costs, 1 merchant". `Math.max(1, …)` because a card with no
   // named merchant (the fixtures' bare groups) is still one thing to look at.
-  const merchantCount = cards.reduce(
-    (n, card) => n + Math.max(1, card.merchants.length),
-    0,
-  );
+  const merchantCount =
+    manualCosts.length +
+    cards.reduce((n, card) => n + Math.max(1, card.merchants.length), 0);
   const merchantSummary =
-    merchantCount === 1 ? "1 merchant" : `${merchantCount} merchants`;
+    merchantCount === 0 && vanPurchasePence > 0
+      ? "Van bought outright"
+      : merchantCount === 1
+        ? "1 merchant"
+        : `${merchantCount} merchants`;
 
-  const view = (card: ExpenseCard) => (
-    <ExpenseCardView
-      key={card.id}
-      card={card}
-      values={valuesFor(card)}
-      onChange={(fieldId, value) => onChange(card, fieldId, value)}
-      onSave={onSave}
-      onSavePair={onSavePair}
-      ledgerRows={ledgerRows}
-      ownership={ownership}
-      // ⚠️ EQUALITY, NOT AN UNCONDITIONAL `true`. `card.title` is normally the
-      // category title (`CARD_TITLES[presentationCategory]`), so repeating it
-      // under this group's own trigger is pure noise — but a VEHICLE card
-      // titles itself "Van costs" or "Car costs" (`vehicleCardTitle`) against
-      // a generic "Vehicle costs" group, and hiding that would delete the one
-      // word telling a subbie which vehicle they are looking at.
-      hideTitle={card.title === title}
-    />
+  const view = (
+    card: ExpenseCard,
+    paymentDisclosureOpen: boolean,
+    openPayments: () => void,
+    merchantHeading?: React.ReactNode,
+  ) => (
+    <FormValidationField id={`validation-card-${card.id}`}>
+      <ExpenseCardView
+        key={card.id}
+        card={card}
+        values={valuesFor(card)}
+        onChange={(fieldId, value) => onChange(card, fieldId, value)}
+        onSave={onSave}
+        onSavePair={onSavePair}
+        ledgerRows={ledgerRows}
+        onSaveDispositions={onSaveDispositions}
+        ownership={ownership}
+        paymentSelection={paymentSelection}
+        showSelectionInstruction={
+          !hasPaymentSelection &&
+          card.claimCategory !== "travel_and_subsistence"
+        }
+        showQuestionBelowHint={!vehicleQuestionsHere}
+        financeProvider={financeProvider}
+        // Outside review mode, a vehicle title can distinguish the vehicle from
+        // a generic group title. Review mode supplies the Van costs heading.
+        hideTitle={card.title === title}
+        compact={Boolean(reviewGroupId)}
+        paymentDisclosureOpen={paymentDisclosureOpen}
+        onRequestOpenPayments={openPayments}
+        merchantHeading={merchantHeading}
+      />
+    </FormValidationField>
   );
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} data-slot="category-group">
+    // ⚠️ A REAL SURFACE, NOT BARE ROWS ON THE PAGE GROUND. This used to render
+    // as an unstyled trigger directly on the canvas, so a category read as a
+    // line of text rather than an object a subbie acts on. Border and radius
+    // group the work without raising this surface above the nested rows.
+    <Collapsible
+      open={forceOpen || open || hasValidationErrors}
+      onOpenChange={setOpen}
+      data-slot="category-group"
+      className={`bg-card overflow-hidden rounded-xl border ${hasValidationErrors ? "border-destructive" : "border-border"}`}
+    >
       {/* ⛔ `group` IS LOAD-BEARING. Base UI stamps `data-panel-open` on the
           TRIGGER, never on the icon inside it, so a bare
           `data-[panel-open]:rotate-180` on the chevron matches nothing and the
           arrow stays frozen while the panel opens underneath it — reported on
           staging on 16 Sep 2026 and the reason `collapsible-section.tsx`
-          exists. Same coupling here.
-          An explicit `aria-label` because the two spans concatenate without
-          whitespace, so the computed name was "Boots & clothing1 to answer". */}
-      <CollapsibleTrigger
-        className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        aria-label={`${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`}
-      >
-        <span className="flex min-w-0 items-center gap-2">
+          exists. Same coupling here. The icon-only button needs an explicit
+          accessible name that includes the group's status and amount. */}
+      {/* ⛔ THE TOOLTIP TRIGGER IS A SIBLING OF THE COLLAPSIBLE TRIGGER, NEVER A
+          CHILD OF IT. Both render a <button>, and a button inside a button is
+          invalid HTML that React will not nest reliably — the inner one
+          swallows the click, so tapping "what counts?" would toggle the panel
+          instead of explaining anything. */}
+      <div className="flex items-center gap-1 px-3 py-1">
+        <CollapsibleTrigger
+          // ⛔ THE HOOK `ExpenseFormPage` FOCUSES ITS OUTSTANDING CATEGORY BY.
+          // It used to find this with `:scope > [data-slot=
+          // "collapsible-trigger"]`, a DIRECT child of the group — which the
+          // tooltip's wrapper below silently broke, leaving the Confirm button
+          // focusing nothing (the exact dead-button report that focus move
+          // exists to answer). An explicit marker survives re-wrapping, and
+          // unlike the direct-child form it still cannot match the merchant
+          // disclosures nested deeper in the panel, because only this trigger
+          // carries it.
+          data-category-trigger=""
+          render={<Button variant="ghost" size="icon" />}
+          className="group shrink-0"
+          aria-label={
+            excluded
+              ? `${title}, ${merchantSummary}, ${formatPence(leftOut)} left out, ${putBack} put back`
+              : reviewGroupId
+                ? `${title}, ${merchantSummary}, ${formatPence(counted)} counted of ${formatPence(total)} found${summary?.countedPercentLabel ? `, ${summary.countedPercentLabel}` : ""}, ${formatPence(waiting)} waiting`
+                : `${title}, ${merchantSummary}, ${statusSummary}, ${formatPence(total)}`
+          }
+        >
           <ChevronDown
             aria-hidden
-            className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
+            className="size-4 transition-transform group-data-[panel-open]:rotate-180"
           />
-          <span className="truncate">{title}</span>
-        </span>
-        <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
-          {merchantSummary} · {statusSummary} · {formatPence(total)}
-        </span>
-      </CollapsibleTrigger>
-      <CollapsibleContent className="flex flex-col gap-4 pt-2">
-        {cards.map((card) => (
-          <MerchantSection key={card.id} card={card} flatten={flatten}>
-            {view(card)}
-          </MerchantSection>
-        ))}
+        </CollapsibleTrigger>
+        <div className="flex min-w-0 flex-1 flex-row items-center justify-between gap-2 py-3 pr-2">
+          <span className="min-w-0">
+            <span className="block text-lg font-semibold leading-snug break-words">
+              {title}
+            </span>
+            <span
+              data-slot="category-merchants"
+              className="text-muted-foreground block text-xs"
+            >
+              {merchantSummary}
+            </span>
+          </span>
+          {/* Keep the title and totals in one row; the found figure is quieter
+              than the counted figure, as it is on each merchant card. */}
+          <span className="flex min-w-0 max-w-[60%] shrink-0 flex-col items-end text-right leading-tight">
+            {reviewGroupId && !excluded ? (
+              <span
+                data-slot="category-total"
+                className="flex flex-col items-end"
+              >
+                <span className="text-muted-foreground text-xs font-medium tabular-nums sm:text-sm">
+                  {formatPence(total)} found
+                </span>
+                <span className="text-foreground text-sm font-semibold tabular-nums sm:text-base">
+                  {formatPence(counted)} counted
+                  {summary?.countedPercentLabel ? (
+                    <span className="text-muted-foreground text-xs font-normal">
+                      {` (${summary.countedPercentLabel})`}
+                    </span>
+                  ) : null}
+                </span>
+              </span>
+            ) : (
+              <span
+                data-slot="category-total"
+                className="text-foreground text-sm font-semibold tabular-nums sm:text-base"
+              >
+                {excluded
+                  ? `${formatPence(leftOut)} left out`
+                  : formatPence(total)}
+              </span>
+            )}
+            {reviewGroupId && !excluded ? null : (
+              <span
+                data-slot="category-meta"
+                className="text-muted-foreground text-xs"
+              >
+                {excluded
+                  ? `${formatPence(total)} found${putBack ? ` · ${putBack} put back` : ""}`
+                  : statusSummary}
+              </span>
+            )}
+          </span>
+        </div>
+        {/* This info button must open on tap as well as hover. Base UI tooltips
+            close on click and are unavailable on touch, so use its popover. */}
+        {!excluded && (isFood || reviewGroupId) ? (
+          <Popover>
+            <PopoverTrigger
+              openOnHover
+              render={
+                <button
+                  type="button"
+                  aria-label={`What counts as ${title}?`}
+                  className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 shrink-0 cursor-pointer rounded-md p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-3"
+                >
+                  <Info aria-hidden className="size-4" />
+                </button>
+              }
+            />
+            <PopoverContent side="top" align="end">
+              <PopoverTitle className="sr-only">
+                What counts as {title}?
+              </PopoverTitle>
+              <PopoverDescription className="text-popover-foreground">
+                {reviewGroupId
+                  ? REVIEW_GROUP_HELP[reviewGroupId]
+                  : FORM_COPY.foodQualifies}
+              </PopoverDescription>
+            </PopoverContent>
+          </Popover>
+        ) : null}
+      </div>
+      <CollapsibleContent
+        keepMounted={Boolean(reviewGroupId)}
+        className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3"
+      >
+        {gate}
+        {showDetails ? (
+          <>
+            {hasPaymentSelection ? <PaymentSelectionNotice /> : null}
+            {description && hasNeverAllowableCard ? (
+              <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+                <Info
+                  aria-hidden="true"
+                  className="size-4 text-muted-foreground"
+                />
+                <AlertDescription data-slot="category-description">
+                  {description}
+                </AlertDescription>
+              </Alert>
+            ) : description ? (
+              <p
+                data-slot="category-description"
+                className="text-muted-foreground text-sm leading-relaxed"
+              >
+                {description}
+              </p>
+            ) : null}
+            {cards.map((card) => (
+              <div
+                key={card.id}
+                hidden={
+                  visibleCardIds !== undefined && !visibleCardIds.has(card.id)
+                }
+                className="space-y-4"
+              >
+                <MerchantSection
+                  card={card}
+                  flatten={flatten}
+                  flatVehicleReview={
+                    !excluded &&
+                    reviewGroupId === "van" &&
+                    card.presentationCategory === "vehicle"
+                  }
+                  review={Boolean(reviewGroupId)}
+                  excluded={excluded}
+                  excludedSummary={excludedRows.find((row) =>
+                    card.groups.some(
+                      (group) => group.merchantKey === row.merchantKey,
+                    ),
+                  )}
+                  forceOpen={revealCardId === card.id}
+                >
+                  {(paymentDisclosureOpen, openPayments, merchantHeading) =>
+                    view(
+                      card,
+                      paymentDisclosureOpen,
+                      openPayments,
+                      merchantHeading,
+                    )
+                  }
+                </MerchantSection>
+              </div>
+            ))}
+            {manualCosts.map((item) => (
+              <div
+                id={`manual-cost-${item.id}`}
+                data-manual-cost-id={item.id}
+                tabIndex={-1}
+                key={item.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/30 px-3 py-3 text-sm"
+              >
+                <div className="min-w-0">
+                  <p className="font-medium">{item.label}</p>
+                  <p className="text-muted-foreground">
+                    {manualCostMonthLabel(item.month)} ·{" "}
+                    <Badge variant="secondary">Added by you</Badge>
+                  </p>
+                </div>
+                <span className="font-semibold tabular-nums">
+                  {formatPence(item.workPence)} counted
+                </span>
+              </div>
+            ))}
+            {vanPurchasePence > 0 ? (
+              <div className="border-border bg-muted/30 flex items-center justify-between gap-3 rounded-lg border px-3 py-3 text-sm">
+                <span>Van bought outright, after its work-use share</span>
+                <strong className="shrink-0 tabular-nums">
+                  {formatPence(vanPurchasePence)}
+                </strong>
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </CollapsibleContent>
     </Collapsible>
   );
 }
 
 /**
- * One merchant's own collapsible, nested inside a category holding several.
+ * One merchant's payment disclosure, nested inside its category.
  *
- * ⛔ `flatten` SUPPRESSES THE TRIGGER; IT NEVER CHANGES THE ELEMENT TYPE. A
- * single-merchant category is still worth no second click, so the merchant
- * header goes away — but the `Collapsible` and its panel are rendered either
- * way, and the panel is forced open when there is no trigger to open it with.
+ * Review mode shows the answer controls and places the payment trigger after
+ * them. The van's aggregated card has no extra merchant header or surface;
+ * its individual merchants sit below the setup divider. In non-review mode,
+ * `flatten` suppresses the merchant trigger when a category has one card;
+ * its `Collapsible` stays mounted and open.
  *
  * ⚠️ THAT IS THE WHOLE POINT, NOT A DETAIL. A category's card count moves in
  * BOTH directions while mounted. Answering "not a business cost" pushes a
@@ -225,15 +594,38 @@ export function CategoryCardGroup({
 function MerchantSection({
   card,
   flatten,
+  flatVehicleReview = false,
+  review = false,
+  excluded = false,
+  excludedSummary,
+  forceOpen = false,
   children,
 }: {
   card: ExpenseCard;
   flatten: boolean;
-  children: React.ReactNode;
+  flatVehicleReview?: boolean;
+  review?: boolean;
+  excluded?: boolean;
+  excludedSummary?: ExcludedMerchantSummary;
+  forceOpen?: boolean;
+  children: (
+    paymentDisclosureOpen: boolean,
+    openPayments: () => void,
+    merchantHeading?: React.ReactNode,
+  ) => React.ReactNode;
 }) {
   const [open, setOpen] = useState(
-    () => flatten || card.status === "needs_answer",
+    () =>
+      flatten ||
+      (review &&
+        ["accommodation", "travel", "subsistence"].includes(
+          card.presentationCategory,
+        )) ||
+      (!review && card.status === "needs_answer"),
   );
+  useEffect(() => {
+    if (forceOpen) setOpen(true);
+  }, [forceOpen]);
   // ⚠️ THE FIRST MERCHANT NAMES THE ROW ONLY WHEN IT IS THE ONLY ONE. A
   // vehicle card aggregates several groups, so `merchants[0]` would label a
   // row covering Shell, a garage and the DVLA as "Shell" — in the visible
@@ -244,59 +636,114 @@ function MerchantSection({
   // `additional_expenses` carve-out `ExpenseCardView` makes does not apply.
   const outstanding = card.status === "needs_answer";
 
+  const paymentCount = card.groups.reduce(
+    (count, group) => count + group.lines.length,
+    0,
+  );
+  if (review) {
+    const merchantHeading = (
+      <div
+        data-merchant-focus={card.id}
+        tabIndex={-1}
+        className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4"
+      >
+        {/* The merchant summary gets a full row above the answer controls. */}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="min-w-0 text-base font-semibold leading-snug break-words">
+            {name}
+          </span>
+          <span className="text-muted-foreground text-xs">
+            {paymentCount} {paymentCount === 1 ? "payment" : "payments"}
+          </span>
+        </div>
+        <span className="flex min-w-0 flex-col items-end">
+          <MerchantAmountSummary
+            foundPence={card.statementTotalPence}
+            countedPence={card.claimablePence ?? 0}
+            leftOutPence={
+              excluded
+                ? (excludedSummary?.leftOutPence ?? card.statementTotalPence)
+                : undefined
+            }
+          />
+          {excludedSummary?.destinationGroupIds.map((groupId) => (
+            <a
+              key={groupId}
+              href={`#review-${groupId}`}
+              className="text-primary text-xs underline underline-offset-2"
+            >
+              View in {groupId.replaceAll("_", " ")}
+            </a>
+          ))}
+        </span>
+      </div>
+    );
+    return (
+      <Collapsible
+        open={flatVehicleReview || flatten || forceOpen || open}
+        onOpenChange={setOpen}
+        data-slot="merchant-section"
+        className={
+          flatVehicleReview
+            ? "border-0 bg-transparent p-0"
+            : "border-border bg-card rounded-lg border p-4"
+        }
+      >
+        {children(
+          flatVehicleReview || flatten || forceOpen || open,
+          () => setOpen(true),
+          flatVehicleReview ? undefined : merchantHeading,
+        )}
+      </Collapsible>
+    );
+  }
+
   return (
     <Collapsible
       // `flatten ||`, not just the seed: a category DROPPING to one card
       // flattens a row whose panel may be closed, and with the trigger gone
       // there would be nothing left to open it with — the card would simply
       // vanish.
-      open={flatten || open}
+      open={flatten || forceOpen || open}
       onOpenChange={setOpen}
       data-slot="merchant-section"
     >
-      {/* ⚠️ NOTHING AT ALL WHEN FLATTENED — not a disabled or empty trigger,
-          which would leave a control in the accessibility tree that does not
-          do anything. The panel above is forced open instead.
-          Same `group`/`group-data-` coupling as the category trigger, and an
-          explicit label for the same concatenation reason. */}
+      {/* A flattened merchant has no trigger and stays open. */}
       {flatten ? null : (
-        <CollapsibleTrigger
-          className="group flex w-full cursor-pointer items-center justify-between gap-4 rounded-md px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-          aria-label={`${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`}
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <ChevronDown
-              aria-hidden
-              className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-180"
-            />
-            <span className="truncate">{name}</span>
-            {/* ⚠️ THE TWO STATUSES ARE NOT SYMMETRIC, deliberately. The badge
-                shows ONLY WHILE CLOSED, because `ExpenseCardView` renders its
-                own and Base UI unmounts a closed panel: unconditional would
-                show it twice on an open row, and omitting it left a collapsed
-                row saying nothing. "Answered" has no counterpart on the card,
-                so there is nothing to double and it shows in both states —
-                which is also what stops a fully answered category reading as a
-                column of bare amounts. */}
-            {outstanding ? (
-              !open ? (
-                <Badge className="shrink-0" variant="secondary">
-                  {FORM_COPY.needsAnswerBadge}
-                </Badge>
-              ) : null
-            ) : (
-              <span className="text-muted-foreground shrink-0 text-xs">
-                Answered
-              </span>
-            )}
-          </span>
-          <span className="text-muted-foreground shrink-0 tabular-nums">
+        <div className="flex items-center justify-between gap-4 px-4 py-1.5 text-sm">
+          <div className="flex min-w-0 items-center gap-1">
+            <CollapsibleTrigger
+              render={<Button variant="ghost" size="icon" />}
+              className="group shrink-0"
+              aria-label={`${name}, ${outstanding ? FORM_COPY.needsAnswerBadge : "answered"}, ${formatPence(card.statementTotalPence)}`}
+            >
+              <ChevronDown
+                aria-hidden
+                className="size-4 transition-transform group-data-[panel-open]:rotate-180"
+              />
+            </CollapsibleTrigger>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <span className="truncate font-medium">{name}</span>
+              {outstanding ? (
+                !open ? (
+                  <Badge className="shrink-0" variant="secondary">
+                    {FORM_COPY.needsAnswerBadge}
+                  </Badge>
+                ) : null
+              ) : (
+                <span className="text-muted-foreground shrink-0 text-xs">
+                  Answered
+                </span>
+              )}
+            </div>
+          </div>
+          <span className="text-muted-foreground shrink-0 text-left tabular-nums sm:text-right">
             {formatPence(card.statementTotalPence)}
           </span>
-        </CollapsibleTrigger>
+        </div>
       )}
       <CollapsibleContent className={flatten ? undefined : "pt-2"}>
-        {children}
+        {children(flatten || forceOpen || open, () => setOpen(true))}
       </CollapsibleContent>
     </Collapsible>
   );

@@ -37,6 +37,77 @@ const COSTA = {
 };
 
 describe("buildLedger", () => {
+  it("shows a corrected merchant category on selected payments without reselecting unticked ones", () => {
+    const merchant = {
+      ...group([
+        line("2025-04-12", "SHELL FUEL", 4_000),
+        line("2025-05-12", "SHELL PERSONAL", 2_000),
+        line("2025-06-12", "SHELL TOOLS", 1_000),
+      ]),
+      merchantKey: "shell-corrected",
+    };
+    const [selected, unticked, differentCategory] = dispositionKeys(
+      merchant.lines,
+    );
+    const rows = buildLedger(
+      [merchant],
+      new Map([
+        [
+          merchant.merchantKey,
+          asProposal({
+            group: merchant,
+            outcome: {
+              kind: "proposed",
+              category: "motor_and_fuel",
+              confidence: "high",
+              reason: "Fuel.",
+            },
+          }),
+        ],
+      ]),
+      new Map([
+        [
+          selected,
+          disposition({
+            lineKey: selected,
+            merchantKey: merchant.merchantKey,
+            category: "motor_and_fuel",
+          }),
+        ],
+        [
+          unticked,
+          disposition({
+            lineKey: unticked,
+            merchantKey: merchant.merchantKey,
+            category: null,
+          }),
+        ],
+        [
+          differentCategory,
+          disposition({
+            lineKey: differentCategory,
+            merchantKey: merchant.merchantKey,
+            category: "tools_and_equipment",
+          }),
+        ],
+      ]),
+      {
+        lineEditableMerchantKeys: new Set([merchant.merchantKey]),
+        groupWorkShareByMerchantKey: new Map(),
+        correctedCategoryByMerchantKey: new Map([
+          [merchant.merchantKey, "materials"],
+        ]),
+      },
+    );
+    expect(rows.find((row) => row.lineKey === selected)?.category).toBe(
+      "materials",
+    );
+    expect(rows.find((row) => row.lineKey === unticked)?.category).toBeNull();
+    expect(
+      rows.find((row) => row.lineKey === differentCategory)?.category,
+    ).toBe("tools_and_equipment");
+  });
+
   it("flattens every group into one list, newest payment first", () => {
     const rows = buildLedger([SCREWFIX, SHELL], proposals, new Map());
     expect(rows.map((r) => r.date)).toEqual([
@@ -202,6 +273,48 @@ describe("buildLedger — the share it shows is the share the claim uses", () =>
       groupWorkShareByMerchantKey: new Map(),
     });
     expect(rows.every((r) => r.workUsePercent === 100)).toBe(true);
+  });
+
+  /**
+   * `groupWorkUsePercent` is what `PaymentInclusion` reads to restore a
+   * re-ticked payment — it must keep reporting the group's TRUE current
+   * share even once a row's OWN `workUsePercent` has frozen at a stale
+   * excluded value, which is exactly what `reconciledWorkUsePercent` leaves
+   * untouched for a `"line"` row (see that function's own doc).
+   */
+  it("keeps reporting the group's real share even once a row is excluded", () => {
+    const keys = dispositionKeys(EE.lines);
+    const excluded = new Map([
+      [
+        keys[0],
+        disposition({
+          lineKey: keys[0],
+          merchantKey: "ee",
+          category: null,
+          workUsePercent: 0,
+          decidedBy: "line",
+        }),
+      ],
+    ]);
+    const rows = buildLedger([EE], eeProposals, excluded, {
+      lineEditableMerchantKeys: EDITABLE,
+      groupWorkShareByMerchantKey: SHARES,
+    });
+    const excludedRow = rows.find((r) => r.lineKey === keys[0]);
+    // The row's OWN figure is frozen at the excluded 0 — that is correct, it
+    // is what the claim currently uses.
+    expect(excludedRow?.workUsePercent).toBe(0);
+    // But the group's real answer (60%) is still readable, for a control that
+    // wants to restore this payment rather than guess.
+    expect(excludedRow?.groupWorkUsePercent).toBe(60);
+  });
+
+  it("defaults groupWorkUsePercent to 100 for a group with no recorded share", () => {
+    const rows = buildLedger([EE], eeProposals, new Map(), {
+      lineEditableMerchantKeys: EDITABLE,
+      groupWorkShareByMerchantKey: new Map(),
+    });
+    expect(rows.every((r) => r.groupWorkUsePercent === 100)).toBe(true);
   });
 });
 

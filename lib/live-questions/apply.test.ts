@@ -20,9 +20,15 @@ import {
   specimenProposals,
 } from "@/lib/expense-form/specimen-fixture";
 import { cardStatusFor } from "@/lib/expense-form/status";
-import { applyAnswers } from "./apply";
+import { applyAnswers as applyCurrentAnswers } from "./apply";
 import type { Vehicle } from "./method-lock";
 import { type Answer, questionId } from "./types";
+
+// These fixtures include historical car and multiple-vehicle cases. Their
+// claim logic remains available for saved returns; the live journey enforces
+// one van by default.
+const applyAnswers = (...args: Parameters<typeof applyCurrentAnswers>) =>
+  applyCurrentAnswers(args[0], args[1], args[2], args[3], args[4], false);
 
 function proposal(
   merchantKey: string,
@@ -126,6 +132,29 @@ function applyWith(
 }
 
 describe("applyAnswers", () => {
+  it("does not claim travel spending when the customer did not stay away", () => {
+    const hotel = proposal("hotel", {
+      kind: "proposed",
+      category: "travel_and_subsistence",
+      confidence: "high",
+      reason: "Hotel payment.",
+    });
+    const answers: Answer[] = [
+      rosterAnswer(),
+      { questionId: "stays_away", kind: "stays_away", staysAway: false },
+      {
+        questionId: "confirm_batch:hotel",
+        kind: "confirm_batch",
+        accepted: true,
+        category: "travel_and_subsistence",
+      },
+    ];
+    const result = applyAnswers([hotel], answers);
+    expect(result.confirmed).toEqual([]);
+    expect(result.excluded).toMatchObject([
+      { group: { merchantKey: "hotel" } },
+    ]);
+  });
   it("keeps 'said no' distinct from 'not asked yet'", () => {
     // Collapsing these makes an unasked question read as a declined claim — a
     // silent UNDER-claim, as invisible as the over-claim direction.
@@ -177,6 +206,28 @@ describe("applyAnswers", () => {
       mileage,
     );
     expect(applied.confirmed).toHaveLength(0);
+  });
+
+  it("keeps motor spend out after a no-vehicle answer while allowing an explicit category correction", () => {
+    const answer = {
+      questionId: "confirm_batch:shell",
+      kind: "confirm_batch",
+      accepted: true,
+    } as const;
+    const motorClaim = applyAnswers(
+      [motor],
+      [rosterAnswer(), { ...answer, category: "motor_and_fuel" }],
+    );
+    expect(motorClaim.confirmed).toHaveLength(0);
+    expect(motorClaim.excluded).toHaveLength(1);
+
+    const corrected = applyAnswers(
+      [motor],
+      [rosterAnswer(), { ...answer, category: "materials" }],
+    );
+    expect(corrected.confirmed).toHaveLength(1);
+    expect(corrected.confirmed[0]?.category).toBe("materials");
+    expect(corrected.confirmed[0]?.claimablePence).toBe(10_000);
   });
 
   it("reduces a claim by the private-use percentage the customer gave", () => {
@@ -303,6 +354,28 @@ describe("applyAnswers", () => {
       declaredSpentPence: 8_000,
       privateUsePercent: null,
     });
+  });
+
+  it("uses the phone percentage after a materials merchant is reclassified as phone", () => {
+    const applied = applyWith(
+      [materials],
+      [
+        confirmGroup("travis perkins", true, "phone_and_internet"),
+        {
+          questionId: questionId("group_work_amount", "travis perkins"),
+          kind: "group_work_amount",
+          merchantKey: "travis perkins",
+          workPence: 200_000,
+        },
+        {
+          questionId: questionId("apportionment", "travis perkins"),
+          kind: "apportionment",
+          privateUsePercent: 50,
+        },
+      ],
+      actuals,
+    );
+    expect(applied.confirmed[0]?.claimablePence).toBe(510_000);
   });
 
   it("marks cash as an assertion, never as a document", () => {
@@ -697,6 +770,86 @@ describe("applyAnswers", () => {
     expect(applied.confirmed[0]?.category).toBe("materials");
   });
 
+  it("moves selected van payments with a corrected merchant category while leaving unticked payments out", () => {
+    const lines = [
+      line("2025-04-12", "SHELL FUEL", 4_000),
+      line("2025-05-12", "SHELL PERSONAL", 2_000),
+      line("2025-06-12", "SHELL TOOLS", 1_000),
+    ];
+    const group: MerchantGroup = {
+      merchantKey: "shell-fuel",
+      exampleDescription: "SHELL FUEL",
+      lines,
+      totalPence: 7_000,
+    };
+    const proposal = asProposal({
+      group,
+      outcome: {
+        kind: "proposed",
+        category: "motor_and_fuel",
+        confidence: "high",
+        reason: "Fuel.",
+      },
+    });
+    const [selected, unticked, differentCategory] = dispositionKeys(lines);
+    const dispositions = new Map([
+      [
+        selected,
+        disposition({
+          lineKey: selected,
+          merchantKey: group.merchantKey,
+          category: "motor_and_fuel",
+          decidedBy: "line",
+        }),
+      ],
+      [
+        unticked,
+        disposition({
+          lineKey: unticked,
+          merchantKey: group.merchantKey,
+          category: null,
+          decidedBy: "line",
+        }),
+      ],
+      [
+        differentCategory,
+        disposition({
+          lineKey: differentCategory,
+          merchantKey: group.merchantKey,
+          category: "tools_and_equipment",
+          decidedBy: "line",
+        }),
+      ],
+    ]);
+    const applied = applyAnswers(
+      [proposal],
+      [
+        {
+          questionId: "confirm_batch:shell-fuel",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      ],
+      [],
+      [],
+      dispositions,
+    );
+    expect(applied.confirmed).toHaveLength(2);
+    expect(
+      applied.confirmed.find((claim) => claim.category === "materials")
+        ?.claimablePence,
+    ).toBe(4_000);
+    expect(
+      applied.confirmed.find(
+        (claim) => claim.category === "tools_and_equipment",
+      )?.claimablePence,
+    ).toBe(1_000);
+    expect(
+      applied.confirmed.some((claim) => claim.category === "motor_and_fuel"),
+    ).toBe(false);
+  });
+
   it("excludes a cash withdrawal answered 'fuel' under a mileage lock", () => {
     // Review-caught double-claim leak: the unplaceable branch pushed straight
     // to confirmed with no mileage check at all. A subbie on mileage paying
@@ -915,7 +1068,9 @@ describe("applyAnswers", () => {
     expect(applied.excluded).toHaveLength(1);
     // Customer-readable and SPECIFIC — this reason ends up in the backup pack,
     // so it has to read as an explanation a subbie could follow.
-    expect(applied.excluded[0]?.reason).toContain("hours you tell us");
+    expect(applied.excluded[0]?.reason).toBe(
+      "Household costs are not included as expenses.",
+    );
   });
 
   it("claims a use-of-home group normally once the customer re-categorises it", () => {
@@ -1074,6 +1229,9 @@ describe("applyAnswers with more than one vehicle", () => {
   };
 
   it("leaves motor spend OUTSTANDING while nobody has said which vehicle it was for", () => {
+    expect(
+      applyCurrentAnswers([motor], [...mixed, accepted]).outstanding[0]?.kind,
+    ).toBe("vehicle_roster");
     // Neither claimed nor excluded. Claiming it would claim spend the mileage
     // rate already covers; excluding it would silently lose a real cost on the
     // actuals car. The customer is the only one who can say which.
@@ -1628,7 +1786,9 @@ describe("applyAnswers with dispositions", () => {
     // ONE entry, not three: three refused lines sharing a reason are one fact
     // about the group, and this list is rendered verbatim to the customer.
     expect(applied.excluded).toHaveLength(1);
-    expect(applied.excluded[0]?.reason).toContain("Use of home is worked out");
+    expect(applied.excluded[0]?.reason).toBe(
+      "Household costs are not included as expenses.",
+    );
 
     const status = cardStatusFor({
       merchantKeys: ["screwfix"],

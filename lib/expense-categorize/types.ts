@@ -63,6 +63,8 @@ export interface CandidateLine {
    * would be a second copy of that list's order, free to drift from the first.
    */
   sourceFileIndex?: number | null;
+  /** Batch owning sourceFileIndex; absent on legacy or hand-built lines. */
+  sourceBatchId?: string | null;
 }
 
 /**
@@ -147,7 +149,13 @@ export type ProposalOutcome =
    * degrades a `low` call to `unplaceable` so the weakest judgements are asked
    * about properly rather than skimmed past.
    */
-  | { kind: "personal"; confidence: ConfidenceBand; reason: string }
+  | {
+      kind: "personal";
+      confidence: ConfidenceBand;
+      reason: string;
+      /** Optional for proposals stored before this structured explanation existed. */
+      personalReason?: "food_shopping" | "ordinary_clothing" | "other";
+    }
   | {
       kind: "never_allowable";
       /** The deny-list entry that matched. */

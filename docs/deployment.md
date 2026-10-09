@@ -233,6 +233,8 @@ separately from this change.
 
 ## Auth email templates (branded)
 
+Auth mail transport migration to Mailgun: [Mailgun setup and cutover](mailgun-auth-smtp.md).
+
 The auth emails (signup confirmation, magic link, invite, email change,
 reauthentication) are branded HTML authored with react-email in [emails/](../emails/). They live in **Supabase config**, not the app
 runtime — updating them touches no Worker code. The rendered HTML is committed under

@@ -10,6 +10,7 @@ import {
   sendCisStatementForParse,
 } from "@/lib/anthropic/parse-statement";
 import { readEnv } from "@/lib/env";
+import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import {
   parseCisStatementResponse,
   reconcileCisStatement,
@@ -23,6 +24,7 @@ import {
   claimCisPipelineFile,
   finishCisPipelineStep,
   MAX_CIS_PIPELINE_CHAIN_DEPTH,
+  nextCisPipelineChainDepth,
   readCisPipelineActivity,
   readCisPipelineDailyCounts,
   withinCisPipelineCaps,
@@ -36,8 +38,9 @@ export async function dispatchNextCisHop(
   documentId: string,
   hop: number,
   chainDepth: number,
+  origin?: string,
 ) {
-  const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+  const base = await getPipelineBaseUrl(origin);
   const token = readEnv("PIPELINE_TOKEN");
   if (!base || !token || !readEnv("ANTHROPIC_API_KEY")) return false;
   try {
@@ -73,6 +76,7 @@ export async function advanceCisPipeline(input: {
     !readEnv("ANTHROPIC_API_KEY")
   )
     return;
+  const origin = await getPipelineBaseUrl();
   const chainDepth = input.chainDepth ?? 0;
   if (chainDepth >= MAX_CIS_PIPELINE_CHAIN_DEPTH) return;
 
@@ -250,8 +254,20 @@ export async function advanceCisPipeline(input: {
     usage: sent.usage,
   });
   if (!stored) return;
+  // Workers leave the next file to their sweep. Next dev has no cron, so reset
+  // only its chain depth; hop and all submission/daily claim caps still apply.
+  const nextChainDepth = nextCisPipelineChainDepth(
+    chainDepth,
+    process.env.NODE_ENV === "development",
+  );
+  if (nextChainDepth === null) return;
   if (
-    !(await dispatchNextCisHop(input.documentId, input.hop + 1, chainDepth + 1))
+    !(await dispatchNextCisHop(
+      input.documentId,
+      input.hop + 1,
+      nextChainDepth,
+      origin,
+    ))
   ) {
     console.error("[cis-pipeline] next hop dispatch failed", {
       documentId: input.documentId,

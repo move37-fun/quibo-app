@@ -13,6 +13,7 @@ import { listHeldFileDecisions } from "@/lib/bank-statements/file-decision-store
 import {
   buildParsedStatementInsert,
   getParsedStatementsForBatch,
+  recordParsedStatement,
 } from "@/lib/bank-statements/parsed-store";
 import type { ParsedBankStatement } from "@/lib/statement-parse/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
@@ -33,6 +34,38 @@ const emptyParsedStatement: ParsedBankStatement = {
   transactions: [],
   unreadable: [],
 };
+
+it("records a parsed statement on the previous schema when review columns are absent", async () => {
+  const insert = vi
+    .fn()
+    .mockResolvedValueOnce({
+      error: {
+        code: "PGRST204",
+        message:
+          "Could not find the 'prompt_sha256' column in the schema cache",
+      },
+    })
+    .mockResolvedValueOnce({ error: null });
+  mockGetClient.mockReturnValue({
+    from: () => ({ insert }),
+  } as unknown as SupabaseClient);
+  const recorded = await recordParsedStatement({
+    batchId: "b1",
+    leadId: "l1",
+    filePath: "l1/b1/jan.pdf",
+    outcome: "reconciled",
+    reconCode: null,
+    sourceType: "bank",
+    detail: null,
+    parsed: emptyParsedStatement,
+    model: "claude-opus-5",
+    usage: null,
+  });
+  expect(recorded).toBe(true);
+  expect(insert).toHaveBeenCalledTimes(2);
+  expect(insert.mock.calls[1]?.[0]?.prompt_sha256).toBeUndefined();
+  expect(insert.mock.calls[1]?.[0]?.file_path).toBe("l1/b1/jan.pdf");
+});
 
 describe("buildParsedStatementInsert", () => {
   it("maps a reconciled outcome with no code", () => {

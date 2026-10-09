@@ -3,7 +3,7 @@
  * bar scaled by `widthPct`, and the conversion from the previous stage.
  *
  * Plain CSS bars rather than recharts: the shape is a list of proportional widths, so
- * a chart library would ship client JS to draw five divs. Server-safe throughout.
+ * a chart library would ship client JS to draw four divs. Server-safe throughout.
  *
  * Stages arrive fully derived from lib/admin/funnel.ts — this file formats and does
  * no arithmetic, so the "conversion is a stage ratio, not cohort retention" caveat
@@ -39,25 +39,16 @@ export function FunnelCard({ stages }: { stages: FunnelStage[] }) {
           Pipeline funnel
         </CardTitle>
         <CardDescription>
-          Counted from the records themselves (uploads, declarations and
-          succeeded charges), except <strong>Filed</strong>, which only the
-          recorded lead status knows. Percentages compare each stage&apos;s
-          total with the one above it; they do not track individual leads
-          through the pipeline.
+          Counted from lead capture, uploads, declarations and successful
+          charges. Percentages compare each stage&apos;s total with the one
+          above it; they do not track individual leads through the pipeline.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {stages.map((stage) => (
           <div key={stage.key} className="space-y-1.5">
             <div className="flex items-baseline justify-between gap-3">
-              <span className="flex items-baseline gap-2 text-sm font-medium">
-                {stage.label}
-                {stage.source === "status" ? (
-                  <span className="text-xs font-normal text-muted-foreground">
-                    from recorded status
-                  </span>
-                ) : null}
-              </span>
+              <span className="text-sm font-medium">{stage.label}</span>
               <span className="flex items-baseline gap-2">
                 <span className="text-sm font-semibold tabular-nums">
                   {fmtCount(stage.count)}

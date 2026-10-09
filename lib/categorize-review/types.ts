@@ -11,8 +11,7 @@
  * ⚠️ BUILT FOR TWO AUDIENCES FROM THE START. Admin gets it now; the same view is
  * planned for the customer dashboard. So nothing here is admin-shaped: no staff-only
  * ids, no audit fields, no storage paths, and every label is written to be readable by
- * the subbie whose money it is. The one thing that differs by audience is whether an
- * override control is rendered, which is the caller's decision, not this model's.
+ * the subbie whose money it is. This model is for inspection, with no category editor.
  *
  * THE JOIN IS DONE IN CODE, NOT IN SQL, and it has to be. `categorize_proposals` holds
  * ONE ROW PER MERCHANT GROUP and stores no amount — deliberately, so the most sensitive
@@ -105,12 +104,12 @@ export interface ReviewGroup {
   /**
    * What the MODEL originally concluded, when a stored row from it exists.
    *
-   * Carried so the review surface can name what a revert would go back to, and hide
-   * the offer when the current status already matches it. Null when the only rows for
-   * this merchant are human ones — impossible today (a human row is always an
-   * override of something) but not worth asserting away.
+   * Preserved so inspection can distinguish the original AI decision from historical
+   * staff corrections. Null when no original model proposal was stored.
    */
   modelStatus: LineStatus | null;
+  /** Original model row identity for historical review; absent on legacy fixtures. */
+  modelProposalId?: string | null;
 }
 
 /**

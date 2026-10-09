@@ -28,10 +28,22 @@ import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import { chooseSelectOption } from "@/test/select-option";
 import { AuthorizationFlow } from "./AuthorizationFlow";
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
+vi.mock("@/components/billing/CardMandateForm", () => ({
+  CardMandateForm: ({
+    onSaved,
+  }: {
+    onSaved: (paymentId: string, amountPence: number) => void;
+  }) => (
+    <button type="button" onClick={() => onSaved("payment-1", 4900)}>
+      Save test card
+    </button>
+  ),
+}));
 
 afterEach(() => {
   cleanup();
@@ -64,9 +76,11 @@ const RESULT: RecomputeResult = {
   outstandingCount: 0,
   expenses: {
     confirmedClaimsPence: 500_000,
+    manualCostsPence: 0,
+    manualCosts: [],
     missingVehiclePence: 0,
     mileagePence: null,
-    useOfHomePence: null,
+
     totalPence: 500_000,
     withheld: [],
   },
@@ -83,8 +97,6 @@ const RESULT: RecomputeResult = {
   },
   taxDuePence: 323_180,
   overpaidPence: 276_820,
-  withheldDisposalPence: null,
-  withheldDisposalReason: null,
   declaredCisMaterialsPence: null,
   capitalAllowancePence: 0,
   capitalAllowances: [],
@@ -231,10 +243,7 @@ describe("AuthorizationFlow — what the done branch promises", () => {
     ).toBeNull();
   });
 
-  it("keeps the decline notice's own 'be in touch', which is about PAYMENT either way", () => {
-    // A separate sentence with a separate subject: a failed card genuinely is
-    // something we follow up out of band, on both mounts. Conditioning it on
-    // `onwardStepFollows` would leave a declined token customer told nothing.
+  it("directs a declined token payment to save another card", () => {
     stubAuthorize({ ok: true, charge: "failed", feePence: 4900 });
     const { container } = renderFlow({ onwardStepFollows: true });
 
@@ -242,7 +251,9 @@ describe("AuthorizationFlow — what the done branch promises", () => {
 
     return waitFor(() => {
       const declined = container.querySelector('[data-slot="charge-failed"]');
-      expect(declined?.textContent).toMatch(/we'll be in touch about payment/i);
+      expect(declined?.textContent).toMatch(
+        /save a new card below and retry payment/i,
+      );
     });
   });
 });
@@ -291,6 +302,20 @@ describe("AuthorizationFlow", () => {
     expect(
       screen.queryByRole("button", { name: /pay £49\.00 and see my form/i }),
     ).toBeNull();
+  });
+
+  it("shows the exact saved-card fee on the final payment button", () => {
+    const onCardSaved = vi.fn();
+    renderFlow({ needsCard: true, payToDownload: true, onCardSaved });
+
+    fireEvent.click(screen.getByRole("button", { name: "Save test card" }));
+
+    expect(onCardSaved).toHaveBeenCalledWith(4900);
+    expect(
+      screen.getByRole("button", {
+        name: "Pay £49.00 and download my return",
+      }),
+    ).toBeTruthy();
   });
 
   it("sends ONLY the proof of ownership — never a figure", async () => {
@@ -468,6 +493,30 @@ describe("AuthorizationFlow — token authorise code", () => {
     expect(await screen.findByLabelText(/6-digit code/i)).toBeTruthy();
     expect(
       screen.getByRole("button", { name: /send me a code/i }),
+    ).toBeTruthy();
+  });
+
+  it("keeps the fee visible when a phone code is required before charging", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => response(409, { error: "code_required" })),
+    );
+    renderFlow({
+      ownership: TOKEN_OWNERSHIP,
+      savedFeePence: 4900,
+      payToDownload: true,
+    });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Pay £49.00 and download my return",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Confirm code and pay £49.00",
+      }),
     ).toBeTruthy();
   });
 
@@ -701,6 +750,23 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
     ).toBeTruthy();
   });
 
+  it("names the fee on the final confirmation after a second check", async () => {
+    stubFlaggedThenOk();
+    renderFlow({ savedFeePence: 4900, payToDownload: true });
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Pay £49.00 and download my return",
+      }),
+    );
+
+    expect(
+      await screen.findByRole("button", {
+        name: "I've checked these. Pay £49.00 and download my return",
+      }),
+    ).toBeTruthy();
+  });
+
   it("says they are approving the WHOLE return, not only the flagged points", async () => {
     // Aaron has made this point TWICE — 2026-08-13 ("so long as that doesn't then
     // imply the rest of the information doesn't need their approval") and again on
@@ -779,9 +845,10 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
     // ⚠️ ONE GESTURE NOW, NOT THREE. The row's controls are always open
     // (22 Sep 2026), so changing the category IS the correction: there is no
     // "Change this" to reveal it and no "Save" to commit it.
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: /^Select category for / }),
+      "Other",
+    );
 
     expect(
       screen.queryByRole("button", { name: /I've checked these/i }),
@@ -821,5 +888,33 @@ describe("AuthorizationFlow — a second check that ASKS rather than refuses", (
     expect(
       container.querySelector('[data-slot="second-check-prompt"]'),
     ).toBeNull();
+  });
+});
+
+it("renders only the priced download control in the compact final card", async () => {
+  const fetchMock = stubAuthorize({ charge: "succeeded", feePence: 9900 });
+  renderFlow({ compact: true, savedFeePence: 9900, payToDownload: true });
+  const button = screen.getByRole("button", {
+    name: "Pay £99 and download my PDF",
+  });
+  expect(button).toBeTruthy();
+  fireEvent.click(button);
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  const [, init] = fetchMock.mock.calls[0];
+  expect(JSON.parse(init.body)).not.toHaveProperty("filingDetails");
+});
+
+it("authorizes the exact setup record confirmed by the card form", async () => {
+  const fetchMock = stubAuthorize({
+    ok: true,
+    charge: "succeeded",
+    feePence: 4900,
+  });
+  renderFlow({ needsCard: true });
+  fireEvent.click(screen.getByRole("button", { name: "Save test card" }));
+  fireEvent.click(screen.getByRole("button", { name: /pay £49/i }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+    paymentId: "payment-1",
   });
 });

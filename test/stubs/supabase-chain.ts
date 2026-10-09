@@ -39,6 +39,7 @@ const METHODS = [
   // lead ids with `.not()`.
   "or",
   "not",
+  "is",
 ] as const;
 
 export function chainClient(queue: ChainResult[], calls: ChainCall[]) {

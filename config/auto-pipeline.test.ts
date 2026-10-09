@@ -3,17 +3,17 @@ import { describe, expect, it } from "vitest";
 import {
   isWithinPipelineCaps,
   MAX_CHAIN_DEPTH,
-  MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY,
   MAX_PIPELINE_RESUMES_PER_SWEEP,
   MAX_PIPELINE_STEPS_PER_BATCH,
   MAX_PIPELINE_STEPS_PER_DAY,
+  MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY,
   PIPELINE_LEASE_TTL_MS,
   PIPELINE_STALL_AFTER_MS,
   PIPELINE_SWEEP_PATH,
 } from "./auto-pipeline";
 import { MAX_BANK_STATEMENT_FILES, MAX_CARD_STATEMENT_FILES } from "./uploads";
 
-const within = { stepsForBatch: 0, batchesForLeadToday: 0, stepsToday: 0 };
+const within = { stepsForBatch: 0, stepsForLeadToday: 0, stepsToday: 0 };
 
 describe("pipeline caps", () => {
   it("leaves room for every bank AND card file plus categorise plus two spare", () => {
@@ -50,27 +50,23 @@ describe("pipeline caps", () => {
     ).toEqual({ kind: "exceeded", cap: "batch_steps" });
   });
 
-  it("admits a lead's LAST permitted batch of the day", () => {
-    // The boundary nothing named until now, which is how an off-by-one in
-    // countPipelineClaims survived: `batchesForLeadToday` excludes the batch being
-    // advanced, so on batch 3 of a day this reads 2 and every one of its hops must
-    // be admitted. Counting the running batch made it read 3 from the second hop
-    // onwards and stranded the batch half-parsed.
+  it("admits a lead's last permitted processing attempt of the day", () => {
+    // Every attempt counts, including attempts in the batch currently running.
     expect(
       isWithinPipelineCaps({
         ...within,
-        batchesForLeadToday: MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY - 1,
+        stepsForLeadToday: MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY - 1,
       }),
     ).toEqual({ kind: "within" });
   });
 
-  it("refuses a lead that has already run today's batches", () => {
+  it("refuses a lead that has used today's processing allowance", () => {
     expect(
       isWithinPipelineCaps({
         ...within,
-        batchesForLeadToday: MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY,
+        stepsForLeadToday: MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY,
       }),
-    ).toEqual({ kind: "exceeded", cap: "lead_batches_today" });
+    ).toEqual({ kind: "exceeded", cap: "lead_steps_today" });
   });
 
   it("refuses once the global daily ceiling is reached", () => {
@@ -87,7 +83,7 @@ describe("pipeline caps", () => {
     expect(
       isWithinPipelineCaps({
         stepsForBatch: MAX_PIPELINE_STEPS_PER_BATCH,
-        batchesForLeadToday: MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY,
+        stepsForLeadToday: MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY,
         stepsToday: MAX_PIPELINE_STEPS_PER_DAY,
       }),
     ).toEqual({ kind: "exceeded", cap: "batch_steps" });

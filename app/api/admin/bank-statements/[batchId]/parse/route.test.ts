@@ -80,6 +80,16 @@ vi.mock("@/lib/anthropic/parse-statement", () => ({
     sendCardStatementForParse(input),
 }));
 
+// This route stubs persistence. Protocol fingerprints are asserted at the store
+// boundary, so keep this route test's partial statement-parser mocks isolated.
+vi.mock("@/lib/ai/evidence", () => ({
+  aiEvidenceFor: () => ({
+    promptSha256: "test",
+    schemaSha256: "test",
+    ruleVersion: "test",
+  }),
+}));
+
 const recordParsedStatement = vi.fn(async (_row: unknown) => true);
 // A sentinel distinct from `[]` — asserting the route forwards THIS reference (not an
 // empty array it invented) is what catches an argument swap like

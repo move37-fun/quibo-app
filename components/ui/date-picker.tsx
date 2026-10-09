@@ -2,7 +2,7 @@
 
 /**
  * Single-date picker (Popover + Button + Calendar) — the shadcn date-picker pattern,
- * styled to match the app's form inputs (size="lg" trigger, muted placeholder).
+ * styled to match the app's form inputs (default Button trigger, muted placeholder).
  *
  * CONTRACT: `value` in and out is an ISO "yyyy-MM-dd" STRING, never a Date. This lets it
  * drop straight into a react-hook-form field whose schema is z.string() — field.value /
@@ -12,6 +12,7 @@
  */
 
 import { format, parseISO } from "date-fns";
+import { enGB } from "date-fns/locale";
 import { CalendarIcon } from "lucide-react";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
@@ -23,35 +24,30 @@ import {
 } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-export function DatePicker({
-  value,
-  onChange,
-  id,
-  disabled,
-  min,
-  max,
-  captionLayout = "dropdown",
-  placeholder = "Pick a date",
-  "aria-label": ariaLabel,
-}: {
+type DatePickerProps = Omit<
+  React.ComponentProps<"button">,
+  "value" | "onChange" | "type" | "children"
+> & {
   /** ISO "yyyy-MM-dd" string, or "" when unset. */
   value?: string;
   /** Emits an ISO "yyyy-MM-dd" string, or "" when cleared. */
   onChange: (value: string) => void;
-  id?: string;
-  disabled?: boolean;
   /** Optional ISO "yyyy-MM-dd" bounds; days outside are disabled in the calendar. */
   min?: string;
   max?: string;
-  /**
-   * Calendar caption style. Defaults to "dropdown" (month + year <select>s) so
-   * users can jump across months/years without clicking the arrows repeatedly.
-   * Pass "label" to fall back to the plain text caption + prev/next arrows.
-   */
   captionLayout?: React.ComponentProps<typeof Calendar>["captionLayout"];
   placeholder?: string;
-  "aria-label"?: string;
-}) {
+};
+
+export function DatePicker({
+  value,
+  onChange,
+  min,
+  max,
+  captionLayout = "dropdown",
+  placeholder = "Pick a date",
+  ...triggerProps
+}: DatePickerProps) {
   const [open, setOpen] = React.useState(false);
 
   const selected = value ? parseISO(value) : undefined;
@@ -77,11 +73,9 @@ export function DatePicker({
       <PopoverTrigger
         render={
           <Button
-            id={id}
+            {...triggerProps}
             type="button"
             variant="outline"
-            disabled={disabled}
-            aria-label={ariaLabel}
             // Height comes from the Button's STOCK DEFAULT, not a hard-coded one.
             // This carried `h-11`, which matched Input's own h-11 by coincidence
             // rather than by contract, so the two drifted apart the moment either
@@ -90,16 +84,22 @@ export function DatePicker({
             className={cn(
               "w-full justify-start text-left font-normal",
               !selected && "text-muted-foreground",
+              triggerProps.className,
             )}
           />
         }
       >
         <CalendarIcon className="mr-2 size-4 shrink-0" />
-        {selected ? format(selected, "PPP") : <span>{placeholder}</span>}
+        {selected ? (
+          format(selected, "d MMM yyyy", { locale: enGB })
+        ) : (
+          <span>{placeholder}</span>
+        )}
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
           mode="single"
+          locale={enGB}
           captionLayout={captionLayout}
           startMonth={startMonth}
           endMonth={endMonth}

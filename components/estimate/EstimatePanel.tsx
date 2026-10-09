@@ -34,7 +34,7 @@ import { formatGBP, parseMoney } from "@/lib/format";
  * offering a human and must not be re-authored per surface.
  *
  * NOTHING HERE PERSISTS ANYTHING. A corrected figure lives in this component's state and
- * nowhere else: `leads.declared_monthly_pay` is the evidence for the number we advertised
+ * nowhere else: the capture submission is the evidence for the number we advertised
  * at this person, so overwriting it would destroy the record of what we claimed. It is
  * also why there is no fetch on this page at all.
  */
@@ -151,7 +151,7 @@ function EstimatePanel({
               point. The link is real: UPLOAD_TOKEN_TTL_HOURS is 2160h / 90 days
               (config/uploads.ts). What is NOT durable is a figure corrected on this
               page — the module doc above is explicit that nothing here persists, since
-              `leads.declared_monthly_pay` is the evidence of what we advertised. So the
+              the capture submission is the evidence of what we advertised. So the
               promise names the link and the documents, never "your progress", which
               would quietly claim the typed number comes back too.
 

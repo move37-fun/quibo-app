@@ -1,3 +1,8 @@
+import {
+  readCustomerProcessing,
+  statusesWithRequestedRetries,
+} from "./customer-processing";
+import { preparePipelineDispatch, retirePipelineBatch } from "./pipeline-queue";
 /**
  * Ask the pipeline for one more hop when a batch has stalled.
  *
@@ -67,12 +72,13 @@ import {
   PIPELINE_STALL_AFTER_MS,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import { summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { readBatchClaimActivity } from "./pipeline-lease";
 import { dispatchNextHop } from "./pipeline-runner";
 import { nextStep } from "./pipeline-steps";
-import { proposalsAttempted } from "./proposal-status";
+import { batchCategorizationAttempted } from "./proposal-status";
 import { getProposalsForBatch } from "./proposal-store";
 import { getBankStatementStore } from "./store";
 
@@ -81,7 +87,7 @@ export type ResumeIdleReason =
   /** AUTO_PIPELINE_ENABLED is off. */
   | "disabled"
   /**
-   * BASE_URL or PIPELINE_TOKEN is unset, so a dispatch would be a silent no-op.
+   * No pipeline destination or PIPELINE_TOKEN, so dispatch would be a silent no-op.
    *
    * ⚠️ NOT THE SAME AS `disabled`. The flag can be on while the transport is not
    * configured, which `kickOffStatementPipeline` degrades to the manual journey
@@ -104,7 +110,8 @@ export type ResumeIdleReason =
   /** Something happened recently enough that a gap cannot be distinguished yet. */
   | "too_soon"
   /** `nextStep` reports done or stop — including every terminal file. */
-  | "nothing_to_do";
+  | "nothing_to_do"
+  | "queued";
 
 /** Something could not be established, or the batch is beyond automatic help. */
 export type ResumeBlockedReason =
@@ -120,9 +127,12 @@ export type ResumeBlockedReason =
    */
   | "batch_unreadable"
   | "state_unreadable"
-  | "hop_ceiling";
+  | "hop_ceiling"
+  | "queue_unavailable"
+  | "automatic_stop";
 
 export type ResumeOutcome =
+  | { kind: "paused"; retryAt: string }
   | { kind: "dispatched"; hop: number }
   | { kind: "idle"; reason: ResumeIdleReason }
   | { kind: "blocked"; reason: ResumeBlockedReason };
@@ -198,13 +208,20 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
       batch.files.map((f) => f.path ?? null),
       parsedRows,
     );
-    const decision = nextStep(statuses, {
-      attempted: proposalsAttempted(proposalRows),
-    });
+    const processing = await readCustomerProcessing(batchId);
+    if (!processing) return { kind: "blocked", reason: "state_unreadable" };
+    const decision = nextStep(
+      statusesWithRequestedRetries(statuses, processing.retries),
+      {
+        attempted: batchCategorizationAttempted(statuses, proposalRows),
+      },
+    );
     // `done` and every `stop` reason alike: there is nothing a hop would do. The
     // stop reasons were already alerted by the run that hit them.
-    if (decision.kind !== "run")
+    if (decision.kind !== "run") {
+      await retirePipelineBatch(batchId);
       return { kind: "idle", reason: "nothing_to_do" };
+    }
 
     // THE HOP IS THE CLAIM ROW COUNT, which is the same number the `batch_steps` cap
     // counts — so resuming can never extend a batch past
@@ -227,7 +244,8 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
     // secret — but the state it guards is a CONFIGURATION state rather than a
     // moment in time: local dev, a fresh environment and a rotated-away secret all
     // reach it, and dispatchNextHop's silence is identical in every one.
-    if (!readEnv("BASE_URL") || !readEnv("PIPELINE_TOKEN")) {
+    const origin = await getPipelineBaseUrl();
+    if (!origin || !readEnv("PIPELINE_TOKEN")) {
       return { kind: "idle", reason: "not_configured" };
     }
 
@@ -237,11 +255,20 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
     //
     // 0 — a resume is a FRESH chain. Its invocation budget is new, so continuing the
     // previous leg's count would stop it early for no reason.
+    const queued = await preparePipelineDispatch(batchId);
+    if (queued.kind === "paused") return queued;
+    if (queued.kind === "waiting") return { kind: "idle", reason: "queued" };
+    if (queued.kind === "blocked")
+      return { kind: "blocked", reason: "automatic_stop" };
+    if (queued.kind === "unavailable")
+      return { kind: "blocked", reason: "queue_unavailable" };
+
     await dispatchNextHop({
       batchId,
       hop,
       chainDepth: 0,
       leadId: batch.leadId,
+      origin,
     });
     return { kind: "dispatched", hop };
   } catch (err) {

@@ -1,33 +1,15 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
-import {
-  CategorizeReviewTable,
-  type OverrideRequest,
-} from "@/components/categorize-review/CategorizeReviewTable";
+import { CategorizeReviewTable } from "@/components/categorize-review/CategorizeReviewTable";
 import { FieldError } from "@/components/ui/field";
 import type { CategorizeReview } from "@/lib/categorize-review/types";
 
-/**
- * The admin's writable wrapper around the shared review table.
- *
- * The table itself is audience-agnostic and read-only unless given `onOverride`; this
- * component is what supplies it. When the same view reaches the customer dashboard it
- * gets its own wrapper (or none), rather than this one growing a `role` prop.
- *
- * `router.refresh()` after a successful override rather than local state: the row is
- * APPENDED server-side and the winning proposal is resolved by `summarizeProposals`,
- * so re-reading is the only way to show what actually won. Patching local state would
- * be guessing at the server's answer, and it would diverge the moment two admins had
- * the page open.
- */
+/** View-only batch review with audited access to each transaction's source file. */
 export function BatchReviewClient({
-  batchId,
   review,
   filePaths,
 }: {
-  batchId: string;
   review: CategorizeReview;
   /**
    * The batch's file paths, in the batch's own order — what a `sourceFileIndex`
@@ -42,33 +24,7 @@ export function BatchReviewClient({
    */
   filePaths: readonly (string | null)[];
 }) {
-  const router = useRouter();
   const [error, setError] = useState<string | null>(null);
-
-  async function onOverride(merchantKey: string, next: OverrideRequest) {
-    setError(null);
-    try {
-      const res = await fetch(
-        `/api/admin/bank-statements/${batchId}/proposals`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ merchantKey, ...next }),
-        },
-      );
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as {
-          error?: string;
-        } | null;
-        setError(messageFor(data?.error, res.status));
-        return;
-      }
-      router.refresh();
-    } catch {
-      setError("Couldn't save that. Check your connection and try again.");
-    }
-  }
-
   /**
    * Mint a 60-second signed URL for a statement and open it in a new tab.
    *
@@ -120,47 +76,21 @@ export function BatchReviewClient({
   return (
     <div className="flex flex-col gap-3">
       {error ? <FieldError className="font-medium">{error}</FieldError> : null}
-      <CategorizeReviewTable
-        review={review}
-        onOverride={onOverride}
-        onOpenSource={onOpenSource}
-      />
+      <CategorizeReviewTable review={review} onOpenSource={onOpenSource} />
     </div>
   );
 }
 
-/** Route codes → staff-facing copy. Branch on the code, never the prose. */
+/** File-access route codes distinguish missing files from audit or authority failures. */
 function messageFor(code: string | undefined, status: number): string {
   switch (code) {
-    case "not_found":
-      return "That batch no longer exists.";
-    case "unknown_merchant":
-      return "That merchant isn't in this batch any more. Reload the page.";
-    case "batch_not_ready":
-      return "This batch isn't fully parsed and chained, so its merchants can't be grouped yet.";
-    case "lead_missing_tax_year":
-      return "This lead has no tax year, so a proposal can't be attributed to a year.";
-    case "batch_without_lead":
-      return "This batch isn't attached to a lead.";
-    case "read_failed":
-    case "write_failed":
-      return "Couldn't save that just now: nothing was changed. Try again.";
-    // Revert, when the batch holds no model proposal for that merchant. Says what to
-    // do instead, because the category is still correctable by hand.
-    case "no_model_proposal":
-      return "There's no AI proposal to go back to for this merchant: set the category directly instead.";
-    // Opening a statement. `not_available` means the object is missing from the
-    // bucket, which is a different problem from a permissions or audit failure and
-    // sends someone to look somewhere else.
     case "not_available":
       return "That statement file isn't in storage any more.";
-    // /api/admin/file-url is fail-closed on audit: no audit row, no URL. Worth its own
-    // wording — nothing is wrong with the file, and retrying may well work.
     case "audit_unavailable":
       return "Couldn't record that file access, so the statement wasn't opened. Try again.";
     default:
       return status === 403
-        ? "You don't have permission to do that."
-        : "Couldn't save that. Try again.";
+        ? "You don't have permission to open that statement."
+        : "Couldn't open that statement. Try again.";
   }
 }

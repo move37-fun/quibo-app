@@ -1,4 +1,5 @@
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { InfoIcon } from "lucide-react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import type { BlockedFamily } from "@/lib/bank-statements/parsed-status";
 
 export interface BlockedDocumentsNoticeProps {
@@ -114,15 +115,14 @@ export function BlockedDocumentsNotice({
   const allHeld = remedy === "held";
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          {allHeld
-            ? "Documents held out of this review"
-            : "Some of your documents could not be used"}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="text-sm text-muted-foreground">
+    <Alert role="note" className="p-4">
+      <InfoIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+      <AlertTitle className="text-base">
+        {allHeld
+          ? "Documents held out of this review"
+          : "Some of your documents could not be used"}
+      </AlertTitle>
+      <AlertDescription className="text-pretty">
         {/* "COULD NOT USE" — DELIBERATELY NOT "COULD NOT CHECK" OR "COULD NOT
         READ". Only ONE of `BlockedFamily`'s three reasons (`unreadable`) means a
         file itself could not be read or checked; the other two (`broken`,
@@ -152,7 +152,7 @@ export function BlockedDocumentsNotice({
           </a>{" "}
           and we will add them in.
         </p>
-      </CardContent>
-    </Card>
+      </AlertDescription>
+    </Alert>
   );
 }

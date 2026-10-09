@@ -3,6 +3,28 @@ import { asProposal } from "@/lib/expense-categorize/types";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import { hashAuthorizeCode } from "@/lib/upload/authorize-code";
 
+const consent = vi.hoisted(() => ({ recorded: true }));
+const revisionBinding = vi.hoisted(() => ({ enabled: false, succeeds: true }));
+const bindPaymentAuthorization = vi.hoisted(() =>
+  vi.fn(async () => revisionBinding.succeeds),
+);
+const saveAuthorizationRecord = vi.hoisted(() =>
+  vi.fn(async () => ({ id: "exact-original" })),
+);
+vi.mock("@/config/return-revisions", () => ({
+  get RETURN_REVISIONS_ENABLED() {
+    return revisionBinding.enabled;
+  },
+}));
+vi.mock("@/lib/return-revisions/purchase", () => ({
+  resolvePaidPurchase: async () => ({ kind: "error", code: "unavailable" }),
+}));
+vi.mock("@/lib/declarations/store", () => ({
+  getDeclarationStore: () => ({
+    hasCurrentForLead: async () => consent.recorded,
+  }),
+}));
+
 const flags = vi.hoisted(() => ({
   customerDashboardEnabled: true,
   taxonomySignedOff: true,
@@ -37,6 +59,12 @@ vi.mock("@/config/billing", async (importOriginal) => {
       billing.enabled &&
       typeof cohort === "string" &&
       billing.chargeable.includes(cohort),
+    isFreeFilingCohort: (cohort: string | null) =>
+      cohort === "internal" ||
+      cohort === "first-20-free" ||
+      (!billing.enabled &&
+        cohort !== null &&
+        billing.chargeable.includes(cohort)),
   };
 });
 const resolveCohortForLead = vi.hoisted(() =>
@@ -97,14 +125,6 @@ const DEFAULT_ANSWERS = vi.hoisted((): unknown[] => [
     kind: "cis_materials_declared",
     materialsPence: 0,
   },
-  // Unconditional since the cash-basis disposal question landed: nothing can
-  // detect a sale, so it is asked of everyone and a case is not final until
-  // it is answered. Zero is the "sold nothing" answer.
-  {
-    questionId: "disposal_proceeds",
-    kind: "disposal_proceeds",
-    proceedsPence: 0,
-  },
   // Unconditional since 2026-08-25: the vehicle roster is asked of everyone
   // rather than only of a case with categorised motor spend, because no bank
   // line can reveal a vehicle bought or run in cash. An EMPTY roster is the
@@ -124,7 +144,11 @@ const state = vi.hoisted(() => ({
    * `amountPence` is the fee resolved and persisted at mandate time — the value
    * the route reports back, and the only defensible source for it.
    */
-  mandate: null as { id: string; amountPence: number | null } | null,
+  mandate: null as {
+    id: string;
+    amountPence: number | null;
+    status?: string;
+  } | null,
   profile: { id: "profile-1", email: "subbie@example.com" } as {
     id: string;
     email: string | null;
@@ -159,7 +183,7 @@ const state = vi.hoisted(() => ({
   // `runSecondCheck` is MOCKED in this file, so these are not the live thresholds —
   // the gate opening on 2026-08-19 does not change what these fixtures mean.
   secondCheckFlags: [] as unknown[],
-  saveResult: true,
+  saveResult: true as boolean | "stale_documents",
 }));
 
 /**
@@ -297,11 +321,14 @@ const authorizationStatus = vi.fn(
   async (_leadId: string): Promise<"present" | "absent" | "unavailable"> =>
     latestForLead(_leadId).then((row) => (row ? "present" : "absent")),
 );
+const documentRemovalRevision = vi.fn(async (_leadId: string) => 0);
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
+    saveAuthorizationRecord,
     saveAuthorization: (i: unknown) => saveAuthorization(i),
     latestForLead: (id: string) => latestForLead(id),
     authorizationStatus: (id: string) => authorizationStatus(id),
+    documentRemovalRevision: (id: string) => documentRemovalRevision(id),
   }),
 }));
 
@@ -329,21 +356,129 @@ const latestMandateForLead = vi.fn(
 );
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
-    latestMandateForLead: (id: string) => latestMandateForLead(id),
+    bindPaymentAuthorization,
+    get: async (id: string) => ({
+      id,
+      leadId: id === "confirmed-older" ? "lead-from-token" : "another-lead",
+      cohort: "test-2",
+      status: "mandate_pending",
+      stripeCustomerId: "cus_confirmed",
+      stripeSetupIntentId: "seti_confirmed",
+      amountPence: 9900,
+    }),
+    attachPaymentMethod: async () => ({ ok: true }),
+    latestMandateForLead: async (id: string) => {
+      const mandate = await latestMandateForLead(id);
+      return mandate
+        ? { status: "mandate_saved", leadId: id, ...mandate }
+        : null;
+    },
   }),
 }));
+
+const preflight = vi.hoisted(() =>
+  vi.fn(
+    async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+  ),
+);
+vi.mock("@/app/api/prepared-return/route", () => ({ POST: preflight }));
+const digestPolicy = vi.hoisted(() => ({ real: false }));
+vi.mock("@/lib/filing/prepared-artifact-digest", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@/lib/filing/prepared-artifact-digest")
+    >();
+  return {
+    preparedArtifactDigest: async (
+      input: Parameters<typeof actual.preparedArtifactDigest>[0],
+    ) =>
+      digestPolicy.real
+        ? actual.preparedArtifactDigest(input)
+        : "figure-digest",
+  };
+});
+const artifactStore = vi.hoisted(() => ({
+  markReady: vi.fn(async () => true),
+  readyById: vi.fn(
+    async (): Promise<{ id: string } | null> => ({ id: "artifact-1" }),
+  ),
+}));
+vi.mock("@/lib/filing/prepared-artifact-store", () => ({
+  getPreparedArtifactStore: () => artifactStore,
+}));
+
+const profileValid = vi.hoisted(() =>
+  vi.fn<
+    typeof import("@/lib/pdf-rendering/profile-store").assertPreparedArtifactProfile
+  >(async () => true),
+);
+vi.mock("@/lib/pdf-rendering/profile-store", () => ({
+  assertPreparedArtifactProfile: profileValid,
+}));
+beforeEach(() => profileValid.mockReset().mockResolvedValue(true));
 
 import { POST } from "./route";
 
 function post(body: unknown): Request {
+  const payload =
+    body && typeof body === "object" ? (body as Record<string, unknown>) : {};
   return new Request("http://localhost/api/dashboard/authorize", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify(
+      (payload.ownership &&
+        ["token", "session"].includes(
+          (payload.ownership as { kind?: string }).kind ?? "",
+        )) ||
+        typeof payload.leadId === "string"
+        ? { filingDetails: { personal: { fullName: "Test" } }, ...payload }
+        : body,
+    ),
   });
 }
 
+it.each(["session", "token"])(
+  "refuses authorization and payment without recorded consent for %s",
+  async (kind) => {
+    consent.recorded = false;
+    const response = await POST(
+      post({
+        ownership:
+          kind === "session"
+            ? { kind, leadId: "lead-1" }
+            : { kind, token: "valid-token" },
+      }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: "declaration_required",
+    });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(preflight).not.toHaveBeenCalled();
+  },
+);
+
 beforeEach(() => {
+  revisionBinding.enabled = false;
+  revisionBinding.succeeds = true;
+  bindPaymentAuthorization.mockClear();
+  saveAuthorizationRecord.mockClear();
+  digestPolicy.real = false;
+  consent.recorded = true;
+  preflight.mockReset();
+  preflight.mockImplementation(
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          artifactId: "artifact-1",
+          figureDigest: "figure-digest",
+        }),
+        { status: 200 },
+      ),
+  );
+  artifactStore.markReady.mockClear();
+  artifactStore.readyById.mockClear();
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
   flags.tokenJourneyStepped = true;
@@ -380,6 +515,8 @@ beforeEach(() => {
   latestForLead.mockClear();
   latestForLead.mockResolvedValue(null);
   authorizationStatus.mockClear();
+  documentRemovalRevision.mockReset();
+  documentRemovalRevision.mockResolvedValue(0);
   tokenState.leadFromToken = "lead-from-token";
   tokenState.taxContext = { taxYear: "2025/26", taxRegion: null };
   findLeadForUnexpiredToken.mockClear();
@@ -394,6 +531,117 @@ beforeEach(() => {
   listAnswerScopes.mockClear();
   loadCaseProposals.mockClear();
   sessionGate.calls = 0;
+});
+
+it.each(["token", "session"])(
+  "saves server detail rather than posted detail for %s",
+  async (kind) => {
+    const response = await POST(
+      post({
+        ownership:
+          kind === "token"
+            ? { kind, token: "valid-token" }
+            : { kind, leadId: "lead-1" },
+        calculationBreakdown: { version: 1, rows: [{ label: "Forged" }] },
+      }),
+    );
+    expect(response.status).toBe(201);
+    const saved = saveAuthorization.mock
+      .calls[0]?.[0] as import("@/lib/recompute/authorization-store").SaveAuthorizationInput;
+    expect(
+      saved.calculationBreakdown?.rows.find((row) => row.box === "9")?.result,
+    ).toBe("£30,000");
+    expect(
+      saved.calculationBreakdown?.rows.some((row) => row.label === "Forged"),
+    ).toBe(false);
+  },
+);
+
+it("refuses a real fingerprint mismatch caused only by changed explanation", async () => {
+  digestPolicy.real = true;
+  const { loadCaseFigure } = await import("@/lib/recompute/load-case-figure");
+  const { snapshotFromCaseFigure } = await import(
+    "@/lib/filing/snapshot-from-case-figure"
+  );
+  const { preparedArtifactDigest } = await vi.importActual<
+    typeof import("@/lib/filing/prepared-artifact-digest")
+  >("@/lib/filing/prepared-artifact-digest");
+  const snapshot = snapshotFromCaseFigure(
+    await loadCaseFigure({ kind: "lead", leadId: "lead-from-token" }),
+  );
+  if (!snapshot?.calculationBreakdown)
+    throw new Error("Missing preflight detail");
+  snapshot.calculationBreakdown.rows[0].formula =
+    "Changed explanation, same money";
+  const differentDigest = await preparedArtifactDigest(snapshot);
+  preflight.mockImplementationOnce(
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          artifactId: "artifact-1",
+          figureDigest: differentDigest,
+        }),
+      ),
+  );
+  const response = await POST(
+    post({ ownership: { kind: "token", token: "valid-token" } }),
+  );
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: "figure_changed" });
+  expect(saveAuthorization).not.toHaveBeenCalled();
+  expect(chargeFilingFee).not.toHaveBeenCalled();
+});
+
+it("authorizes when the real preflight includes the identical saved explanation", async () => {
+  digestPolicy.real = true;
+  const { loadCaseFigure } = await import("@/lib/recompute/load-case-figure");
+  const { snapshotFromCaseFigure } = await import(
+    "@/lib/filing/snapshot-from-case-figure"
+  );
+  const { preparedArtifactDigest } = await vi.importActual<
+    typeof import("@/lib/filing/prepared-artifact-digest")
+  >("@/lib/filing/prepared-artifact-digest");
+  const snapshot = snapshotFromCaseFigure(
+    await loadCaseFigure({ kind: "lead", leadId: "lead-from-token" }),
+  );
+  if (!snapshot) throw new Error("Missing preflight figure");
+  const digest = await preparedArtifactDigest(snapshot);
+  preflight.mockImplementationOnce(
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          artifactId: "artifact-1",
+          figureDigest: digest,
+        }),
+      ),
+  );
+  const response = await POST(
+    post({ ownership: { kind: "token", token: "valid-token" } }),
+  );
+  expect(response.status).toBe(201);
+  const saved = saveAuthorization.mock
+    .calls[0]?.[0] as import("@/lib/recompute/authorization-store").SaveAuthorizationInput;
+  expect(saved.calculationBreakdown).toEqual(snapshot.calculationBreakdown);
+});
+
+it("prepares a PDF without client filing details for a signed-in case before authorisation", async () => {
+  const missing = await POST(
+    new Request("http://localhost/api/dashboard/authorize", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        ownership: { kind: "session", leadId: "lead-1" },
+      }),
+    }),
+  );
+  expect(missing.status).toBe(201);
+  expect(preflight).toHaveBeenCalled();
+  const call = preflight.mock.calls[0] as unknown as [Request];
+  const sent = await call[0].json();
+  expect(sent).toEqual({ ownership: { kind: "session", leadId: "lead-1" } });
+  expect(saveAuthorization).toHaveBeenCalled();
 });
 
 describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
@@ -416,7 +664,7 @@ describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
     // `chargeFilingFee` reads the stored mandate and would create another
     // PaymentIntent quite happily.
     latestForLead.mockResolvedValue({ leadId: "lead-1" });
-    state.mandate = { id: "pay-1", amountPence: 1000 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     const res = await POST(post({ leadId: "lead-1" }));
 
@@ -462,6 +710,31 @@ describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
 });
 
 describe("POST /api/dashboard/authorize — the charge at handover", () => {
+  it("binds the exact saved original before charging when revisions are enabled", async () => {
+    revisionBinding.enabled = true;
+    state.mandate = { id: "pay_exact", amountPence: 9900 };
+    const response = await POST(post({ leadId: "lead-1" }));
+    expect(response.status).toBe(201);
+    expect(bindPaymentAuthorization).toHaveBeenCalledWith(
+      "pay_exact",
+      "exact-original",
+      "lead-1",
+    );
+    expect(bindPaymentAuthorization.mock.invocationCallOrder[0]).toBeLessThan(
+      chargeFilingFee.mock.invocationCallOrder[0],
+    );
+  });
+  it("takes no payment if the original binding cannot be saved", async () => {
+    revisionBinding.enabled = true;
+    revisionBinding.succeeds = false;
+    state.mandate = { id: "pay_exact", amountPence: 9900 };
+    const response = await POST(post({ leadId: "lead-1" }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: "purchase_unavailable",
+    });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
   it("charges nothing when the customer has no saved card", async () => {
     // The common path, and the free cohort's path: no mandate, no charge, and the
     // authorisation still succeeds.
@@ -472,21 +745,21 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
-  it("charges the mandate found from the lead, never an id from the body", async () => {
-    state.mandate = { id: "pay_real", amountPence: 1000 };
-    // A caller trying to point the charge at someone else's mandate.
+  it("rejects a body-selected mandate that does not belong to the verified lead", async () => {
+    billing.enabled = true;
+    state.mandate = { id: "pay_real", amountPence: 9900 };
     const res = await POST(
       post({ leadId: "lead-1", paymentId: "pay_someone_else" }),
     );
-    expect(res.status).toBe(201);
-    expect(latestMandateForLead).toHaveBeenCalledWith("lead-1");
-    expect(chargeFilingFee).toHaveBeenCalledWith({ paymentId: "pay_real" });
+    expect(res.status).toBe(409);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
   it("records the authorisation even when the card is declined", async () => {
     // The customer authorised — that is a fact, and losing it because a card
     // failed would be the worse outcome. The decline is reported, not thrown.
-    state.mandate = { id: "pay_1", amountPence: 1000 };
+    state.mandate = { id: "pay_1", amountPence: 9900 };
     chargeFilingFee.mockResolvedValueOnce({
       status: "failed" as const,
       paymentIntentId: "pi_declined",
@@ -502,12 +775,12 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
     // stored value. Reporting anything re-derived from config here would let the
     // receipt quote a price the customer never authorised — and the introductory
     // £10 override means config and the row genuinely can differ.
-    state.mandate = { id: "pay_1", amountPence: 4900 };
+    state.mandate = { id: "pay_1", amountPence: 9900 };
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(201);
     await expect(res.json()).resolves.toMatchObject({
       charge: "succeeded",
-      feePence: 4900,
+      feePence: 9900,
     });
   });
 
@@ -523,10 +796,25 @@ describe("POST /api/dashboard/authorize — the charge at handover", () => {
 
   it("does not charge when the authorisation could not be saved", async () => {
     // No handover, no charge — the order in the route is what guarantees this.
-    state.mandate = { id: "pay_1", amountPence: 1000 };
+    state.mandate = { id: "pay_1", amountPence: 9900 };
     state.saveResult = false;
     const res = await POST(post({ leadId: "lead-1" }));
     expect(res.status).toBe(500);
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses and does not charge when a document changed during recompute", async () => {
+    state.mandate = { id: "pay_1", amountPence: 9900 };
+    documentRemovalRevision.mockResolvedValue(2);
+    state.saveResult = "stale_documents";
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(409);
+    await expect(res.json()).resolves.toMatchObject({
+      error: "documents_changed",
+    });
+    expect(saveAuthorization).toHaveBeenCalledWith(
+      expect.objectContaining({ documentRemovalRevision: 2 }),
+    );
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 });
@@ -593,11 +881,6 @@ describe("POST /api/dashboard/authorize", () => {
         kind: "cis_materials_declared",
         materialsPence: 0,
       },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
-      },
       // The empty roster — "I didn't use a vehicle". Unconditional since
       // 2026-08-25, so a case is not final without it; see the shared fixture.
       {
@@ -622,6 +905,31 @@ describe("POST /api/dashboard/authorize", () => {
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe("unsupported_tax_region");
     expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 without saving or charging when an added van cost no longer fits the vehicle answers", async () => {
+    state.answers = [
+      ...DEFAULT_ANSWERS,
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [
+          {
+            id: "1d597f62-2b73-4a1a-b441-0509a376c21c",
+            label: "Van repair",
+            group: "van",
+            category: "motor_and_fuel",
+            month: "2025-09",
+            workPence: 12_000,
+          },
+        ],
+      },
+    ];
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("manual_van_cost_needs_correction");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
   it("refuses to authorise while uploaded statements are still unprocessed", async () => {
@@ -703,7 +1011,11 @@ describe("POST /api/dashboard/authorize", () => {
   it("RECORDS what was acknowledged, because a confirmation nobody stored is not evidence", async () => {
     state.secondCheckFlags = [
       { code: "expense_ratio_high", message: "m", merchantKey: null },
-      { code: "single_claim_large", message: "m", merchantKey: "screwfix" },
+      {
+        code: "single_claim_large",
+        message: "Check the work cost you added.",
+        merchantKey: null,
+      },
     ];
     await POST(
       post({
@@ -928,6 +1240,49 @@ describe("POST /api/dashboard/authorize — answers a later upload has outgrown"
 describe("POST /api/dashboard/authorize — token ownership", () => {
   const TOKEN = { kind: "token", token: "tok_live" } as const;
 
+  it("refuses failed PDF preparation before authorization or charge", async () => {
+    preflight.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({ error: "This answer needs another HMRC page." }),
+          { status: 400 },
+        ),
+    );
+    const response = await POST(post({ ownership: TOKEN }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe("pdf_unavailable");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses a prepared PDF for stale figures before authorization or charge", async () => {
+    preflight.mockImplementationOnce(
+      async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            artifactId: "artifact-1",
+            figureDigest: "stale-figure",
+          }),
+          { status: 200 },
+        ),
+    );
+    const response = await POST(post({ ownership: TOKEN }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe("figure_changed");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
+  it("refuses to charge when the prepared PDF cannot be retrieved", async () => {
+    artifactStore.readyById.mockResolvedValueOnce(null);
+    const response = await POST(post({ ownership: TOKEN }));
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toBe("pdf_unavailable");
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
+
   // The two "armed" tests below re-import the route under a `vi.doMock`
   // override of `AUTHORIZE_CODE_REQUIRED`. Cleaning up in `afterEach` rather
   // than at the tail of each test body means the unmock still runs if an
@@ -1132,7 +1487,7 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
     // the token stays live for 90 days and nothing on the page remembers that
     // the customer already pressed the button.
     latestForLead.mockResolvedValue({ leadId: "lead-from-token" });
-    state.mandate = { id: "pay-1", amountPence: 1000 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     const res = await POST(post({ ownership: TOKEN }));
 
@@ -1536,7 +1891,7 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
-  it("still authorises a lead with NO cohort at all, which `isBillingEligible` refuses", async () => {
+  it("stops when the price cannot be determined, before writing an authorization", async () => {
     // `resolveCohortForLead` fails closed to null on a read outage. That must
     // not become a wall in front of an authorisation.
     billing.enabled = true;
@@ -1545,7 +1900,17 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
 
     const res = await POST(post({ leadId: "lead-1" }));
 
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(409);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unrecognised cohort before authorization or payment", async () => {
+    billing.enabled = true;
+    billing.cohort = "unknown";
+    const res = await POST(post({ leadId: "lead-1" }));
+    expect(res.status).toBe(409);
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
   });
 
   it("authorises and charges a chargeable cohort that DOES hold a mandate", async () => {
@@ -1553,7 +1918,7 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     // being chargeable.
     billing.enabled = true;
     billing.cohort = "test-2";
-    state.mandate = { id: "pay-1", amountPence: 4900 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     const res = await POST(post({ ownership: TOKEN }));
 
@@ -1568,7 +1933,7 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     // request.
     billing.enabled = true;
     billing.cohort = "test-2";
-    state.mandate = { id: "pay-1", amountPence: 4900 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     await POST(post({ leadId: "lead-1" }));
 
@@ -1578,7 +1943,7 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
   it("prices the lead the SERVER resolved, never one named in the body", async () => {
     billing.enabled = true;
     billing.cohort = "test-2";
-    state.mandate = { id: "pay-1", amountPence: 4900 };
+    state.mandate = { id: "pay-1", amountPence: 9900 };
 
     await POST(
       post({ ownership: TOKEN, leadId: "lead-belonging-to-someone-else" }),
@@ -1606,3 +1971,139 @@ describe("POST /api/dashboard/authorize — the saved-card requirement", () => {
     expect(resolveCohortForLead).not.toHaveBeenCalled();
   });
 });
+
+it("requires a new £99 mandate before a discounted unpaid purchase can charge", async () => {
+  billing.enabled = true;
+  state.mandate = { id: "old-price", amountPence: 1000 };
+  const response = await POST(post({ leadId: "lead-1" }));
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: "new_card_required" });
+  expect(chargeFilingFee).not.toHaveBeenCalled();
+  expect(saveAuthorization).not.toHaveBeenCalled();
+});
+
+it("can authorize the confirmed setup even when an unused setup was inserted later", async () => {
+  billing.enabled = true;
+  state.mandate = {
+    id: "unused-newer",
+    amountPence: 9900,
+    status: "mandate_pending",
+  };
+  const response = await POST(
+    post({
+      ownership: { kind: "token", token: "tok_live" },
+      paymentId: "confirmed-older",
+    }),
+  );
+  expect(response.status).toBe(201);
+  expect(chargeFilingFee).toHaveBeenCalledWith({
+    paymentId: "confirmed-older",
+  });
+});
+
+vi.mock("@/lib/stripe/server", () => ({
+  getStripe: () => ({
+    setupIntents: {
+      retrieve: async () => ({
+        status: "succeeded",
+        customer: "cus_confirmed",
+        payment_method: "pm_confirmed",
+        metadata: { leadId: "lead-from-token" },
+      }),
+    },
+  }),
+}));
+
+it("refuses a setup record belonging to another lead before authorization or charging", async () => {
+  billing.enabled = true;
+  const response = await POST(
+    post({
+      ownership: { kind: "token", token: "tok_live" },
+      paymentId: "someone-elses-payment",
+    }),
+  );
+  expect(response.status).toBe(409);
+  expect(saveAuthorization).not.toHaveBeenCalled();
+  expect(chargeFilingFee).not.toHaveBeenCalled();
+});
+
+it.each(["session", "token"])(
+  "profile_persistence_failure_blocks_authorization for %s",
+  async (kind) => {
+    profileValid.mockResolvedValue(false);
+    const response = await POST(
+      post({
+        ownership:
+          kind === "token"
+            ? { kind, token: "valid-token" }
+            : { kind, leadId: "lead-1" },
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "pdf_unavailable" });
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(artifactStore.markReady).not.toHaveBeenCalled();
+  },
+);
+it.each(["session", "token"] as const)(
+  "flag_toggle_keeps_preflight_binding for %s",
+  async (kind) => {
+    const actual = await vi.importActual<
+      typeof import("@/lib/pdf-rendering/profile-store")
+    >("@/lib/pdf-rendering/profile-store");
+    profileValid.mockImplementation(actual.assertPreparedArtifactProfile);
+    const { newPreparationProfile } = await import("@/config/pdf-rendering");
+    const artifactId = crypto.randomUUID();
+    const leadId = kind === "session" ? "lead-1" : "lead-from-token";
+    const lookup = vi.spyOn(actual.memoryRenderingProfiles, "lookup");
+    vi.stubEnv("GOTENBERG_PDF_PAGES_ENABLED", "true");
+    expect(newPreparationProfile()).toBe("gotenberg-v1");
+    preflight.mockImplementationOnce(async () => {
+      actual.memoryRenderingProfiles.record({
+        artifactId,
+        leadId,
+        figureDigest: "figure-digest",
+        profile: newPreparationProfile(),
+      });
+      // Roll back new preparations after staging but before the payment boundary.
+      vi.stubEnv("GOTENBERG_PDF_PAGES_ENABLED", "false");
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          artifactId,
+          figureDigest: "figure-digest",
+        }),
+      );
+    });
+    artifactStore.readyById.mockResolvedValueOnce({ id: artifactId });
+    try {
+      const response = await POST(
+        post({
+          ownership:
+            kind === "session"
+              ? { kind, leadId }
+              : { kind, token: "valid-token" },
+        }),
+      );
+      expect(response.status).toBe(201);
+      expect(newPreparationProfile()).toBe("legacy-v1");
+      expect(lookup).toHaveBeenCalledWith(artifactId, leadId, "figure-digest");
+      expect(await lookup.mock.results[0].value).toMatchObject({
+        kind: "bound",
+        binding: { artifactId, profile: "gotenberg-v1" },
+      });
+      expect(artifactStore.markReady).toHaveBeenCalledWith(
+        artifactId,
+        leadId,
+        "figure-digest",
+      );
+      expect(saveAuthorization).toHaveBeenCalledWith(
+        expect.objectContaining({ preparedArtifactId: artifactId }),
+      );
+    } finally {
+      lookup.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  },
+);

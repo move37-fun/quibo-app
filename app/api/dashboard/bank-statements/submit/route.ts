@@ -24,11 +24,19 @@
 
 import { NextResponse } from "next/server";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
-import { MAX_BANK_STATEMENT_FILES } from "@/config/uploads";
+import {
+  MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
+} from "@/config/uploads";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { type UploadFile, validateStatementFiles } from "@/lib/uploads/files";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import {
+  type UploadFile,
+  validateCombinedTotalSize,
+  validateStatementFiles,
+} from "@/lib/uploads/files";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -88,25 +96,58 @@ export async function POST(request: Request) {
       { status: 404 },
     );
   }
+  if (await getAuthorizationStore().latestForLead(leadId)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Your return has already been authorised, so its documents cannot be changed.",
+      },
+      { status: 409 },
+    );
+  }
 
   const accountLabel = asString(form.get("accountLabel")).trim();
-  const periodStart = asString(form.get("periodStart")).trim();
-  const periodEnd = asString(form.get("periodEnd")).trim();
   const consent = asString(form.get("consent")) === "true";
 
   const fileEntries = form
     .getAll("files")
     .filter((f): f is File => f instanceof File);
+  const cardFileEntries = form
+    .getAll("cardFiles")
+    .filter((f): f is File => f instanceof File);
 
   // Cheap shape check before reading bytes into memory (the store re-validates), so an
   // oversized payload is rejected without being buffered.
-  const fileError = validateStatementFiles(
-    fileEntries.map((f) => ({ name: f.name, size: f.size, type: f.type })),
-    MAX_BANK_STATEMENT_FILES,
-  );
-  if (fileError) {
-    return NextResponse.json({ ok: false, error: fileError }, { status: 400 });
+  for (const [entries, limit] of [
+    [fileEntries, MAX_BANK_STATEMENT_FILES],
+    [cardFileEntries, MAX_CARD_STATEMENT_FILES],
+  ] as const) {
+    if (entries.length === 0) continue;
+    const error = validateStatementFiles(
+      entries.map((f) => ({ name: f.name, size: f.size, type: f.type })),
+      limit,
+    );
+    if (error) return NextResponse.json({ ok: false, error }, { status: 400 });
   }
+  if (fileEntries.length + cardFileEntries.length === 0) {
+    return NextResponse.json(
+      { ok: false, error: "Please attach at least one statement." },
+      { status: 400 },
+    );
+  }
+  const combinedError = validateCombinedTotalSize(
+    [...fileEntries, ...cardFileEntries].map((f) => ({
+      name: f.name,
+      size: f.size,
+      type: f.type,
+    })),
+  );
+  if (combinedError)
+    return NextResponse.json(
+      { ok: false, error: combinedError },
+      { status: 400 },
+    );
 
   // Read each file sequentially to bound Worker memory (128MB), releasing as we go.
   // This door is BANK-ONLY today (no credit-card zone on it yet) — sourceType is tagged
@@ -122,12 +163,19 @@ export async function POST(request: Request) {
       sourceType: "bank",
     });
   }
+  for (const file of cardFileEntries) {
+    files.push({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      bytes: new Uint8Array(await file.arrayBuffer()),
+      sourceType: "credit_card",
+    });
+  }
 
   const result = await getBankStatementStore().submitStatementsForVerifiedCase({
     leadId,
     accountLabel: accountLabel || undefined,
-    periodStart: periodStart || undefined,
-    periodEnd: periodEnd || undefined,
     consent,
     // Server-stamped, never client-supplied (mirrors the other two doors).
     consentAt: new Date().toISOString(),

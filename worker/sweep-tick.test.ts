@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { PIPELINE_SWEEP_PATH } from "@/config/auto-pipeline";
-import { SWEEP_PATH, sweepStalledBatches } from "./sweep-tick";
+import {
+  PREPARED_RETURN_CLEANUP_PATH,
+  SWEEP_PATH,
+  sweepExpiredPreparedReturns,
+  sweepStalledBatches,
+} from "./sweep-tick";
 
 const ok = () =>
   vi.fn().mockResolvedValue({
@@ -145,5 +150,43 @@ describe("sweepStalledBatches", () => {
 
     expect(consoleErrorSpy).not.toHaveBeenCalled();
     consoleErrorSpy.mockRestore();
+  });
+});
+
+describe("sweepExpiredPreparedReturns", () => {
+  const env = {
+    BASE_URL: "https://staging.quibo.co.uk",
+    PIPELINE_TOKEN: "secret",
+  };
+
+  it("runs the private-PDF cleanup once an hour with the internal bearer", async () => {
+    const fetchImpl = ok();
+    await sweepExpiredPreparedReturns(
+      env,
+      Date.UTC(2026, 9, 2, 12, 5),
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(fetchImpl).toHaveBeenCalledExactlyOnceWith(
+      `${env.BASE_URL}${PREPARED_RETURN_CLEANUP_PATH}`,
+      {
+        method: "POST",
+        headers: { authorization: "Bearer secret" },
+      },
+    );
+  });
+
+  it("does not run on the other minute or without credentials", async () => {
+    const fetchImpl = ok();
+    await sweepExpiredPreparedReturns(
+      env,
+      Date.UTC(2026, 9, 2, 12, 6),
+      fetchImpl as unknown as typeof fetch,
+    );
+    await sweepExpiredPreparedReturns(
+      { BASE_URL: env.BASE_URL },
+      Date.UTC(2026, 9, 2, 12, 5),
+      fetchImpl as unknown as typeof fetch,
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });

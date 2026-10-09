@@ -46,9 +46,9 @@ export async function getCisReviewDraft(
     };
   const { data, error } = await svc
     .from("cis_documents")
-    .select("id")
+    .select("id, files, manifest_locked, removal_version")
     .eq("lead_id", leadId)
-    .or("submitted_at.not.is.null,statements_received_at.not.is.null");
+    .not("statements_received_at", "is", null);
   if (error)
     return {
       status: "unavailable",
@@ -61,7 +61,14 @@ export async function getCisReviewDraft(
       confirmed: false,
       claimMaterials: false,
     };
-  if (!data?.length)
+  // Once the final file is removed, the old arrival timestamp is history,
+  // not evidence that this return still has CIS statements to review.
+  const activeRows = (data ?? []).filter(
+    (row) =>
+      !row.manifest_locked ||
+      (Array.isArray(row.files) && row.files.length > 0),
+  );
+  if (!activeRows.length)
     return {
       status: "not_required",
       grossPence: 0,
@@ -82,7 +89,7 @@ export async function getCisReviewDraft(
   let waiting = false;
   let evidenceVersion: string | null = null;
 
-  for (const row of data) {
+  for (const row of activeRows) {
     const target = await getCisParseTarget(String(row.id));
     const parsed = await getParsedCisStatementsForDocument(String(row.id));
     const activity = await readCisPipelineActivity(String(row.id));
@@ -128,12 +135,26 @@ export async function getCisReviewDraft(
       reconciledFiles += 1;
     }
   }
+  const removalVersions = activeRows
+    .filter((row) => Number(row.removal_version) > 0)
+    .map((row) => `${row.id}:${row.removal_version}`)
+    .sort()
+    .join(",");
+  if (evidenceVersion && removalVersions)
+    evidenceVersion = `${evidenceVersion}:removed:${removalVersions}`;
   let confirmed = false;
   let claimMaterials = false;
+  let confirmedFigures: {
+    grossPence: number;
+    deductedPence: number;
+    materialsPence: number;
+  } | null = null;
   if (!waiting && evidenceVersion) {
     const { data: confirmation, error: confirmationError } = await svc
       .from("cis_review_confirmations")
-      .select("evidence_version, claim_materials")
+      .select(
+        "evidence_version, claim_materials, gross_pence, deducted_pence, materials_pence",
+      )
       .eq("lead_id", leadId)
       .order("confirmed_at", { ascending: false })
       .limit(1)
@@ -150,18 +171,62 @@ export async function getCisReviewDraft(
         claimMaterials: false,
         confirmed: false,
       };
-    confirmed = confirmation?.evidence_version === evidenceVersion;
+    // The confirmation column was originally timestamptz. Its existing values
+    // become PostgreSQL-formatted text when migrated, while parsedAt arrives as
+    // ISO text. Compare those unchanged timestamps by instant; a removal
+    // version contains a suffix and must match exactly.
+    const savedVersion = confirmation?.evidence_version;
+    confirmed =
+      savedVersion === evidenceVersion ||
+      (typeof savedVersion === "string" &&
+        !evidenceVersion.includes(":removed:") &&
+        Number.isFinite(Date.parse(savedVersion)) &&
+        Date.parse(savedVersion) === Date.parse(evidenceVersion));
     // ⛔ GATED ON `confirmed`, never read on its own. A stored tick against a
     // SUPERSEDED evidence version is a claim about figures the subbie has not
     // seen, and surfacing it would re-assert their declaration on their
     // behalf.
     claimMaterials = confirmed && confirmation?.claim_materials === true;
+    if (confirmed && confirmation) {
+      const figures = [
+        confirmation.gross_pence,
+        confirmation.deducted_pence,
+        confirmation.materials_pence,
+      ];
+      if (
+        !figures.every(
+          (value) =>
+            typeof value === "number" &&
+            Number.isSafeInteger(value) &&
+            value >= 0,
+        ) ||
+        confirmation.gross_pence <= 0 ||
+        confirmation.deducted_pence > confirmation.gross_pence
+      ) {
+        return {
+          status: "unavailable",
+          grossPence: 0,
+          deductedPence: 0,
+          materialsPence: 0,
+          reconciledFiles: 0,
+          failedFiles: 0,
+          evidenceVersion: null,
+          confirmed: false,
+          claimMaterials: false,
+        };
+      }
+      confirmedFigures = {
+        grossPence: confirmation.gross_pence,
+        deductedPence: confirmation.deducted_pence,
+        materialsPence: confirmation.materials_pence,
+      };
+    }
   }
   return {
     status: waiting ? "waiting" : "ready",
-    grossPence,
-    deductedPence,
-    materialsPence,
+    grossPence: confirmedFigures?.grossPence ?? grossPence,
+    deductedPence: confirmedFigures?.deductedPence ?? deductedPence,
+    materialsPence: confirmedFigures?.materialsPence ?? materialsPence,
     reconciledFiles,
     failedFiles,
     evidenceVersion,

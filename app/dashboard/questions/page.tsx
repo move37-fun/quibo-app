@@ -14,17 +14,18 @@
  * `ExpenseFormPage` here, but did NOT remove `QuestionRunner`/`LiveQuestionsFlow`
  * — `ChangeAnswerPanel` below still uses its `SingleQuestion` renderer for
  * back-editing on the all-answered branch, AND `LiveQuestionsFlow` itself is
- * STILL RENDERED, below `ExpenseFormPage`, for the REMAINDER: every outstanding
- * `Question` no `CardField` can answer. `buildExpenseForm`'s cards cover every
+ * STILL RENDERED for the REMAINDER: every outstanding `Question` no
+ * `CardField` can answer. Van follow-ups now render inside Van costs; other
+ * questions render below `ExpenseFormPage`. Its cards cover every
  * per-merchant and per-vehicle question the fields library actually builds
  * (confirm_group/group_work_amount, apportionment, vehicle_private_use,
- * vehicle_finance_type, "Anything else?"'s three fields), but a good deal more
+ * vehicle_finance_type, "Anything else?"'s extra-cost field), but a good deal more
  * of `buildQuestions`' output has no `CardField` at all —
- * `turnover_declared`/`cis_materials_declared`/`disposal_proceeds` (asked of
+ * `turnover_declared`/`cis_materials_declared` (asked of
  * everyone) and every OTHER per-vehicle motor question (`motor_method`,
  * `vehicle_attribution`, `vehicle_acquisition`, `vehicle_co2`,
  * `vehicle_new_and_unused`, `vehicle_finance_owner_option`,
- * `missing_vehicle_costs`), `disposal_asset_kind`, `use_of_home_months`.
+ * `missing_vehicle_costs` ).
  * `reachableQuestionIds` below derives "what the form CAN ask" from the cards
  * themselves rather than a list of kinds, so this stays correct — the
  * runner's remainder shrinking automatically — the moment a later task moves
@@ -32,39 +33,40 @@
  *
  * ⚠️ `ExpenseFormPage` RENDERS ON BOTH BRANCHES. On the outstanding branch it
  * is the main action; on the ALL-ANSWERED branch it is a correction path below
- * the figure and the authorise control — `correctionForm` there. It used to be
+ * the figure and the Form link — `correctionForm` there. It used to be
  * absent from that branch entirely, which closed the accepted optional-claims
- * route ("Anything else?": home working, and a work cost no statement shows —
- * spec §10) exactly where a subbie sits looking at their figure, and made a
- * wrong `use_of_home_hours` figure uncorrectable from any surface at all,
- * since `editableAnswers` deliberately no longer offers it. It is withheld
+ * route for a work cost no statement shows exactly where a subbie sits
+ * looking at their figure. It is withheld
  * once the case is authorised, for the same reason `ChangeAnswerPanel` is:
  * `return_authorizations` snapshots the figures.
  */
 
 import { notFound, redirect } from "next/navigation";
-import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
+import { AuthorizationSummary } from "@/components/dashboard/AuthorizationSummary";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { ChangeAnswerPanel } from "@/components/dashboard/ChangeAnswerPanel";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
+import { ManualVanCorrectionNotice } from "@/components/dashboard/ManualVanCorrectionNotice";
 import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyRail } from "@/components/journey/JourneyRail";
+import { revisionQuestionsPage } from "@/components/return-revisions/QuestionsRevisionBoundary";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { isBillingEligible } from "@/config/billing";
+import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
+import { QuestionsReviewGate } from "@/components/upload/QuestionsReviewGate";
+import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { CASE_RESPONSE_TIME } from "@/config/case-status";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
-import { resolveCohortForLead } from "@/lib/billing/cohort";
-import { feeToShowPence } from "@/lib/billing/fee-to-show";
-import { getPaymentStore } from "@/lib/billing/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { manualVanEligible } from "@/lib/expense-form/manual-costs";
 import { deriveReviewSurface } from "@/lib/expense-form/review-surface";
 import type {
   JourneyKnowledge,
@@ -81,9 +83,12 @@ import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
 import { applyAnswers } from "@/lib/live-questions/apply";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import { editableAnswers } from "@/lib/live-questions/editable-answers";
+import { methodsFromAnswers } from "@/lib/live-questions/method-lock";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { vanSetupState } from "@/lib/live-questions/van-setup";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
+import { vanPurchaseClaimPence } from "@/lib/recompute/expenses";
 
 export const dynamic = "force-dynamic";
 
@@ -97,12 +102,11 @@ export const dynamic = "force-dynamic";
  * into an unreadable ribbon. Gabriel, 10 Sep 2026: *"we can't read the
  * transaction's description, it reads as a column."*
  *
- * `max-w-3xl` (768px) gives the description real room while keeping the
- * question copy inside a readable measure. ⛔ Do not narrow this back without
- * also changing GroupLines' row layout — the two are load-bearing on each other.
+ * The review now has a main column and a summary rail, so the whole shell
+ * needs `max-w-6xl`. The question text itself remains in its own column.
  */
 const PAGE_SHELL =
-  "mx-auto flex w-full max-w-3xl flex-1 flex-col justify-center gap-4 p-6";
+  "mx-auto flex w-full max-w-6xl flex-1 flex-col justify-center gap-4 p-6";
 
 /**
  * The panel that stands in for the figure while `loadCaseProposals` reports
@@ -192,11 +196,14 @@ function LoadFailureNotice({
   );
 }
 
-export default async function QuestionsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ case?: string }>;
-}) {
+async function QuestionsPageContent(
+  {
+    searchParams,
+  }: {
+    searchParams: Promise<{ case?: string; revision?: string }>;
+  },
+  activeRevision = false,
+) {
   if (!CUSTOMER_DASHBOARD_ENABLED) notFound();
 
   // Spec §12: EXPENSE_TAXONOMY_SIGNED_OFF false ⇒ the flow refuses outright.
@@ -217,7 +224,7 @@ export default async function QuestionsPage({
   // findAdoptableCases and case enumeration).
   const cases = profile.email ? await findAdoptableCases(profile.email) : [];
 
-  const { case: selectedId } = await searchParams;
+  const { case: selectedId, revision: revisionSelector } = await searchParams;
   const selectedCase = selectedId
     ? cases.find((c) => c.leadId === selectedId)
     : undefined;
@@ -226,6 +233,11 @@ export default async function QuestionsPage({
   // overview, which owns picking one (AdoptionInterstitial / case picker).
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
+
+  const artifacts = await loadCaseArtefacts(selectedCase.leadId);
+  if (artifacts?.aiReviewComplete !== true) {
+    redirect(`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`);
+  }
 
   // Records that the step was opened, which no artefact can show. No guard: the
   // redirect above already sent away a session with no matched case.
@@ -236,7 +248,6 @@ export default async function QuestionsPage({
   // stands. `selectedCase` is guaranteed here (the redirect above already sent
   // away a session with no matched case), so knowledge is always `known` or
   // `unreadable`, never `no_lead`.
-  const artifacts = await loadCaseArtefacts(selectedCase.leadId);
   const knowledge: JourneyKnowledge = artifacts
     ? { kind: "known", artifacts }
     : { kind: "unreadable" };
@@ -307,9 +318,12 @@ export default async function QuestionsPage({
   // silently dropped the rest. `unavailable` is deliberately NOT folded
   // into `none`: telling a customer "nothing outstanding" during a read outage is
   // a false statement about their own return, so it renders as a retry instead.
-  const loaded = await loadCaseProposals(selectedCase.leadId);
+  const loaded = await loadCaseProposals(selectedCase.leadId, {
+    allowIncompleteForQuestions: true,
+  });
   if (loaded.kind === "unavailable")
     return <LoadFailureNotice stations={stations} />;
+  const cisDraft = await getCisReviewDraft(selectedCase.leadId);
 
   // Statements were uploaded but have not become claims yet (unreconciled,
   // incomplete, or not yet categorised — see case-proposals.ts).
@@ -317,9 +331,8 @@ export default async function QuestionsPage({
   // ⚠️ THIS SUPPRESSES THE AUTHORISATION CONTROL, NOT THE QUESTIONS. An earlier
   // version returned the "checking" card here and rendered nothing else, which
   // was wrong in the state EVERY new Facebook lead occupies: `buildQuestions`
-  // asks turnover_declared, cis_materials_declared, disposal_proceeds and
-  // vehicle_roster UNCONDITIONALLY (use_of_home_hours left this set on 8 Sep
-  // 2026 — see questions.ts — and is reached through "Anything else?" instead)
+  // asks turnover_declared, cis_materials_declared and
+  // vehicle_roster UNCONDITIONALLY
   // — none of them derive from a proposal — so blocking the runner stranded
   // the subbie on questions they could have answered while their statements
   // sat in the queue. It also
@@ -330,7 +343,7 @@ export default async function QuestionsPage({
   //
   // What must NOT survive this state is the FIGURE: a recompute here would omit
   // every bank-derived expense and understate the refund without the customer
-  // ever seeing anything was missing. So `AuthorizationFlow` is withheld and
+  // ever seeing anything was missing. So the Form handoff is withheld and
   // the same "checking" progress copy the pre-account upload link already uses
   // stands in its place, explaining why. The server-side guard in
   // POST /api/dashboard/authorize refuses this state too — that is the backstop,
@@ -347,6 +360,10 @@ export default async function QuestionsPage({
   // document it opens rather than the bare word "Statement".
   const sourceFileNames = loaded.kind === "ready" ? loaded.fileNames : [];
 
+  const sourceBatches = loaded.kind === "ready" ? loaded.sourceBatches : [];
+
+  const sourceFileFamilies = loaded.kind === "ready" ? loaded.fileFamilies : [];
+
   // ⚠️ SCOPE FILTER → QUESTIONS → CARDS → RUNNER REMAINDER, all in one shared
   // call. `/upload/[token]/questions` runs the IDENTICAL derivation, differing
   // only in who owns the per-person artefacts, so this lives in
@@ -362,6 +379,15 @@ export default async function QuestionsPage({
     taxYear: selectedCase.taxYear ?? "",
   });
   const { scopedAnswers, questions, expenseForm } = surface;
+  const canAddVanCost = manualVanEligible(
+    knownVehicles,
+    methodsFromAnswers(scopedAnswers),
+  );
+  const vanSetup = vanSetupState(scopedAnswers, knownVehicles);
+  const vanPurchasePence = vanPurchaseClaimPence(
+    scopedAnswers,
+    selectedCase.taxYear ?? "",
+  );
 
   // ── Task 13: the case-wide ledger every card's payment disclosure reads ──
   // ⛔ THE SAME `lineEditableMerchantKeys` COMPUTATION
@@ -418,9 +444,8 @@ export default async function QuestionsPage({
 
   if (questions.length === 0) {
     // Has this lead already authorised? Read ONCE for the whole all-answered
-    // branch, because it gates two different things now: the authorise control
-    // (a second press would write a duplicate row and take a second payment) and
-    // the change-an-answer panel below.
+    // branch, because it gates the change-an-answer panel below. The Form step
+    // owns authorisation and payment.
     //
     // ⚠️ WHY IT GATES EDITING TOO. `return_authorizations` SNAPSHOTS the figures
     // at the moment of authorisation. Changing an answer afterwards cannot alter
@@ -429,8 +454,9 @@ export default async function QuestionsPage({
     // say which is which. Changing an authorised return is a support
     // conversation, not a form.
     const alreadyAuthorized =
+      !activeRevision &&
       (await getAuthorizationStore().latestForLead(selectedCase.leadId)) !==
-      null;
+        null;
 
     // THE ANSWERS THEY MAY STILL CHANGE — the half item 16 left open. Its Back
     // button lives in the runner's component state, and the runner is exactly
@@ -456,31 +482,43 @@ export default async function QuestionsPage({
         <ChangeAnswerPanel ownership={sessionOwnership} editable={editable} />
       );
 
-    // ⚠️ THE FORM RENDERS HERE TOO, and it did not before. This branch used to
-    // show the figure, the authorise control and `ChangeAnswerPanel` and
-    // nothing else, so the "Anything else?" card — the only route to home
-    // working, and to a work cost no statement shows (spec §10) — was absent
-    // exactly when a subbie is looking at their figure and thinking "what
-    // about X?". Worse, `editableAnswers` deliberately drops
-    // `use_of_home_hours` (it re-derives via `buildQuestions`, which no longer
-    // asks it), so a wrong hours figure — which DOES reach the return through
-    // `computeExpenseComponents` — could not be corrected from ANY surface.
-    // `ExpenseFormPage`'s `isAlwaysOpen` implements that protection one level
-    // down; this is what lets it apply.
-    //
+    // Keep optional extra costs editable until the figure is authorized.
     // ⛔ NEVER ONCE AUTHORISED. `return_authorizations` snapshots the figures,
     // so a later edit would leave the screen showing a figure the customer
     // never authorised above a record of one they did — the same reason
     // `changePanel` is withheld then.
-    const correctionForm = alreadyAuthorized ? null : (
-      <div id="expense-review">
-        <ExpenseFormPage
-          ownership={sessionOwnership}
-          form={expenseForm}
-          ledgerRows={ledgerRows}
-        />
-      </div>
-    );
+    const correctionForm = (nextStepHref?: string) =>
+      alreadyAuthorized ? null : (
+        <div id="expense-review">
+          <CisFiguresSummary draft={cisDraft} />
+          {loaded.kind === "ready" ? (
+            <StatementCoverage
+              files={loaded.coverageFiles}
+              taxYear={selectedCase.taxYear ?? ""}
+              ownership={sessionOwnership}
+            />
+          ) : null}
+          <ExpenseFormPage
+            ownership={sessionOwnership}
+            form={expenseForm}
+            proposals={proposals}
+            applied={applied}
+            ledgerRows={ledgerRows}
+            presentation="review"
+            vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
+            nextStepHref={nextStepHref}
+            manualVanEligible={canAddVanCost}
+            requiredQuestions={surface.questions}
+            remainingQuestions={surface.remainingRunnerQuestions}
+            vanPurchasePence={vanPurchasePence}
+            financeProvider={
+              vanSetup.details?.onFinance
+                ? vanSetup.details.financeProvider
+                : null
+            }
+          />
+        </div>
+      );
 
     // Everything asked has been answered — but with statements still unprocessed
     // there is no figure we would stand behind, so the authorise control never
@@ -488,27 +526,34 @@ export default async function QuestionsPage({
     // that state suppresses; the runner above it renders as normal.
     if (awaitingProcessing) {
       return (
-        <main className={PAGE_SHELL}>
-          {stations && <JourneyRail stations={stations} />}
-          <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <BlockedDocumentsNotice
-            blockedFamilies={blockedFamilies}
-            reviewHref={reviewHref}
-          />
-          <CheckingNotice />
-          {/* Offered even here: the case-level figures were answerable while the
+        <QuestionsReviewGate
+          ownership={{ kind: "session", leadId: selectedCase.leadId }}
+          reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
+        >
+          <main className={PAGE_SHELL}>
+            {stations && <JourneyRail stations={stations} />}
+            <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+            <BlockedDocumentsNotice
+              blockedFamilies={blockedFamilies}
+              reviewHref={reviewHref}
+            />
+            <CheckingNotice />
+            {/* Offered even here: the case-level figures were answerable while the
               statements queued, so a typo in one is fixable now rather than after
               a wait the customer cannot see the end of. Same for the form —
               "Anything else?" is answerable with no processed statement at all. */}
-          <StatementOpenerProvider
-            ownership={{ kind: "session", leadId: selectedCase.leadId }}
-            batchId={sourceBatchId}
-            fileNames={sourceFileNames}
-          >
-            {changePanel}
-            {correctionForm}
-          </StatementOpenerProvider>
-        </main>
+            <StatementOpenerProvider
+              ownership={{ kind: "session", leadId: selectedCase.leadId }}
+              batchId={sourceBatchId}
+              fileNames={sourceFileNames}
+              sourceBatches={sourceBatches}
+              fileFamilies={sourceFileFamilies}
+            >
+              {changePanel}
+              {correctionForm()}
+            </StatementOpenerProvider>
+          </main>
+        </QuestionsReviewGate>
       );
     }
 
@@ -549,95 +594,50 @@ export default async function QuestionsPage({
     // only runs when that list is empty — but it maps to the same fallback so
     // the impossible state cannot produce a figure either.
     if (figure.kind === "ready") {
-      // Does this customer have to save a card before authorising? Decided here,
-      // server-side, and only at the point they are actually about to authorise —
-      // which is also where their cohort is first assigned, so their price is
-      // fixed the moment they reach this step rather than drifting with the
-      // served-client count afterwards. Anyone not billing-eligible (billing
-      // switched off, or a cohort we have not priced) gets `false` and sees the
-      // no-card screen. Since 19 Aug 2026 the launch cohort IS eligible, at £10, so
-      // this is where a first-20 customer is first asked for a card.
-      const cohort = await resolveCohortForLead(selectedCase.leadId);
-      // ONE read, two answers: `needsCard` asks whether a mandate is still missing,
-      // and `savedFeePence` is the fee the mandate we DO hold carries. This used to
-      // read the row inline inside the `needsCard` expression and throw the row
-      // away; reading it twice instead would let the two answers disagree about the
-      // same person in the same render.
-      const mandate = await getPaymentStore().latestMandateForLead(
-        selectedCase.leadId,
-      );
-      const needsCard = isBillingEligible(cohort) && mandate === null;
-
-      // What the customer is TOLD they will pay, from the amount stored on the
-      // mandate — never re-derived from config. `feeToShowPence` owns both rules and
-      // says why: the stored value is what `chargeFilingFee` bills, and an
-      // ineligible cohort shows nothing even holding a mandate.
-      const savedFeePence = feeToShowPence(cohort, mandate?.amountPence);
-
-      // The "done" state lived only in AuthorizationFlow's client state, so a
-      // reload used to bring the authorise button back with no sign the customer
-      // had already authorised and been charged — and pressing it again took a
-      // second payment. `alreadyAuthorized` is read once at the top of this
-      // branch and passed in: the component never queries anything.
-
+      const readyReturnHref = PAPER_POST_FLOW_ENABLED
+        ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}${revisionSelector ? `&revision=${encodeURIComponent(revisionSelector)}` : ""}`
+        : undefined;
+      // Questions shows the figure and corrections. Form owns the price,
+      // filing details, authorisation, payment and finished PDF.
       return (
-        <main className={PAGE_SHELL}>
-          {stations && <JourneyRail stations={stations} />}
-          <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-          <BlockedDocumentsNotice
-            blockedFamilies={blockedFamilies}
-            reviewHref={reviewHref}
-          />
-          {/* Wraps the summary so each confirmed payment can link to its source
-              document — the same capability the question flow below gets. */}
-          <StatementOpenerProvider
-            ownership={{ kind: "session", leadId: selectedCase.leadId }}
-            batchId={sourceBatchId}
-            fileNames={sourceFileNames}
-          >
-            <AuthorizationFlow
-              // The session proof, spelled out. `AuthorizationFlow` now serves
-              // the tokenised close as well, so which credential it is acting
-              // on is named at the mount point rather than implied by a bare
-              // lead id. Behaviour here is unchanged: the route reads this
-              // exactly as it read the legacy `{ leadId }` body.
-              ownership={{ kind: "session", leadId: selectedCase.leadId }}
-              result={figure.result}
-              applied={figure.applied}
-              // Run inside `caseFigureFrom`, not in the component, which never
-              // runs the check itself — and not here either, so the screen and
-              // the authorise route fire the SAME flags on the same case, which
-              // is what makes `acknowledgedFlagCodes` comparable at all.
-              // SECOND_CHECK_SIGNED_OFF OPENED on 19 Aug 2026, so this is
-              // live rather than always-empty: a case whose claims trip Aaron's
-              // thresholds gets the "please double-check these" screen in place of
-              // the authorise button, and answering it is what lets the charge fire.
-              flags={figure.flags}
-              ledgerRows={ledgerRows}
-              reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
-              needsCard={needsCard}
-              // Resolved HERE, server-side, exactly like `needsCard` — the component
-              // never works out who is chargeable or what they pay.
-              savedFeePence={savedFeePence}
-              alreadyAuthorized={alreadyAuthorized}
-              // The onward step, offered only once the paper-post flow is live —
-              // the flag is read HERE, server-side, because the component never
-              // reads one. Null keeps the post-authorise screen exactly as it was.
-              preparedReturnHref={
-                PAPER_POST_FLOW_ENABLED
-                  ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
-                  : null
-              }
+        <QuestionsReviewGate
+          ownership={{ kind: "session", leadId: selectedCase.leadId }}
+          reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
+        >
+          <main className={PAGE_SHELL}>
+            {stations && <JourneyRail stations={stations} />}
+            <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+            <BlockedDocumentsNotice
+              blockedFamilies={blockedFamilies}
+              reviewHref={reviewHref}
             />
-            {/* BELOW the figure, and below the authorise control. Both are
+            {/* Wraps the summary so each confirmed payment can link to its source
+              document — the same capability the question flow below gets. */}
+            <StatementOpenerProvider
+              ownership={{ kind: "session", leadId: selectedCase.leadId }}
+              batchId={sourceBatchId}
+              fileNames={sourceFileNames}
+              sourceBatches={sourceBatches}
+              fileFamilies={sourceFileFamilies}
+            >
+              <AuthorizationSummary
+                result={figure.result}
+                applied={figure.applied}
+                flags={figure.flags}
+                ledgerRows={ledgerRows}
+                reviewHref={`/dashboard/questions?case=${encodeURIComponent(selectedCase.leadId)}#expense-review`}
+                nextStepHref={readyReturnHref}
+              />
+              {/* BELOW the figure and Form link. Both are
                 correction paths, not the main action — and both are absent
                 entirely once authorised, since the snapshot cannot be re-cut.
                 The panel first (it names the exact answers to revisit), then
                 the cards, which also carry "Anything else?". */}
-            {changePanel}
-            {correctionForm}
-          </StatementOpenerProvider>
-        </main>
+              {changePanel}
+              {correctionForm(readyReturnHref)}
+            </StatementOpenerProvider>
+          </main>
+        </QuestionsReviewGate>
       );
     }
 
@@ -650,6 +650,60 @@ export default async function QuestionsPage({
       figure.kind;
 
     return (
+      <QuestionsReviewGate
+        ownership={{ kind: "session", leadId: selectedCase.leadId }}
+        reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
+      >
+        <main className={PAGE_SHELL}>
+          {stations && <JourneyRail stations={stations} />}
+          <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
+          <BlockedDocumentsNotice
+            blockedFamilies={blockedFamilies}
+            reviewHref={reviewHref}
+          />
+          {figure.kind === "refused" &&
+          figure.refusal === "manual_van_cost_needs_correction" ? (
+            <ManualVanCorrectionNotice />
+          ) : (
+            <Card>
+              <CardHeader>
+                <CardTitle>Nothing outstanding right now</CardTitle>
+              </CardHeader>
+              <CardContent className="text-sm text-muted-foreground">
+                <p>
+                  You&apos;ve answered everything we&apos;ve asked so far.
+                  We&apos;ll let you know if anything else comes up.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+          {/* The branch that most needs both: this is where `recompute` REFUSED
+            rather than approximating, and one of its refusals — a missing
+            turnover — is an answer the customer can fix from right here. */}
+          <StatementOpenerProvider
+            ownership={{ kind: "session", leadId: selectedCase.leadId }}
+            batchId={sourceBatchId}
+            fileNames={sourceFileNames}
+            sourceBatches={sourceBatches}
+            fileFamilies={sourceFileFamilies}
+          >
+            {changePanel}
+            {correctionForm()}
+          </StatementOpenerProvider>
+        </main>
+      </QuestionsReviewGate>
+    );
+  }
+
+  // Only the non-van remainder stays below the cards. The same runner saves
+  // van follow-ups inside Van costs through ExpenseFormPage.
+  const runnerQuestions = surface.remainingRunnerQuestions;
+
+  return (
+    <QuestionsReviewGate
+      ownership={{ kind: "session", leadId: selectedCase.leadId }}
+      reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
+    >
       <main className={PAGE_SHELL}>
         {stations && <JourneyRail stations={stations} />}
         <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
@@ -657,91 +711,87 @@ export default async function QuestionsPage({
           blockedFamilies={blockedFamilies}
           reviewHref={reviewHref}
         />
-        <Card>
-          <CardHeader>
-            <CardTitle>Nothing outstanding right now</CardTitle>
-          </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            <p>
-              You&apos;ve answered everything we&apos;ve asked so far.
-              We&apos;ll let you know if anything else comes up.
-            </p>
-          </CardContent>
-        </Card>
-        {/* The branch that most needs both: this is where `recompute` REFUSED
-            rather than approximating, and one of its refusals — a missing
-            turnover — is an answer the customer can fix from right here. */}
-        <StatementOpenerProvider
-          ownership={{ kind: "session", leadId: selectedCase.leadId }}
-          batchId={sourceBatchId}
-          fileNames={sourceFileNames}
-        >
-          {changePanel}
-          {correctionForm}
-        </StatementOpenerProvider>
-      </main>
-    );
-  }
-
-  // THE REMAINDER — every outstanding old-style Question no card field on
-  // this form can answer (see the module doc above for the full list). Asked
-  // through the OLD runner, on the SAME page, below the cards, rather than
-  // stranding the customer: every brand-new lead has turnover_declared etc.
-  // outstanding, and any lead with a vehicle has at least motor_method.
-  const { runnerQuestions } = surface;
-
-  return (
-    <main className={PAGE_SHELL}>
-      {stations && <JourneyRail stations={stations} />}
-      <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-      <BlockedDocumentsNotice
-        blockedFamilies={blockedFamilies}
-        reviewHref={reviewHref}
-      />
-      {/*
+        {/*
         ABOVE the cards while statements are still being processed: the questions
         below are answerable now, but the customer needs to know why answering them
         all will not immediately produce a figure. Nothing is hidden — only the
         authorise control is withheld, and it lives on the all-answered branch above.
       */}
-      {awaitingProcessing ? <CheckingNotice /> : null}
-      {/* WHICH CASE IS THIS? The page never said, and on 10 Sep 2026 an older
+        {awaitingProcessing ? <CheckingNotice /> : null}
+        {/* WHICH CASE IS THIS? The page never said, and on 10 Sep 2026 an older
           sign-in link opened an EMPTY case whose screen — the checking notice
           beside one question — was indistinguishable from a failed parse. A
           count and a date settle it in a glance.
 
           ⛔ A COUNT AND A DATE ONLY: no filename, no storage path, no money. */}
-      {loaded.kind === "ready" ? (
-        <p className="text-muted-foreground text-sm">
-          From the {loaded.fileCount} statements you sent on{" "}
-          {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
-            day: "numeric",
-            month: "long",
-            year: "numeric",
-          })}
-          .
-        </p>
-      ) : null}
-      <StatementOpenerProvider
-        ownership={{ kind: "session", leadId: selectedCase.leadId }}
-        batchId={sourceBatchId}
-        fileNames={sourceFileNames}
-      >
-        <ExpenseFormPage
-          ownership={sessionOwnership}
-          form={expenseForm}
-          ledgerRows={ledgerRows}
-        />
-        {/* No empty card, no heading, when the cards cover everything
+        {loaded.kind === "ready" ? (
+          <p className="text-muted-foreground text-sm">
+            From the {loaded.fileCount} statements you sent on{" "}
+            {new Date(loaded.uploadedAt).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "long",
+              year: "numeric",
+            })}
+            .
+          </p>
+        ) : null}
+        <StatementOpenerProvider
+          ownership={{ kind: "session", leadId: selectedCase.leadId }}
+          batchId={sourceBatchId}
+          fileNames={sourceFileNames}
+          sourceBatches={sourceBatches}
+          fileFamilies={sourceFileFamilies}
+        >
+          <CisFiguresSummary draft={cisDraft} />
+          {loaded.kind === "ready" ? (
+            <StatementCoverage
+              files={loaded.coverageFiles}
+              taxYear={selectedCase.taxYear ?? ""}
+              ownership={sessionOwnership}
+            />
+          ) : null}
+          <ExpenseFormPage
+            ownership={sessionOwnership}
+            form={expenseForm}
+            proposals={proposals}
+            applied={applied}
+            ledgerRows={ledgerRows}
+            presentation="review"
+            vanSetup={{ ...vanSetup, taxYear: selectedCase.taxYear }}
+            vanQuestions={surface.vanRunnerQuestions}
+            manualVanEligible={canAddVanCost}
+            requiredQuestions={surface.questions}
+            remainingQuestions={surface.remainingRunnerQuestions}
+            vanPurchasePence={vanPurchasePence}
+            financeProvider={
+              vanSetup.details?.onFinance
+                ? vanSetup.details.financeProvider
+                : null
+            }
+          />
+          {/* No empty card, no heading, when the cards cover everything
             outstanding — most visibly once a later task teaches
             buildExpenseForm one of the kinds this still hands to the runner. */}
-        {runnerQuestions.length > 0 ? (
-          <LiveQuestionsFlow
-            ownership={sessionOwnership}
-            initialQuestions={runnerQuestions}
-          />
-        ) : null}
-      </StatementOpenerProvider>
-    </main>
+          {runnerQuestions.length > 0 ? (
+            <LiveQuestionsFlow
+              ownership={sessionOwnership}
+              initialQuestions={runnerQuestions}
+            />
+          ) : null}
+        </StatementOpenerProvider>
+      </main>
+    </QuestionsReviewGate>
+  );
+}
+
+export default async function QuestionsPage(
+  props: Parameters<typeof QuestionsPageContent>[0],
+) {
+  const search = await props.searchParams;
+  if (!search.case) return QuestionsPageContent(props);
+  return revisionQuestionsPage(
+    { kind: "session", leadId: search.case },
+    search.revision,
+    (active) => QuestionsPageContent(props, active),
   );
 }

@@ -28,6 +28,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
+import { DateOfBirthField } from "@/components/forms/DateField";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -55,9 +56,6 @@ import {
   isValidDob,
   isValidPostcode,
   isValidUkPhone,
-  NINO_RE,
-  normalizeNino,
-  UTR_RE,
 } from "@/lib/cis-documents/validation";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
@@ -83,17 +81,6 @@ const uploadSchema = z.object({
   phone: z.string().trim().refine(isValidUkPhone, {
     message: "That phone number doesn't look right.",
   }),
-  utr: z
-    .string()
-    .trim()
-    .regex(UTR_RE, { message: "Your UTR should be 10 digits." }),
-  ni: z
-    .string()
-    .trim()
-    .refine((v) => NINO_RE.test(normalizeNino(v)), {
-      message:
-        "That National Insurance number doesn't look right (e.g. QQ123456C).",
-    }),
   consent: z.boolean().refine((v) => v === true, {
     message: "Please tick the box so we can store and check your documents.",
   }),
@@ -137,8 +124,6 @@ export function CisUploadForm({
       address: "",
       postcode: "",
       phone: "",
-      utr: "",
-      ni: "",
       consent: false,
     },
   });
@@ -179,8 +164,6 @@ export function CisUploadForm({
 
     const body = new FormData();
     body.set("token", token);
-    body.set("utr", values.utr);
-    body.set("ni", values.ni);
     // SA100 page TR 1 identity fields (snake_case keys the route reads).
     body.set("full_name", values.fullName);
     body.set("date_of_birth", values.dateOfBirth);
@@ -299,18 +282,10 @@ export function CisUploadForm({
             )}
           />
 
-          <FormField
+          <DateOfBirthField
             control={form.control}
             name="dateOfBirth"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Date of birth</FormLabel>
-                <FormControl>
-                  <Input type="date" autoComplete="bday" {...field} />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
+            label="Date of birth"
           />
 
           <FormField
@@ -362,44 +337,6 @@ export function CisUploadForm({
                     placeholder="Mobile or landline"
                     autoComplete="tel"
                     inputMode="tel"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="utr"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>UTR (Unique Taxpayer Reference)</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="10 digits"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-
-          <FormField
-            control={form.control}
-            name="ni"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>National Insurance number</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="QQ 12 34 56 C"
-                    autoComplete="off"
-                    autoCapitalize="characters"
                     {...field}
                   />
                 </FormControl>

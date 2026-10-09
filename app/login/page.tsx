@@ -35,13 +35,13 @@ export const dynamic = "force-dynamic";
 
 function Brandmark({ className }: { className?: string }) {
   return (
-    <span className={className}>
+    <Link href="/" aria-label="Quibo home" className={className}>
       {/* Bare brandmark (matches the marketing site's Navbar/Footer) — the SVG
           already carries the amber→pink glyph, so no gradient chip behind it. */}
       {/* biome-ignore lint/performance/noImgElement: static local brand SVG; next/image adds no value for a tiny inline mark */}
       <img src="/brandmark.svg" alt="" className="h-8 w-8" />
       <span className="text-lg font-bold tracking-tight">Quibo</span>
-    </span>
+    </Link>
   );
 }
 

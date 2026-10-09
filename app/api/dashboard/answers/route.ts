@@ -8,8 +8,8 @@
  * cannot become the place a batch collapses back into one row.
  *
  * ⚠️ THE ONE EXCEPTION, AND IT IS NOT A BATCH ENDPOINT: `body.answers` takes a
- * two-element confirm+amount pair for ONE merchant group, so "Some for work"
- * lands atomically — see `parseAnswerPair` for why splitting it into two
+ * two-element confirm+amount or phone-share pair for ONE merchant group, so
+ * "Some work" lands atomically — see `parseAnswerPair` for why splitting it into two
  * requests over-claims in one order and is refused in the other. Every other
  * control on the page keeps using the single `body.answer` shape, unchanged.
  *
@@ -68,9 +68,13 @@ import {
   groupScopedMerchantKey,
   splitByScope,
 } from "@/lib/expense-form/answer-scope";
-import { buildExpenseForm } from "@/lib/expense-form/build";
+import {
+  buildExpenseForm,
+  canPostGroupWorkAmount,
+} from "@/lib/expense-form/build";
 import type { ExclusionReason } from "@/lib/expense-form/exclusion-reason";
 import { visibleCardFields } from "@/lib/expense-form/fields";
+import { validateManualCostAnswer } from "@/lib/expense-form/manual-costs";
 import {
   asWorkUsePercent,
   privateUsePercentFromWorkUse,
@@ -102,6 +106,7 @@ import {
 import {
   isVehicleKind,
   lockFromAnswer,
+  methodsFromAnswers,
   type Vehicle,
   type VehicleKind,
 } from "@/lib/live-questions/method-lock";
@@ -117,13 +122,16 @@ import type {
   ApportionmentWorkUseDraft,
   VehicleWorkUseDraft,
 } from "@/lib/live-questions/types";
+import { authorizeRevisionEdit } from "@/lib/return-revisions/edit-guard";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
+import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
 
 /**
  * Every Pence-typed field (`additionalPence`, `spentPence`) must be a
- * non-negative INTEGER, not merely a finite number. `live_question_answers` is
+ * non-negative INTEGER, not merely a finite number. `question_submissions` is
  * append-only (DB trigger — see the migration), so a malformed figure that
  * slips past this check can never be corrected, only superseded, and it sits
  * permanently in an evidence trail promised as HMRC-enquiry backup. "Money is
@@ -192,17 +200,8 @@ function isValidAnswer(value: unknown): value is Answer {
       );
     case "vehicle_attribution":
       return isNonEmptyString(v.vehicleId);
-    case "use_of_home_hours":
-      return isNonNegativeFinite(v.hoursPerMonth);
-    // A count of months, so finite-and-in-range rather than integer: a subbie
-    // who started mid-month can legitimately answer 7.5. Capped at 12 because a
-    // tax year has twelve months and a larger figure would inflate a flat-rate
-    // claim without anything downstream noticing.
-    case "use_of_home_months":
-      return (
-        isNonNegativeFinite(v.monthsWorkedFromHome) &&
-        v.monthsWorkedFromHome <= 12
-      );
+    case "stays_away":
+      return v.questionId === "stays_away" && typeof v.staysAway === "boolean";
     // Money, so integer pence on both fields — and BOTH are required, because a
     // turnover with no CIS figure would silently compute a refund of the whole
     // tax due. Neither may be null: recompute refuses a missing turnover, and
@@ -220,12 +219,6 @@ function isValidAnswer(value: unknown): value is Answer {
     // Their relationship is a second-check concern, not a validity one.
     case "cis_materials_declared":
       return isNonNegativeInteger(v.materialsPence);
-    // Integer pence, and NOT nullable: zero is the "no, I sold nothing" answer
-    // and must be storable, while an absent answer means the question is still
-    // outstanding. Allowing null here would collapse those two into one value
-    // and let an unanswered case reach a final figure.
-    case "disposal_proceeds":
-      return isNonNegativeInteger(v.proceedsPence);
     case "missing_vehicle_costs":
       return (
         isNonEmptyString(v.vehicleId) &&
@@ -238,7 +231,23 @@ function isValidAnswer(value: unknown): value is Answer {
       return false;
     case "confirm_batch":
     case "confirm_group":
-      return typeof v.accepted === "boolean" && isValidCategory(v.category);
+      return (
+        typeof v.accepted === "boolean" &&
+        isValidCategory(v.category) &&
+        (v.reviewGroup === undefined ||
+          (v.category === "travel_and_subsistence" &&
+            (v.reviewGroup === "food" ||
+              v.reviewGroup === "travel_and_accommodation"))) &&
+        (v.paymentsConfirmed === undefined ||
+          (v.category === "travel_and_subsistence" &&
+            typeof v.paymentsConfirmed === "boolean")) &&
+        (v.selectedLineKeys === undefined ||
+          (Array.isArray(v.selectedLineKeys) &&
+            v.selectedLineKeys.length <= 10000 &&
+            v.selectedLineKeys.every(isNonEmptyString) &&
+            new Set(v.selectedLineKeys).size === v.selectedLineKeys.length &&
+            (v.accepted || v.selectedLineKeys.length === 0)))
+      );
     case "place_unknown":
       return isValidCategory(v.category);
     // `null` means "not a business cost" here, not "no override" — see the
@@ -275,6 +284,24 @@ function isValidAnswer(value: unknown): value is Answer {
         v.privateUsePercent >= 0 &&
         v.privateUsePercent <= 100
       );
+    case "van_details":
+      return (
+        isNonEmptyString(v.vehicleId) &&
+        typeof v.onFinance === "boolean" &&
+        (v.onFinance
+          ? typeof v.financeProvider === "string" &&
+            v.financeProvider.trim().length > 0 &&
+            v.financeProvider.length <= 120 &&
+            v.boughtMonth === null &&
+            v.purchasePence === null
+          : v.financeProvider === null &&
+            (v.boughtMonth === "before" ||
+              (typeof v.boughtMonth === "string" &&
+                /^\d{4}-(0[1-9]|1[0-2])$/.test(v.boughtMonth))) &&
+            (v.boughtMonth === "before"
+              ? v.purchasePence === null
+              : isNonNegativeInteger(v.purchasePence) && v.purchasePence > 0))
+      );
     case "vehicle_acquisition":
       return (
         isNonEmptyString(v.vehicleId) &&
@@ -305,14 +332,6 @@ function isValidAnswer(value: unknown): value is Answer {
           v.financeType === "pcp" ||
           v.financeType === "lease" ||
           v.financeType === "not_sure")
-      );
-    case "disposal_asset_kind":
-      // An allow-list, and note there is NO vehicleId: this is a case-level answer
-      // about one disposal figure, not a per-vehicle one, so it must not join the
-      // ownsVehicle check below — doing so would 404 every legitimate answer.
-      return (
-        v.assetKind === "expensed_kit" ||
-        v.assetKind === "capital_allowance_asset"
       );
     case "vehicle_finance_owner_option":
       // An allow-list for the same reason as the finance type above: "yes" routes
@@ -350,8 +369,8 @@ function isValidAnswer(value: unknown): value is Answer {
       return (
         isNonEmptyString(v.merchantKey) && isNonNegativeInteger(v.workPence)
       );
-    // An EMPTY array is valid and is how the card is closed. Each row needs a
-    // non-blank label and whole pence — item and work cost are enough to save.
+    // An EMPTY array is valid and is how the card is closed. The full list is
+    // checked against the case tax year and vehicle method after ownership.
     case "additional_expenses":
       return (
         Array.isArray(v.items) &&
@@ -359,9 +378,11 @@ function isValidAnswer(value: unknown): value is Answer {
           (row: unknown) =>
             typeof row === "object" &&
             row !== null &&
+            typeof (row as Record<string, unknown>).id === "string" &&
             isNonEmptyString((row as Record<string, unknown>).label) &&
-            ((row as Record<string, unknown>).label as string).trim().length >
-              0 &&
+            typeof (row as Record<string, unknown>).group === "string" &&
+            typeof (row as Record<string, unknown>).category === "string" &&
+            typeof (row as Record<string, unknown>).month === "string" &&
             isNonNegativeInteger((row as Record<string, unknown>).workPence),
         )
       );
@@ -378,8 +399,8 @@ function isValidAnswer(value: unknown): value is Answer {
 }
 
 /**
- * THE ONE BATCH THIS ROUTE ACCEPTS: a merchant group's confirmation and its
- * work amount, for the SAME merchant, in that order. Anything else in
+ * THE ONE BATCH SHAPE THIS ROUTE ACCEPTS: a merchant group's confirmation and
+ * its work amount or phone work share, for the SAME merchant, in that order. Anything else in
  * `body.answers` is null here, which the caller turns into a 400.
  *
  * ⚠️ NARROW ON PURPOSE — NOT a general batch endpoint, and it must not grow
@@ -406,10 +427,19 @@ function isValidAnswer(value: unknown): value is Answer {
 function parseAnswerPair(value: unknown): readonly [Answer, Answer] | null {
   if (!Array.isArray(value) || value.length !== 2) return null;
   const [confirm, amount] = value;
-  if (!isValidAnswer(confirm) || !isValidAnswer(amount)) return null;
+  if (!isValidAnswer(confirm)) return null;
   if (confirm.kind !== "confirm_batch" && confirm.kind !== "confirm_group") {
     return null;
   }
+  if (isValidWorkUseDraft(amount) && amount.kind === "apportionment_work_use") {
+    if (!confirm.accepted || confirm.category !== "phone_and_internet")
+      return null;
+    if (!confirm.questionId.endsWith(`:${amount.merchantKey}`)) return null;
+    if (amount.questionId !== `apportionment:${amount.merchantKey}`)
+      return null;
+    return [confirm, answerFromWorkUseDraft(amount)];
+  }
+  if (!isValidAnswer(amount)) return null;
   if (amount.kind !== "group_work_amount") return null;
   // Same merchant, or the pair is not a pair. `questionId` is
   // `${kind}:${merchantKey}` (lib/live-questions/types.ts), so the
@@ -544,31 +574,14 @@ function answerFromWorkUseDraft(
       };
 }
 
-/**
- * Kinds that answer a fact about the WHOLE TAX CASE, not one card — turnover,
- * disposals, home-working hours/months, and the vehicle roster. These bypass
- * `findFieldCard` below rather than relying on it to return null, because two
- * of them (`additional_expenses`, `use_of_home_hours`) DO carry a real field
- * on the "Anything else?" card that `buildExpenseForm` always produces.
- *
- * `use_of_home_hours` is the sharp case: its field is revealed by a
- * client-only toggle ("works_from_home") whose OWN field has
- * `questionId: null` — it can never be posted to this route, so it can never
- * appear in a server-rebuilt answer set, and a generic visibility check would
- * refuse `use_of_home_hours` FOREVER rather than only until answered. Treating
- * every kind in this list as always-answerable is what keeps a legitimate
- * case-level answer from 400ing and killing the flow.
- */
+/** Case-level answers bypass merchant-card visibility checks. */
 const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
   Answer["kind"]
 >([
   "turnover_declared",
   "cis_materials_declared",
-  "disposal_proceeds",
-  "disposal_asset_kind",
   "additional_expenses",
-  "use_of_home_hours",
-  "use_of_home_months",
+  "stays_away",
   "vehicle_roster",
 ]);
 
@@ -581,10 +594,9 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
  * the older per-vehicle QuestionRunner kinds (`motor_method`,
  * `vehicle_attribution`, `missing_vehicle_costs`, `vehicle_acquisition`,
  * `vehicle_co2`, `vehicle_finance_owner_option`, `vehicle_new_and_unused`),
- * plus `place_unknown`, `cash_withdrawal` and `personal_spend` — these last
- * three are themselves the group's OWN rescue/confirm answer, not a field a
- * PRIOR one reveals, so they must stay answerable regardless of what a card
- * currently renders. Both cases are handled the same way by the caller:
+ * plus the group's OWN rescue/confirm answers, where a card may be absent or
+ * rebuilt after the answer was posted. These must stay answerable regardless
+ * of what a prior field revealed. Both cases are handled the same way by the caller:
  * allow rather than refuse, since refusing here would 400 a legitimate
  * answer this form was never built to gate.
  *
@@ -830,6 +842,7 @@ function answerScope(
   askable: (questionId: string) => boolean,
   proposals: readonly Proposal[],
   answer: Answer,
+  fullWorkCorrection: "none" | "paired" | "restoring" = "none",
 ): { ok: true; scope: AnswerScopeStamp | null } | { ok: false } {
   if (CASE_LEVEL_ANSWER_KINDS.has(answer.kind)) {
     // No group to be scoped to — null correctly means "scope unknown", per
@@ -860,6 +873,19 @@ function answerScope(
       merchantKey !== null
         ? (form.cards.find((c) => c.id === merchantKey) ?? null)
         : null;
+    // After All personal, old line exclusions can temporarily make the
+    // just-accepted group look excluded during this pre-save rebuild. Its
+    // ordinary fields disappear, but a paired full-amount correction must be
+    // allowed so the old partial amount can be replaced atomically.
+    if (
+      fullWorkCorrection === "restoring" &&
+      answer.kind === "group_work_amount" &&
+      card !== null &&
+      canPostGroupWorkAmount(card.presentationCategory) &&
+      answer.workPence === card.statementTotalPence
+    ) {
+      return { ok: true, scope: groupScope };
+    }
     if (card !== null && !askable(answer.questionId)) {
       return { ok: false };
     }
@@ -887,7 +913,15 @@ function answerScope(
   const visible = visibleCardFields(card.fields, priorFromCard(card)).some(
     (f) => f.id === field.id,
   );
-  if (!visible) return { ok: false };
+  if (
+    !visible &&
+    !(
+      fullWorkCorrection !== "none" &&
+      answer.kind === "group_work_amount" &&
+      answer.workPence === card.statementTotalPence
+    )
+  )
+    return { ok: false };
 
   // A work part cannot exceed what was actually spent — otherwise the stored
   // claim would not match the answer the subbie gave. `isValidAnswer` cannot
@@ -911,7 +945,7 @@ export async function POST(request: Request) {
   // and this route is the only write behind them. Without it, "the customer
   // dashboard is dark" meant the screens were hidden while any signed-in user
   // with a matching lead could still write permanent, trigger-protected rows
-  // into live_question_answers. The repo's convention is that the flag 404s
+  // into question_submissions. The repo's convention is that the flag 404s
   // the API too — every /api/admin/* route (14 of them) 404s on its flag inside
   // requireAdminApi() before anything else happens.
   //
@@ -939,6 +973,7 @@ export async function POST(request: Request) {
     answer?: unknown;
     /** The confirm+amount pair only — see `parseAnswerPair`. */
     answers?: unknown;
+    revisionId?: unknown;
   };
   try {
     body = await request.json();
@@ -1056,7 +1091,6 @@ export async function POST(request: Request) {
       // A failed promotion is deliberately NOT fatal: the artefacts stay
       // lead-scoped, the next request retries, and refusing the answer would
       // punish the customer for our write failure.
-      await promoteLeadArtefacts(ownedCase.leadId, profile.id);
 
       leadId = ownedCase.leadId;
       taxYear = ownedCase.taxYear;
@@ -1102,8 +1136,8 @@ export async function POST(request: Request) {
   // REJECT rather than default when the lead has no tax year on file — never
   // guess. `leads.tax_year` is optional at capture (lib/leads/store.ts), so
   // this is a real, not hypothetical, gap: silently stamping the current
-  // TAX_YEAR onto this answer (and, worse, onto expense_method_locks'
-  // first_tax_year — the sole record of which year a mileage-vs-actuals
+  // TAX_YEAR onto this answer (and, worse, onto the method-choice entry's
+  // firstTaxYear — the sole record of which year a mileage-vs-actuals
   // choice was locked for) would be invisible in the UI, since taxYear is
   // never shown, and a subbie can legitimately be claiming several years
   // back. This repo has already been bitten by exactly this class of bug:
@@ -1117,6 +1151,26 @@ export async function POST(request: Request) {
     return NextResponse.json(
       { error: "lead_missing_tax_year" },
       { status: 400 },
+    );
+  }
+
+  if (body.revisionId !== undefined && typeof body.revisionId !== "string")
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const edit = await authorizeRevisionEdit(
+    { leadId, taxYear },
+    body.revisionId as string | undefined,
+  );
+  if (edit.kind === "error") return revisionErrorResponse(edit);
+  const returnRevisionId = edit.kind === "draft" ? edit.draftId : undefined;
+  // Adoption also mutates source ownership, so run it after the paid-edit guard.
+  if (answeredByProfileId)
+    await promoteLeadArtefacts(leadId, answeredByProfileId);
+
+  // A stale Questions tab or direct POST must obey the same live job gate.
+  if (!(await loadAiReviewCompletion(leadId))) {
+    return NextResponse.json(
+      { error: "ai_review_incomplete" },
+      { status: 409 },
     );
   }
 
@@ -1172,6 +1226,9 @@ export async function POST(request: Request) {
         artefactOwner,
         entry.label.trim(),
         entry.kind,
+        leadId,
+        taxYear,
+        ...(returnRevisionId ? ([returnRevisionId] as const) : ([] as const)),
       );
       if (!created) {
         return NextResponse.json({ error: "save_failed" }, { status: 500 });
@@ -1203,6 +1260,7 @@ export async function POST(request: Request) {
         answer.kind === "vehicle_attribution" ||
         answer.kind === "missing_vehicle_costs" ||
         answer.kind === "vehicle_private_use" ||
+        answer.kind === "van_details" ||
         answer.kind === "vehicle_acquisition" ||
         answer.kind === "vehicle_co2" ||
         answer.kind === "vehicle_new_and_unused" ||
@@ -1211,6 +1269,21 @@ export async function POST(request: Request) {
       !ownsVehicle(answer.vehicleId)
     ) {
       return NextResponse.json({ error: "not_found" }, { status: 404 });
+    }
+    if (answer.kind === "van_details") {
+      if (ownedVehicle(answer.vehicleId)?.kind !== "van") {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+      if (answer.boughtMonth !== null && answer.boughtMonth !== "before") {
+        const startYear = Number(taxYear.slice(0, 4));
+        const [year, month] = answer.boughtMonth.split("-").map(Number);
+        const inYear =
+          (year === startYear && month >= 4) ||
+          (year === startYear + 1 && month <= 3);
+        if (!inYear) {
+          return NextResponse.json({ error: "bad_request" }, { status: 400 });
+        }
+      }
     }
   }
 
@@ -1288,21 +1361,6 @@ export async function POST(request: Request) {
     }
   }
 
-  // A motor_method answer also chooses the method LOCK, keyed on (person,
-  // VEHICLE) per HMRC's published rule — see method-lock.ts. The store keeps only
-  // the FIRST-chosen lock per vehicle, so re-answering with the SAME method
-  // writes a harmless second row and never a silent override; a DIFFERENT method
-  // was already refused above.
-  for (const answer of answers) {
-    const lock = lockFromAnswer(answer, taxYear, new Date().toISOString());
-    if (lock) {
-      const lockSaved = await store.saveMethodLock(artefactOwner, lock);
-      if (!lockSaved) {
-        return NextResponse.json({ error: "save_failed" }, { status: 500 });
-      }
-    }
-  }
-
   // THE VISIBILITY REFUSAL. Rebuild the SAME form the customer's screen is
   // built from, from data this route already loads, with `answer` folded into
   // the answers it reads back — see `answerScope`'s doc for why the fold-in is
@@ -1312,7 +1370,45 @@ export async function POST(request: Request) {
   // simply falls through `findFieldCard`'s "not found" branch, same as a kind
   // the form doesn't render at all.
   const storedAnswers = await store.listAnswers(leadId);
-  const proposalsResult = await loadCaseProposals(leadId);
+  const previousAnswersById = new Map<string, Answer>(
+    storedAnswers.map((answer) => [answer.questionId, answer]),
+  );
+  // A merchant-wide personal answer replaces payment-level choices. Its
+  // reversal must do the same, including for both passes of an answer pair.
+  const resetLineDecisionsFor = new Set<string>();
+  for (const answer of answers) {
+    if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
+      continue;
+    const previous = previousAnswersById.get(answer.questionId);
+    const wasPersonal =
+      (previous?.kind === "confirm_batch" ||
+        previous?.kind === "confirm_group") &&
+      !previous.accepted;
+    if (
+      answer.accepted &&
+      !wasPersonal &&
+      answer.selectedLineKeys === undefined
+    )
+      continue;
+    const merchantKey = groupScopedMerchantKey(answer.questionId);
+    if (merchantKey !== null) resetLineDecisionsFor.add(merchantKey);
+  }
+  for (const answer of answers) {
+    if (
+      answer.kind === "additional_expenses" &&
+      !validateManualCostAnswer(
+        answer,
+        taxYear,
+        ownedVehicles,
+        methodsFromAnswers(storedAnswers),
+      )
+    ) {
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    }
+  }
+  const proposalsResult = await loadCaseProposals(leadId, {
+    allowIncompleteForQuestions: true,
+  });
   // ⚠️ THE PER-LINE DECISIONS THE REBUILD BELOW MUST SEE. `buildExpenseForm`
   // and the `askableQuestion` probe both decide whether a question is still
   // open, and `buildQuestions` asks `vehicle_attribution` for a group only some
@@ -1331,6 +1427,31 @@ export async function POST(request: Request) {
     (await getDispositionStore().listDispositions(leadId)) ?? new Map();
   const proposals =
     proposalsResult.kind === "ready" ? proposalsResult.proposals : [];
+  for (const answer of answers) {
+    if (
+      (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group") ||
+      answer.selectedLineKeys === undefined
+    )
+      continue;
+    const merchantKey = groupScopedMerchantKey(answer.questionId);
+    const proposal = proposals.find(
+      (item) => item.group.merchantKey === merchantKey,
+    );
+    const validKeys = proposal
+      ? new Set(dispositionKeys(proposal.group.lines))
+      : null;
+    const selectedCategory = proposal
+      ? effectiveCategory(proposal.outcome, answer)
+      : null;
+    if (
+      !validKeys ||
+      selectedCategory === "motor_and_fuel" ||
+      selectedCategory === "phone_and_internet" ||
+      answer.selectedLineKeys.some((key) => !validKeys.has(key))
+    ) {
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    }
+  }
   // ⚠️ BOTH MEMBERS OF A PAIR ARE FOLDED IN, and the pair is then judged
   // against THIS one form. Judged member-by-member against the pre-request
   // state instead, the amount is invisible — `work_amount_minor` is revealed
@@ -1398,7 +1519,24 @@ export async function POST(request: Request) {
   // total from a customer who declared part of it.
   const saveInputs: SaveAnswerInput[] = [];
   for (const answer of answers) {
-    const answerability = answerScope(form, askableQuestion, proposals, answer);
+    const pairedFullWorkCorrection =
+      answerPair !== null &&
+      answer === answerPair[1] &&
+      answer.kind === "group_work_amount" &&
+      (answerPair[0].kind === "confirm_batch" ||
+        answerPair[0].kind === "confirm_group") &&
+      answerPair[0].accepted;
+    const answerability = answerScope(
+      form,
+      askableQuestion,
+      proposals,
+      answer,
+      pairedFullWorkCorrection
+        ? resetLineDecisionsFor.has(answer.merchantKey)
+          ? "restoring"
+          : "paired"
+        : "none",
+    );
     if (!answerability.ok) {
       // ⚠️ THE SINGLE-`answer` BODY'S 400 STAYS EXACTLY
       // `{error:"not_answerable"}` — that is this route's published contract
@@ -1414,6 +1552,7 @@ export async function POST(request: Request) {
     }
 
     const saveInput: SaveAnswerInput = {
+      ...(returnRevisionId ? { returnRevisionId } : {}),
       leadId,
       // NULL on the token path — see SaveAnswerInput.profileId. It is never
       // backfilled on a later sign-in: the table is append-only and the answer
@@ -1422,6 +1561,12 @@ export async function POST(request: Request) {
       taxYear,
       answer,
     };
+    const field = form.cards
+      .flatMap((card) => card.fields)
+      .find((candidate) => candidate.questionId === answer.questionId);
+    saveInput.prompt = field?.label ?? null;
+    saveInput.questionVersion = form.ruleVersion;
+    saveInput.choices = field?.options ?? null;
     // Stamped whenever there is a real group (or vehicle card) to scope
     // against — omitted entirely, not set to null, for a case-level answer or a
     // merchant this case has no proposal for, so a caller inspecting the exact
@@ -1439,45 +1584,41 @@ export async function POST(request: Request) {
     saveInputs.push(saveInput);
   }
 
-  // ⚠️ `saveAnswers` FOR THE PAIR, one multi-row insert — never two
-  // `saveAnswer` calls, which would reopen the window in which the
-  // confirmation stands alone. The single-answer path keeps `saveAnswer`, so
-  // nothing about it changes.
-  const saved = answerPair
-    ? await store.saveAnswers(saveInputs)
-    : await store.saveAnswer(saveInputs[0]);
-  if (!saved) {
-    return NextResponse.json({ error: "save_failed" }, { status: 500 });
+  // The in-memory adapter keeps its small independent stores. Production's
+  // Supabase adapter waits until the line effects are ready and writes one row.
+  if (!store.saveAnswersWithDispositions) {
+    for (const answer of answers) {
+      const lock = lockFromAnswer(answer, taxYear, new Date().toISOString());
+      if (lock && !(await store.saveMethodLock(artefactOwner, lock))) {
+        return NextResponse.json({ error: "save_failed" }, { status: 500 });
+      }
+    }
+    const saved = answerPair
+      ? await store.saveAnswers(saveInputs)
+      : await store.saveAnswer(saveInputs[0]);
+    if (!saved) {
+      return NextResponse.json({ error: "save_failed" }, { status: 500 });
+    }
   }
 
-  // ==========================================================================
-  //  DISPOSITION DUAL-WRITE (Task 6 of the per-line-dispositions plan).
-  // ==========================================================================
-  //
-  // The answer above is saved exactly as it always has been — everything
-  // below is ADDITIVE. It fans a group-scoped answer just saved out to one
-  // `transaction_dispositions` row per line in the group it answers, so a
-  // later stage (Task 7) has a per-line ledger to read a claim from. Nothing
-  // reads dispositions for a claim yet, so a write failure here is a
-  // repairable gap (closed by Task 8's backfill), never a reason to refuse an
-  // answer the customer has already given — hence the try/catch below rather
-  // than propagating a failure into this request's response. That tolerance
-  // is deliberately narrower than every other failure path in this route,
-  // and is removed once dispositions become the only source (stage 3 of the
-  // plan).
+  // Build the line decisions implied by this group answer. The Supabase store
+  // appends them with the answers in one submission; the in-memory test store
+  // keeps the same projections in separate arrays.
   //
   // ⛔ WHICH ANSWERS QUALIFY is decided by `groupScopedMerchantKey`
   // (lib/expense-form/answer-scope.ts), the SAME check `scopeForGroupScopedAnswer`
   // above already runs to decide what to scope-stamp — both derive from the
   // one `groupScopedMerchantKey` accessor, so the set fanned out here can never
   // disagree with the set treated as group-scoped elsewhere in this route. A
-  // case-level answer (turnover, disposal, use-of-home, every vehicle question)
+  // case-level answer (turnover, every vehicle question)
   // has no merchant-group prefix at all and is skipped outright.
   const answersById = new Map<string, Answer>(
     [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
   );
 
-  // ⛔ READ BEFORE WRITING. A GROUP ANSWER MUST NOT OVERWRITE A PER-LINE ONE.
+  // ⛔ READ BEFORE WRITING. An ordinary group re-answer must not overwrite a
+  // per-line choice. An explicit All personal answer, or a return from it to
+  // work, is the exception: those choices replace the earlier line decisions.
   //
   // Re-answering a merchant's confirmation is a supported gesture
   // (`ChangeAnswerPanel` / `editableAnswers`), and the fan-out below writes one
@@ -1488,25 +1629,21 @@ export async function POST(request: Request) {
   // return, and the ledger then attributed that to them ("You changed this").
   // Nothing on any screen said so.
   //
-  // ⚠️ AND A FAILED READ SKIPS THE FAN-OUT ENTIRELY, which costs nothing.
-  // `reconcileGroupLines` (lib/live-questions/apply.ts) makes an UNDECIDED line
-  // inherit its group's own answer, so a lead with no rows for this group claims
-  // exactly what the group path would have claimed. Fanning out blind, by
-  // contrast, would destroy a decision the customer cannot get back. The
-  // asymmetry is the whole argument for failing closed here rather than, as
-  // every other branch of this block does, carrying on.
+  // A failed read refuses the production submission: without the earlier line
+  // decisions, this request cannot safely decide which lines a group answer
+  // may change. The in-memory stub has already saved its answer at this point.
   const existingDispositions = await getDispositionStore()
     .listDispositions(leadId)
     .catch(() => null);
   if (existingDispositions === null) {
-    // Logged without the merchant key — see the fan-out failure logs below for
-    // why a narrative and a case id must not be paired in a Worker log.
-    console.error(
-      "[dispositions] fan-out skipped, disposition read unavailable for lead",
-      leadId,
+    if (!store.saveAnswersWithDispositions)
+      return NextResponse.json({ ok: true }, { status: 201 });
+    return NextResponse.json(
+      { error: "dispositions_unavailable" },
+      { status: 503 },
     );
-    return NextResponse.json({ ok: true }, { status: 201 });
   }
+  const allDispositionInputs: SaveDispositionInput[] = [];
   for (const answer of answers) {
     const merchantKey = groupScopedMerchantKey(answer.questionId);
     if (merchantKey === null) continue; // case-level or per-vehicle: no group to fan out over
@@ -1521,9 +1658,31 @@ export async function POST(request: Request) {
     // disagree before that module existed.
     const decided = decidingAnswer(proposal, answersById);
     const effective = effectiveCategory(proposal.outcome, decided);
+    const previousCategory = effectiveCategory(
+      proposal.outcome,
+      decidingAnswer(proposal, previousAnswersById),
+    );
+    // A confirm+amount pair is one request. Both fan-out passes must use the
+    // new merchant category; the second must not restore a line's old one.
+    const merchantCategoryChanged =
+      effective !== previousCategory &&
+      answers.some(
+        (candidate) =>
+          (candidate.kind === "confirm_batch" ||
+            candidate.kind === "confirm_group") &&
+          groupScopedMerchantKey(candidate.questionId) === merchantKey,
+      );
+    // Reclassifying into Food or Travel starts with no payments ticked. The
+    // old category's bulk rows cannot silently become work trips or meals.
+    // Individual inclusion decisions stay editable, but old categories cannot
+    // survive a merchant-wide category change.
+    const movedToPaymentSelection =
+      merchantCategoryChanged &&
+      effective === "travel_and_subsistence" &&
+      previousCategory !== "travel_and_subsistence";
     // Named directly off THIS answer's own kind and value — never
     // re-derived from `apply.ts`'s downstream double-claim refusals (the
-    // mileage lock, the use-of-home flat rate), which need vehicle/lock
+    // mileage lock, retired household category), which need vehicle/lock
     // state this fan-out has no reason to load and which nothing reads a
     // disposition's `exclusionReason` for yet. `declined` and
     // `never_allowable` are the only two reasons visible directly on the
@@ -1535,7 +1694,19 @@ export async function POST(request: Request) {
         : answer.kind === "deny_list_correction" && answer.category === null
           ? "never_allowable"
           : null;
-    const category = exclusionReason ? null : effective;
+    const category =
+      exclusionReason ||
+      (movedToPaymentSelection &&
+        (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group"
+          ? true
+          : answer.selectedLineKeys === undefined))
+        ? null
+        : effective;
+    const selectedLineKeys =
+      (answer.kind === "confirm_batch" || answer.kind === "confirm_group") &&
+      answer.selectedLineKeys !== undefined
+        ? new Set(answer.selectedLineKeys)
+        : null;
     // ⛔ THE INVERSION GUARD LIVES IN THIS ONE HELPER — see its own doc for
     // why `apportionment` must be inverted (private use stored, work use
     // wanted) and `group_work_amount` must NOT be (already a work figure).
@@ -1548,6 +1719,7 @@ export async function POST(request: Request) {
     for (const lineKey of dispositionKeys(proposal.group.lines)) {
       const existing = existingDispositions.get(lineKey);
       const base = {
+        ...(returnRevisionId ? { returnRevisionId } : {}),
         leadId,
         profileId: answeredByProfileId,
         batchId: proposalsResult.batchId,
@@ -1555,6 +1727,17 @@ export async function POST(request: Request) {
         merchantKey,
         ruleVersion: EXPENSE_FORM_RULE_VERSION,
       };
+      if (selectedLineKeys !== null) {
+        const selected = selectedLineKeys.has(lineKey);
+        dispositionInputs.push({
+          ...base,
+          category: selected ? category : null,
+          workUsePercent: selected ? 100 : 0,
+          exclusionReason: selected ? null : "declined",
+          decidedBy: effective === "travel_and_subsistence" ? "line" : "bulk",
+        });
+        continue;
+      }
 
       // ⛔ A `"line"` ROW'S CATEGORY IS NEVER OVERWRITTEN BY A GROUP ANSWER, AND
       // ITS SHARE IS CAPPED RATHER THAN LEFT ALONE. Two separate rules, and the
@@ -1587,17 +1770,31 @@ export async function POST(request: Request) {
       // group's share is the narrower statement and must survive: a subbie who
       // said one payment was 40% work keeps 40 when the group answer says 60.
       // Only a row ABOVE it moves, which is the stale direction.
-      if (existing?.decidedBy === "line") {
-        const capped = Math.min(existing.workUsePercent, workUsePercent);
+      if (
+        existing?.decidedBy === "line" &&
+        !resetLineDecisionsFor.has(merchantKey)
+      ) {
+        const capped = movedToPaymentSelection
+          ? 100
+          : Math.min(existing.workUsePercent, workUsePercent);
+        const lineCategory = movedToPaymentSelection
+          ? null
+          : merchantCategoryChanged && existing.category !== null
+            ? effective
+            : existing.category;
         // Nothing to say: the group answer does not reduce this line. Skipping
         // keeps a re-answer over an untouched group a genuine no-op rather than
         // appending a row per line per answer to an append-only table.
-        if (capped === existing.workUsePercent) continue;
+        if (
+          capped === existing.workUsePercent &&
+          lineCategory === existing.category
+        )
+          continue;
         dispositionInputs.push({
           ...base,
-          // ⛔ THEIRS, BOTH OF THEM. Only the share moves.
-          category: existing.category,
-          exclusionReason: existing.exclusionReason,
+          category: lineCategory,
+          exclusionReason:
+            lineCategory === null ? existing.exclusionReason : null,
           workUsePercent: capped,
           // ⚠️ `"line"`, NOT `"bulk"`, AND THE CHOICE IS THE CATEGORY'S. This
           // row still carries a category the customer picked payment by
@@ -1621,39 +1818,43 @@ export async function POST(request: Request) {
       });
     }
 
-    // Every line of this group already carries the customer's own per-line
-    // decision, so the group answer has nothing left to say about it. Skipped
-    // rather than sent as an empty insert, which PostgREST would reject.
-    if (dispositionInputs.length === 0) continue;
-
-    // ⚠️ THE MERCHANT KEY IS DELIBERATELY ABSENT FROM BOTH LOGS BELOW. It is a
-    // normalised merchant narrative — "SCREWFIX 402", "THE DOG AND DUCK" — and
-    // printing it beside `leadId` would put a subbie's spending next to their
-    // case id in the Worker log, which nothing else in app/ or lib/ does. The
-    // line COUNT is what an operator actually needs to size the repair, and the
-    // backfill re-derives the rest from the case itself.
-    try {
-      const dispositionsSaved =
-        await getDispositionStore().saveDispositions(dispositionInputs);
-      if (!dispositionsSaved) {
-        console.error(
-          "[dispositions] fan-out failed for lead",
-          leadId,
-          `(${dispositionInputs.length} lines)`,
-        );
+    if (!store.saveAnswersWithDispositions) {
+      if (dispositionInputs.length > 0) {
+        try {
+          await getDispositionStore().saveDispositions(dispositionInputs);
+        } catch (error) {
+          console.error("[dispositions] in-memory fan-out failed", error);
+        }
       }
-    } catch (err) {
-      // A THROW is treated exactly like a `false` return — logged, never
-      // propagated. See the module-level comment above for why a miss here
-      // must not cost the customer the answer already saved.
-      console.error(
-        "[dispositions] fan-out threw for lead",
-        leadId,
-        `(${dispositionInputs.length} lines)`,
-        err,
-      );
+    } else {
+      allDispositionInputs.push(...dispositionInputs);
     }
   }
 
-  return NextResponse.json({ ok: true }, { status: 201 });
+  // The answer and every line effect are one immutable JSON submission.
+  // A database refusal leaves neither part committed.
+  if (store.saveAnswersWithDispositions) {
+    if (
+      !(await store.saveAnswersWithDispositions(
+        saveInputs,
+        allDispositionInputs,
+      ))
+    ) {
+      return NextResponse.json({ error: "save_failed" }, { status: 500 });
+    }
+  }
+
+  const savedRoster = answers.find(
+    (answer) => answer.kind === "vehicle_roster",
+  );
+  return NextResponse.json(
+    {
+      ok: true,
+      ...(savedRoster?.kind === "vehicle_roster" &&
+      savedRoster.vehicles.length === 1
+        ? { vehicleId: savedRoster.vehicles[0].id }
+        : {}),
+    },
+    { status: 201 },
+  );
 }

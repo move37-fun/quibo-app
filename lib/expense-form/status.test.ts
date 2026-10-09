@@ -47,6 +47,28 @@ const NONE = {
 };
 
 describe("cardStatusFor", () => {
+  it("settles a fully answered vehicle without statement merchants at zero", () => {
+    expect(
+      cardStatusFor({
+        ...NONE,
+        merchantKeys: [],
+        vehicleId: "veh-van",
+        ownsVehicleRoster: true,
+      }).status,
+    ).toBe("excluded");
+  });
+
+  it("settles an unticked one-van merchant at zero when setup is answered", () => {
+    expect(
+      cardStatusFor({
+        ...NONE,
+        merchantKeys: ["shell"],
+        vehicleId: "veh-van",
+        ownsVehicleRoster: true,
+      }).status,
+    ).toBe("excluded");
+  });
+
   it("is ready_for_draft when applyAnswers produced a claim", () => {
     const result = cardStatusFor({
       ...NONE,

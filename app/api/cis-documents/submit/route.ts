@@ -2,13 +2,13 @@
  * POST /api/cis-documents/submit — accept a completed CIS document submission.
  *
  * Public endpoint behind a tokenised link (app/upload/[token]). Receives multipart
- * form-data (token + UTR + NI + the SA100 page TR 1 identity fields + consent +
+ * form-data (token + personal details + consent +
  * statement files), re-validates everything server-side (never trusting the client
  * guard), then hands off to the store, which uploads files to the private bucket and
- * encrypts UTR/NI + identity + claims the token in Postgres. consent_at / submitted_at
+ * encrypts personal details and claims the token in Postgres. Consent and receipt dates
  * are server-stamped, never read from the client.
  *
- * IMPORTANT: never log UTR, NI, the identity fields, the encryption key, or file contents.
+ * IMPORTANT: never log identity fields, the encryption key, or file contents.
  */
 
 import { NextResponse } from "next/server";
@@ -43,8 +43,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const utr = asString(form.get("utr"));
-  const ni = asString(form.get("ni"));
   // SA100 page TR 1 identity fields (snake_case FormData keys → camelCase SubmitInput).
   const fullName = asString(form.get("full_name"));
   const dateOfBirth = asString(form.get("date_of_birth"));
@@ -61,7 +59,7 @@ export async function POST(request: Request) {
     .getAll("files")
     .filter((f): f is File => f instanceof File);
 
-  // Cheap shape check before reading bytes into memory (the store re-validates UTR/NI
+  // Cheap shape check before reading bytes into memory (the store re-validates personal details
   // and the files again; this avoids buffering oversized payloads needlessly).
   const fileError = validateStatementFiles(
     fileEntries.map((f) => ({ name: f.name, size: f.size, type: f.type })),
@@ -83,8 +81,6 @@ export async function POST(request: Request) {
 
   const result = await getCisDocumentStore().submitCisDocuments({
     token,
-    utr,
-    ni,
     fullName,
     dateOfBirth,
     address,
@@ -100,7 +96,7 @@ export async function POST(request: Request) {
   // notifications (Sep 2026). The lead lookup that fed it (`findLeadForUnexpiredToken`,
   // re-asked because SubmitResult carries no leadId) went with it, having no other
   // reader here.
-  // Most non-ok results here are client-correctable (expired/used token, bad UTR/NI),
+  // Most non-ok results here are client-correctable (expired/used token, invalid personal details),
   // so 400. The client reads result.ok/result.error from the body, not the status;
   // genuine server failures are surfaced via console.error in the store.
   return NextResponse.json(result, { status: result.ok ? 201 : 400 });

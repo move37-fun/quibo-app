@@ -1,14 +1,14 @@
 /**
  * Read the artefact counts behind a case's progress.
  *
- * COUNTS ONLY — `head: true` with an exact count, so no row, no file path and no
- * customer content is ever fetched. This feeds a page reachable from a link with
- * no account behind it, so the less it can return, the less a leaked link can
- * disclose: the most it will ever say is "documents exist".
+ * Counts use `head: true`. AI completion separately reads the current processing
+ * projection server-side, returning only a boolean. No document content, file
+ * path or processing identifier crosses this boundary to the journey rail.
  */
 import "server-only";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 
 /**
  * What we hold for this lead, or null when the counts cannot be established.
@@ -27,7 +27,11 @@ export async function loadCaseArtefacts(
   leadId: string,
 ): Promise<JourneyArtifacts | null> {
   try {
-    return await readCaseArtefacts(leadId);
+    const [artifacts, aiReviewComplete] = await Promise.all([
+      readCaseArtefacts(leadId),
+      loadAiReviewCompletion(leadId),
+    ]);
+    return artifacts ? { ...artifacts, aiReviewComplete } : null;
   } catch (error) {
     console.error(
       "[case-status] artefact count threw",
@@ -47,16 +51,14 @@ async function readCaseArtefacts(
     client.from(table).select("id", { count: "exact", head: true });
 
   const counts = await Promise.all([
-    // A minted-but-unused row is a link we sent, not a document they returned — so
-    // one of the two arrival markers must be set. `submitted_at` is the
-    // identity-bearing submission; `statements_received_at` is the in-calculator
-    // files-only step. Checking only the first would tell a subbie who had just
-    // uploaded twelve statements that we were still awaiting their documents — this
-    // query has checked both since it was written, so that never actually shipped.
+    // Only received documents count; a minted link alone is not an upload.
     counted("cis_documents")
       .eq("lead_id", leadId)
-      .or("submitted_at.not.is.null,statements_received_at.not.is.null"),
-    counted("bank_statement_uploads").eq("lead_id", leadId),
+      .not("statements_received_at", "is", null)
+      .or("manifest_locked.eq.false,files.neq.[]"),
+    counted("bank_statement_uploads")
+      .eq("lead_id", leadId)
+      .is("superseded_at", null),
     // ⛔ NOT `parsed_statements`. That table carries a row for a FAILED parse
     // too, so counting it advanced the `ai_review` station the moment a
     // document could not be read — reporting a subbie as past AI review while
@@ -68,7 +70,9 @@ async function readCaseArtefacts(
     counted("categorize_proposals").eq("lead_id", leadId),
     // Append-only (lib/live-questions/store.ts only selects and inserts), so
     // this count is monotone like the other three.
-    counted("live_question_answers").eq("lead_id", leadId),
+    counted("question_submissions")
+      .eq("lead_id", leadId)
+      .eq("source", "questions"),
     counted("return_declarations").eq("lead_id", leadId),
     counted("statement_review_completions").eq("lead_id", leadId),
   ]);

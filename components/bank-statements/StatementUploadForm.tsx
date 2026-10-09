@@ -153,8 +153,6 @@ async function postAccount(
       break;
   }
   if (account.label) body.set("accountLabel", account.label);
-  if (account.periodStart) body.set("periodStart", account.periodStart);
-  if (account.periodEnd) body.set("periodEnd", account.periodEnd);
   body.set("consent", consent ? "true" : "false");
   // The zone a file was dropped in IS its source type: bank files ride "files"
   // (unchanged field name, so the token/dashboard routes need no change), card

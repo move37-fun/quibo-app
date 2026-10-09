@@ -2,8 +2,12 @@
 import { describe, expect, it } from "vitest";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { questionId } from "@/lib/live-questions/types";
-import { deriveReviewSurface, reachableQuestionIds } from "./review-surface";
-import { statementSweepCards } from "./sweep";
+import {
+  deriveReviewSurface,
+  reachableQuestionIds,
+  splitVanRunnerQuestions,
+} from "./review-surface";
+import { SPECIMEN_VAN, specimenAnswers } from "./specimen-fixture";
 
 const TAX_YEAR = "2025-26";
 
@@ -25,6 +29,16 @@ const personalProposal = asProposal({
     confidence: "high",
     reason: "Looks like household spending.",
   },
+});
+
+const cashProposal = asProposal({
+  group: {
+    merchantKey: "atm withdrawal",
+    exampleDescription: "ATM WITHDRAWAL",
+    lines: [],
+    totalPence: 5_000,
+  },
+  outcome: { kind: "unplaceable", reason: "Cash withdrawal." },
 });
 
 function surface() {
@@ -64,6 +78,26 @@ describe("the runner's remainder shrinks as the cards grow", () => {
     expect(questions.map((q) => q.id)).toContain(id);
     expect(runnerQuestions.map((q) => q.id)).not.toContain(id);
   });
+
+  it("offers cash-withdrawal categorisation on its card without repeating it below", () => {
+    const { questions, runnerQuestions, expenseForm } = deriveReviewSurface({
+      proposals: [cashProposal],
+      answers: [],
+      answerScopes: new Map(),
+      locks: [],
+      knownVehicles: [],
+      taxYear: TAX_YEAR,
+    });
+    const id = questionId("cash_withdrawal", "atm withdrawal");
+    expect(questions.map((question) => question.id)).toContain(id);
+    expect(runnerQuestions.map((question) => question.id)).not.toContain(id);
+    expect(
+      expenseForm.cards.find((card) => card.id === "atm withdrawal"),
+    ).toMatchObject({
+      askedBelow: false,
+      fields: [{ control: "cash_withdrawal", questionId: id }],
+    });
+  });
 });
 
 /** Motor spend, so `buildQuestions` must have a vehicle named before it asks
@@ -81,6 +115,27 @@ const motorProposal = asProposal({
     confidence: "high",
     reason: "Fuel.",
   },
+});
+
+it("does not point a cash card below when its question is delayed by vehicle setup", () => {
+  const { questions, expenseForm } = deriveReviewSurface({
+    proposals: [motorProposal, cashProposal],
+    answers: [],
+    answerScopes: new Map(),
+    locks: [],
+    knownVehicles: [],
+    taxYear: TAX_YEAR,
+  });
+  expect(questions.map((question) => question.id)).toEqual([
+    questionId("vehicle_roster"),
+  ]);
+  expect(
+    expenseForm.cards.find((card) => card.id === "atm withdrawal"),
+  ).toMatchObject({
+    status: "needs_answer",
+    askedBelow: false,
+    fields: [{ control: "cash_withdrawal" }],
+  });
 });
 
 /**
@@ -122,13 +177,13 @@ describe("every outstanding question is reachable on screen", () => {
     expect(questions.map((q) => q.id)).toEqual([questionId("vehicle_roster")]);
     expect(runnerQuestions).toHaveLength(0);
 
-    // So the card holding it has to be offered. `statementSweepCards` is what
-    // the page branches on, and it drops any card marked `askedBelow` — which
-    // is exactly how this card disappeared.
-    const sweep = statementSweepCards(expenseForm);
-    expect(sweep.map((c) => c.id)).toContain("vehicle");
+    // The single-page review always mounts the vehicle card, including when
+    // the older sweep filter leaves it out of its separate sequence.
+    expect(expenseForm.cards.map((c) => c.id)).toContain("vehicle");
     expect(
-      sweep.find((c) => c.id === "vehicle")?.fields.map((f) => f.questionId),
+      expenseForm.cards
+        .find((c) => c.id === "vehicle")
+        ?.fields.map((f) => f.questionId),
     ).toContain(questionId("vehicle_roster"));
   });
 
@@ -163,4 +218,71 @@ describe("every outstanding question is reachable on screen", () => {
     expect(card?.status).toBe("needs_answer");
     expect(card?.askedBelow).toBe(true);
   });
+});
+
+it("routes a van's remaining questions into Van costs and leaves return questions below", () => {
+  const review = deriveReviewSurface({
+    proposals: [motorProposal],
+    answers: specimenAnswers(),
+    answerScopes: new Map(),
+    locks: [],
+    knownVehicles: [SPECIMEN_VAN],
+    taxYear: TAX_YEAR,
+  });
+
+  expect(review.vanRunnerQuestions.map((question) => question.kind)).toContain(
+    "motor_method",
+  );
+  expect(
+    review.remainingRunnerQuestions.some(
+      (question) => question.kind === "motor_method",
+    ),
+  ).toBe(false);
+  expect(
+    review.vanRunnerQuestions.length + review.remainingRunnerQuestions.length,
+  ).toBe(review.runnerQuestions.length);
+  expect(
+    surface().remainingRunnerQuestions.some(
+      (question) => question.kind === "turnover_declared",
+    ),
+  ).toBe(true);
+});
+
+it("keeps a car's questions in the lower runner when there is no van", () => {
+  const car = { id: "car-1", label: "Car", kind: "car" as const };
+  const split = splitVanRunnerQuestions([
+    {
+      id: "motor_method:car-1",
+      kind: "motor_method",
+      vehicle: car,
+      locked: null,
+    },
+  ]);
+
+  expect(split.vanQuestions).toHaveLength(0);
+  expect(split.remainingQuestions.map((question) => question.kind)).toEqual([
+    "motor_method",
+  ]);
+});
+
+it("puts a mixed-vehicle merchant assignment in Van costs when a van is a choice", () => {
+  const split = splitVanRunnerQuestions([
+    {
+      id: "vehicle_attribution:shell",
+      kind: "vehicle_attribution",
+      group: motorProposal.group,
+      choices: [
+        { vehicle: SPECIMEN_VAN, method: "actuals" },
+        {
+          vehicle: { id: "car-1", label: "Car", kind: "car" },
+          method: "mileage",
+        },
+      ],
+    },
+  ]);
+
+  expect(split.vanQuestions.map((question) => question.kind)).toEqual([
+    "vehicle_attribution",
+  ]);
+  expect(split.remainingQuestions).toHaveLength(0);
 });

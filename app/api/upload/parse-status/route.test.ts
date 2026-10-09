@@ -1,3 +1,18 @@
+vi.mock("@/lib/bank-statements/customer-processing", () => ({
+  readCustomerProcessing: async () => ({
+    retries: [],
+    readingIndices: [],
+    live: false,
+    attemptCount: 0,
+    sortingActive: false,
+    queueState: null,
+  }),
+  statusesWithRequestedRetries: (statuses: unknown) => statuses,
+}));
+vi.mock("@/lib/bank-statements/pipeline-queue", () => ({
+  readPipelinePauses: async () => [],
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/cis-documents/store", () => ({ getCisDocumentStore: vi.fn() }));
@@ -10,19 +25,21 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
 vi.mock("@/lib/bank-statements/pipeline-resume", () => ({
   resumeBatch: vi.fn(),
 }));
-// `proposalsAttempted` is left REAL — it is `rows.length > 0`, so mocking it would
-// only let this suite disagree with the module it is meant to be exercising.
+// Proposal completion stays real, including complete versus partial reuse.
 vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: vi.fn(),
 }));
 vi.mock("@/lib/upload/cis-arrival", () => ({ loadCisArrival: vi.fn() }));
 
+import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { parseBankStatementResponse } from "@/lib/statement-parse/bank-statement";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
+import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import { POST } from "./route";
 
 const mockCis = vi.mocked(getCisDocumentStore);
@@ -120,11 +137,23 @@ describe("POST /api/upload/parse-status", () => {
         // assertion stays exact rather than becoming a subset match: it is the
         // privacy boundary, so a new key appearing here must be a conscious act
         // rather than something a loosened test absorbs. It carries no new
-        // information (the batch already knew each file's `sourceType`) and it
-        // is still names and states only, never a path, a recon code, a figure
-        // or `detail`.
+        // information (the batch already knew each file's `sourceType`). Its
+        // only locator is one opaque token-scoped reference, never a batch id,
+        // path, recon code, figure or `detail`.
         files: [
-          { name: "march.pdf", state: "waiting", reason: null, family: "bank" },
+          {
+            name: "march.pdf",
+            fileRef: holdReference(TOKEN, NEWEST, 0),
+            openRef: holdReference(TOKEN, NEWEST, 0),
+            removeRef: documentRemovalReference(
+              TOKEN,
+              NEWEST,
+              `${NEWEST}/march.pdf`,
+            ),
+            state: "waiting",
+            reason: null,
+            family: "bank",
+          },
         ],
         read: 0,
         total: 1,
@@ -139,6 +168,28 @@ describe("POST /api/upload/parse-status", () => {
         // No CIS statements in this fixture, so the screen draws no CIS section.
         cis: null,
         restarted: false,
+        reviewComplete: false,
+        uploads: [
+          {
+            files: [
+              {
+                name: "march.pdf",
+                fileRef: holdReference(TOKEN, NEWEST, 0),
+                openRef: holdReference(TOKEN, NEWEST, 0),
+                removeRef: documentRemovalReference(
+                  TOKEN,
+                  NEWEST,
+                  `${NEWEST}/march.pdf`,
+                ),
+                state: "waiting",
+                reason: null,
+                family: "bank",
+              },
+            ],
+            receivedAt: "2026-09-09T10:00:00.000Z",
+            sortingState: "pending",
+          },
+        ],
       },
     });
   });
@@ -332,7 +383,82 @@ describe("POST /api/upload/parse-status", () => {
   });
 
   describe("the categorise stage", () => {
-    it("reports it as done once a proposal row exists", async () => {
+    it.each([
+      { count: 1, state: "queued", complete: false },
+      { count: 2, state: "done", complete: true },
+    ])(
+      "reports $state when $count of two remaining merchants have reused categories",
+      async ({ count, state, complete }) => {
+        const parsed = parseBankStatementResponse(
+          JSON.stringify({
+            accountLabel: "Bank",
+            accountNumberLast4: "1234",
+            periodStart: "2025-04-01",
+            periodEnd: "2025-04-30",
+            openingBalance: "100.00",
+            closingBalance: "90.00",
+            transactions: [
+              {
+                date: "2025-04-10",
+                description: "Screwfix",
+                moneyIn: null,
+                moneyOut: "5.00",
+              },
+              {
+                date: "2025-04-11",
+                description: "Shell",
+                moneyIn: null,
+                moneyOut: "5.00",
+              },
+            ],
+            unreadable: [],
+          }),
+        );
+        if (!parsed.ok) throw new Error("Bad fixture");
+        mockParsed.mockResolvedValue([
+          {
+            batchId: NEWEST,
+            leadId: LEAD,
+            filePath: `${NEWEST}/march.pdf`,
+            outcome: "reconciled",
+            reconCode: null,
+            sourceType: "bank",
+            detail: null,
+            parsed: parsed.value,
+            model: "original",
+            usage: null,
+            parsedAt: "2026-10-01",
+          },
+        ]);
+        mockProposals.mockResolvedValue(
+          ["screwfix", "shell"].slice(0, count).map((merchantKey) => ({
+            batchId: NEWEST,
+            leadId: LEAD,
+            taxYear: "2025/26",
+            merchantKey,
+            outcome: "proposed",
+            category: "tools_and_equipment",
+            confidence: "high",
+            reason: "Tools.",
+            matched: null,
+            model: "original",
+            usage: null,
+            proposedAt: "2026-10-01",
+            proposedBy: null,
+            reusedFromProposalId: "original-proposal",
+          })),
+        );
+        mockCisArrival.mockResolvedValue({
+          files: [{ name: "cis.pdf", state: "reconciled" }],
+          receivedAt: "2026-10-01",
+        });
+        const body = await (await post({ token: TOKEN })).json();
+        expect(body.progress.categorised).toBe(state);
+        expect(body.progress.reviewComplete).toBe(complete);
+      },
+    );
+
+    it("waits for unread statements even when a proposal row exists", async () => {
       mockProposals.mockResolvedValue([
         { batchId: NEWEST },
       ] as unknown as Awaited<ReturnType<typeof getProposalsForBatch>>);
@@ -341,17 +467,17 @@ describe("POST /api/upload/parse-status", () => {
         progress: { categorised: string };
       };
 
-      expect(body.progress.categorised).toBe("done");
+      expect(body.progress.categorised).toBe("pending");
     });
 
-    it("reports it as unknown when the proposal table cannot be read", async () => {
+    it("keeps unread statements pending when the proposal table cannot be read", async () => {
       mockProposals.mockResolvedValue(null);
 
       const body = (await (await post({ token: TOKEN })).json()) as {
         progress: { categorised: string };
       };
 
-      expect(body.progress.categorised).toBe("unknown");
+      expect(body.progress.categorised).toBe("pending");
     });
 
     it("still reports the per-file list when only the proposals fail", async () => {
@@ -364,11 +490,23 @@ describe("POST /api/upload/parse-status", () => {
       };
 
       expect(body.progress?.files).toEqual([
-        { name: "march.pdf", state: "waiting", reason: null, family: "bank" },
+        {
+          name: "march.pdf",
+          fileRef: holdReference(TOKEN, NEWEST, 0),
+          openRef: holdReference(TOKEN, NEWEST, 0),
+          removeRef: documentRemovalReference(
+            TOKEN,
+            NEWEST,
+            `${NEWEST}/march.pdf`,
+          ),
+          state: "waiting",
+          reason: null,
+          family: "bank",
+        },
       ]);
     });
 
-    it("is done when every batch has a proposal", async () => {
+    it("waits for unread statements in every batch despite proposals", async () => {
       // A POSITIVE CONTROL ONLY, and named as one. Both batches answer the same
       // non-empty rows (the mock is shared), so it survives a newest-only, a
       // last-wins and an OR implementation alike and pins none of them. The AND
@@ -382,7 +520,7 @@ describe("POST /api/upload/parse-status", () => {
         progress: { categorised: string };
       };
 
-      expect(body.progress.categorised).toBe("done");
+      expect(body.progress.categorised).toBe("pending");
     });
 
     it("is not done while one account of several is still awaiting categorisation", async () => {
@@ -408,7 +546,7 @@ describe("POST /api/upload/parse-status", () => {
       expect(body.progress.categorised).not.toBe("done");
     });
 
-    it("turns unknown when ANY batch's proposal read fails, even if the newest one succeeded", async () => {
+    it("keeps unread batches pending when a proposal read fails", async () => {
       // The screen claims the payments have been sorted; one unreadable account
       // makes that claim unsafe to make at all — null, never a stale boolean.
       bankStore({ ids: [NEWEST, OLDER] });
@@ -426,7 +564,7 @@ describe("POST /api/upload/parse-status", () => {
         progress: { categorised: string };
       };
 
-      expect(body.progress.categorised).toBe("unknown");
+      expect(body.progress.categorised).toBe("pending");
     });
   });
 

@@ -340,7 +340,12 @@ describe("GroupLines", () => {
         json: async () => ({ ok: true, url: "https://example.test/signed" }),
       });
       vi.stubGlobal("fetch", fetchMock);
-      const open = vi.fn();
+      const tab = {
+        opener: null,
+        location: { replace: vi.fn() },
+        close: vi.fn(),
+      };
+      const open = vi.fn(() => tab);
       vi.stubGlobal("open", open);
 
       render(
@@ -353,7 +358,12 @@ describe("GroupLines", () => {
       );
       fireEvent.click(screen.getByText(/7 payments/i));
       fireEvent.click(screen.getAllByRole("button", { name: "Statement" })[1]);
-      await waitFor(() => expect(open).toHaveBeenCalled());
+      await waitFor(() =>
+        expect(tab.location.replace).toHaveBeenCalledWith(
+          "https://example.test/signed",
+        ),
+      );
+      expect(open).toHaveBeenCalledWith("about:blank", "_blank");
 
       // THE CUSTOMER ROUTE, and a body carrying no storage path. That route
       // refuses a client-supplied path outright, so a path here would be both
@@ -372,6 +382,58 @@ describe("GroupLines", () => {
       expect(String((init as RequestInit).body)).not.toContain("path");
     });
 
+    it("opens an Owner Drawings debit from its older bank batch after a card upload", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ url: "https://example.test/signed" }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+      vi.stubGlobal(
+        "open",
+        vi.fn(() => ({
+          opener: null,
+          location: { replace: vi.fn() },
+          close: vi.fn(),
+        })),
+      );
+      const drawings: MerchantGroup = {
+        merchantKey: "owner drawings",
+        exampleDescription: "OWNER DRAWINGS",
+        totalPence: 50_000,
+        lines: [
+          {
+            date: "2025-08-01",
+            description: "OWNER DRAWINGS",
+            moneyOutPence: 50_000,
+            sourceFileIndex: 0,
+            sourceBatchId: "bank-batch",
+          },
+        ],
+      };
+      render(
+        <StatementOpenerProvider
+          ownership={{ kind: "token", token: "tok" }}
+          batchId="newer-card-batch"
+          fileNames={["card.pdf"]}
+          sourceBatches={[
+            { batchId: "newer-card-batch", fileNames: ["card.pdf"] },
+            { batchId: "bank-batch", fileNames: ["bank.pdf"] },
+          ]}
+        >
+          <GroupLines group={drawings} category={null} />
+        </StatementOpenerProvider>,
+      );
+      fireEvent.click(screen.getByText("See the 1 payment"));
+      fireEvent.click(screen.getByRole("button", { name: "Open bank.pdf" }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+      expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toMatchObject(
+        {
+          groupId: "bank-batch",
+          index: 0,
+        },
+      );
+    });
+
     // The failure is shown ON the payment that failed, not as a page banner:
     // nothing the subbie was doing has been lost, and they are mid-way through
     // answering questions about their return.
@@ -384,7 +446,12 @@ describe("GroupLines", () => {
           json: async () => ({ ok: false, error: "unavailable" }),
         }),
       );
-      const open = vi.fn();
+      const tab = {
+        opener: null,
+        location: { replace: vi.fn() },
+        close: vi.fn(),
+      };
+      const open = vi.fn(() => tab);
       vi.stubGlobal("open", open);
 
       render(
@@ -399,7 +466,9 @@ describe("GroupLines", () => {
       fireEvent.click(screen.getAllByRole("button", { name: "Statement" })[0]);
 
       expect(await screen.findByText(/file is no longer there/i)).toBeTruthy();
-      expect(open).not.toHaveBeenCalled();
+      expect(open).toHaveBeenCalledWith("about:blank", "_blank");
+      expect(tab.close).toHaveBeenCalledOnce();
+      expect(tab.location.replace).not.toHaveBeenCalled();
     });
   });
 });
