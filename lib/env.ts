@@ -11,6 +11,10 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export interface AppEnv {
+  /** New PDF preparations only; purchased profiles remain recoverable when disabled. */
+  GOTENBERG_PDF_PAGES_ENABLED?: string;
+  /** Explicit loopback renderer for development; ignored in deployed environments. */
+  GOTENBERG_LOCAL_URL?: string;
   /** Trusted, versioned Meta form consent evidence keyed by form ID. */
   LEAD_FORM_CONSENT_CONFIG?: string;
   /** Supabase project URL, e.g. https://abcd.supabase.co (per environment). */
@@ -308,7 +312,9 @@ export interface AppEnv {
 export function readEnv(key: keyof AppEnv): string | undefined {
   try {
     const cf = getCloudflareContext();
-    const fromCf = (cf?.env as Record<string, unknown> | undefined)?.[key];
+    const fromCf = (
+      cf?.env as unknown as Record<string, unknown> | undefined
+    )?.[key];
     if (typeof fromCf === "string" && fromCf.length > 0) return fromCf;
   } catch {
     // getCloudflareContext throws outside a Cloudflare/dev context — fall through.

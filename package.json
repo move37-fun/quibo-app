@@ -17,7 +17,7 @@
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy:staging": "opennextjs-cloudflare build && opennextjs-cloudflare deploy -- --env preview",
     "deploy:production": "opennextjs-cloudflare build && opennextjs-cloudflare deploy -- --env production",
-    "cf-typegen": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
+    "cf-typegen": "wrangler types --include-runtime false --env-interface CloudflareEnv cloudflare-env.d.ts",
     "seed:admins": "node scripts/seed-admins.mjs",
     "backfill:whatsapp": "node scripts/backfill-whatsapp.mjs",
     "gen:statements": "node scripts/gen-statements.mjs",

@@ -60,15 +60,25 @@
   // restore the old sentence — this file is where someone reasons about what an
   // environment can do before flipping a var, so a false "nobody can be charged" here
   // is the kind of claim that gets relied on instead of re-derived.
+  "services": [
+    { "binding": "GOTENBERG_V1", "service": "quibo-gotenberg-v1-staging" }
+  ],
   "env": {
     // Production → quibo.co.uk, uses the LIVE Supabase project. Promoted from `main`.
     "production": {
       "name": "quibo",
+      "services": [
+        {
+          "binding": "GOTENBERG_V1",
+          "service": "quibo-gotenberg-v1-production"
+        }
+      ],
       "routes": [
         { "pattern": "quibo.co.uk", "custom_domain": true },
         { "pattern": "www.quibo.co.uk", "custom_domain": true }
       ],
       "vars": {
+        "GOTENBERG_PDF_PAGES_ENABLED": "false",
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
         "BASE_URL": "https://quibo.co.uk",
@@ -416,8 +426,12 @@
     // Staging → staging.quibo.co.uk, uses the TEST Supabase project. Deployed from `develop`.
     "preview": {
       "name": "quibo-staging",
+      "services": [
+        { "binding": "GOTENBERG_V1", "service": "quibo-gotenberg-v1-staging" }
+      ],
       "routes": [{ "pattern": "staging.quibo.co.uk", "custom_domain": true }],
       "vars": {
+        "GOTENBERG_PDF_PAGES_ENABLED": "false",
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
