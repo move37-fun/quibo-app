@@ -31,12 +31,14 @@ import {
 } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { RETURN_REVISIONS_ENABLED } from "@/config/return-revisions";
 import type { TaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
+import { getPaymentStore } from "@/lib/billing/store";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDeclarationStore } from "@/lib/declarations/store";
@@ -54,6 +56,7 @@ import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
+import { resolvePaidPurchase } from "@/lib/return-revisions/purchase";
 import {
   checkAuthorizeCode,
   codeUsability,
@@ -722,7 +725,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
   }
 
-  const saved = await getAuthorizationStore().saveAuthorization({
+  const saveInput = {
     leadId,
     // NULL from the token branch, meaning "authorised by the holder of the
     // upload link for this lead". Never backfilled: a later sign-in does not
@@ -742,13 +745,34 @@ export async function POST(request: Request) {
     answerSummary,
     calculationBreakdown,
     ...(preparedArtifactId ? { preparedArtifactId } : {}),
-  });
+  };
+  const saved =
+    RETURN_REVISIONS_ENABLED && payment
+      ? await getAuthorizationStore().saveAuthorizationRecord(saveInput)
+      : await getAuthorizationStore().saveAuthorization(saveInput);
 
   if (saved === "stale_documents") {
     return NextResponse.json({ error: "documents_changed" }, { status: 409 });
   }
   if (!saved) {
     return NextResponse.json({ error: "not_saved" }, { status: 500 });
+  }
+
+  // A failed binding is recoverable, but it must stop before taking any money.
+  if (
+    RETURN_REVISIONS_ENABLED &&
+    payment &&
+    (typeof saved !== "object" ||
+      !(await getPaymentStore().bindPaymentAuthorization(
+        payment.id,
+        saved.id,
+        leadId,
+      )))
+  ) {
+    return NextResponse.json(
+      { error: "purchase_unavailable" },
+      { status: 503 },
+    );
   }
 
   // ── The charge, at handover ────────────────────────────────────────────────
@@ -778,6 +802,10 @@ export async function POST(request: Request) {
   const charge = payment
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;
+  if (RETURN_REVISIONS_ENABLED && payment && charge?.status === "succeeded") {
+    // Recovery also runs on paid page reads; a storage outage never retries a charge.
+    await resolvePaidPurchase(leadId, taxYear);
+  }
 
   // ⛔ THE CUSTOMER IS NO LONGER TOLD THEY HAVE BEEN CHARGED. A receipt text fired
   // here, on BOTH doors, naming the amount and pointing at /contact if it was not

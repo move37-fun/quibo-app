@@ -2,6 +2,30 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { MemoryPaymentStore, SupabasePaymentStore } from "./store";
 
+it("binds a payment to one original authorization and refuses another lead or replacement", async () => {
+  const store = new MemoryPaymentStore();
+  expect(typeof store.bindPaymentAuthorization).toBe("function");
+  const payment = await store.createMandate({
+    leadId: "lead",
+    stripeCustomerId: "cus_test",
+    stripeSetupIntentId: "seti_test",
+    amountPence: 4900,
+    currency: "gbp",
+  });
+  const id = String(payment.id);
+  expect(await store.bindPaymentAuthorization(id, "original", "foreign")).toBe(
+    false,
+  );
+  expect(await store.bindPaymentAuthorization(id, "original", "lead")).toBe(
+    true,
+  );
+  expect(await store.bindPaymentAuthorization(id, "original", "lead")).toBe(
+    true,
+  );
+  expect(await store.bindPaymentAuthorization(id, "later", "lead")).toBe(false);
+  expect(await store.authorizationForPayment(id, "lead")).toBe("original");
+});
+
 describe("MemoryPaymentStore — profile_id", () => {
   it("persists and reads back the profile a mandate belongs to", async () => {
     const store = new MemoryPaymentStore();

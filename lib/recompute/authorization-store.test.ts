@@ -27,6 +27,37 @@ import {
 } from "./authorization-store";
 import type { RecomputeResult } from "./types";
 
+it("returns the exact authorization ID and retrieves its frozen figures after another save", async () => {
+  const store = getAuthorizationStore();
+  expect(typeof store.saveAuthorizationRecord).toBe("function");
+  const input: SaveAuthorizationInput = {
+    leadId: "paid-exact-original",
+    profileId: null,
+    taxYear: "2025/26",
+    taxRegion: "rest_of_uk",
+    result: result(5000),
+    claimCount: 1,
+    acknowledgedFlagCodes: [],
+    dispositionRevision: 0,
+    documentRemovalRevision: 0,
+    preparedArtifactId: "original-artifact",
+  };
+  const saved = await store.saveAuthorizationRecord(input);
+  if (!saved || saved === "stale_documents")
+    throw new Error("Fixture authorization missing");
+  await store.saveAuthorization({
+    ...input,
+    result: result(9000),
+    preparedArtifactId: "later-artifact",
+  });
+  expect(await store.recordById(saved.id, input.leadId)).toMatchObject({
+    id: saved.id,
+    figures: { box20: 5000 },
+    artifactId: "original-artifact",
+  });
+  expect(await store.recordById(saved.id, "foreign")).toBeNull();
+});
+
 /** A minimal recompute result whose boxes are what we assert on. */
 function result(box20: number): RecomputeResult {
   return resultWithBox25(box20, null);

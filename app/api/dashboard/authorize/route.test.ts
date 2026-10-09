@@ -4,6 +4,21 @@ import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import { hashAuthorizeCode } from "@/lib/upload/authorize-code";
 
 const consent = vi.hoisted(() => ({ recorded: true }));
+const revisionBinding = vi.hoisted(() => ({ enabled: false, succeeds: true }));
+const bindPaymentAuthorization = vi.hoisted(() =>
+  vi.fn(async () => revisionBinding.succeeds),
+);
+const saveAuthorizationRecord = vi.hoisted(() =>
+  vi.fn(async () => ({ id: "exact-original" })),
+);
+vi.mock("@/config/return-revisions", () => ({
+  get RETURN_REVISIONS_ENABLED() {
+    return revisionBinding.enabled;
+  },
+}));
+vi.mock("@/lib/return-revisions/purchase", () => ({
+  resolvePaidPurchase: async () => ({ kind: "error", code: "unavailable" }),
+}));
 vi.mock("@/lib/declarations/store", () => ({
   getDeclarationStore: () => ({
     hasCurrentForLead: async () => consent.recorded,
@@ -309,6 +324,7 @@ const authorizationStatus = vi.fn(
 const documentRemovalRevision = vi.fn(async (_leadId: string) => 0);
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
+    saveAuthorizationRecord,
     saveAuthorization: (i: unknown) => saveAuthorization(i),
     latestForLead: (id: string) => latestForLead(id),
     authorizationStatus: (id: string) => authorizationStatus(id),
@@ -340,6 +356,7 @@ const latestMandateForLead = vi.fn(
 );
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
+    bindPaymentAuthorization,
     get: async (id: string) => ({
       id,
       leadId: id === "confirmed-older" ? "lead-from-token" : "another-lead",
@@ -432,6 +449,10 @@ it.each(["session", "token"])(
 );
 
 beforeEach(() => {
+  revisionBinding.enabled = false;
+  revisionBinding.succeeds = true;
+  bindPaymentAuthorization.mockClear();
+  saveAuthorizationRecord.mockClear();
   digestPolicy.real = false;
   consent.recorded = true;
   preflight.mockReset();
@@ -679,6 +700,31 @@ describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
 });
 
 describe("POST /api/dashboard/authorize — the charge at handover", () => {
+  it("binds the exact saved original before charging when revisions are enabled", async () => {
+    revisionBinding.enabled = true;
+    state.mandate = { id: "pay_exact", amountPence: 9900 };
+    const response = await POST(post({ leadId: "lead-1" }));
+    expect(response.status).toBe(201);
+    expect(bindPaymentAuthorization).toHaveBeenCalledWith(
+      "pay_exact",
+      "exact-original",
+      "lead-1",
+    );
+    expect(bindPaymentAuthorization.mock.invocationCallOrder[0]).toBeLessThan(
+      chargeFilingFee.mock.invocationCallOrder[0],
+    );
+  });
+  it("takes no payment if the original binding cannot be saved", async () => {
+    revisionBinding.enabled = true;
+    revisionBinding.succeeds = false;
+    state.mandate = { id: "pay_exact", amountPence: 9900 };
+    const response = await POST(post({ leadId: "lead-1" }));
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: "purchase_unavailable",
+    });
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
   it("charges nothing when the customer has no saved card", async () => {
     // The common path, and the free cohort's path: no mandate, no charge, and the
     // authorisation still succeeds.

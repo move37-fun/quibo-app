@@ -113,6 +113,17 @@ export interface AuthorizedFigures {
 }
 
 export interface AuthorizationStore {
+  /** Save once and return the immutable row that this payment will purchase. */
+  saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string } | "stale_documents" | null>;
+  recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null | "unavailable">;
+  recordsForLead(
+    leadId: string,
+  ): Promise<AuthorizationRecord[] | "unavailable">;
   saveAuthorization(
     input: SaveAuthorizationInput,
   ): Promise<boolean | "stale_documents">;
@@ -150,6 +161,31 @@ export interface AuthorizationStore {
    * a large number (which would start charging).
    */
   servedClientCount(): Promise<number | null>;
+}
+
+export interface AuthorizationRecord {
+  id: string;
+  figures: AuthorizedFigures;
+  artifactId: string | null;
+  authorizedAt: string;
+  seq: number;
+}
+function toAuthorizationRecord(
+  row: Record<string, unknown>,
+): AuthorizationRecord | null {
+  const figures = toAuthorizedFigures(row);
+  return figures && typeof row.id === "string"
+    ? {
+        id: row.id,
+        figures,
+        artifactId:
+          typeof row.prepared_artifact_id === "string"
+            ? row.prepared_artifact_id
+            : null,
+        authorizedAt: String(row.authorised_at),
+        seq: Number(row.seq),
+      }
+    : null;
 }
 
 /**
@@ -277,8 +313,33 @@ class MemoryAuthorizationStore implements AuthorizationStore {
   private readonly rows: Record<string, unknown>[] = [];
 
   async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
-    this.rows.push(toRow(input));
-    return true;
+    return !!(await this.saveAuthorizationRecord(input));
+  }
+  async saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string }> {
+    const id = crypto.randomUUID();
+    this.rows.push({
+      ...toRow(input),
+      id,
+      authorised_at: new Date().toISOString(),
+      seq: this.rows.length + 1,
+    });
+    return { id };
+  }
+  async recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null> {
+    const row = this.rows.find((r) => r.id === id && r.lead_id === leadId);
+    return row ? structuredClone(toAuthorizationRecord(row)) : null;
+  }
+  async recordsForLead(leadId: string): Promise<AuthorizationRecord[]> {
+    return this.rows
+      .filter((r) => r.lead_id === leadId)
+      .map(toAuthorizationRecord)
+      .filter((r): r is AuthorizationRecord => r !== null)
+      .map((r) => structuredClone(r));
   }
 
   async documentRemovalRevision(): Promise<number> {
@@ -324,6 +385,52 @@ class MemoryAuthorizationStore implements AuthorizationStore {
 // against a fake Supabase client to assert on the actual insert payload.
 export class SupabaseAuthorizationStore implements AuthorizationStore {
   constructor(private readonly client: SupabaseClient) {}
+
+  async saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string } | "stale_documents" | null> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .insert(toRow(input))
+      .select("id")
+      .single();
+    if (error)
+      return error.message.includes("document revision is stale")
+        ? "stale_documents"
+        : null;
+    return data ? { id: String(data.id) } : null;
+  }
+  async recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null | "unavailable"> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("*")
+      .eq("id", id)
+      .eq("lead_id", leadId)
+      .maybeSingle();
+    return error
+      ? "unavailable"
+      : data
+        ? (toAuthorizationRecord(data) ?? "unavailable")
+        : null;
+  }
+  async recordsForLead(
+    leadId: string,
+  ): Promise<AuthorizationRecord[] | "unavailable"> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("*")
+      .eq("lead_id", leadId)
+      .order("authorised_at")
+      .order("seq");
+    if (error || !data) return "unavailable";
+    const rows = data.map(toAuthorizationRecord);
+    return rows.some((r) => !r)
+      ? "unavailable"
+      : (rows as AuthorizationRecord[]);
+  }
 
   async documentRemovalRevision(leadId: string): Promise<number | null> {
     const { count, error } = await this.client

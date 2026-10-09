@@ -3,6 +3,7 @@ import { POST as prepareReturn } from "@/app/api/prepared-return/route";
 import { isBillingEligible, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { RETURN_REVISIONS_ENABLED } from "@/config/return-revisions";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
@@ -15,6 +16,10 @@ import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import {
+  bindAuthorizationForCharge,
+  resolvePaidPurchase,
+} from "@/lib/return-revisions/purchase";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 export const dynamic = "force-dynamic";
@@ -97,10 +102,23 @@ export async function POST(request: Request) {
   if (!pending && payment.amountPence !== QUIBO_FEE_AMOUNT) {
     return NextResponse.json({ error: "new_card_required" }, { status: 409 });
   }
-  const authorized = await getAuthorizationStore().latestForLead(leadId);
-  const artifactId = authorized
-    ? await getAuthorizationStore().latestPreparedArtifactId(leadId)
+  const bound = RETURN_REVISIONS_ENABLED
+    ? await bindAuthorizationForCharge(payment.id, leadId)
     : null;
+  if (bound && "kind" in bound) {
+    return NextResponse.json(
+      { error: "purchase_unavailable" },
+      { status: 503 },
+    );
+  }
+  const authorized = bound
+    ? bound.figures
+    : await getAuthorizationStore().latestForLead(leadId);
+  const artifactId = bound
+    ? bound.artifactId
+    : authorized
+      ? await getAuthorizationStore().latestPreparedArtifactId(leadId)
+      : null;
   if (artifactId === "unavailable") {
     return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
   }
@@ -149,6 +167,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "pdf_unavailable" }, { status: 409 });
   }
   const charge = await chargeFilingFee({ paymentId: payment.id });
+  if (RETURN_REVISIONS_ENABLED && charge.status === "succeeded")
+    await resolvePaidPurchase(leadId, authorized.taxYear);
   return NextResponse.json(
     { ok: true, charge: charge.status },
     { status: 200 },
