@@ -407,6 +407,12 @@ vi.mock("@/lib/filing/prepared-artifact-store", () => ({
   getPreparedArtifactStore: () => artifactStore,
 }));
 
+const profileValid = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@/lib/pdf-rendering/profile-store", () => ({
+  assertPreparedArtifactProfile: profileValid,
+}));
+beforeEach(() => profileValid.mockReset().mockResolvedValue(true));
+
 import { POST } from "./route";
 
 function post(body: unknown): Request {
@@ -2015,4 +2021,38 @@ it("refuses a setup record belonging to another lead before authorization or cha
   expect(response.status).toBe(409);
   expect(saveAuthorization).not.toHaveBeenCalled();
   expect(chargeFilingFee).not.toHaveBeenCalled();
+});
+
+it.each(["session", "token"])(
+  "profile_persistence_failure_blocks_authorization for %s",
+  async (kind) => {
+    profileValid.mockResolvedValue(false);
+    const response = await POST(
+      post({
+        ownership:
+          kind === "token"
+            ? { kind, token: "valid-token" }
+            : { kind, leadId: "lead-1" },
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "pdf_unavailable" });
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(artifactStore.markReady).not.toHaveBeenCalled();
+  },
+);
+it("flag_toggle_keeps_preflight_binding", async () => {
+  const response = await POST(
+    post({ ownership: { kind: "session", leadId: "lead-1" } }),
+  );
+  expect(response.status).toBe(201);
+  expect(profileValid).toHaveBeenCalledWith(
+    "artifact-1",
+    "lead-1",
+    "figure-digest",
+  );
+  expect(saveAuthorization).toHaveBeenCalledWith(
+    expect.objectContaining({ preparedArtifactId: "artifact-1" }),
+  );
 });
