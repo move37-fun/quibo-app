@@ -29,16 +29,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
+      - name: Verify private PDF renderer
+        run: npm run verify:renderer
+
       - name: Type check
         run: npm run typecheck
 
-      # Copy guard. Its own step rather than a line in `lint` because CI runs no
-      # lint step, so `npm run lint` gates nothing on a PR.
+      # Keep the copy guard as an explicit gate alongside the formatter/linter.
       - name: No em dashes in copy
         run: npm run check:no-em-dash
 
-      # Identifier guard, same reasoning as the em-dash step above: no lint step
-      # runs in CI, so this has to be its own gate to mean anything.
+      # Keep the identifier guard explicit so its result is visible on the PR.
       - name: Check American identifiers
         run: npm run check:american-identifiers
 
@@ -86,3 +90,32 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  pdf-layout:
+    name: PDF layouts (pinned amd64 Gotenberg)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'npm'
+      - run: npm ci
+      - name: Install PDF verification tools
+        run: sudo apt-get update && sudo apt-get install -y qpdf poppler-utils
+      - name: Build pinned renderer recipe
+        run: docker build --platform linux/amd64 -t quibo-gotenberg:fixture worker/gotenberg
+      - name: Start loopback fixture renderer
+        run: |
+          docker run -d --name gotenberg-fixture -p 127.0.0.1:3091:3000 quibo-gotenberg:fixture
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:3091/health > /dev/null; then exit 0; fi
+            sleep 1
+          done
+          exit 1
+      - name: Verify real PDF layout and official pages
+        run: npm run verify:pdf-rendering -- http://127.0.0.1:3091 "$RUNNER_TEMP/quibo-pdf-layout"
+      - name: Stop fixture renderer
+        if: always()
+        run: docker rm -f gotenberg-fixture

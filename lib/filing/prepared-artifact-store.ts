@@ -90,53 +90,65 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
     const id = crypto.randomUUID();
     const path = `${input.leadId}/${id}.pdf`;
     const contentSha256 = await sha256(input.bytes);
-    const { error: uploadError } = await this.client.storage
-      .from(BUCKET)
-      .upload(path, input.bytes, {
-        contentType: "application/pdf",
-        upsert: false,
-      });
-    if (uploadError) {
-      console.error("[filing] prepared PDF upload failed", uploadError.message);
+    try {
+      const { error: uploadError } = await this.client.storage
+        .from(BUCKET)
+        .upload(path, input.bytes, {
+          contentType: "application/pdf",
+          upsert: false,
+        });
+      if (uploadError) {
+        console.error("[filing] prepared PDF upload failed");
+        return null;
+      }
+      const row = {
+        id,
+        lead_id: input.leadId,
+        figure_digest: input.figureDigest,
+        replaces_artifact_id: input.replacesArtifactId ?? null,
+        object_path: path,
+        content_sha256: contentSha256,
+        expires_at: new Date(Date.now() + RETENTION_MS).toISOString(),
+      };
+      let { error } = await this.client.rpc(
+        "stage_prepared_return_with_profile",
+        {
+          p_id: id,
+          p_lead_id: input.leadId,
+          p_figure_digest: input.figureDigest,
+          p_replaces_artifact_id: input.replacesArtifactId ?? null,
+          p_object_path: path,
+          p_content_sha256: contentSha256,
+          p_expires_at: row.expires_at,
+          p_profile_id: input.renderingProfile ?? "legacy-v1",
+        },
+      );
+      if (
+        error &&
+        missingRenderingSchema(error, "stage_prepared_return_with_profile") &&
+        (input.renderingProfile ?? "legacy-v1") === "legacy-v1"
+      ) {
+        ({ error } = await this.client
+          .from("prepared_return_artifacts")
+          .insert(row));
+      }
+      if (error) {
+        console.error("[filing] prepared PDF record failed");
+        await this.client.storage.from(BUCKET).remove([path]);
+        return null;
+      }
+      return id;
+    } catch {
+      // A transport failure can arrive after the upload/RPC committed. Refuse
+      // the preparation and remove its private bytes rather than orphan them.
+      console.error("[filing] prepared PDF staging failed");
+      try {
+        await this.client.storage.from(BUCKET).remove([path]);
+      } catch {
+        /* Cleanup failed; never make this preparation usable. */
+      }
       return null;
     }
-    const row = {
-      id,
-      lead_id: input.leadId,
-      figure_digest: input.figureDigest,
-      replaces_artifact_id: input.replacesArtifactId ?? null,
-      object_path: path,
-      content_sha256: contentSha256,
-      expires_at: new Date(Date.now() + RETENTION_MS).toISOString(),
-    };
-    let { error } = await this.client.rpc(
-      "stage_prepared_return_with_profile",
-      {
-        p_id: id,
-        p_lead_id: input.leadId,
-        p_figure_digest: input.figureDigest,
-        p_replaces_artifact_id: input.replacesArtifactId ?? null,
-        p_object_path: path,
-        p_content_sha256: contentSha256,
-        p_expires_at: row.expires_at,
-        p_profile_id: input.renderingProfile ?? "legacy-v1",
-      },
-    );
-    if (
-      error &&
-      missingRenderingSchema(error, "stage_prepared_return_with_profile") &&
-      (input.renderingProfile ?? "legacy-v1") === "legacy-v1"
-    ) {
-      ({ error } = await this.client
-        .from("prepared_return_artifacts")
-        .insert(row));
-    }
-    if (error) {
-      console.error("[filing] prepared PDF record failed");
-      await this.client.storage.from(BUCKET).remove([path]);
-      return null;
-    }
-    return id;
   }
 
   async markReady(
@@ -153,8 +165,7 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
       .gt("expires_at", new Date().toISOString())
       .select("id")
       .maybeSingle();
-    if (error)
-      console.error("[filing] prepared PDF readiness failed", error.message);
+    if (error) console.error("[filing] prepared PDF readiness failed");
     return !error && data?.id === id;
   }
 
@@ -178,7 +189,7 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
       ascending: false,
     });
     if (error) {
-      console.error("[filing] prepared PDF lookup failed", error.message);
+      console.error("[filing] prepared PDF lookup failed");
       return null;
     }
     for (const row of (data ?? []) as ArtifactRow[]) {
@@ -257,10 +268,7 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
       .order("expires_at", { ascending: true })
       .limit(50);
     if (error) {
-      console.error(
-        "[filing] prepared PDF cleanup lookup failed",
-        error.message,
-      );
+      console.error("[filing] prepared PDF cleanup lookup failed");
       return 0;
     }
     let removed = 0;

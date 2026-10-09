@@ -130,3 +130,45 @@ it("missing_registry_allows_only_legacy", async () => {
   ).not.toBeNull();
   expect(legacy.insert).toHaveBeenCalledOnce();
 });
+
+it("rpc_transport_failure_removes_uploaded_pdf_and_refuses", async () => {
+  const fake = client(null);
+  fake.rpc.mockRejectedValueOnce(new Error("private provider sentinel"));
+  expect(
+    await new SupabasePreparedArtifactStore(fake.db).stage({
+      leadId: "lead",
+      figureDigest: "a".repeat(64),
+      bytes,
+      renderingProfile: "gotenberg-v1",
+    }),
+  ).toBeNull();
+  expect(fake.remove).toHaveBeenCalledOnce();
+});
+it("provider_storage_errors_are_not_logged", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const db = {
+    storage: {
+      from: () => ({
+        upload: async () => ({
+          error: { message: "private provider sentinel" },
+        }),
+        remove: vi.fn(async () => ({ error: null })),
+      }),
+    },
+  } as unknown as SupabaseClient;
+  try {
+    expect(
+      await new SupabasePreparedArtifactStore(db).stage({
+        leadId: "lead",
+        figureDigest: "a".repeat(64),
+        bytes,
+        renderingProfile: "gotenberg-v1",
+      }),
+    ).toBeNull();
+    expect(JSON.stringify(log.mock.calls)).not.toContain(
+      "private provider sentinel",
+    );
+  } finally {
+    log.mockRestore();
+  }
+});
