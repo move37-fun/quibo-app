@@ -3,6 +3,16 @@ import "server-only";
 import { PDF } from "@libpdf/core";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { PREPARED_RETURN_PDF_RETENTION_DAYS } from "@/config/retention";
+import {
+  type MemoryRenderingProfileStore,
+  memoryRenderingProfiles,
+  missingRenderingSchema,
+  SupabaseRenderingProfileStore,
+} from "@/lib/pdf-rendering/profile-store";
+import {
+  profileFromLookup,
+  type RenderingProfileId,
+} from "@/lib/pdf-rendering/profiles";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 const BUCKET = "prepared-returns";
@@ -22,17 +32,20 @@ export interface PreparedArtifactStore {
     figureDigest: string;
     bytes: Uint8Array;
     replacesArtifactId?: string;
+    renderingProfile?: RenderingProfileId;
   }): Promise<string | null>;
   markReady(id: string, leadId: string, figureDigest: string): Promise<boolean>;
   latestReady(
     leadId: string,
     figureDigest: string,
     replacesArtifactId?: string,
+    expectedProfile?: RenderingProfileId,
   ): Promise<PreparedArtifact | null>;
   readyById(
     id: string,
     leadId: string,
     figureDigest: string,
+    expectedProfile?: RenderingProfileId,
   ): Promise<PreparedArtifact | null>;
   cleanupExpired(): Promise<number>;
 }
@@ -71,6 +84,7 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
     figureDigest: string;
     bytes: Uint8Array;
     replacesArtifactId?: string;
+    renderingProfile?: RenderingProfileId;
   }): Promise<string | null> {
     if (!(await validPreparedPdf(input.bytes))) return null;
     const id = crypto.randomUUID();
@@ -86,19 +100,39 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
       console.error("[filing] prepared PDF upload failed", uploadError.message);
       return null;
     }
-    const { error } = await this.client
-      .from("prepared_return_artifacts")
-      .insert({
-        id,
-        lead_id: input.leadId,
-        figure_digest: input.figureDigest,
-        replaces_artifact_id: input.replacesArtifactId ?? null,
-        object_path: path,
-        content_sha256: contentSha256,
-        expires_at: new Date(Date.now() + RETENTION_MS).toISOString(),
-      });
+    const row = {
+      id,
+      lead_id: input.leadId,
+      figure_digest: input.figureDigest,
+      replaces_artifact_id: input.replacesArtifactId ?? null,
+      object_path: path,
+      content_sha256: contentSha256,
+      expires_at: new Date(Date.now() + RETENTION_MS).toISOString(),
+    };
+    let { error } = await this.client.rpc(
+      "stage_prepared_return_with_profile",
+      {
+        p_id: id,
+        p_lead_id: input.leadId,
+        p_figure_digest: input.figureDigest,
+        p_replaces_artifact_id: input.replacesArtifactId ?? null,
+        p_object_path: path,
+        p_content_sha256: contentSha256,
+        p_expires_at: row.expires_at,
+        p_profile_id: input.renderingProfile ?? "legacy-v1",
+      },
+    );
+    if (
+      error &&
+      missingRenderingSchema(error, "stage_prepared_return_with_profile") &&
+      (input.renderingProfile ?? "legacy-v1") === "legacy-v1"
+    ) {
+      ({ error } = await this.client
+        .from("prepared_return_artifacts")
+        .insert(row));
+    }
     if (error) {
-      console.error("[filing] prepared PDF record failed", error.message);
+      console.error("[filing] prepared PDF record failed");
       await this.client.storage.from(BUCKET).remove([path]);
       return null;
     }
@@ -128,6 +162,7 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
     leadId: string,
     figureDigest: string,
     replacesArtifactId?: string,
+    expectedProfile?: RenderingProfileId,
   ): Promise<PreparedArtifact | null> {
     let query = this.client
       .from("prepared_return_artifacts")
@@ -139,19 +174,39 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
     if (replacesArtifactId) {
       query = query.eq("replaces_artifact_id", replacesArtifactId);
     }
-    const { data, error } = await query
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const { data, error } = await query.order("created_at", {
+      ascending: false,
+    });
     if (error) {
       console.error("[filing] prepared PDF lookup failed", error.message);
       return null;
     }
-    if (!data) return null;
-    return this.download(data as ArtifactRow);
+    for (const row of (data ?? []) as ArtifactRow[]) {
+      if (expectedProfile && !(await this.matchesProfile(row, expectedProfile)))
+        continue;
+      const artifact = await this.download(row);
+      if (artifact) return artifact;
+    }
+    return null;
   }
 
-  async readyById(id: string, leadId: string, figureDigest: string) {
+  private async matchesProfile(row: ArtifactRow, profile: RenderingProfileId) {
+    const lookup = await new SupabaseRenderingProfileStore(this.client).lookup(
+      row.id,
+      row.lead_id,
+      row.figure_digest,
+    );
+    return (
+      lookup.kind !== "unavailable" && profileFromLookup(lookup) === profile
+    );
+  }
+
+  async readyById(
+    id: string,
+    leadId: string,
+    figureDigest: string,
+    expectedProfile?: RenderingProfileId,
+  ) {
     const { data, error } = await this.client
       .from("prepared_return_artifacts")
       .select("id, lead_id, figure_digest, object_path, content_sha256")
@@ -162,6 +217,11 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
       .gt("expires_at", new Date().toISOString())
       .maybeSingle();
     if (error || !data) return null;
+    if (
+      expectedProfile &&
+      !(await this.matchesProfile(data as ArtifactRow, expectedProfile))
+    )
+      return null;
     return this.download(data as ArtifactRow);
   }
 
@@ -219,12 +279,16 @@ export class SupabasePreparedArtifactStore implements PreparedArtifactStore {
   }
 }
 
-class MemoryPreparedArtifactStore implements PreparedArtifactStore {
+export class MemoryPreparedArtifactStore implements PreparedArtifactStore {
+  constructor(
+    private readonly profiles: MemoryRenderingProfileStore = memoryRenderingProfiles,
+  ) {}
   private rows: Array<
     PreparedArtifact & {
       ready: boolean;
       expiresAt: number;
       replacesArtifactId?: string;
+      renderingProfile?: RenderingProfileId;
     }
   > = [];
 
@@ -233,15 +297,36 @@ class MemoryPreparedArtifactStore implements PreparedArtifactStore {
     figureDigest: string;
     bytes: Uint8Array;
     replacesArtifactId?: string;
+    renderingProfile?: RenderingProfileId;
   }): Promise<string | null> {
     if (!(await validPreparedPdf(input.bytes))) return null;
     const id = crypto.randomUUID();
+    const profile = input.renderingProfile ?? "legacy-v1";
+    if (input.replacesArtifactId) {
+      const original = await this.profiles.lookup(
+        input.replacesArtifactId,
+        input.leadId,
+        input.figureDigest,
+      );
+      if (
+        original.kind === "unavailable" ||
+        profileFromLookup(original) !== profile
+      )
+        return null;
+    }
+    this.profiles.record({
+      artifactId: id,
+      leadId: input.leadId,
+      figureDigest: input.figureDigest,
+      profile,
+    });
     this.rows.push({
       id,
       leadId: input.leadId,
       figureDigest: input.figureDigest,
       bytes: input.bytes,
       replacesArtifactId: input.replacesArtifactId,
+      renderingProfile: profile,
       ready: false,
       expiresAt: Date.now() + RETENTION_MS,
     });
@@ -265,6 +350,7 @@ class MemoryPreparedArtifactStore implements PreparedArtifactStore {
     leadId: string,
     figureDigest: string,
     replacesArtifactId?: string,
+    expectedProfile?: RenderingProfileId,
   ) {
     return (
       this.rows
@@ -275,13 +361,19 @@ class MemoryPreparedArtifactStore implements PreparedArtifactStore {
             item.figureDigest === figureDigest &&
             (!replacesArtifactId ||
               item.replacesArtifactId === replacesArtifactId) &&
+            (!expectedProfile || item.renderingProfile === expectedProfile) &&
             item.expiresAt > Date.now(),
         )
         .at(-1) ?? null
     );
   }
 
-  async readyById(id: string, leadId: string, figureDigest: string) {
+  async readyById(
+    id: string,
+    leadId: string,
+    figureDigest: string,
+    expectedProfile?: RenderingProfileId,
+  ) {
     return (
       this.rows.find(
         (item) =>
@@ -289,6 +381,7 @@ class MemoryPreparedArtifactStore implements PreparedArtifactStore {
           item.ready &&
           item.leadId === leadId &&
           item.figureDigest === figureDigest &&
+          (!expectedProfile || item.renderingProfile === expectedProfile) &&
           item.expiresAt > Date.now(),
       ) ?? null
     );

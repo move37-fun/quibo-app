@@ -67,6 +67,13 @@ export interface ErasureTarget {
  * against a checked-in inventory rather than trusting anyone to remember.
  */
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
+  {
+    name: "prepared_return_rendering_profiles",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Purchased rendering identities survive temporary PDF cleanup; erase explicitly with eligible lead data, separately from retained payment evidence.",
+  },
   // Canonical stores are restrictive: erase children before parents, separately from files.
   {
     name: "documents",
