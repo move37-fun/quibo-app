@@ -159,7 +159,7 @@ jobs:
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             git fetch origin "$before" --depth=1
-            if git diff --quiet "$before" "${{ github.sha }}" -- worker/gotenberg lib/pdf-rendering/limits.ts lib/pdf-rendering/profiles.ts; then
+            if git diff --quiet "$before" "${{ github.sha }}" -- worker/gotenberg lib/pdf-rendering/limits.ts lib/pdf-rendering/profiles.ts .github/workflows/deploy.yml; then
               echo "changed=false" >> "$GITHUB_OUTPUT"
             else
               echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -171,10 +171,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
+          # Retained recipes are provisioned with the Container-capable CLI.
+          # CI preserves their deployed metadata; its token manages Workers only.
           if [ "${{ github.ref_name }}" = "main" ]; then
-            npm run deploy:renderer:production
+            npm run deploy:renderer:production -- --containers-rollout=none
           else
-            npm run deploy:renderer:staging
+            npm run deploy:renderer:staging -- --containers-rollout=none
           fi
 
       # opennextjs-cloudflare deploy shells out to wrangler, which authenticates

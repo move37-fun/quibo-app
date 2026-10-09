@@ -78,7 +78,7 @@
         { "pattern": "www.quibo.co.uk", "custom_domain": true }
       ],
       "vars": {
-        "GOTENBERG_PDF_PAGES_ENABLED": "false",
+        "GOTENBERG_PDF_PAGES_ENABLED": "true",
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
         "BASE_URL": "https://quibo.co.uk",
@@ -431,7 +431,7 @@
       ],
       "routes": [{ "pattern": "staging.quibo.co.uk", "custom_domain": true }],
       "vars": {
-        "GOTENBERG_PDF_PAGES_ENABLED": "false",
+        "GOTENBERG_PDF_PAGES_ENABLED": "true",
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
