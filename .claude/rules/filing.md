@@ -87,3 +87,5 @@ Run `npm run dev -- --port 3043` in the calculator-flow worktree, then open `/de
 ## Return-type support (7 October 2026)
 
 TR2 answers no longer reject preparation. The supplied pack contains SA100 and SA103S; customers obtain, complete and include any additional schedules before filing. All asked questions still require truthful answers. Refusal tracking and its admin view are retired; independent tax-year, region, turnover and input-validation gates remain.
+
+- **Using the current creation-year gate for a purchased archive download** — advancing the template year would reject a still-owned stored PDF before reading it. **Do instead:** resolve published ownership in archive mode and retain its signed-off assets; new calculations still use the current-year gate. Keep retained layouts and financial maps when adding another year.

@@ -202,7 +202,7 @@ export default async function ReturnStepPage({
     leadId &&
     authorization &&
     (await returnEntitlement(leadId)).kind === "ready"
-      ? await resolveRevisionOwnership({ kind: "token", token })
+      ? await resolveRevisionOwnership({ kind: "token", token }, "archive")
       : null;
   if (revisionSelector && !revisionOwner) notFound();
   if (revisionOwner) {

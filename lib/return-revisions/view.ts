@@ -18,6 +18,7 @@ export interface RevisionView {
   published: PublishedRevision[];
   activeDraft: DraftRevision | null;
   available: boolean;
+  unavailableReason?: RevisionFailure["code"] | "archived_year";
   selected?: DraftRevision | PublishedRevision;
   candidate?: RevisionCandidate | RevisionFailure;
   previousRefundPence?: number;
@@ -43,7 +44,10 @@ export async function loadRevisionView(
   };
   try {
     const purchase = await deps.purchase(owner.leadId, owner.taxYear);
-    if ("kind" in purchase) return selector ? purchase : base;
+    if ("kind" in purchase)
+      return selector
+        ? purchase
+        : { ...base, unavailableReason: purchase.code };
     if (purchase.leadId !== owner.leadId || purchase.taxYear !== owner.taxYear)
       return { kind: "error", code: "not_found" };
     const [published, active] = await Promise.all([
@@ -52,7 +56,15 @@ export async function loadRevisionView(
     ]);
     if (!published || published === "unavailable" || active === "unavailable")
       return selector ? { kind: "error", code: "unavailable" } : base;
-    const shared = { ...base, published, activeDraft: active, available: true };
+    const shared = {
+      ...base,
+      published,
+      activeDraft: active,
+      available: owner.canCreateRevision !== false,
+      ...(owner.canCreateRevision === false
+        ? { unavailableReason: "archived_year" as const }
+        : {}),
+    };
     if (!selector) return shared;
     const selected = await deps.store.getRevision(selector, owner.leadId);
     if (selected === "unavailable")

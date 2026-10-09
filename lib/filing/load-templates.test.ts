@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  advanced: false,
   assetFetch: vi.fn(async (_input: Request | string | URL) => new Response()),
+}));
+vi.mock("@/config/hmrc-pdf-layout", () => ({
+  get SA100_TEMPLATE_PATH() {
+    return mocks.advanced ? "/hmrc/SA100-2027.pdf" : "/hmrc/SA100-2026.pdf";
+  },
+  get SA103S_TEMPLATE_PATH() {
+    return mocks.advanced ? "/hmrc/SA103S-2027.pdf" : "/hmrc/SA103S-2026.pdf";
+  },
+  SA110_TEMPLATE_PATH: "/hmrc/SA110-2026.pdf",
 }));
 vi.mock("@opennextjs/cloudflare", () => ({
   getCloudflareContext: () => ({
@@ -14,6 +24,7 @@ import { loadFilingTemplates } from "./load-templates";
 
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.advanced = false;
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -106,4 +117,22 @@ it("does not fetch an arbitrary host when a development request is not loopback"
   );
   expect(mocks.assetFetch).toHaveBeenCalledTimes(2);
   expect(localFetch).not.toHaveBeenCalled();
+});
+
+it("selects retained templates instead of the new creation-year assets", async () => {
+  vi.stubEnv("NODE_ENV", "production");
+  mocks.advanced = true;
+  mocks.assetFetch.mockImplementation(
+    async () => new Response(new Uint8Array([37, 80, 68, 70])),
+  );
+  await loadFilingTemplates(
+    new Request("https://quibo.co.uk/api/prepared-return"),
+    "2025/26",
+  );
+  expect(String(mocks.assetFetch.mock.calls[0]?.[0])).toBe(
+    "https://quibo.co.uk/hmrc/SA100-2026.pdf",
+  );
+  expect(String(mocks.assetFetch.mock.calls[1]?.[0])).toBe(
+    "https://quibo.co.uk/hmrc/SA103S-2026.pdf",
+  );
 });

@@ -362,3 +362,9 @@ The loader now maps that wildcard bind address to loopback only in development. 
 ## 9 October 2026: paid revision Questions selector
 
 The paid edit guard returns a typed `draftId`. The Questions boundary initially read `revisionId`, and two page mocks repeated that wrong shape. Unit page tests passed, but the real type check rejected the boundary. A typed boundary regression using `satisfies RevisionEditResult` failed before the fix and now asserts that the actual draft ID reaches the client context. The full test suite and type check pass with that correction. Read each verification result before committing; a running command is not a passing check.
+
+## 9 October 2026: paid revision final review
+
+The independent review reproduced Next request memoisation hiding a successful purchase insert and payment binding update. A regression now exercises default bootstrap dependencies with the real Supabase client and a simulated render GET cache; explicit signals force fresh verification reads. The same review found that a disabled fieldset blocked paid users from inspecting payment tables. Disabled scopes now surround mutation controls; search, category disclosure and statement navigation remain available. The real paid Questions page confirms payment disclosures are enabled.
+
+Published downloads now use a retained, signed-off template registry independently of current-year creation eligibility. Tests advance the current template year and assert archive ownership, frozen financial boxes and retained asset selection while keeping new calculations closed. Unprovable historical purchases preserve their original download and supply a support contact instead of an unhelpful retry message.

@@ -12,6 +12,8 @@ import {
   SA103S_TEMPLATE_PATH,
   SA110_TEMPLATE_PATH,
 } from "@/config/hmrc-pdf-layout";
+import { canonicalTaxYear } from "@/config/live-questions";
+import { RETAINED_RETURN_TEMPLATES } from "@/config/return-template-archive";
 import { SA110_BOXES_SIGNED_OFF } from "@/config/sa110-boxes";
 import type { FilingTemplates } from "@/lib/filing/sa103s-pdf";
 
@@ -52,7 +54,12 @@ async function readAsset(
  */
 export async function loadFilingTemplates(
   request: Request,
+  retainedTaxYear?: string,
 ): Promise<FilingTemplates> {
+  const retained = retainedTaxYear
+    ? RETAINED_RETURN_TEMPLATES[canonicalTaxYear(retainedTaxYear) ?? ""]
+    : undefined;
+  if (retainedTaxYear && !retained) throw new Error("unsupported_form_year");
   const { env } = getCloudflareContext();
   const assets = (env as unknown as { ASSETS?: AssetsFetcher }).ASSETS;
   if (!assets) throw new Error("ASSETS binding unavailable");
@@ -61,9 +68,9 @@ export async function loadFilingTemplates(
   // round trip on every prepared return for pages that are then discarded — and would make a
   // missing SA110 asset break the whole flow rather than just the page it belongs to.
   const [sa100, sa103s, sa110] = await Promise.all([
-    readAsset(SA100_TEMPLATE_PATH, request, assets),
-    readAsset(SA103S_TEMPLATE_PATH, request, assets),
-    SA110_BOXES_SIGNED_OFF
+    readAsset(retained?.sa100 ?? SA100_TEMPLATE_PATH, request, assets),
+    readAsset(retained?.sa103s ?? SA103S_TEMPLATE_PATH, request, assets),
+    !retained && SA110_BOXES_SIGNED_OFF
       ? readAsset(SA110_TEMPLATE_PATH, request, assets)
       : Promise.resolve(undefined),
   ]);

@@ -18,10 +18,12 @@ The Questions step is read-only until an owned active draft is selected. Every a
 
 ## Retention and recovery
 
-The version history retains the original and every published financial snapshot, calculation explanation, declaration, filing context and PDF binding. A lost publication response can be retried without creating another version. An expired PDF is regenerated from that version's frozen snapshot and instructions, never current answers. Prepared artifact storage keeps the existing 30-day lifetime; permanent version records permit recovery. Failed staging leaves the draft and original intact. Revision outages keep original downloads available.
+The version history retains the original and every published financial snapshot, calculation explanation, declaration, filing context and PDF binding. A lost publication response can be retried without creating another version. An expired PDF is regenerated from that version's frozen snapshot and instructions, never current answers. Prepared artifact storage keeps the existing 30-day lifetime; permanent version records permit recovery. `config/return-template-archive.ts` retains the signed-off 2025/26 asset paths independently of the creation-year gate. Archive ownership still checks the private token or verified session/MFA. Advancing the creation year must not remove these assets or overwrite their signed-off layout/financial mapping. Archived downloads omit unpurchased SA110 pages even if a later release enables them. New amendments remain subject to the current calculation-year gate; archived years show a clear read-only notice. Failed staging leaves the draft and original intact. Revision outages keep original downloads available.
 
 ## Verification and environment boundary
 
 The additive migration was validated with isolated PostgreSQL constraint tests and applied to **quibo-test only**. Its test migration history uses the repository version `20261008160000`. Browser tests cover fresh consent, double clicks, lost responses, original byte preservation, filed guidance and mobile overflow. Server tests cover stale sources, foreign ownership, second checks, session/MFA gates and frozen artifact recovery.
 
 Production migration and flag rollout remain separate release actions. This work does not merge the PR or deploy to production.
+
+The real sandbox case passed two private-link publications and one verified-session publication, with one pre-existing successful £99 test charge after all three. The original £3,714.80 PDF remained byte-identical, while revised figures were £3,732.48, £3,738.46 and £3,744.44. The filed revision's cover, official financial forms and calculation appendix were inspected. No revision payment requests were observed.

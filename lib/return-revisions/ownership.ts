@@ -5,6 +5,7 @@ import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
 import { canonicalTaxYear } from "@/config/live-questions";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { RETURN_REVISIONS_ENABLED } from "@/config/return-revisions";
+import { RETAINED_RETURN_TEMPLATES } from "@/config/return-template-archive";
 import {
   DEFAULT_TAX_REGION,
   isSupportedTaxRegion,
@@ -26,9 +27,11 @@ export interface OwnedRevisionCase {
   taxYear: string;
   subject: CaseFigureSubject;
   proof: CaseOwnership;
+  canCreateRevision?: boolean;
 }
 export async function resolveRevisionOwnership(
   proof: CaseOwnership,
+  mode: "create" | "archive" = "create",
 ): Promise<OwnedRevisionCase | null> {
   if (
     !RETURN_REVISIONS_ENABLED ||
@@ -43,11 +46,14 @@ export async function resolveRevisionOwnership(
     );
     if (!leadId) return null;
     const context = await getLeadStore().taxContextFor(leadId);
-    if (!supportedContext(context)) return null;
+    if (!supportedContext(context, mode)) return null;
     return {
       leadId,
       profileId: null,
       taxYear: context.taxYear,
+      canCreateRevision:
+        canonicalTaxYear(context.taxYear) ===
+        canonicalTaxYear(SA_PDF_TEMPLATE_VERSION),
       subject: { kind: "lead", leadId },
       proof,
     };
@@ -58,7 +64,7 @@ export async function resolveRevisionOwnership(
   const selected = (await findAdoptableCases(gate.profile.email)).find(
     (c) => c.leadId === proof.leadId,
   );
-  if (!selected || !supportedContext(selected)) return null;
+  if (!selected || !supportedContext(selected, mode)) return null;
   // Verified adoption establishes the database actor required for session writes.
   if (!(await promoteLeadArtefacts(selected.leadId, gate.profile.id)))
     return null;
@@ -66,6 +72,9 @@ export async function resolveRevisionOwnership(
     leadId: selected.leadId,
     profileId: gate.profile.id,
     taxYear: selected.taxYear,
+    canCreateRevision:
+      canonicalTaxYear(selected.taxYear) ===
+      canonicalTaxYear(SA_PDF_TEMPLATE_VERSION),
     proof,
     subject: {
       kind: "profile",
@@ -78,14 +87,19 @@ export async function resolveRevisionOwnership(
 }
 function supportedContext(
   context: { taxYear: string | null; taxRegion: unknown } | null,
+  mode: "create" | "archive",
 ): context is {
   taxYear: string;
   taxRegion: import("@/config/tax-rates").TaxRegion | null;
 } {
   if (
     !context?.taxYear ||
-    canonicalTaxYear(context.taxYear) !==
-      canonicalTaxYear(SA_PDF_TEMPLATE_VERSION)
+    (canonicalTaxYear(context.taxYear) !==
+      canonicalTaxYear(SA_PDF_TEMPLATE_VERSION) &&
+      !(
+        mode === "archive" &&
+        RETAINED_RETURN_TEMPLATES[canonicalTaxYear(context.taxYear) ?? ""]
+      ))
   )
     return false;
   const region = context.taxRegion ?? DEFAULT_TAX_REGION;

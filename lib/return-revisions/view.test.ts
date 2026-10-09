@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { OwnedRevisionCase } from "./ownership";
 import { MemoryRevisionStore } from "./store";
-import { loadRevisionView } from "./view";
+import { loadRevisionView, type ViewDependencies } from "./view";
 
 const owner: OwnedRevisionCase = {
   leadId: "lead",
@@ -115,5 +115,15 @@ it("keeps the original accessible if revision reads throw", async () => {
     kind: "original",
     original: snapshot,
     available: false,
+  });
+});
+
+it("preserves an unprovable purchase reason for actionable original-page guidance", async () => {
+  const d: ViewDependencies = deps();
+  d.purchase = async () => ({ kind: "error", code: "purchase_unavailable" });
+  expect(await loadRevisionView(owner, undefined, d)).toMatchObject({
+    kind: "original",
+    available: false,
+    unavailableReason: "purchase_unavailable",
   });
 });

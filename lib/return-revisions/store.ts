@@ -243,6 +243,8 @@ class SupabaseRevisionStore implements RevisionStore {
       .select("*")
       .eq("lead_id", leadId)
       .eq("tax_year", taxYear)
+      // A post-write verification must not reuse Next's pre-write RSC GET.
+      .abortSignal(new AbortController().signal)
       .maybeSingle();
     return error ? "unavailable" : data ? purchaseFromRow(data) : null;
   }

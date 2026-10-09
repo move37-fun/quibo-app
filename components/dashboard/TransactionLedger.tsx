@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import {
-  RevisionFields,
+  useRevisionContext,
   useRevisionFetch,
 } from "@/components/return-revisions/RevisionContext";
 import {
@@ -400,7 +400,9 @@ function TransactionLedgerBody({
     [filtered, applied],
   );
 
-  const editable = ownership !== undefined || onSave !== undefined;
+  const { editable: revisionEditable } = useRevisionContext();
+  const editable =
+    revisionEditable && (ownership !== undefined || onSave !== undefined);
 
   // ⚠️ C2: THE ONE PLACE "SELECTABLE" IS DECIDED. A row with a
   // `notEditableReason` is filtered out HERE, at the source, rather than
@@ -1276,9 +1278,5 @@ export function StatementCell({
 export function TransactionLedger(
   props: Parameters<typeof TransactionLedgerBody>[0],
 ) {
-  return (
-    <RevisionFields>
-      <TransactionLedgerBody {...props} />
-    </RevisionFields>
-  );
+  return <TransactionLedgerBody {...props} />;
 }

@@ -140,8 +140,26 @@ export async function paidRevisionBody(
         </Card>
       ) : (
         <p role="status" className="text-sm text-muted-foreground">
-          Amendments are temporarily unavailable. Your original PDF is still
-          available above.
+          {view.unavailableReason === "archived_year" ? (
+            <>
+              New amendments for this archived tax year are unavailable. Your
+              confirmed PDFs remain available above.
+            </>
+          ) : view.unavailableReason === "purchase_unavailable" ? (
+            <>
+              We need to verify your original purchase before enabling
+              amendments. Your original PDF is still available above.{" "}
+              <a href="mailto:hello@quibo.co.uk" className="underline">
+                Contact Quibo support
+              </a>
+              .
+            </>
+          ) : (
+            <>
+              Amendments are temporarily unavailable. Your original PDF is still
+              available above.
+            </>
+          )}
         </p>
       )}
     </div>

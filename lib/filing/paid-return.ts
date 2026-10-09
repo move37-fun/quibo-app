@@ -1,6 +1,7 @@
 import { SA103S_SHORT_FORM_TURNOVER_LIMIT } from "@/config/hmrc-boxes";
 import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
 import { canonicalTaxYear } from "@/config/live-questions";
+import { RETAINED_RETURN_TEMPLATES } from "@/config/return-template-archive";
 import {
   isSupportedTaxRegion,
   isTaxRegion,
@@ -17,10 +18,19 @@ import {
 import type { AuthorizedFigures } from "@/lib/recompute/authorization-store";
 
 /** Build a financial pack from a verified snapshot, never from filing-draft identity. */
-export function preparePaidReturn(snapshot: AuthorizedFigures): PreparedReturn {
+export function preparePaidReturn(
+  snapshot: AuthorizedFigures,
+  options: { retained?: boolean } = {},
+): PreparedReturn {
+  const year = canonicalTaxYear(snapshot.taxYear);
+  const retained =
+    options.retained &&
+    year !== null &&
+    RETAINED_RETURN_TEMPLATES[year] !== undefined;
   if (
+    !retained &&
     canonicalTaxYear(snapshot.taxYear) !==
-    canonicalTaxYear(SA_PDF_TEMPLATE_VERSION)
+      canonicalTaxYear(SA_PDF_TEMPLATE_VERSION)
   ) {
     throw new Error("unsupported_form_year");
   }
@@ -99,7 +109,7 @@ export function authorizedCalculationRows(
     if (!breakdown) throw new Error("invalid_calculation_breakdown");
     return [...breakdown.rows];
   }
-  const prepared = preparePaidReturn(snapshot);
+  const prepared = preparePaidReturn(snapshot, { retained: true });
   const rows = prepared.sa103s.map((entry) => ({
     id: `saved-box-${entry.box}`,
     box: entry.box,

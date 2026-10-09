@@ -16,10 +16,10 @@ export async function stageRevisionPdf(
     "https://quibo.co.uk/api/return-revisions/publish",
   ),
 ): Promise<string | null> {
-  const prepared = preparePaidReturn(snapshot);
+  const prepared = preparePaidReturn(snapshot, { retained: true });
   const bytes = await fillPreparedReturnPdf(
     prepared,
-    await loadFilingTemplates(request),
+    await loadFilingTemplates(request, snapshot.taxYear),
     {
       overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
       revision,

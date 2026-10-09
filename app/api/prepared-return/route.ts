@@ -242,7 +242,9 @@ export async function POST(request: Request) {
   }
 
   if (body.revisionId !== undefined) {
-    const owner = ownership ? await resolveRevisionOwnership(ownership) : null;
+    const owner = ownership
+      ? await resolveRevisionOwnership(ownership, "archive")
+      : null;
     if (!owner)
       return NextResponse.json({ error: "not_found" }, { status: 404 });
     if (
@@ -490,7 +492,7 @@ export async function POST(request: Request) {
 
     let prepared: ReturnType<typeof preparePaidReturn>;
     try {
-      prepared = preparePaidReturn(authorized);
+      prepared = preparePaidReturn(authorized, { retained: true });
     } catch (error) {
       const code =
         error instanceof Error ? error.message : "return_unavailable";
@@ -501,7 +503,10 @@ export async function POST(request: Request) {
     }
     if (format === "preflight" || format === "pdf") {
       try {
-        const templates = await loadFilingTemplates(request);
+        const templates = await loadFilingTemplates(
+          request,
+          authorized.taxYear,
+        );
         const bytes = await fillPreparedReturnPdf(prepared, templates, {
           overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
           calculationBlocks: calculationReportBlocks(

@@ -354,6 +354,8 @@ export class SupabasePaymentStore implements PaymentStore {
       .select("return_authorization_id")
       .eq("id", paymentId)
       .eq("lead_id", leadId)
+      // Binding verification follows a PATCH in the same server render.
+      .abortSignal(new AbortController().signal)
       .maybeSingle();
     return error ? "unavailable" : (data?.return_authorization_id ?? null);
   }

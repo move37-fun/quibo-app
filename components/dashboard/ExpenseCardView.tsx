@@ -1,5 +1,8 @@
 "use client";
 
+import { InfoIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 /**
  * One of Rich's cards: title, the amount found, per-field questions, and the
  * status line that says what (if anything) is currently claimed.
@@ -15,9 +18,10 @@
  * Base UI polymorphism uses the `render` prop, not `asChild` (design-system
  * rule); the payment disclosure uses it to render a shadcn Button.
  */
-import { InfoIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import {
+  RevisionFields,
+  useRevisionContext,
+} from "@/components/return-revisions/RevisionContext";
 import {
   ExpenseTable,
   ExpenseTableRow,
@@ -2236,7 +2240,7 @@ function FieldRow({
             </AlertDescription>
           </Alert>
         ) : null}
-        {control}
+        <RevisionFields>{control}</RevisionFields>
       </Field>
     </FormValidationField>
   );
@@ -2430,6 +2434,7 @@ export function ExpenseCardView({
   compact = false,
   paymentDisclosureOpen = false,
 }: ExpenseCardViewProps) {
+  const { editable } = useRevisionContext();
   const usePaymentDecision =
     compact &&
     paymentSelection &&
@@ -3084,7 +3089,7 @@ export function ExpenseCardView({
         </CardHeader>
       )}
       <CardContent className={cn("flex flex-col gap-4", compact && "px-0")}>
-        {manualCostsControl}
+        <RevisionFields>{manualCostsControl}</RevisionFields>
         {compact ? null : paymentDetails}
         {/* The two exclusion reasons with no field at all (see the function's
             own doc) still owe the customer a truthful sentence. */}
@@ -3155,6 +3160,7 @@ export function ExpenseCardView({
                     Category
                   </FieldLabel>
                   <Select
+                    disabled={!editable}
                     value={selectedCategory}
                     items={REVIEW_CATEGORY_OPTIONS.map((category) => ({
                       value: category.id,
@@ -3305,6 +3311,7 @@ export function ExpenseCardView({
                   selectedCategory !== displayReviewGroup &&
                   confirmField.questionId ? (
                     <Button
+                      disabled={!editable}
                       type="button"
                       size="sm"
                       variant="outline"
@@ -3390,6 +3397,7 @@ export function ExpenseCardView({
                         Category
                       </FieldLabel>
                       <Select
+                        disabled={!editable}
                         value={chosenCategory ?? "van"}
                         items={REVIEW_CATEGORY_OPTIONS.map((category) => ({
                           value: category.id,
@@ -3443,6 +3451,7 @@ export function ExpenseCardView({
                       (vehicleMerchantBlocked ||
                         visible[fieldIndex].answer === null) ? (
                         <Button
+                          disabled={!editable}
                           type="button"
                           size="sm"
                           variant="outline"

@@ -1272,18 +1272,20 @@ function ExpenseFormBody({
                         ) : group.id === "travel_and_accommodation" &&
                           form.stayAwayRelevant ? (
                           <FormValidationField id="validation-stays-away">
-                            <StayAwayQuestion
-                              value={form.staysAway ?? null}
-                              embedded
-                              onChosenChange={setStaysAwayDraft}
-                              onSave={(staysAway) =>
-                                handleSave({
-                                  questionId: "stays_away",
-                                  kind: "stays_away",
-                                  staysAway,
-                                })
-                              }
-                            />
+                            <RevisionFields>
+                              <StayAwayQuestion
+                                value={form.staysAway ?? null}
+                                embedded
+                                onChosenChange={setStaysAwayDraft}
+                                onSave={(staysAway) =>
+                                  handleSave({
+                                    questionId: "stays_away",
+                                    kind: "stays_away",
+                                    staysAway,
+                                  })
+                                }
+                              />
+                            </RevisionFields>
                           </FormValidationField>
                         ) : undefined
                       }
@@ -1750,9 +1752,5 @@ function ExpenseFormBody({
 export function ExpenseFormPage(
   props: Parameters<typeof ExpenseFormPageBody>[0],
 ) {
-  return (
-    <RevisionFields>
-      <ExpenseFormPageBody {...props} />
-    </RevisionFields>
-  );
+  return <ExpenseFormPageBody {...props} />;
 }

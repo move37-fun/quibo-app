@@ -111,7 +111,7 @@ export default async function PreparedReturnPage({
     RETURN_REVISIONS_ENABLED &&
     authorization &&
     (await returnEntitlement(leadId)).kind === "ready"
-      ? await resolveRevisionOwnership({ kind: "session", leadId })
+      ? await resolveRevisionOwnership({ kind: "session", leadId }, "archive")
       : null;
   if (revisionSelector && !revisionOwner) notFound();
   if (revisionOwner) {

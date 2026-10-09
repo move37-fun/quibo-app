@@ -79,3 +79,24 @@ it("starts the No branch and follows the owned draft destination", async () => {
     guidanceAcknowledged: false,
   });
 });
+
+it("offers support instead of retry advice for an unprovable original purchase", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ error: "purchase_unavailable" }, { status: 409 }),
+  );
+  open();
+  fireEvent.click(screen.getByRole("radio", { name: "No" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Continue to revised return" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("link", { name: "Contact Quibo support" })
+        .getAttribute("href"),
+    ).toBe("mailto:hello@quibo.co.uk"),
+  );
+  expect(screen.getByRole("alert").textContent).toContain(
+    "verify your original purchase",
+  );
+});

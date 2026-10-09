@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  templateYear: "2025/26",
   adoption: true,
   enabled: true,
   stepped: true,
@@ -10,6 +11,11 @@ const h = vi.hoisted(() => ({
   year: "2025/26",
   region: "rest_of_uk",
   cases: [{ leadId: "lead", taxYear: "2025/26", taxRegion: "rest_of_uk" }],
+}));
+vi.mock("@/config/hmrc-pdf-layout", () => ({
+  get SA_PDF_TEMPLATE_VERSION() {
+    return h.templateYear;
+  },
 }));
 vi.mock("@/lib/live-questions/promote", () => ({
   promoteLeadArtefacts: async () => h.adoption,
@@ -56,6 +62,7 @@ vi.mock("@/lib/leads/store", () => ({
 import { resolveRevisionOwnership } from "./ownership";
 
 beforeEach(() => {
+  h.templateYear = "2025/26";
   h.adoption = true;
   h.enabled = true;
   h.stepped = true;
@@ -113,4 +120,21 @@ describe("revision ownership", () => {
       ).toBeNull();
     },
   );
+});
+
+it("retains archive ownership after the creation year advances without enabling new revisions", async () => {
+  h.templateYear = "2026/27";
+  expect(
+    await resolveRevisionOwnership({ kind: "token", token: "private" }),
+  ).toBeNull();
+  expect(
+    await resolveRevisionOwnership(
+      { kind: "token", token: "private" },
+      "archive",
+    ),
+  ).toMatchObject({
+    leadId: "lead",
+    taxYear: "2025/26",
+    canCreateRevision: false,
+  });
 });

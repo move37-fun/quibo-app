@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RevisionProvider } from "@/components/return-revisions/RevisionContext";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
@@ -3794,4 +3795,34 @@ it("keeps unfinished van details visible under Not sorted", async () => {
   );
   await userEvent.click(screen.getByRole("button", { name: "Not sorted (0)" }));
   expect(document.getElementById("review-van")?.hidden).toBe(false);
+});
+
+it("keeps paid review search and payment disclosures usable while inputs stay locked", async () => {
+  const proposals = twoMaterialsProposals();
+  render(
+    <RevisionProvider
+      revisionId={null}
+      editable={false}
+      disableControls={false}
+    >
+      <ExpenseFormPage
+        presentation="review"
+        ledgerRows={buildLedger(
+          proposals.map((p) => p.group),
+          new Map(proposals.map((p) => [p.group.merchantKey, p])),
+          new Map(),
+        )}
+        form={buildExpenseForm({ proposals, answers: [], taxYear: "2025/26" })}
+        ownership={{ kind: "token", token: "private" }}
+      />
+    </RevisionProvider>,
+  );
+  const search = screen.getByLabelText("Search merchants");
+  expect((search as HTMLInputElement).disabled).toBe(false);
+  const reveal = screen.getAllByRole("button", { name: /View .* payment/ })[0];
+  expect(reveal.matches(":disabled")).toBe(false);
+  await userEvent.click(reveal);
+  for (const checkbox of screen.getAllByRole("checkbox"))
+    expect(checkbox.getAttribute("aria-disabled")).toBe("true");
+  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
 });

@@ -23,11 +23,13 @@ export function AmendReturnDialog({ ownership }: { ownership: CaseOwnership }) {
     [status, setStatus] = useState<string | null>(null),
     [ack, setAck] = useState(false),
     [busy, setBusy] = useState(false),
-    [error, setError] = useState<string | null>(null);
+    [error, setError] = useState<string | null>(null),
+    [needsSupport, setNeedsSupport] = useState(false);
   async function start() {
     if (!status || (status === "filed" && !ack) || busy) return;
     setBusy(true);
     setError(null);
+    setNeedsSupport(false);
     try {
       const res = await fetch("/api/return-revisions/start", {
         method: "POST",
@@ -39,6 +41,13 @@ export function AmendReturnDialog({ ownership }: { ownership: CaseOwnership }) {
         }),
       });
       const result = await res.json();
+      if (result.error === "purchase_unavailable") {
+        setNeedsSupport(true);
+        setError(
+          "We need to verify your original purchase before enabling amendments. Your original return is still available.",
+        );
+        return;
+      }
       if (!res.ok || !result.questionsHref) throw new Error("start");
       router.push(result.questionsHref);
     } catch {
@@ -58,6 +67,7 @@ export function AmendReturnDialog({ ownership }: { ownership: CaseOwnership }) {
           setStatus(null);
           setAck(false);
           setError(null);
+          setNeedsSupport(false);
         }
       }}
     >
@@ -109,6 +119,11 @@ export function AmendReturnDialog({ ownership }: { ownership: CaseOwnership }) {
               I understand I must amend the filed return with HMRC myself.
             </label>
           </div>
+        )}
+        {needsSupport && (
+          <a href="mailto:hello@quibo.co.uk" className="text-sm underline">
+            Contact Quibo support
+          </a>
         )}
         {error && (
           <p role="alert" className="text-sm text-destructive">
