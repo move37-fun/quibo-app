@@ -82,6 +82,37 @@ it("unknown_start_error_refuses", async () => {
   });
   expect(container.start).toHaveBeenCalledOnce();
 });
+it("native_listener_startup_error_waits_then_converts_once", async () => {
+  const { container, timing, fetch } = fixture();
+  fetch.mockRejectedValueOnce(
+    new Error(
+      "The container is not listening in the TCP address 10.0.0.1:3000",
+    ),
+  );
+  const response = await handleRenderRequest(request(), container, timing);
+  expect(response.status).toBe(200);
+  expect(fetch.mock.calls.map(([request]) => request.method)).toEqual([
+    "GET",
+    "GET",
+    "POST",
+  ]);
+  expect(timing.now()).toBe(200);
+});
+it("native_listener_startup_error_exhausts_readiness_without_conversion", async () => {
+  const { container, timing, fetch } = fixture();
+  fetch.mockRejectedValue(
+    new Error(
+      "The container is not listening in the TCP address 10.0.0.1:3000",
+    ),
+  );
+  const response = await handleRenderRequest(request(), container, timing);
+  expect(response.status).toBe(503);
+  expect(timing.now()).toBe(45000);
+  expect(fetch.mock.calls.every(([request]) => request.method === "GET")).toBe(
+    true,
+  );
+  expect(await response.json()).toEqual({ code: "startup_timeout" });
+});
 it("readiness_budget_is_bounded", async () => {
   const { container, timing, fetch } = fixture();
   fetch.mockResolvedValue(new Response("waiting", { status: 503 }));
