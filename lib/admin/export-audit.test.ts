@@ -39,8 +39,6 @@ describe("parseExportLogRequest", () => {
   it("accepts every table the admin UI can actually export", () => {
     for (const table of [
       "leads",
-      "cis_documents",
-      "bank_statement_uploads",
       "payments",
       "return_declarations",
       "contact_enquiries",

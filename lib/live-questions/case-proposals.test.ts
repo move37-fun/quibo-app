@@ -148,6 +148,43 @@ describe("loadCaseProposals", () => {
     candidateLinesForVerdict.mockReturnValue(LINES);
   });
 
+  it("keeps typed file families aligned with the names in the contributing batch", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    const batch = batchRow(["one.pdf", "two.pdf"]);
+    getBatch.mockResolvedValue({
+      ...batch,
+      files: [
+        {
+          ...batch.files[0],
+          name: "card-looking-bank.pdf",
+          sourceType: "bank",
+        },
+        { ...batch.files[1], name: "plain.pdf", sourceType: "credit_card" },
+      ],
+    });
+    getParsedStatementsForBatch.mockResolvedValue([
+      parsedRow("one.pdf"),
+      parsedRow("two.pdf"),
+    ]);
+    summarizeParsedFiles.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+      { kind: "reconciled", source: "credit_card", statement: {} },
+    ]);
+    groupCandidates.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([]);
+    summarizeProposals.mockReturnValue({
+      proposals: [PROPOSAL],
+      missingMerchantKeys: [],
+      attempted: true,
+    });
+
+    const result = await loadCaseProposals("lead-1");
+    expect(result.kind).toBe("ready");
+    if (result.kind !== "ready") return;
+    expect(result.fileNames).toEqual(["card-looking-bank.pdf", "plain.pdf"]);
+    expect(result.fileFamilies).toEqual(["bank", "credit_card"]);
+  });
+
   it("returns a lone batch's proposals, regrouped from the live parse", async () => {
     // Retitled from "returns the NEWEST batch's proposals..." (Task 10, 16
     // Sep 2026): this fixture's two mocks (getBatch, getParsedStatementsForBatch,
@@ -184,6 +221,23 @@ describe("loadCaseProposals", () => {
       // actually built from.
       batchId: "batch-1",
       fileNames: ["file-0"],
+
+      sourceBatches: [
+        { batchId: "batch-1", fileNames: ["file-0"], fileFamilies: [null] },
+      ],
+
+      fileFamilies: [null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+      ],
+
       // How many documents these questions came from, and when they arrived.
       // The screen renders both so an empty or stale case cannot be mistaken
       // for a failed parse — which cost an hour on 10 Sep 2026.
@@ -414,6 +468,35 @@ describe("loadCaseProposals", () => {
       missingMerchantKeys: [],
       batchId: "batch-1",
       fileNames: ["file-0", "file-1"],
+
+      sourceBatches: [
+        {
+          batchId: "batch-1",
+          fileNames: ["file-0", "file-1"],
+          fileFamilies: [null, null],
+        },
+      ],
+
+      fileFamilies: [null, null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+        {
+          name: "file-1",
+          family: "credit_card",
+          state: "unreadable",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 1 },
+        },
+      ],
+
       fileCount: 2,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Carried straight off the verdict, never re-derived — see the module
@@ -660,6 +743,23 @@ describe("loadCaseProposals", () => {
       missingMerchantKeys: ["some-merchant"],
       batchId: "batch-1",
       fileNames: ["file-0"],
+
+      sourceBatches: [
+        { batchId: "batch-1", fileNames: ["file-0"], fileFamilies: [null] },
+      ],
+
+      fileFamilies: [null],
+      coverageFiles: [
+        {
+          name: "file-0",
+          family: "bank",
+          state: "read",
+          periodStart: null,
+          periodEnd: null,
+          address: { kind: "batch_index", groupId: "batch-1", index: 0 },
+        },
+      ],
+
       fileCount: 1,
       uploadedAt: "2026-09-01T10:00:00.000Z",
       // Nothing was blocked in this fixture — `readyVerdict`'s default.
@@ -821,7 +921,14 @@ describe("loadCaseProposals", () => {
         attempted: true,
       });
 
-      await loadCaseProposals("lead-1");
+      const result = await loadCaseProposals("lead-1");
+      expect(result.kind).toBe("ready");
+      if (result.kind === "ready") {
+        expect(result.coverageFiles.map((file) => file.address)).toEqual([
+          { kind: "batch_index", groupId: "b2", index: 0 },
+          { kind: "batch_index", groupId: "b1", index: 0 },
+        ]);
+      }
 
       // BOTH batches were read — the whole point of this task: a subbie who
       // sent two accounts must have both looked at, not just the newest.
@@ -954,11 +1061,9 @@ describe("loadCaseProposals", () => {
       expect(result).toEqual({ kind: "unavailable" });
     });
 
-    it("keeps sourceFileIndex only for the newest contributing batch", async () => {
-      // An index addresses ONE batch's file list, and CaseProposals.batchId
-      // names the batch the opener resolves against, so a kept index from
-      // another batch would open the wrong document as the source of a
-      // figure. Asserted on the RESOLVER passed to candidateLinesForVerdict
+    it("keeps each contributing batch's own source-file index", async () => {
+      // An index addresses ONE batch's file list; the produced line also
+      // carries that batch id. Asserted on the RESOLVER passed to candidateLinesForVerdict
       // per call — the same technique the nested "source-file resolver"
       // describe block above uses — since candidateLinesForVerdict itself is
       // mocked and does not stamp anything onto a real line here.
@@ -990,13 +1095,15 @@ describe("loadCaseProposals", () => {
         throw new Error("expected two candidateLinesForVerdict calls");
       }
 
-      // The newest contributing batch (b2) keeps a real index into its own
+      // The newest contributing batch (b2) keeps an index into its own
       // file list for the SAME statement object every batch's mock reuses...
       expect(resolverForNewest(RECONCILED_STATEMENT)).toBe(0);
-      // ...but the older batch's (b1) resolver returns null for it — an
-      // index carried over from another batch would open a different
-      // document and present it as the source of a payment.
-      expect(resolverForOlder(RECONCILED_STATEMENT)).toBeNull();
+      // The older bank batch keeps its index too; each produced line carries
+      // its own batch id to the opener, so it cannot open b2's card file.
+      expect(resolverForOlder(RECONCILED_STATEMENT)).toBe(0);
+      expect(
+        result.kind === "ready" && result.sourceBatches.map((b) => b.batchId),
+      ).toEqual(["b2", "b1"]);
     });
 
     it("still reports awaiting_processing when no batch is usable", async () => {

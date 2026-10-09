@@ -75,7 +75,6 @@ const figuresSchema = z.strictObject({
   materials: z.string(),
   expenses: z.string(),
   assetPurchases: z.string(),
-  assetDisposals: z.string(),
 });
 
 const resumeStateSchema = z.strictObject({
@@ -239,7 +238,6 @@ export type EstimateOutcome =
  * post-reload restore both call this, which is what guarantees a restored result
  * can't drift from the one the subbie actually saw. Pure and deterministic.
  *
- * Capital items (assetPurchases/assetDisposals) are deliberately absent: they are
  * capture-only and never enter the engine, because capital assets have no single
  * tax treatment. See the note in Calculator.onCalculate.
  */

@@ -98,6 +98,7 @@ describe("loadCaseArtefacts", () => {
       answerCount: 0,
       declarationCount: 0,
       statementReviewCompleted: false,
+      aiReviewComplete: false,
     });
   });
 
@@ -106,10 +107,14 @@ describe("loadCaseArtefacts", () => {
     await loadCaseArtefacts("lead-1");
     const cisCall = calls[0];
     expect(cisCall.table).toBe("cis_documents");
-    const orCall = cisCall.methods.find((m) => m.name === "or");
-    expect(orCall?.args[0]).toBe(
-      "submitted_at.not.is.null,statements_received_at.not.is.null",
-    );
+    const orCall = cisCall.methods.find((m) => m.name === "not");
+    expect(orCall?.args).toEqual(["statements_received_at", "is", null]);
+    expect(
+      cisCall.methods.filter((method) => method.name === "or")[0]?.args[0],
+    ).toBe("manifest_locked.eq.false,files.neq.[]");
+    expect(
+      calls[1].methods.find((method) => method.name === "is")?.args,
+    ).toEqual(["superseded_at", null]);
   });
 
   it("reports zero counts as false/0, not null, when every read succeeds", async () => {
@@ -122,6 +127,7 @@ describe("loadCaseArtefacts", () => {
       answerCount: 0,
       declarationCount: 0,
       statementReviewCompleted: false,
+      aiReviewComplete: false,
     });
   });
 
@@ -174,7 +180,7 @@ describe("loadCaseArtefacts", () => {
     // every value assertion above: a subbie with four answers and no
     // declaration would report `declarationCount: 4`, which lights the Form
     // station as done and captions the rail "your return is ready to print".
-    expect(calls[3].table).toBe("live_question_answers");
+    expect(calls[3].table).toBe("question_submissions");
     expect(calls[4].table).toBe("return_declarations");
   });
 
@@ -205,3 +211,7 @@ describe("loadCaseArtefacts", () => {
     expect(calls[5].table).toBe("statement_review_completions");
   });
 });
+
+vi.mock("@/lib/upload/ai-review-completion", () => ({
+  loadAiReviewCompletion: async () => false,
+}));

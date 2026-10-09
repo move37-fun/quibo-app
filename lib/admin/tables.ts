@@ -11,9 +11,6 @@
 import {
   CreditCard,
   FileCheck2,
-  FileText,
-  Import,
-  Landmark,
   type LucideIcon,
   Mail,
   ScrollText,
@@ -83,14 +80,12 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     icon: Users,
     orderBy: "created_at",
     select:
-      "id, created_at, name, email, mobile, product, source, campaign, cis_status, income_band, consent, consent_method, status, assigned_to",
+      "id, created_at, name, email, mobile, product, source, campaign, consent, consent_method, assigned_to",
     rowHrefBase: "/admin/leads",
     profileLabels: { column: "assigned_to", as: "assigned_to_label" },
     columns: [
       { key: "created_at", label: "Captured", kind: "datetime" },
       { key: "name", label: "Name" },
-      // Workflow columns sit up front — this is the work queue, not an archive.
-      { key: "status", label: "Status", kind: "status" },
       { key: "assigned_to_label", label: "Owner" },
       { key: "email", label: "Email" },
       { key: "mobile", label: "Mobile" },
@@ -98,98 +93,9 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       // Which paid cohort a lead came from. `source` is fetched but not shown: for an
       // import it is just the channel, and for a web capture it restates the trade.
       { key: "campaign", label: "Campaign" },
-      { key: "cis_status", label: "CIS?" },
-      { key: "income_band", label: "Income band" },
       { key: "consent", label: "Consent", kind: "bool" },
       // The boolean alone can't be defended — this says where it came from.
       { key: "consent_method", label: "Consent via" },
-    ],
-  },
-  lead_import_batches: {
-    title: "Lead imports",
-    table: "lead_import_batches",
-    description:
-      "Imported cohorts and the consent provenance recorded for each: which form, what wording, which export file, and who ran it.",
-    icon: Import,
-    orderBy: "imported_at",
-    // No consent_statement: the verbatim wording can run long and belongs on the lead
-    // detail's Consent card, not squeezed into a table cell.
-    select:
-      "id, imported_at, cohort, platform, form_name, consent_statement_source, row_count, imported_by, export_filename",
-    columns: [
-      { key: "imported_at", label: "Imported", kind: "datetime" },
-      { key: "cohort", label: "Cohort" },
-      { key: "platform", label: "Platform" },
-      { key: "form_name", label: "Form" },
-      { key: "consent_statement_source", label: "Wording from" },
-      { key: "row_count", label: "Leads", kind: "number" },
-      { key: "imported_by", label: "Imported by" },
-      { key: "export_filename", label: "Export" },
-    ],
-  },
-  cis_documents: {
-    title: "CIS documents",
-    table: "cis_documents",
-    // Two markers, not one: `submitted_at` is the identity-bearing tokenised
-    // submission (UTR/NI, claims the token); `statements_received_at` is the
-    // files-only in-flow calculator upload, which never claims the token. A
-    // row can carry either, both, or neither — checking only `submitted_at`
-    // wrongly reports "outstanding" for a subbie who has already sent files
-    // through the calculator.
-    description:
-      "Tokenised and in-flow CIS document uploads. Submitted means the identity-bearing submission was claimed; statements received means files-only statements arrived through the calculator. A row with neither is still outstanding.",
-    icon: FileText,
-    orderBy: "created_at",
-    // No utr_encrypted / ni_encrypted — PII bytea is never projected into the app.
-    // `revoked_at` IS projected: a revoked link and a lapsed one look identical to
-    // the customer by design, and staff are the only people who can tell them apart.
-    select:
-      "id, created_at, lead_id, upload_token, token_expires_at, submitted_at, statements_received_at, consent_at, revoked_at",
-    columns: [
-      { key: "created_at", label: "Created", kind: "datetime" },
-      { key: "lead_id", label: "Lead", kind: "lead-ref" },
-      { key: "upload_token", label: "Token", kind: "token" },
-      { key: "token_expires_at", label: "Expires", kind: "datetime" },
-      { key: "submitted_at", label: "Submitted", kind: "datetime" },
-      // Shown alongside Submitted, never instead of it — an operator has to be able
-      // to tell a files-only upload (this column) from a full identity-bearing
-      // submission at a glance.
-      {
-        key: "statements_received_at",
-        label: "Statements in",
-        kind: "datetime",
-      },
-      // Selected but never rendered until now. It is the consent evidence for a
-      // document upload, so "was there consent, and when" should be answerable
-      // from the list rather than only from the row.
-      { key: "consent_at", label: "Consented", kind: "datetime" },
-      { key: "revoked_at", label: "Revoked", kind: "datetime" },
-    ],
-  },
-  bank_statement_uploads: {
-    title: "Bank statements",
-    table: "bank_statement_uploads",
-    description:
-      "Bank-statement batches. Open one to see every transaction and how it was categorised.",
-    icon: Landmark,
-    orderBy: "uploaded_at",
-    // `consent` was already selected and never rendered — a column that costs a
-    // round trip and answers nothing. It is now shown: whether a subbie agreed to
-    // us storing these is the first thing to check when one disputes it.
-    select:
-      "id, uploaded_at, lead_id, account_label, period_start, period_end, file_count, consent",
-    // Each row opens the statement review. That page is the only place in the app
-    // showing what a statement was parsed as, and before this it was reachable by
-    // typing a UUID into the address bar.
-    rowHrefBase: "/admin/bank-statements",
-    columns: [
-      { key: "uploaded_at", label: "Uploaded", kind: "datetime" },
-      { key: "lead_id", label: "Lead", kind: "lead-ref" },
-      { key: "account_label", label: "Account" },
-      { key: "period_start", label: "From", kind: "date" },
-      { key: "period_end", label: "To", kind: "date" },
-      { key: "file_count", label: "Files", kind: "number" },
-      { key: "consent", label: "Consent", kind: "bool" },
     ],
   },
   payments: {
@@ -235,32 +141,6 @@ export const TABLE_VIEWS: Record<string, TableView> = {
         kind: "bool",
       },
       { key: "confirm_nothing_omitted", label: "Complete", kind: "bool" },
-    ],
-  },
-  tr2_refusals: {
-    title: "Blocked returns",
-    table: "tr2_refusals",
-    // ⚠️ THE COUNT IS NO LONGER A BUILD SIGNAL FOR MOST OF THESE KEYS, and the description says
-    // so because the obvious reading of a big number is now wrong. Aaron decided the segments
-    // on 2026-08-18, independently of volume: "Flat no for; 3,5,6,7 and 8" — partnership,
-    // foreign, trusts, capital gains and residence are a permanent no. "1 and 4 we will have to
-    // build when someone says they have this" — employment and UK property are build-on-demand.
-    // "9 this very much depends on what is said, maybe flat no to keep scalable" — additional
-    // information is undecided, leaning no.
-    //
-    // So a large trust-income count means "say no confidently", not "build it". Recording every
-    // key is still right: the anonymous-refusal and keys-not-labels reasoning in
-    // lib/filing/refusal-store.ts is unaffected, and a decided no still wants its volume known.
-    description:
-      "Returns we couldn't prepare, and which TR2 answer stopped them. Aaron has ruled partnership, foreign, trusts, capital gains and residence a permanent no: a high count there means say no confidently, not build it. Employment and UK property are build-on-demand.",
-    icon: FileCheck2,
-    orderBy: "refused_at",
-    select: "id, refused_at, lead_id, tax_year, blocked_keys",
-    columns: [
-      { key: "refused_at", label: "Refused", kind: "datetime" },
-      { key: "lead_id", label: "Lead", kind: "lead-ref" },
-      { key: "tax_year", label: "Tax year" },
-      { key: "blocked_keys", label: "Blocked by", kind: "list" },
     ],
   },
   contact_enquiries: {

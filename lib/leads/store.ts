@@ -11,11 +11,12 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 // `leads.tax_region` is free-form text at the database level, so it is validated
 // on the way out rather than cast — see `taxContextFor`.
 import { isTaxRegion, type TaxRegion } from "@/config/tax-rates";
-// One definition of how `leads.declared_monthly_pay` is read: the column is
-// `numeric`, so PostgREST hands it back as a string or a number, and both this
-// store and the estimate page choose what a subbie sees on that value.
+// The monthly-pay SQL projection returns a numeric scalar as a string or
+// number; both this store and the estimate page validate it the same way.
 import { parseDeclaredMonthlyPay } from "@/lib/estimate/store";
+import { captureAnswersFor } from "@/lib/leads/capture-answers";
 import type { ConsentMethod } from "@/lib/leads/consent-method";
+import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 // Shared with findAdoptableCases, which needs the identical ilike/escape pair for the
 // same reason: a caller-supplied email, matched case-insensitively, must not be
 // treated as a wildcard pattern. See that file's doc comment on the function.
@@ -114,11 +115,14 @@ export interface Lead {
    * captures.
    */
   importBatchId?: string;
+  /** Per-lead evidence; migrated away from import batches. */
+  consentProvenance?: ConsentProvenance;
   /** Captured from `?ref=` on the URL, if present. */
   ref?: string;
   /**
    * Anonymous browser session id (cookie qb_sid) at capture time. Stamped onto the
-   * row so anonymous `calc_done` events for this session can be joined to the lead.
+   * row for the functional journey. Analytics uses a separate consent-scoped id,
+   * so this is not a reliable way to recover the calculator's original answers.
    */
   sessionId?: string;
   /**
@@ -175,23 +179,20 @@ export interface Lead {
   taxRegion?: string;
   /**
    * Capital items entered in the calculator's advanced block (£): assets bought
-   * and assets sold this year. CAPTURE ONLY — never read by the calculation
+   * this year. CAPTURE ONLY — never read by the calculation
    * engine and never feed the estimate. Capital assets have no single tax
    * treatment (AIA in-year / written-down carry-forward / no claim), so they're
    * stored raw for the accountant to apply the right treatment case by case.
    * Absent when the subbie leaves them blank.
    *
-   * TODO(handoff): surface asset_purchases / asset_disposals to the accountant
+   * TODO(handoff): surface asset_purchases to the accountant
    * handoff when it's built (not yet — see CLAUDE.md). Capture-only; the engine
    * never touches them.
    */
   assetPurchases?: number;
-  assetDisposals?: number;
   /**
-   * Monthly pay the subbie declared on the Facebook lead form, so the estimate page
-   * reached from their WhatsApp link can show a figure without one ever appearing in
-   * a URL. Absent for every other capture surface: the calculator asks the same
-   * question but keeps its answer in sessionStorage, never on the lead.
+   * Monthly pay declared through the calculator or the newer Meta lead-form intake,
+   * so the estimate page can show a figure without putting it in a URL.
    *
    * ⚠️ AS RECEIVED — NET OF CIS, AND FOR ONE MONTH. `annualGrossFromMonthlyNet`
    * multiplies it by 12 and divides by 1 − DEFAULT_CIS_RATE. A gross figure here is
@@ -199,12 +200,14 @@ export interface Lead {
    * too big); both look plausible on screen and neither errors, which is why the
    * calculator's storage key was renamed AND version-bumped rather than reused.
    *
-   * Unlike every other lead-form answer we store (cis_status, income_band,
-   * already_filed) this is NOT follow-up metadata — it drives a customer-facing
-   * estimate. Absent means the form never asked, which the estimate page treats as
-   * "ask them", never as zero.
+   * This drives a customer-facing estimate. Absent means the form never asked, which the estimate page treats as "ask
+   * them", never as zero.
    */
   declaredMonthlyPay?: number;
+  /** Optional advanced calculator answers, retained for admin review only. */
+  cisDeducted?: number;
+  materials?: number;
+  expenses?: number;
 }
 
 /** Result of a capture attempt. */
@@ -323,7 +326,7 @@ export interface LeadStore {
    * ⚠️ NULL MUST NEVER BE DEFAULTED TO THE CURRENT YEAR by a caller. A subbie
    * can be claiming up to four years back and the year is never shown on
    * screen, so a guess here is an invisible misattribution on every answer and
-   * on the `expense_method_locks.first_tax_year` that records which year a
+   * on the method-choice submission that records which year a
    * mileage-vs-actuals choice was locked for. `POST /api/dashboard/answers`
    * returns `lead_missing_tax_year` instead — the same refusal the session path
    * already makes off `AdoptableCase.taxYear`.
@@ -713,56 +716,66 @@ export class SupabaseLeadStore implements LeadStore {
       return { ok: false, error: "Consent is required to capture a lead." };
     }
 
-    const { data, error } = await this.client
-      .from("leads")
-      .insert({
-        product: lead.product,
-        source: lead.source,
-        // Null for every web capture (this store's only caller) — the importer writes its
-        // own rows directly. Listed explicitly because this insert names its columns.
-        campaign: lead.campaign ?? null,
-        name: lead.name,
-        mobile: lead.mobile,
-        email: lead.email,
-        consent: lead.consent,
-        consent_at: lead.consentAt,
-        // Consent provenance — see the Lead interface. consent_method is NOT NULL in the
-        // DB with a 'web_form' default, but it is written explicitly here so the row
-        // never depends on a default to say how consent was obtained.
-        consent_method: lead.consentMethod,
-        consent_evidence_ref: lead.consentEvidenceRef ?? null,
-        consent_statement_version: lead.consentStatementVersion ?? null,
-        // WhatsApp permission state. NULL = never asked (every pre-existing row and every
-        // import), true = agreed via the consent statement (every new web capture), false
-        // = withdrawn. Listed explicitly with `?? null` because this insert names its
-        // columns — an omitted key is silently dropped.
-        whatsapp_opt_in: lead.whatsappOptIn ?? null,
-        import_batch_id: lead.importBatchId ?? null,
-        ref: lead.ref ?? null,
-        session_id: lead.sessionId ?? null,
-        self_described_trade: lead.selfDescribedTrade ?? null,
-        // NOT NULL in the DB and required on `Lead` — no `?? null` fallback, because
-        // there is no lead without a year to fall back for.
-        tax_year: lead.taxYear,
-        // Stated-vs-assumed provenance for tax_year (see Lead). `?? null` because this
-        // insert names its columns — an omitted key is silently dropped, and NULL means
-        // "predates this column", distinct from an explicit 'assumed'.
-        tax_year_source: lead.taxYearSource ?? null,
-        tax_region: lead.taxRegion ?? null,
-        // Capture-only capital items (see Lead). Must be listed here explicitly —
-        // this insert names its columns, so an omitted field is silently dropped.
-        asset_purchases: lead.assetPurchases ?? null,
-        asset_disposals: lead.assetDisposals ?? null,
-        // Declared monthly pay, net of CIS (see Lead). `?? null` because this insert
-        // names its columns: NULL means the capture surface never asked, which the
-        // estimate page reads as "ask them" rather than as zero.
-        declared_monthly_pay: lead.declaredMonthlyPay ?? null,
-        // Billing cohort. Null unless a caller deliberately set it, so a lead is not
-        // chargeable by default — /api/leads never populates it from the body.
-        cohort: lead.cohort ?? null,
-      })
-      .select("id")
-      .single();
+    const { data, error } = await this.client.rpc(
+      "create_lead_with_submission",
+      {
+        p_lead: {
+          product: lead.product,
+          source: lead.source,
+          // Null for every web capture (this store's only caller) — the importer writes its
+          // own rows directly. Listed explicitly because this insert names its columns.
+          campaign: lead.campaign ?? null,
+          name: lead.name,
+          mobile: lead.mobile,
+          email: lead.email,
+          consent: lead.consent,
+          consent_at: lead.consentAt,
+          // Consent provenance — see the Lead interface. consent_method is NOT NULL in the
+          // DB with a 'web_form' default, but it is written explicitly here so the row
+          // never depends on a default to say how consent was obtained.
+          consent_method: lead.consentMethod,
+          consent_evidence_ref: lead.consentEvidenceRef ?? null,
+          consent_statement_version: lead.consentStatementVersion ?? null,
+          // WhatsApp permission state. NULL = never asked (every pre-existing row and every
+          // import), true = agreed via the consent statement (every new web capture), false
+          // = withdrawn. Listed explicitly with `?? null` because this insert names its
+          // columns — an omitted key is silently dropped.
+          whatsapp_opt_in: lead.whatsappOptIn ?? null,
+          import_batch_id: lead.importBatchId ?? null,
+          ...(lead.consentProvenance
+            ? { consent_provenance: lead.consentProvenance }
+            : {}),
+          ref: lead.ref ?? null,
+          session_id: lead.sessionId ?? null,
+          // NOT NULL in the DB and required on `Lead` — no `?? null` fallback, because
+          // there is no lead without a year to fall back for.
+          tax_year: lead.taxYear,
+          // Stated-vs-assumed provenance for tax_year (see Lead). `?? null` because this
+          // insert names its columns — an omitted key is silently dropped, and NULL means
+          // "predates this column", distinct from an explicit 'assumed'.
+          tax_year_source: lead.taxYearSource ?? null,
+          tax_region: lead.taxRegion ?? null,
+          cohort: lead.cohort ?? null,
+        },
+        p_payload: {
+          version: 1,
+          entries: captureAnswersFor({
+            source:
+              lead.consentMethod === "meta_lead_form"
+                ? "meta_form"
+                : "calculator",
+            selfDescribedTrade: lead.selfDescribedTrade,
+            monthlyPay: lead.declaredMonthlyPay,
+            cisDeducted: lead.cisDeducted,
+            materials: lead.materials,
+            expenses: lead.expenses,
+            assetPurchases: lead.assetPurchases,
+            taxYear: lead.taxYear,
+            taxYearSource: lead.taxYearSource,
+          }),
+        },
+      },
+    );
 
     if (error) {
       // A repeat consent event, not a fault: the row is already there. Report it as
@@ -788,7 +801,7 @@ export class SupabaseLeadStore implements LeadStore {
       };
     }
 
-    return { ok: true, id: String(data.id) };
+    return { ok: true, id: String(data) };
   }
 
   /**
@@ -1054,7 +1067,7 @@ export class SupabaseLeadStore implements LeadStore {
 
     const { data, error } = await this.client
       .from("leads")
-      .select("id, mobile, declared_monthly_pay")
+      .select("id, mobile")
       .ilike("email", escapeForIlike(normalized))
       .order("created_at", { ascending: false })
       .limit(1)
@@ -1069,22 +1082,20 @@ export class SupabaseLeadStore implements LeadStore {
     }
     if (!data) return null;
 
-    // `declared_monthly_pay` is deliberately left `unknown` rather than asserted to
-    // `number | null`: it is a `numeric` column, which PostgREST hands back as a
-    // string or a number depending on driver and precision. `parseDeclaredMonthlyPay`
-    // (lib/estimate/store.ts, which owns this rule) settles it, because the caller
-    // picks the estimate link over the upload link on `typeof === "number"` — so a
-    // cast that happened to be wrong would send every returning subbie to the wrong
-    // page, working perfectly and looking right.
     const row = data as {
       id: string;
       mobile: string | null;
-      declared_monthly_pay: unknown;
     };
+    const { data: monthlyPay, error: payError } = await this.client.rpc(
+      "current_capture_monthly_pay",
+      { p_lead_id: row.id },
+    );
+    if (payError)
+      console.error("[leads] monthly pay lookup failed", payError.message);
     return {
       id: String(row.id),
       mobile: row.mobile ?? null,
-      declaredMonthlyPay: parseDeclaredMonthlyPay(row.declared_monthly_pay),
+      declaredMonthlyPay: payError ? null : parseDeclaredMonthlyPay(monthlyPay),
     };
   }
 

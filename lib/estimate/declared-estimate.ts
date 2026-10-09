@@ -62,7 +62,6 @@ export function declaredEstimateFrom(monthlyPay: string): EstimateOutcome {
       materials: "",
       expenses: "",
       assetPurchases: "",
-      assetDisposals: "",
     },
     { trade: NO_TRADE_DECLARED, expenseRate: DEFAULT_EXPENSE_RATE },
   );

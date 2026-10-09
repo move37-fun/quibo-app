@@ -41,7 +41,7 @@ export type ErasureDisposition =
    * Must be deleted explicitly, or deliberately kept — see `retain`.
    */
   | "orphaned"
-  /** No foreign key at all. Nothing removes it. Must be deleted explicitly. */
+  /** No cascading deletion (no FK or a restrictive FK). Must be deleted explicitly. */
   | "explicit"
   /**
    * MUST NOT be deleted. Kept under Art. 17(3)(b)/(e) — a legal obligation or
@@ -67,6 +67,43 @@ export interface ErasureTarget {
  * against a checked-in inventory rather than trusting anyone to remember.
  */
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
+  {
+    name: "prepared_return_rendering_profiles",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Purchased rendering identities survive temporary PDF cleanup; erase explicitly with eligible lead data, separately from retained payment evidence.",
+  },
+  // Canonical stores are restrictive: erase children before parents, separately from files.
+  {
+    name: "documents",
+    kind: "table",
+    linkedBy: "lead_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Private file identity and metadata. Delete parse evidence and receipt references first; Storage objects need separate deletion.",
+  },
+  {
+    name: "document_batches",
+    kind: "table",
+    linkedBy: "lead_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Receipt, consent and account metadata. Remove associated file references before deleting the batch.",
+  },
+  {
+    name: "upload_links",
+    kind: "table",
+    linkedBy: "lead_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Upload credentials and encrypted personal details. Revoke credentials and remove receipt references before eligible erasure.",
+  },
+  {
+    name: "document_parse_attempts",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Full transcribed statements and model evidence. Append-only, so erasure requires a deliberate trigger bypass or reviewed retention policy.",
+  },
+
   // ---- Removed by the cascade -------------------------------------------
   {
     name: "cis_review_confirmations",
@@ -80,7 +117,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "table",
     linkedBy: "lead_id",
     disposition: "cascade",
-    why: "UTR/NI (encrypted) and statement metadata. The FILES are separate. See the cis-statements bucket below.",
+    why: "Encrypted personal details and statement metadata. The FILES are separate. See the cis-statements bucket below.",
   },
   {
     name: "bank_statement_uploads",
@@ -143,11 +180,25 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "THE FULL PARSED TRANSACTION SET: the most sensitive derived data we hold, and completely untouched by a lead delete.",
   },
   {
+    name: "ai_review_labels",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Verified corrections can repeat transcribed financial values and source locations; lead deletion does not reach these append-only annotations.",
+  },
+  {
     name: "parsed_cis_statements",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
     why: "EVERY FIGURE OFF THEIR CIS STATEMENTS: gross paid, materials, amount liable, rate and amount deducted, per statement. Same position as parsed_statements: lead_id carries no FK, so a lead delete leaves this table fully populated and orphaned. Note the contractor's name and PAYE reference sit here too; the prompt forbids transcribing the SUBCONTRACTOR's identity, so this table holds their figures but not their tax identifiers.",
+  },
+  {
+    name: "customer_document_removals",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Customer document-correction history includes private Storage paths and survives deletion of the lead unless erased explicitly.",
   },
   {
     name: "cis_statement_pipeline_steps",
@@ -164,18 +215,11 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "Merchant narratives and proposed categories, derived from their statements.",
   },
   {
-    name: "live_question_answers",
+    name: "question_submissions",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
-    why: "What the customer told us about their own spending and circumstances.",
-  },
-  {
-    name: "transaction_dispositions",
-    kind: "table",
-    linkedBy: "lead_id (no FK)",
-    disposition: "explicit",
-    why: "One row per payment the customer decided about. `line_key` holds the date, the merchant narrative and the amount IN CLEAR (it is a JSON tuple, not a hash), so a row is a readable line of their bank statement whether or not the statement itself survives. Append-only, so erasure needs the trigger bypassed - the same design decision return_authorizations already carries.",
+    why: "Append-only JSON history of capture answers, tax and expense answers, vehicle choices and transaction decisions. Payment line keys may contain clear merchant narratives and amounts. Erasure requires an explicit trigger-bypass procedure.",
   },
   {
     name: "statement_file_decisions",
@@ -199,11 +243,25 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "Snapshotted return figures. Append-only, so erasure needs the trigger bypassed or the policy revisited. This is a design decision, not a detail.",
   },
   {
+    name: "prepared_return_artifacts",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Metadata for short-lived filled PDFs. The private Storage object needs a separate removal call.",
+  },
+  {
+    name: "filing_drafts",
+    kind: "table",
+    linkedBy: "lead_id (no FK)",
+    disposition: "explicit",
+    why: "Short-lived identity and optional repayment details entered before payment; remove the row for an eligible erasure request.",
+  },
+  {
     name: "tr2_refusals",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
-    why: "Carries no PII beyond the lead reference, so nulling the reference is sufficient. The build-priority count must survive erasure.",
+    why: "Retired refusal records remain only until the deployed writer has stopped and the reviewed contraction removes this table. Before that, remove eligible lead references explicitly.",
   },
 
   // ---- Files: referenced by path, never removed by any row delete --------
@@ -220,6 +278,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     linkedBy: "object path prefix {lead_id}/",
     disposition: "explicit",
     why: "As above: the subbie's actual bank statements.",
+  },
+  {
+    name: "prepared-returns",
+    kind: "storage",
+    linkedBy: "object path prefix {lead_id}/",
+    disposition: "explicit",
+    why: "New return PDFs leave UTR/NI blank; legacy PDFs may contain identity and repayment details. Expiry cleanup and erasure must remove the Storage object itself.",
   },
 
   // ---- Must be retained --------------------------------------------------

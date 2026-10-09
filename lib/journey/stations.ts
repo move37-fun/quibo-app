@@ -57,15 +57,15 @@ export type JourneyStationNav = { kind: "href"; href: string };
  * about which credential it is handing over, and a second credential would be
  * added here rather than by widening the object.
  */
-export type JourneyNavSource = {
-  kind: "token";
-  token: string;
-  here: JourneyStation;
-};
+export type JourneyNavSource =
+  | { kind: "token"; token: string; here: JourneyStation }
+  | { kind: "session"; leadId: string; here: JourneyStation };
 
 /** What we actually hold for this lead. Counts, never contents. */
 export interface JourneyArtifacts {
-  /** Either arrival marker: `submitted_at` or `statements_received_at`. */
+  /** All active documents parsed and expense sorting finished. */
+  aiReviewComplete?: boolean;
+  /** A document receipt recorded in `statements_received_at`. */
   cisDocumentsReceived: boolean;
   statementBatchCount: number;
   /**
@@ -260,7 +260,7 @@ export function hasArtifact(
       // statements remain useful evidence, but neither completes this step.
       return a.statementBatchCount > 0;
     case "ai_review":
-      return a.proposalCount > 0 || a.statementReviewCompleted === true;
+      return a.aiReviewComplete === true;
     case "questions":
       return a.answerCount > 0;
     case "form":
@@ -282,7 +282,7 @@ export function hasArtifact(
  * below.
  *
  * `documents` moves: it is the index page while the stepped journey is off and
- * the consolidated `/cis` page while it is on.
+ * the consolidated `/documents` page while it is on.
  *
  * ⛔ `formReachable` IS REQUIRED, AND NOT MERELY THE RAIL'S BUSINESS. It used to
  * be `journeyStationsFrom`'s option alone, which meant the rail withheld the
@@ -304,10 +304,10 @@ export function stepPathFor(
     case "estimate":
       return null;
     case "documents":
-      return options.stepped ? `/upload/${t}/cis` : `/upload/${t}`;
+      return options.stepped ? `/upload/${t}/documents` : `/upload/${t}`;
     case "ai_review":
-      // A wait with nothing to open until the stepped journey gives it a page.
-      return options.stepped ? `/upload/${t}/review` : null;
+      // Keep the internal processing stage while sharing the Documents page.
+      return `${options.stepped ? `/upload/${t}/documents` : `/upload/${t}`}#ai-review`;
     case "questions":
       return `/upload/${t}/questions`;
     case "form":
@@ -368,17 +368,22 @@ function navFor(
   source: JourneyNavSource | undefined,
   stepped: boolean,
   formReachable: boolean,
+  formReady: boolean,
 ): JourneyStationNav | undefined {
   if (!source) return undefined;
+  // A saved answer advances the artefact position before the whole question
+  // set is complete. The return page would redirect an unfinished case back.
+  if (station === "form" && !formReady) return undefined;
   // Form is always drawn, but stepPathFor withholds its link while the flow is
   // unavailable. Keeping that decision here prevents an upcoming station from
   // advertising a route that will 404.
-  const href = stepPathFor(station, source.token, { stepped, formReachable });
+  const pathFor = (target: JourneyStation) =>
+    source.kind === "token"
+      ? stepPathFor(target, source.token, { stepped, formReachable })
+      : sessionStepPathFor(target, source.leadId, formReachable);
+  const href = pathFor(station);
   if (!href) return undefined;
-  const currentHref = stepPathFor(source.here, source.token, {
-    stepped,
-    formReachable,
-  });
+  const currentHref = pathFor(source.here);
   if (currentHref === href) return undefined;
   const ahead =
     JOURNEY_STATIONS.indexOf(station) > JOURNEY_STATIONS.indexOf(position);
@@ -388,6 +393,26 @@ function navFor(
   // No self-link: this is the page being drawn.
   if (source.here === station) return undefined;
   return { kind: "href", href };
+}
+
+/** Signed-in URLs carry only a case selector, which each page rechecks. */
+function sessionStepPathFor(
+  station: JourneyStation,
+  leadId: string,
+  formReachable: boolean,
+): string | null {
+  const query = `?case=${encodeURIComponent(leadId)}`;
+  switch (station) {
+    case "documents":
+      return `/dashboard/documents${query}`;
+    case "questions":
+      return `/dashboard/questions${query}`;
+    case "form":
+      return formReachable ? `/dashboard/return${query}` : null;
+    case "estimate":
+    case "ai_review":
+      return null;
+  }
 }
 
 /**
@@ -401,6 +426,8 @@ export function journeyStationsFrom(
   position: JourneyStation | null,
   options: {
     formReachable: boolean;
+    /** True only when the caller has proved the return can be opened. */
+    formReady?: boolean;
     // Required, not optional with a default: a caller that forgets it is a
     // compile error, not a silently unstepped rail.
     stepped: boolean;
@@ -425,9 +452,13 @@ export function journeyStationsFrom(
   if (knowledge.kind === "unreadable") return null;
   if (!position) return null;
 
-  const stations = JOURNEY_STATIONS;
+  const stations = JOURNEY_STATIONS.filter(
+    (station) => station !== "ai_review",
+  );
+  const visiblePosition = position === "ai_review" ? "documents" : position;
+  const visibleHere = options.here === "ai_review" ? "documents" : options.here;
 
-  const raw = stations.indexOf(position);
+  const raw = stations.indexOf(visiblePosition);
   const lastReachable = options.formReachable
     ? stations.length - 1
     : stations.indexOf("questions");
@@ -436,7 +467,7 @@ export function journeyStationsFrom(
   // Same clamp, same reason: a `here` we are not drawing (the form, with the
   // form closed) falls back to the reached position rather than marking
   // nothing current.
-  const rawHere = options.here ? stations.indexOf(options.here) : -1;
+  const rawHere = visibleHere ? stations.indexOf(visibleHere) : -1;
   const current = rawHere === -1 ? reached : Math.min(rawHere, lastReachable);
 
   return stations.map((station, i) => ({
@@ -449,13 +480,21 @@ export function journeyStationsFrom(
     artifactPresent: hasArtifact(station, knowledge),
     // `position` is non-null past the guard above, so the questions gate has a
     // real position to compare against.
-    nav: navFor(
-      station,
-      position,
-      options.nav,
-      options.stepped,
-      options.formReachable,
-    ),
+    nav:
+      (station === "questions" || station === "form") &&
+      (knowledge.kind !== "known" ||
+        knowledge.artifacts.aiReviewComplete !== true)
+        ? undefined
+        : navFor(
+            station,
+            position,
+            options.nav,
+            options.stepped,
+            options.formReachable,
+            options.formReady ??
+              (knowledge.kind === "known" &&
+                knowledge.artifacts.declarationCount > 0),
+          ),
   }));
 }
 

@@ -1,4 +1,20 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("./customer-processing", () => ({
+  readCustomerProcessing: async () => ({
+    retries: [],
+    readingIndices: [],
+    live: false,
+    attemptCount: 0,
+    sortingActive: false,
+    queueState: null,
+  }),
+  statusesWithRequestedRetries: (statuses: unknown) => statuses,
+}));
+vi.mock("./pipeline-queue", () => ({
+  preparePipelineDispatch: async () => ({ kind: "ready" }),
+  retirePipelineBatch: async () => {},
+}));
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_CHAIN_DEPTH,
   MAX_PIPELINE_STEPS_PER_BATCH,
@@ -30,6 +46,7 @@ import {
  * under test is the runner's own ordering, its refusals and its lease discipline.
  */
 const h = vi.hoisted(() => ({
+  headers: vi.fn(),
   autoEnabled: true,
   env: {} as Record<string, string | undefined>,
   fetch: vi.fn(),
@@ -51,6 +68,8 @@ const h = vi.hoisted(() => ({
   /** Call order across the mocked modules, for the "expire before claim" assertion. */
   calls: [] as string[],
 }));
+
+vi.mock("next/headers", () => ({ headers: h.headers }));
 
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => h.env[key],
@@ -111,12 +130,16 @@ vi.mock("./pipeline", () => ({
 }));
 
 import { BATCH_WIDE_FILE_INDEX } from "./pipeline-lease";
+
+afterEach(() => vi.unstubAllEnvs());
+
 import { advancePipeline, dispatchNextHop } from "./pipeline-runner";
 
 const BATCH = "11111111-2222-3333-4444-555555555555";
 const LEAD = "lead-1";
 
 beforeEach(() => {
+  h.headers.mockRejectedValue(new Error("No request"));
   h.autoEnabled = true;
   h.env = {
     BASE_URL: "https://quibo.co.uk",
@@ -173,7 +196,7 @@ beforeEach(() => {
   });
   h.countPipelineClaims.mockResolvedValue({
     stepsForBatch: 0,
-    batchesForLeadToday: 0,
+    stepsForLeadToday: 0,
     stepsToday: 0,
   });
   h.expireStalePipelineClaims.mockResolvedValue(undefined);
@@ -250,30 +273,21 @@ describe("advancePipeline — what it refuses to do", () => {
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
-  it("stops without transmitting when the caps are exceeded", async () => {
-    h.countPipelineClaims.mockResolvedValue({
-      stepsForBatch: MAX_PIPELINE_STEPS_PER_BATCH,
-      batchesForLeadToday: 0,
-      stepsToday: 0,
+  it("stops without transmitting when the atomic reservation pauses the batch", async () => {
+    h.claimPipelineStep.mockResolvedValue({
+      kind: "paused",
+      retryAt: "2026-09-25T12:00:00Z",
     });
-
     await advancePipeline({ batchId: BATCH, hop: 0 });
-
-    expect(h.claimPipelineStep).not.toHaveBeenCalled();
+    expect(h.claimPipelineStep).toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
+    expect(h.fetch).not.toHaveBeenCalled();
   });
 
-  it("stops and alerts when the counts cannot be read, rather than assuming zero", async () => {
-    // Counting a failed read as zero would disable every ceiling exactly when the
-    // database is unhealthy — the moment a loop is most likely. And with the
-    // operator click removed, a customer stalled here has nobody told unless this
-    // alerts — the reason code was already named in lib/ops/notify.ts's header for
-    // a call that was never made until now.
-    h.countPipelineClaims.mockResolvedValue(null);
-
+  it("stops when the atomic reservation is unavailable", async () => {
+    h.claimPipelineStep.mockResolvedValue({ kind: "unavailable" });
     await advancePipeline({ batchId: BATCH, hop: 0 });
-
-    expect(h.claimPipelineStep).not.toHaveBeenCalled();
+    expect(h.claimPipelineStep).toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
     expect(h.fetch).not.toHaveBeenCalled();
   });
@@ -741,4 +755,34 @@ describe("dispatchNextHop", () => {
       "https://quibo.co.uk/api/internal/statement-pipeline/step",
     );
   });
+});
+
+it("dispatches subsequent local hops to the captured port", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  await dispatchNextHop({
+    batchId: BATCH,
+    hop: 2,
+    chainDepth: 1,
+    origin: "http://localhost:4127",
+  });
+  expect(h.fetch).toHaveBeenCalledWith(
+    "http://localhost:4127/api/internal/statement-pipeline/step",
+    expect.objectContaining({
+      body: JSON.stringify({ batchId: BATCH, hop: 2, chainDepth: 1 }),
+    }),
+  );
+});
+
+it("captures the bank request port before background work loses its request context", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  h.headers.mockResolvedValue(new Headers({ host: "localhost:4127" }));
+  h.finishPipelineStep.mockImplementationOnce(async () => {
+    h.headers.mockRejectedValue(new Error("Request ended"));
+    return true;
+  });
+  await advancePipeline({ batchId: BATCH, hop: 2 });
+  expect(h.headers).toHaveBeenCalledOnce();
+  expect(h.fetch.mock.calls[0][0]).toBe(
+    "http://localhost:4127/api/internal/statement-pipeline/step",
+  );
 });

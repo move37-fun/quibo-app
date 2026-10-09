@@ -3,14 +3,11 @@
  * — CIS documents, bank-statement batches, payments, declarations, analytics
  * events, and WhatsApp/SMS messages — all via the service-role client.
  *
- * PII rule: the cis_documents bytea columns (utr_encrypted / ni_encrypted) are
- * read ONLY to compute a boolean "provided?" and then discarded. The ciphertext
- * never leaves this function and is never decrypted or returned.
  */
 
 import "server-only";
-import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { listProfiles } from "@/lib/admin/admins";
+import { SYSTEM_ACTOR_EMAIL } from "@/lib/admin/audit";
 import {
   type BankBatchParse,
   toBankParseFiles,
@@ -33,6 +30,10 @@ import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
+import {
+  type QuestionSubmission,
+  readSubmissions,
+} from "@/lib/question-submissions/store";
 import { getAllMessages } from "@/lib/whatsapp/conversations";
 import {
   contactOf,
@@ -45,18 +46,15 @@ export interface CisDocSummary {
   id: string;
   uploadToken: string;
   tokenExpiresAt: string | null;
-  submittedAt: string | null;
-  /** Set when statement files arrived via the in-calculator files-only step (submittedAt stays null). */
+  identityClaimed: boolean;
+  /** Receipt date shared by every CIS upload door. */
   statementsReceivedAt: string | null;
   consentAt: string | null;
   createdAt: string | null;
-  /** Whether encrypted PII is present — never the value itself. */
-  utrProvided: boolean;
-  niProvided: boolean;
   files: StoredFile[];
   /**
-   * The AI-parse view for this submission, or null when the transport is off — the card
-   * must not render a control asserting a capability this environment lacks.
+   * The stored parse view, loaded even when transport is off. Read-only status
+   * remains visible; the UI independently gates transmission controls.
    *
    * NOTE the file list here and `files` above are resolved DIFFERENTLY on purpose:
    * `files` is a bucket listing (what FileLink needs), while `parse.files` comes from the
@@ -66,9 +64,13 @@ export interface CisDocSummary {
 }
 
 export interface BankFile {
+  documentId?: string;
+  uploadedAt?: string;
+  period?: string;
   name?: string;
   type?: string;
   size?: number;
+  sourceType?: "bank" | "credit_card";
   path?: string;
 }
 
@@ -80,6 +82,10 @@ export interface LeadAuditEntry {
   createdAt: string | null;
   /** Actor display name, falling back to the denormalised email, else null. */
   actorName: string | null;
+  /** Derived from the stored actor identity, never a profile display name. */
+  isAutomation: boolean;
+  /** Safe action metadata; the activity view exposes only explicitly approved fields. */
+  metadata: Record<string, unknown>;
 }
 
 export interface LeadDetail {
@@ -91,8 +97,9 @@ export interface LeadDetail {
   payments: Record<string, unknown>[];
   declarations: Record<string, unknown>[];
   events: Record<string, unknown>[];
+  submissions: readonly QuestionSubmission[];
   messages: Record<string, unknown>[];
-  /** Workflow timeline: human notes + status-change entries, newest first. */
+  /** Append-only notes timeline, newest first. */
   notes: LeadNote[];
   /** Admin actions on this lead (file opens, sends, owner changes), newest first. */
   auditTrail: LeadAuditEntry[];
@@ -172,6 +179,7 @@ export async function summarizeBatchParse(
       files: [],
       readFailed: true,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       chain: "unknown",
       isNewest,
     };
@@ -187,6 +195,7 @@ export async function summarizeBatchParse(
       files: toBankParseFiles(files, statuses),
       readFailed: false,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       // `incomplete` maps to "broken" only in the sense that the button stays
       // disabled; the files check above it in categorizeDisabledReason reports that
       // case in its own words, so this label is never the one shown for it.
@@ -223,6 +232,7 @@ export async function summarizeBatchParse(
       files: [],
       readFailed: true,
       alreadyCategorized,
+      ...(proposalRows === null ? { proposalReadFailed: true } : {}),
       chain: "unknown",
       isNewest,
     };
@@ -314,7 +324,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   const { data: cisRaw } = await svc
     .from("cis_documents")
     .select(
-      "id, upload_token, token_expires_at, submitted_at, statements_received_at, consent_at, created_at, utr_encrypted, ni_encrypted",
+      "id, upload_token, token_expires_at, identity_claimed, statements_received_at, consent_at, created_at",
     )
     .eq("lead_id", id)
     .order("created_at", { ascending: false });
@@ -324,14 +334,12 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       id: String(d.id),
       uploadToken: String(d.upload_token),
       tokenExpiresAt: (d.token_expires_at as string) ?? null,
-      submittedAt: (d.submitted_at as string) ?? null,
+      identityClaimed: Boolean(d.identity_claimed),
       statementsReceivedAt: (d.statements_received_at as string) ?? null,
       consentAt: (d.consent_at as string) ?? null,
       createdAt: (d.created_at as string) ?? null,
-      utrProvided: d.utr_encrypted != null,
-      niProvided: d.ni_encrypted != null,
       files: await listCisFiles(id, String(d.upload_token)),
-      parse: AI_PARSE_ENABLED ? await loadCisDocumentParse(String(d.id)) : null,
+      parse: await loadCisDocumentParse(String(d.id)),
     })),
   );
 
@@ -340,6 +348,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     payments,
     declarations,
     events,
+    submissions,
     messages,
     notes,
     auditRows,
@@ -352,13 +361,15 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     fetchWhere("payments", "lead_id", id),
     fetchWhere("return_declarations", "lead_id", id),
     fetchWhere("events", "lead_id", id),
+    readSubmissions(svc, id),
     fetchWhere("whatsapp_messages", "lead_id", id, {
       orderBy: "sent_at",
       ascending: true,
     }),
     listLeadNotes(id),
     fetchWhere("admin_audit_log", "lead_id", id, {
-      select: "id, created_at, actor_id, actor_email, action, outcome",
+      select:
+        "id, created_at, actor_id, actor_email, action, outcome, metadata",
     }),
     listProfiles(),
     loadCaseArtefacts(id),
@@ -374,6 +385,9 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   // what the route's own `batch_superseded` check compares against. Flip either ordering
   // and the button would be offered on the superseded batch and withheld on the current
   // one, so the two must stay in step.
+  if (submissions === null) {
+    throw new Error("Question submission history is unavailable.");
+  }
   const bankParse: BankBatchParse[] = await Promise.all(
     bankStatements.map((b, index) =>
       summarizeBatchParse(
@@ -396,9 +410,16 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
       action: String(r.action ?? ""),
       outcome: String(r.outcome ?? ""),
       createdAt: (r.created_at as string) ?? null,
+      isAutomation: !actorId && r.actor_email === SYSTEM_ACTOR_EMAIL,
       actorName:
         (actorId ? actorNames[actorId] : null) ??
         ((r.actor_email as string) || null),
+      metadata:
+        r.metadata &&
+        typeof r.metadata === "object" &&
+        !Array.isArray(r.metadata)
+          ? (r.metadata as Record<string, unknown>)
+          : {},
     };
   });
 
@@ -440,9 +461,10 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   // Consent provenance for an imported lead. Fetched only when the lead points at a
   // batch, so web captures cost no extra query.
   const batchId = (lead.import_batch_id as string) ?? null;
-  const importBatch = batchId
-    ? await fetchById("lead_import_batches", batchId)
-    : null;
+  const importBatch =
+    batchId && !lead.consent_provenance
+      ? await fetchById("lead_import_batches", batchId)
+      : null;
 
   return {
     importBatch,
@@ -453,6 +475,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     payments,
     declarations,
     events,
+    submissions,
     messages,
     notes,
     auditTrail,

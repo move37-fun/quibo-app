@@ -1,4 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("./pipeline-queue", () => ({
+  preparePipelineDispatch: async () => ({ kind: "ready" }),
+  retirePipelineBatch: async () => {},
+}));
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * `kickOffStatementPipeline` is the trigger that starts the automatic chain the
@@ -13,11 +18,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * app/api/admin/bank-statements/[batchId]/parse/route.test.ts's AI_PARSE_ENABLED.
  */
 const h = vi.hoisted(() => ({
+  headers: vi.fn(),
   autoEnabled: true,
   env: {} as Record<string, string | undefined>,
   fetch: vi.fn(),
   notifyOpsPipelineStalled: vi.fn(),
 }));
+
+vi.mock("next/headers", () => ({ headers: h.headers }));
+afterEach(() => vi.unstubAllEnvs());
 
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => h.env[key],
@@ -35,6 +44,7 @@ import { kickOffStatementPipeline } from "./pipeline-kickoff";
 const BATCH = "11111111-2222-3333-4444-555555555555";
 
 beforeEach(() => {
+  h.headers.mockRejectedValue(new Error("No request"));
   h.autoEnabled = true;
   h.env = {
     BASE_URL: "https://quibo.co.uk",
@@ -133,3 +143,18 @@ describe("kickOffStatementPipeline", () => {
     });
   });
 });
+
+it.each([3003, 4127])(
+  "starts local uploads on the request's port %i",
+  async (port) => {
+    vi.stubEnv("NODE_ENV", "development");
+    h.headers.mockResolvedValue(new Headers({ host: `localhost:${port}` }));
+    await kickOffStatementPipeline(BATCH);
+    expect(h.fetch).toHaveBeenCalledWith(
+      `http://localhost:${port}/api/internal/statement-pipeline/step`,
+      expect.objectContaining({
+        body: JSON.stringify({ batchId: BATCH, hop: 0, chainDepth: 0 }),
+      }),
+    );
+  },
+);

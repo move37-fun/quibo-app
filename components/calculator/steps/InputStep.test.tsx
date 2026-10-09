@@ -43,7 +43,6 @@ function Harness({ advanced = false }: { advanced?: boolean } = {}) {
       materials: "",
       expenses: "",
       assetPurchases: "",
-      assetDisposals: "",
     },
   });
   const [showAdvanced, setShowAdvanced] = useState(advanced);
@@ -103,6 +102,7 @@ describe("InputStep", () => {
   it("shows the optional figures when the container opens them", () => {
     render(<Harness advanced />);
     expect(screen.getByText(/CIS tax already deducted/i)).toBeTruthy();
+    expect(screen.queryByLabelText(/Assets sold this year/i)).toBeNull();
   });
 
   it("closes them again on Hide, without leaving the step", () => {

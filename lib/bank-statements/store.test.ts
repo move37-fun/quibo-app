@@ -16,6 +16,18 @@ import type { UploadFile } from "@/lib/uploads/files";
 vi.mock("./pipeline-kickoff", () => ({
   kickOffStatementPipeline: vi.fn(async () => undefined),
 }));
+vi.mock("@/lib/uploads/duplicates", () => ({
+  prepareUniqueFiles: async (
+    _client: unknown,
+    _leadId: string,
+    files: UploadFile[],
+  ) => ({
+    ok: true,
+    files: files.map((file) => ({ ...file, sha256: "fixture-sha256" })),
+    duplicates: [],
+  }),
+  removeRejectedFiles: async () => undefined,
+}));
 
 import { kickOffStatementPipeline } from "./pipeline-kickoff";
 import {
@@ -23,6 +35,15 @@ import {
   type SubmitStatementsInput,
   SupabaseBankStatementStore,
 } from "./store";
+
+const commitResult = (args: { p_target_id: string; p_files: unknown[] }) => ({
+  data: {
+    id: args.p_target_id,
+    acceptedCount: args.p_files.length,
+    duplicates: [],
+  },
+  error: null,
+});
 
 const pdf = (over: Partial<UploadFile> = {}): UploadFile => ({
   name: "statement.pdf",
@@ -151,6 +172,20 @@ function fakeClient(opts: {
             ? { error: { message: "upload failed" } }
             : { error: null },
       }),
+    },
+    rpc: async (
+      _functionName: string,
+      args: {
+        p_target_id: string;
+        p_files: unknown[];
+        p_metadata: Record<string, unknown>;
+      },
+    ) => {
+      if (opts.captured)
+        opts.captured.row = { ...args.p_metadata, files: args.p_files };
+      return opts.insertError
+        ? { data: null, error: { message: "insert failed" } }
+        : commitResult(args);
     },
   } as unknown as SupabaseClient;
 }
@@ -345,6 +380,23 @@ function uploadCapturingFakeClient(opts: {
   captured?: { row?: Record<string, unknown> };
 }): SupabaseClient {
   return {
+    rpc: async (
+      _name: string,
+      args: {
+        p_lead_id: string;
+        p_target_id: string;
+        p_files: unknown[];
+        p_metadata: Record<string, unknown>;
+      },
+    ) => {
+      if (opts.captured)
+        opts.captured.row = {
+          lead_id: args.p_lead_id,
+          ...args.p_metadata,
+          files: args.p_files,
+        };
+      return commitResult(args);
+    },
     from(table: string) {
       if (table === "leads") {
         return {
@@ -458,6 +510,23 @@ function tokenFakeClient(opts: {
   captured?: { row?: Record<string, unknown> };
 }): SupabaseClient {
   return {
+    rpc: async (
+      _name: string,
+      args: {
+        p_lead_id: string;
+        p_target_id: string;
+        p_files: unknown[];
+        p_metadata: Record<string, unknown>;
+      },
+    ) => {
+      if (opts.captured)
+        opts.captured.row = {
+          lead_id: args.p_lead_id,
+          ...args.p_metadata,
+          files: args.p_files,
+        };
+      return commitResult(args);
+    },
     from(table: string) {
       if (table === "cis_documents") {
         return {
@@ -710,15 +779,16 @@ function listBatchIdsFakeClient(opts: {
     from: () => ({
       select: () => ({
         eq: () => ({
-          order: (_column: string, orderOpts: { ascending: boolean }) => {
-            if (opts.error) return { data: null, error: opts.error };
-            // Sort ourselves so the test proves the METHOD requested descending
-            // order, rather than merely echoing back whatever the fake already
-            // held in newest-first order.
-            const sorted = [...(opts.rows ?? [])];
-            if (!orderOpts.ascending) sorted.reverse();
-            return { data: sorted, error: null };
-          },
+          is: (column: string, value: null) => ({
+            order: (_column: string, orderOpts: { ascending: boolean }) => {
+              expect([column, value]).toEqual(["superseded_at", null]);
+              if (opts.error) return { data: null, error: opts.error };
+              // The fake holds rows oldest first; the method must request descending.
+              const sorted = [...(opts.rows ?? [])];
+              if (!orderOpts.ascending) sorted.reverse();
+              return { data: sorted, error: null };
+            },
+          }),
         }),
       }),
     }),
@@ -768,9 +838,11 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => {
-              throw new Error("network unreachable");
-            },
+            is: () => ({
+              maybeSingle: async () => {
+                throw new Error("network unreachable");
+              },
+            }),
           }),
         }),
       }),
@@ -785,9 +857,11 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => ({
-              data: null,
-              error: { message: "boom" },
+            is: () => ({
+              maybeSingle: async () => ({
+                data: null,
+                error: { message: "boom" },
+              }),
             }),
           }),
         }),
@@ -806,14 +880,16 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => ({
-              data: {
-                id: "batch-1",
-                lead_id: "lead-1",
-                uploaded_at: "2026-09-09T10:00:00.000Z",
-                files: [{ name: "march.pdf", path: "batch-1/march.pdf" }],
-              },
-              error: null,
+            is: () => ({
+              maybeSingle: async () => ({
+                data: {
+                  id: "batch-1",
+                  lead_id: "lead-1",
+                  uploaded_at: "2026-09-09T10:00:00.000Z",
+                  files: [{ name: "march.pdf", path: "batch-1/march.pdf" }],
+                },
+                error: null,
+              }),
             }),
           }),
         }),
@@ -839,7 +915,7 @@ describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () =
     ({
       from: () => ({
         select: () => ({
-          eq: () => ({ maybeSingle: async () => result }),
+          eq: () => ({ is: () => ({ maybeSingle: async () => result }) }),
         }),
       }),
     }) as unknown as SupabaseClient;
@@ -862,9 +938,11 @@ describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () =
       from: () => ({
         select: () => ({
           eq: () => ({
-            maybeSingle: async () => {
-              throw new Error("network unreachable");
-            },
+            is: () => ({
+              maybeSingle: async () => {
+                throw new Error("network unreachable");
+              },
+            }),
           }),
         }),
       }),
@@ -915,6 +993,10 @@ describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () =
  */
 function doorFakeClient(): SupabaseClient {
   return {
+    rpc: async (
+      _name: string,
+      args: { p_target_id: string; p_files: unknown[] },
+    ) => commitResult(args),
     from(table: string) {
       if (table === "leads") {
         return {

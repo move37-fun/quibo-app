@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState } from "react";
+import { X } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
@@ -112,12 +113,19 @@ function accountLabel(family: DocumentFamily, account: number): string {
  */
 export function DocumentUploadCard({
   token: _token,
+  ownership,
   reviewHref: _reviewHref,
   bankStatementsReceived,
+  cisStatementsReceived = false,
+  onSubmitted,
 }: {
-  token: string;
+  token?: string;
+  /** Signed-in case proof; the upload routes verify it against the session. */
+  ownership?: { kind: "session"; leadId: string };
   reviewHref?: string;
   bankStatementsReceived: boolean;
+  cisStatementsReceived?: boolean;
+  onSubmitted?: () => void;
 }) {
   const [documents, setDocuments] = useState<UploadDocument[]>([]);
   /**
@@ -135,8 +143,8 @@ export function DocumentUploadCard({
   }>({ bank: 1, credit_card: 1 });
   const [consent, setConsent] = useState(false);
   const [sentStatementCounts, setSentStatementCounts] = useState<{
-    bank: number;
-    credit_card: number;
+    bank: number[];
+    credit_card: number[];
   } | null>(null);
   /**
    * Whether a statement batch has landed from THIS card at any point, as opposed
@@ -185,6 +193,22 @@ export function DocumentUploadCard({
       ...current,
       [family]: Math.min(current[family] + 1, MAX_ACCOUNTS_PER_SUBMISSION),
     }));
+  }
+
+  function removeAccount(family: "bank" | "credit_card", account: number) {
+    // Keep later slots and their files together when an added account is removed.
+    setDocuments((current) =>
+      current.flatMap((item) => {
+        if (item.family !== family) return [item];
+        if (item.account === account) return [];
+        return [
+          item.account > account
+            ? { ...item, account: item.account - 1 }
+            : item,
+        ];
+      }),
+    );
+    setAccounts((current) => ({ ...current, [family]: current[family] - 1 }));
   }
 
   function storeSelection(
@@ -302,14 +326,17 @@ export function DocumentUploadCard({
 
       for (const batch of batches) {
         const body = new FormData();
-        body.set("token", _token);
+        if (ownership) body.set("leadId", ownership.leadId);
+        else if (_token) body.set("token", _token);
         body.set("consent", consent ? "true" : "false");
         body.set("accountLabel", batch.label);
         for (const file of batch.files) body.append(batch.field, file);
 
         const result = await post(
           body,
-          "/api/bank-statements/submit-by-token",
+          ownership
+            ? "/api/dashboard/bank-statements/submit"
+            : "/api/bank-statements/submit-by-token",
           "We couldn't send your bank statements. Please try again.",
         );
         if (!result.ok) {
@@ -326,21 +353,32 @@ export function DocumentUploadCard({
       }
 
       setSentStatementCounts({
-        bank: bank.length,
-        credit_card: card.length,
+        bank: Array.from(
+          { length: accounts.bank },
+          (_, account) =>
+            bank.filter((item) => item.account === account).length,
+        ),
+        credit_card: Array.from(
+          { length: accounts.credit_card },
+          (_, account) =>
+            card.filter((item) => item.account === account).length,
+        ),
       });
       setStatementBatchSent(true);
     }
 
     if (sentCisCount === null && cis.length > 0) {
       const body = new FormData();
-      body.set("token", _token);
+      if (ownership) body.set("leadId", ownership.leadId);
+      else if (_token) body.set("token", _token);
       body.set("consent", consent ? "true" : "false");
       for (const item of cis) body.append("files", item.file);
 
       const result = await post(
         body,
-        "/api/cis-documents/statements-by-token",
+        ownership
+          ? "/api/dashboard/cis-documents/submit"
+          : "/api/cis-documents/statements-by-token",
         "We couldn't send your CIS statements. Please try again.",
       );
       if (!result.ok) {
@@ -352,6 +390,7 @@ export function DocumentUploadCard({
     }
 
     setSending(false);
+    onSubmitted?.();
     if (_reviewHref) window.location.assign(_reviewHref);
   }
 
@@ -395,7 +434,24 @@ export function DocumentUploadCard({
     return (
       <>
         {slots.map((account) => (
-          <div key={`${name}-${account}`}>{zone(name, optional, account)}</div>
+          <div key={`${name}-${account}`}>
+            {zone(
+              name,
+              optional,
+              account,
+              account > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove ${label} ${account + 1}`}
+                  onClick={() => removeAccount(name, account)}
+                >
+                  <X aria-hidden className="size-4" />
+                </Button>
+              ) : undefined,
+            )}
+          </div>
         ))}
         {!sent && accounts[name] < MAX_ACCOUNTS_PER_SUBMISSION && (
           <Button
@@ -411,7 +467,12 @@ export function DocumentUploadCard({
     );
   }
 
-  function zone(family: DocumentFamily, optional: boolean, account = 0) {
+  function zone(
+    family: DocumentFamily,
+    optional: boolean,
+    account = 0,
+    legendAction?: ReactNode,
+  ) {
     const files = filesFor(family, account);
     // Only name the account once there is more than one of it: "Bank statements"
     // reads better than "Bank statements (Bank account 1)" for the subbie who has
@@ -427,7 +488,9 @@ export function DocumentUploadCard({
     // renders on is terminal, so leaving CIS files selected there would have sent
     // the same statements a second time and paid to parse them twice.
     const sentCount =
-      family === "cis" ? sentCisCount : (sentStatementCounts?.[family] ?? null);
+      family === "cis"
+        ? sentCisCount
+        : (sentStatementCounts?.[family][account] ?? null);
     if (sentCount !== null) {
       return (
         <section className="border-border border-t pt-5" role="status">
@@ -458,6 +521,8 @@ export function DocumentUploadCard({
           MAX_FILES[family],
         )}
         accept={ACCEPT}
+        showDivider={family !== "bank" || account !== 1}
+        legendAction={legendAction}
         onFiles={(picked) => add(family, account, picked)}
         onRemove={(index) => remove(family, account, index)}
         onClear={() => clear(family, account)}
@@ -486,7 +551,8 @@ export function DocumentUploadCard({
    * works. Nothing is recorded that would make the refusal permanent, which is
    * exactly the trap the deleted `cis_skipped_at` control fell into.
    */
-  const cisReady = sentCisCount !== null || hasFiles("cis");
+  const cisReady =
+    cisStatementsReceived || sentCisCount !== null || hasFiles("cis");
 
   // Every zone has been replaced by a sent panel, so there is nothing left for
   // the send button to post and "send more" is the only action that does

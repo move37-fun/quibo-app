@@ -22,12 +22,10 @@ import {
   resolveFinanceType,
 } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
-import {
-  expenseCategoryById,
-  useOfHomeMonthlyRate,
-} from "@/config/expense-categories";
+import { expenseCategoryById } from "@/config/expense-categories";
 import type { Disposition } from "@/lib/dispositions/store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
+import { excludablePaymentCategory } from "@/lib/expense-form/payment-selection";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import { isCashWithdrawal } from "./cash";
 import { decidingAnswer, effectiveCategory } from "./effective-category";
@@ -145,11 +143,25 @@ export function buildQuestions(
   locks: readonly MethodLock[] = [],
   knownVehicles: readonly Vehicle[] = [],
   dispositions: ReadonlyMap<string, Disposition> = new Map(),
+  enforceSingleVan = true,
 ): readonly Question[] {
   const answered = new Set(answers.map((a) => a.questionId));
   const byId = new Map(answers.map((a) => [a.questionId, a]));
   const questions: Question[] = [];
   const motorSpend = hasMotorSpend(proposals, byId);
+  const staysAwayAnswer = byId.get(questionId("stays_away"));
+  const staysAway =
+    staysAwayAnswer?.kind === "stays_away" ? staysAwayAnswer.staysAway : null;
+  if (
+    staysAway === null &&
+    proposals.some(
+      (proposal) =>
+        effectiveCategory(proposal.outcome, decidingAnswer(proposal, byId)) ===
+        "travel_and_subsistence",
+    )
+  ) {
+    questions.push({ id: questionId("stays_away"), kind: "stays_away" });
+  }
 
   // FIRST: which vehicles, then a method for each. Both gate every motor
   // question below, and neither can be skipped — HMRC's rule is per vehicle, so
@@ -181,12 +193,25 @@ export function buildQuestions(
   // vehicle, so an empty roster is re-asked rather than accepted.
   const roster = rosteredVehicles(byId);
   const rosterId = questionId("vehicle_roster");
-  if (motorSpend && roster.length === 0) {
+  const oneVan =
+    enforceSingleVan && roster.length === 1 && roster[0].kind === "van";
+  const oldRosterNeedsVanChoice =
+    roster.length > 1 || (roster.length === 1 && roster[0].kind !== "van");
+  if (enforceSingleVan && oldRosterNeedsVanChoice) {
     questions.push({
       id: rosterId,
       kind: "vehicle_roster",
       known: knownVehicles,
-      allowNone: false,
+      allowNone: true,
+    });
+    return questions;
+  }
+  if (motorSpend && roster.length === 0 && !answered.has(rosterId)) {
+    questions.push({
+      id: rosterId,
+      kind: "vehicle_roster",
+      known: knownVehicles,
+      allowNone: true,
     });
     // Nothing motor-related can be asked until this is answered, and asking the
     // rest out of order would show questions we may be about to withdraw.
@@ -202,7 +227,7 @@ export function buildQuestions(
     // DELIBERATELY NO EARLY RETURN, unlike the motor-spend branch above. That
     // return exists so we don't show motor questions we may be about to
     // withdraw — but there is no motor spend here, so the only questions below
-    // are the case-level ones (use of home, turnover, CIS materials, disposal),
+    // are the case-level ones (turnover, CIS materials),
     // and no roster answer can withdraw any of them. Returning here instead
     // would put every subbie through a lone vehicle screen before they could
     // reach the questions that were previously their whole flow. The motor
@@ -314,11 +339,28 @@ export function buildQuestions(
         return;
       }
     }
-    pushApportionment(questions, answered, group, category);
+    if (!(oneVan && category === "motor_and_fuel")) {
+      pushApportionment(questions, answered, group, category);
+    }
   };
 
   for (const proposal of proposals) {
     const { group, outcome } = proposal;
+    if (
+      staysAway !== true &&
+      effectiveCategory(outcome, decidingAnswer(proposal, byId)) ===
+        "travel_and_subsistence"
+    )
+      continue;
+    // A customer who says they have no van must not be asked to confirm fuel
+    // as a work cost. The one-van journey leaves those payments out.
+    if (
+      roster.length === 0 &&
+      answered.has(rosterId) &&
+      effectiveCategory(outcome, decidingAnswer(proposal, byId)) ===
+        "motor_and_fuel"
+    )
+      continue;
 
     if (outcome.kind === "never_allowable") {
       // ⚠️ NEVER ASKED WHETHER IT IS CLAIMABLE. Aaron's deny list is stated,
@@ -433,7 +475,28 @@ export function buildQuestions(
         ? dispositionFor(group.merchantKey)
         : null;
 
-    if (!answered.has(id)) {
+    // Van and travel payments start unticked. Once their shared question is
+    // settled, leaving every payment unticked is a sorted zero claim. A tick
+    // still requires a saved merchant answer before it can reach the return.
+    if (
+      ((oneVan && category === "motor_and_fuel") ||
+        (staysAway === true && category === "travel_and_subsistence")) &&
+      !answer &&
+      !dispositionKeys(group.lines).some((key) =>
+        Boolean(dispositions.get(key)?.category),
+      )
+    )
+      continue;
+
+    if (
+      !answered.has(id) ||
+      ((answer?.kind === "confirm_batch" || answer?.kind === "confirm_group") &&
+        (answer.paymentsConfirmed === false ||
+          (answer.accepted &&
+            answer.selectedLineKeys?.length === 0 &&
+            category !== null &&
+            excludablePaymentCategory(category))))
+    ) {
       questions.push({
         id,
         kind,
@@ -468,48 +531,14 @@ export function buildQuestions(
         pushAttribution(group);
         continue;
       }
-      pushApportionment(questions, answered, group, category);
+      if (!(oneVan && category === "motor_and_fuel")) {
+        pushApportionment(questions, answered, group, category);
+      }
     }
   }
 
   // Case-level questions, after the per-merchant work.
   //
-  // ⛔ NO LONGER ASKED UNPROMPTED. v3.3 takes the home-office prompt off the
-  // standard flow (spec §10); it is reached through the "Anything else?" card,
-  // which is a real trigger a new subbie can pull.
-  //
-  // The comment that used to sit here argued the opposite, and it argued it
-  // correctly on the merits: an unasked question costs money and looks like
-  // nothing is wrong. That trade was made deliberately by Gabriel on 8 Sep 2026
-  // and the direction of harm — an UNDER-claim for anyone who does paperwork at
-  // home and does not mention it — is recorded in the spec. If it proves to cost
-  // real claims, put the question back on the page.
-  //
-  // ⛔ DO NOT "fix" this by gating it on whether a prior answer exists. That
-  // question is the ONLY writer of its own answer, so no answer can ever exist,
-  // and the gate would ship as permanently dead code that looks like a working
-  // conditional.
-  const homeId = questionId("use_of_home_hours");
-
-  // The month count, asked ONLY once the hours answer actually yields a rate.
-  //
-  // Conditional, unlike the hours question above, and the asymmetry is
-  // deliberate: below the 25-hour floor there is no flat-rate claim at all
-  // (useOfHomeMonthlyRate returns null), so asking how many months they did
-  // something that earns nothing is pure friction on a question they have
-  // already answered "no" to. Gating it the other way — asking months
-  // unconditionally — is the mirror mistake and merely wastes a screen.
-  const homeAnswer = byId.get(homeId);
-  if (
-    homeAnswer?.kind === "use_of_home_hours" &&
-    // biome-ignore lint/correctness/useHookAtTopLevel: not a React hook — a pure rate lookup in config/expense-categories.ts that Biome matches on the `use` prefix alone.
-    useOfHomeMonthlyRate(homeAnswer.hoursPerMonth) !== null
-  ) {
-    const monthsId = questionId("use_of_home_months");
-    if (!answered.has(monthsId))
-      questions.push({ id: monthsId, kind: "use_of_home_months" });
-  }
-
   // UNCONDITIONAL, and the one question without which recompute cannot produce
   // anything at all: no bank line, no proposal and no stored lead field carries
   // turnover (see the Answer union's doc for why it is asked rather than
@@ -532,32 +561,6 @@ export function buildQuestions(
   if (!answered.has(materialsId))
     questions.push({ id: materialsId, kind: "cis_materials_declared" });
 
-  // UNCONDITIONAL for the same reason as turnover: nothing in the pipeline can
-  // detect a disposal, so not asking is indistinguishable from "they sold
-  // nothing". `groupMoneyOut` classifies money OUT only, so a sale never
-  // reaches the categoriser at all — this is the symmetric half of Aaron's cash
-  // basis (see config/disposal.ts), and it is on the INCOME side, which is
-  // exactly why it is easy to forget.
-  //
-  // Asked even while DISPOSAL_BOX_SIGNED_OFF is closed: capturing the amount is
-  // what makes the gap visible, and a customer who has already answered does
-  // not have to be asked again when the box is settled.
-  const disposalId = questionId("disposal_proceeds");
-  if (!answered.has(disposalId)) {
-    questions.push({ id: disposalId, kind: "disposal_proceeds" });
-  } else {
-    // WHAT they sold, asked only when they sold something. Aaron's exception of
-    // 2026-08-21: a car is relieved through box 24.1/25, so its proceeds must not
-    // land in box 10 with the tools. A nil disposal skips this entirely — there is
-    // nothing to place, and the follow-up would be friction on a settled answer.
-    const disposal = byId.get(disposalId);
-    if (disposal?.kind === "disposal_proceeds" && disposal.proceedsPence > 0) {
-      const assetKindId = questionId("disposal_asset_kind");
-      if (!answered.has(assetKindId))
-        questions.push({ id: assetKindId, kind: "disposal_asset_kind" });
-    }
-  }
-
   // Aaron: for a full-year vehicle, tax/MOT/insurance should appear — their
   // ABSENCE is a question, not a conclusion. Only on actuals, and only for a
   // vehicle the customer has actually rostered.
@@ -568,18 +571,18 @@ export function buildQuestions(
   // was the one never asked about it. A car bought and run in cash is exactly
   // the case Aaron's point is about, and it was the case the gate excluded.
   //
-  // ONE PER ACTUALS VEHICLE, not one per case: two vans on actual costs have two
-  // sets of tax/MOT/insurance, and a single case-level question would collect
-  // one figure for both — an under-claim that reads as a complete answer. The
-  // mileage vehicles of a mixed-method subbie are skipped entirely, since the
-  // flat rate already covers their running costs.
+  // Missing-cost prompts remain per actuals car. Vans use the Van costs
+  // controls instead; mileage already covers running costs. Private-use
+  // percentages below remain per vehicle and are also saved by Van setup.
   if (roster.length > 0) {
     for (const vehicleId of vehiclesOnMethod(caseMethods, "actuals")) {
       const vehicle = roster.find((v) => v.id === vehicleId);
       if (!vehicle) continue;
 
       const costsId = questionId("missing_vehicle_costs", vehicleId);
-      if (!answered.has(costsId))
+      // Van costs now come from selected statement payments or the category's
+      // manual-cost controls, so a separate missing-cost question is redundant.
+      if (vehicle.kind !== "van" && !answered.has(costsId))
         questions.push({ id: costsId, kind: "missing_vehicle_costs", vehicle });
 
       // ONE private-use share per vehicle, car or van alike: it restricts a
@@ -612,9 +615,7 @@ export function buildQuestions(
         continue;
       }
 
-      // CO2 only for a car actually bought this year. Conditional for the same
-      // reason use_of_home_months is: with no allowance to compute, the
-      // question is friction on one already answered "no".
+      // CO2 is needed only for a car actually bought this year.
       const acquisition = byId.get(acquisitionId);
       if (
         acquisition?.kind === "vehicle_acquisition" &&

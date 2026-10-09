@@ -1,7 +1,16 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QuestionsFormNavigation } from "@/components/dashboard/QuestionsFormNavigation";
 import { CisTaxReview } from "./CisTaxReview";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 // No `globals` in this repo's vitest config, so testing-library's auto-cleanup
 // never registers.
@@ -51,6 +60,159 @@ const tick = () =>
   screen.getByRole("checkbox", { name: /i personally paid these materials/i });
 
 describe("CisTaxReview — the materials declaration", () => {
+  it("keeps a failed confirmation retry available after restoring the saved figures", async () => {
+    answerDraftThenSave(draft({ confirmed: true }));
+    render(<CisTaxReview token="tok" />);
+    const gross = await screen.findByLabelText("Gross income");
+    fireEvent.change(gross, { target: { value: "6000" } });
+    fetchMock.mockResolvedValueOnce({ ok: false });
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm CIS figures" }),
+      ),
+    );
+    expect(screen.getByRole("alert").textContent).toContain("Please try again");
+    fireEvent.change(gross, { target: { value: "5000" } });
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm CIS figures" }),
+      ),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("blocks invalid edits to confirmed figures and allows a corrected reconfirmation", async () => {
+    answerDraftThenSave(draft({ confirmed: true, claimMaterials: true }));
+    const blocked = vi.fn();
+    render(
+      <QuestionsFormNavigation formHref="/upload/tok/return">
+        <a
+          href="/upload/tok/return"
+          onClick={(event) => {
+            blocked(event.defaultPrevented);
+            event.preventDefault();
+          }}
+        >
+          Form
+        </a>
+        <CisTaxReview token="tok" />
+      </QuestionsFormNavigation>,
+    );
+    const gross = await screen.findByLabelText("Gross income");
+    fireEvent.change(gross, { target: { value: "0" } });
+    fireEvent.click(screen.getByRole("link", { name: "Form" }));
+    expect(blocked).toHaveBeenLastCalledWith(true);
+    expect(gross.getAttribute("aria-invalid")).toBe("true");
+    expect(locked(tick())).toBe(true);
+    fireEvent.change(gross, { target: { value: "6000" } });
+    fireEvent.click(screen.getByRole("link", { name: "Form" }));
+    expect(blocked).toHaveBeenLastCalledWith(true);
+    await act(async () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Confirm CIS figures" }),
+      ),
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Form" }));
+    expect(blocked).toHaveBeenLastCalledWith(false);
+    expect(locked(tick())).toBe(true);
+  });
+  it("refreshes a waiting CIS draft until the checked figures are ready", async () => {
+    vi.useFakeTimers();
+    try {
+      fetchMock
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => draft({ status: "waiting" }),
+        })
+        .mockResolvedValueOnce({ ok: true, json: async () => draft() });
+      render(<CisTaxReview token="tok" />);
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(
+        screen.queryByRole("heading", { name: "Review your CIS figures" }),
+      ).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(
+        screen.getByRole("heading", { name: "Review your CIS figures" }),
+      ).toBeTruthy();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("lets the customer supply figures when every CIS file was unreadable", async () => {
+    answerDraftThenSave(
+      draft({
+        reconciledFiles: 0,
+        failedFiles: 2,
+        grossPence: 0,
+        deductedPence: 0,
+        materialsPence: 0,
+      }),
+    );
+    render(<CisTaxReview token="tok" />);
+    expect(
+      await screen.findByText(/Enter the totals from them below/),
+    ).toBeTruthy();
+    const confirm = screen.getByRole("button", { name: "Confirm CIS figures" });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(screen.getByLabelText("Gross income"), {
+      target: { value: "5,000.00" },
+    });
+    expect(confirm.hasAttribute("disabled")).toBe(false);
+  });
+
+  it("shows pounds and pence but saves exact integer pence for every CIS figure", async () => {
+    answerDraftThenSave(
+      draft({
+        grossPence: 4_200_000,
+        deductedPence: 840_000,
+        materialsPence: 12_345,
+      }),
+    );
+    render(<CisTaxReview token="tok" />);
+
+    const gross = (await screen.findByLabelText(
+      "Gross income",
+    )) as HTMLInputElement;
+    const deducted = screen.getByLabelText("CIS deducted") as HTMLInputElement;
+    const materials = screen.getByLabelText(
+      "Materials shown",
+    ) as HTMLInputElement;
+    expect(gross.value).toBe("42,000.00");
+    expect(deducted.value).toBe("8,400.00");
+    expect(materials.value).toBe("123.45");
+
+    fireEvent.change(gross, { target: { value: "42,000.07" } });
+    fireEvent.change(deducted, { target: { value: "8,400.12" } });
+    fireEvent.change(materials, { target: { value: "123.49" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm CIS figures" }),
+    );
+
+    const save = fetchMock.mock.calls.at(-1) as [string, RequestInit];
+    expect(JSON.parse(String(save[1].body))).toMatchObject({
+      grossPence: 4_200_007,
+      deductedPence: 840_012,
+      materialsPence: 12_349,
+    });
+  });
+
+  it("does not round malformed or sub-penny input", async () => {
+    answerDraftThenSave(draft());
+    render(<CisTaxReview token="tok" />);
+    const gross = (await screen.findByLabelText(
+      "Gross income",
+    )) as HTMLInputElement;
+    const confirm = screen.getByRole("button", { name: "Confirm CIS figures" });
+    fireEvent.change(gross, { target: { value: "5,000.001" } });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+    fireEvent.change(gross, { target: { value: "-5,000.00" } });
+    expect(confirm.hasAttribute("disabled")).toBe(true);
+  });
   it("starts unticked and unlocked, so nothing is claimed by default", async () => {
     answerDraftThenSave(draft());
 

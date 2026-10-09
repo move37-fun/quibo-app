@@ -30,7 +30,8 @@ import { logAdminAction } from "@/lib/admin/audit";
 import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { estimateLinkFor } from "@/lib/estimate/link";
-import { IMPORTED_PRODUCT, IMPORTED_SOURCE } from "@/lib/leads/cohort-import";
+import { LEAD_FORM_PRODUCT, LEAD_FORM_SOURCE } from "@/lib/lead-form/source";
+import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 import { getLeadStore } from "@/lib/leads/store";
 // The template routing, the consent gates and the outbound record all moved to this
 // one module on 22 Sep 2026 so web capture could reuse them rather than copy them.
@@ -43,13 +44,15 @@ export interface LeadFormIntakeInput {
   mobile: string;
   email: string;
   /** The `lead_import_batches` row holding this form's cohort-level provenance. */
-  batchId: string;
+  batchId?: string;
+  /** Trusted form configuration supplied by the route, never by the caller. */
+  consentProvenance?: ConsentProvenance;
   /**
    * When the subbie actually submitted the form (ISO-8601), from Meta's own
    * `created_time`. OPTIONAL, falling back to now.
    *
    * It matters because `leads.consent_at` is documented as the FORM-SUBMISSION moment
-   * — lib/leads/cohort-import.ts normalises Meta's value to UTC for exactly that
+   * — historical intake normalised Meta's value to UTC for exactly that
    * reason — so the imported July rows hold real submission times. A sheet-watching
    * n8n run can fire hours later, and a processing time written into that column would
    * be INDISTINGUISHABLE from a submission time, quietly degrading the one field that
@@ -152,9 +155,9 @@ export async function runLeadFormIntake(
   const saved = await getLeadStore().save({
     // These rows never chose a trade and never saw a calculator, so they carry the
     // same product/source the imported Meta cohort already carries in production —
-    // reused from the importer rather than re-spelt, so the two can never drift.
-    product: IMPORTED_PRODUCT,
-    source: IMPORTED_SOURCE,
+    // defined by the shared lead-form source contract.
+    product: LEAD_FORM_PRODUCT,
+    source: LEAD_FORM_SOURCE,
     // Attribution comes from the caller; the consent provenance below never does.
     campaign: input.campaign,
     ref: input.ref,
@@ -178,6 +181,7 @@ export async function runLeadFormIntake(
     // row, which is why consentStatementVersion (our own copy's version key) stays
     // absent here.
     importBatchId: input.batchId,
+    consentProvenance: input.consentProvenance,
     // ASSUMED, and recorded as such. The Facebook form collects name, phone and
     // email only. 2025/26 is the only year with signed-off figures, so this is the
     // only year lib/recompute could process regardless — but it is a guess about the

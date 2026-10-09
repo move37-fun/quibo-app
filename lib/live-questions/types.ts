@@ -7,13 +7,13 @@ import type {
   VehicleFinanceType,
   VehicleOwnerOption,
 } from "@/config/capital-allowances";
-import type { DisposalAssetKind } from "@/config/disposal";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type {
   Confirmed,
   MerchantGroup,
   Proposal,
 } from "@/lib/expense-categorize/types";
+import type { ManualCostItem } from "@/lib/expense-form/manual-costs";
 import type { Pence } from "@/lib/statement-parse/money";
 import type { ExpenseMethod, Vehicle, VehicleKind } from "./method-lock";
 
@@ -61,7 +61,9 @@ export type QuestionKind =
    */
   | "personal_spend"
   | "apportionment"
+  // Legacy IDs remain readable; no questions or new answers use them.
   | "use_of_home_hours"
+  | "stays_away"
   | "use_of_home_months"
   | "missing_vehicle_costs"
   | "turnover_declared"
@@ -76,27 +78,7 @@ export type QuestionKind =
    * their categorised merchant transactions instead.
    */
   | "cis_materials_declared"
-  /**
-   * Did they sell any tools, plant or equipment this year, and for how much?
-   *
-   * ASKED, never derived — see config/disposal.ts. The categoriser groups money
-   * OUT only, so a sale never reaches it, and turnover comes from CIS
-   * statements plus the customer's declaration. A disposal is invisible to
-   * every automated path in the product.
-   */
-  | "disposal_proceeds"
-  /**
-   * WHAT they sold — a car (or other capital-allowance asset) or ordinary kit.
-   *
-   * Aaron's exception of 2026-08-21, attached to his confirmation of box 10: "The
-   * only important exception is cars, and cars will be dealt with on the capital
-   * allowances, so we need to know if the disposal proceeds relate to cars or
-   * anything that capital allowances should be claimed on."
-   *
-   * Asked only when they said they sold something FOR MORE THAN NOTHING. A nil
-   * disposal has nothing to place, so the follow-up would be pure friction.
-   */
-  | "disposal_asset_kind"
+
   /**
    * What share of this vehicle is private, asked once per ACTUALS vehicle.
    *
@@ -109,6 +91,7 @@ export type QuestionKind =
    * basis, but its cash fuel and tax/MOT/insurance are just as apportionable.
    */
   | "vehicle_private_use"
+  | "van_details"
   /**
    * Was this car bought during the tax year, and for how much.
    *
@@ -123,9 +106,8 @@ export type QuestionKind =
   /**
    * The car's CO2 figure, which picks the band and therefore the rate.
    *
-   * Asked ONLY when acquisition says the car was bought this year, the same
-   * conditional shape as use_of_home_months on use_of_home_hours: if there is
-   * no allowance to compute, asking is pure friction on a question already
+   * Asked ONLY when acquisition says the car was bought this year: if there
+   * is no allowance to compute, asking is pure friction on a question already
    * answered "no".
    */
   | "vehicle_co2"
@@ -266,13 +248,10 @@ export type Question =
       vehicle: Vehicle;
       locked: ExpenseMethod | null;
     }
-  | { id: string; kind: "use_of_home_hours" }
-  | { id: string; kind: "use_of_home_months" }
+  | { id: string; kind: "stays_away" }
   | { id: string; kind: "missing_vehicle_costs"; vehicle: Vehicle }
   | { id: string; kind: "turnover_declared" }
   | { id: string; kind: "cis_materials_declared" }
-  | { id: string; kind: "disposal_proceeds" }
-  | { id: string; kind: "disposal_asset_kind" }
   | { id: string; kind: "vehicle_private_use"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_acquisition"; vehicle: Vehicle }
   | { id: string; kind: "vehicle_co2"; vehicle: Vehicle }
@@ -343,13 +322,10 @@ export type Answer =
     }
   /** Which vehicle a motor merchant group belongs to. Only asked on mixed methods. */
   | { questionId: string; kind: "vehicle_attribution"; vehicleId: string }
+  /** Retired answer shape retained only for historical submissions. */
   | { questionId: string; kind: "use_of_home_hours"; hoursPerMonth: number }
-  /**
-   * How many months of the tax year they worked from home for at least the
-   * qualifying hours. SEPARATE from the hours answer because HMRC's flat rate is
-   * charged PER MONTH: without it recompute would have to assume twelve, which
-   * over-claims for anyone who started trading part-way through the year.
-   */
+  | { questionId: string; kind: "stays_away"; staysAway: boolean }
+  /** Retired answer shape retained only for historical submissions. */
   | {
       questionId: string;
       kind: "use_of_home_months";
@@ -392,7 +368,7 @@ export type Answer =
    * what they actually claimed at merchants.
    *
    * ZERO IS A REAL ANSWER — "my statements show no materials" — for the same
-   * reason as `disposal_proceeds`: an absent answer means still outstanding.
+   * reason: an absent answer means still outstanding.
    */
   | {
       questionId: string;
@@ -409,11 +385,7 @@ export type Answer =
    * outstanding; a zero means they have told us. Collapsing the two would let
    * an unanswered case reach a final figure.
    */
-  | {
-      questionId: string;
-      kind: "disposal_proceeds";
-      proceedsPence: Pence;
-    }
+
   /** Per vehicle, like the method it is gated on — a two-van subbie has two sets of costs. */
   | {
       questionId: string;
@@ -426,6 +398,12 @@ export type Answer =
       kind: "confirm_batch" | "confirm_group";
       accepted: boolean;
       category: ExpenseCategoryId | null;
+      /** Food and travel share one tax category but have separate review groups. */
+      reviewGroup?: "food" | "travel_and_accommodation";
+      /** A category move into payment-by-payment review still owes the ticks. */
+      paymentsConfirmed?: boolean;
+      /** Exact work payments selected for this merchant; all others stay out. */
+      selectedLineKeys?: readonly string[];
     }
   | {
       questionId: string;
@@ -463,7 +441,7 @@ export type Answer =
    * the outstanding set every subbie would be asked to confirm their own fines
    * and Aaron's "stated, not negotiable" ruling would be inverted into an
    * interrogation. It is answerable from a card field whose questionId is never
-   * outstanding — the same shape as `works_from_home` and
+   * outstanding, like other optional extra costs and
    * `additional_expenses`.
    *
    * ⚠️ THAT IS NOT THE SAME AS "`buildQuestions` SKIPS `never_allowable`", which
@@ -505,6 +483,16 @@ export type Answer =
       kind: "vehicle_private_use";
       vehicleId: string;
       privateUsePercent: number;
+    }
+  /** The one van's financing and purchase details, recorded on the van step. */
+  | {
+      questionId: string;
+      kind: "van_details";
+      vehicleId: string;
+      onFinance: boolean;
+      financeProvider: string | null;
+      boughtMonth: string | null;
+      purchasePence: Pence | null;
     }
   /**
    * `costPence` is null exactly when `acquiredInTaxYear` is false — a car not
@@ -561,15 +549,7 @@ export type Answer =
       vehicleId: string;
       ownerOption: VehicleOwnerOption;
     }
-  /**
-   * Whether the disposal was a car / capital-allowance asset or ordinary kit. Read
-   * with the proceeds by `disposalPlacement`, which owns the placement rule.
-   */
-  | {
-      questionId: string;
-      kind: "disposal_asset_kind";
-      assetKind: DisposalAssetKind;
-    }
+
   /**
    * The part of an ordinary merchant group the subbie says was for work —
    * Rich's "Some" reveal, which opens one work-amount box.
@@ -597,17 +577,15 @@ export type Answer =
    * closes the card. Absent means still unanswered. Item and work cost are
    * enough to save a row: Rich is explicit that a date or supporting
    * explanation is asked for only where it resolves a real issue, and that a
-   * missing receipt is not an automatic rejection.
+   * missing receipt is not an automatic rejection. The group and paid month
+   * keep the row in the same place the customer chose and the tax year they
+   * are answering for.
    */
   | {
       questionId: string;
       kind: "additional_expenses";
-      items: readonly { label: string; workPence: Pence }[];
+      items: readonly ManualCostItem[];
     };
-// Hours worked at home per month, reached through "Anything else?" rather than
-// asked of everyone, reuses the EXISTING `use_of_home_hours` kind above — it is
-// distinct only in how it is REACHED, so no new Answer member is needed for it.
-
 /**
  * What the CLIENT posts for the roster question.
  *
@@ -726,6 +704,8 @@ export interface ConfirmedClaim {
   proposal: Confirmed;
   category: ExpenseCategoryId;
   claimablePence: Pence;
+  /** Original payment identities when a rescued AI exclusion was selected line by line. */
+  sourceLineKeys?: readonly string[];
   evidence: Evidence;
   /**
    * Why `claimablePence` is not simply the sum of the lines — null when it IS,

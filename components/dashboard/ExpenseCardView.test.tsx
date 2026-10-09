@@ -1,20 +1,24 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { Collapsible } from "@/components/ui/collapsible";
 import { buildLedger, type LedgerRow } from "@/lib/dispositions/ledger";
 import { asProposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { buildExpenseForm } from "@/lib/expense-form/build";
 import { FORM_COPY } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
+import { asWorkUsePercent } from "@/lib/expense-form/percent";
 import { lineKeys, scopeDigest } from "@/lib/expense-form/scope";
 import {
   SPECIMEN_VAN,
@@ -27,7 +31,11 @@ import {
   type AnswerDraft,
   questionId,
 } from "@/lib/live-questions/types";
+import { chooseSelectOption, openSelect } from "@/test/select-option";
 import { ExpenseCardView } from "./ExpenseCardView";
+import { StatementOpenerProvider } from "./StatementOpener";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 // This repo has no `@testing-library/jest-dom` (see ExpenseFormPage.test.tsx's
 // own note) — plain `.toBeTruthy()` / `.toBeNull()` throughout.
@@ -36,7 +44,7 @@ afterEach(cleanup);
 const noop = () => {};
 
 /**
- * The materials card (`toolsBusinessUse`: All/Some/None/Not sure — 4 options),
+ * The materials card (`toolsBusinessUse`: All work/Some work/All personal),
  * built through the real `buildExpenseForm` rather than a hand-written
  * `ExpenseCard` literal, with no stored answer so `business_use` starts
  * genuinely unanswered.
@@ -164,11 +172,9 @@ function claimedElsewhereCard(): ExpenseCard {
 /**
  * A `cash_withdrawal` card — an `unplaceable` outcome whose merchant text
  * matches `CASH_WITHDRAWAL_MARKERS` (lib/live-questions/cash.ts), so
- * `exclusionReasonFor` reads it as cash rather than `place_unknown`. Like
- * `claimed_elsewhere`, `fieldsFor` gives it NO field at all — the cash's
- * category is named through the still-mounted question runner instead.
+ * `exclusionReasonFor` reads it as cash rather than `place_unknown`.
  */
-function cashWithdrawalCard(): ExpenseCard {
+function cashWithdrawalCard(answers: Answer[] = []): ExpenseCard {
   const form = buildExpenseForm({
     proposals: [
       asProposal({
@@ -187,7 +193,7 @@ function cashWithdrawalCard(): ExpenseCard {
         outcome: { kind: "unplaceable", reason: "Cash withdrawal." },
       }),
     ],
-    answers: [],
+    answers,
     taxYear: "2025/26",
   });
   const card = form.cards.find((c) => c.id === "atm withdrawal");
@@ -303,9 +309,9 @@ function screwfixMaterialsProposal() {
 
 /**
  * The materials card with a STORED PARTIAL answer already on record — Task
- * 20's starting point: £50 declared "Some for work" out of a £200 group.
+ * 20's starting point: £50 declared "Some work" out of a £200 group.
  * Built through the real `buildExpenseForm` rather than a hand-written
- * `ExpenseCard`, so the read-back ("Some for work", `hasAmount` true) comes
+ * `ExpenseCard`, so the read-back ("Some work", `hasAmount` true) comes
  * from the actual `priorAnswersForGroup` mechanism this test corrects.
  */
 function toolsCardWithPartialAmount(): ExpenseCard {
@@ -351,11 +357,15 @@ function Harness({
   onSave,
   onSavePair,
   initialValues,
+  ledgerRows,
+  compact = false,
 }: {
   card: ExpenseCard;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
   initialValues?: ReadonlyMap<string, CardAnswerValue>;
+  ledgerRows?: readonly LedgerRow[];
+  compact?: boolean;
 }) {
   const [values, setValues] = useState<ReadonlyMap<string, CardAnswerValue>>(
     initialValues ?? new Map(),
@@ -374,6 +384,8 @@ function Harness({
       }
       onSave={onSave}
       onSavePair={onSavePair}
+      ledgerRows={ledgerRows}
+      compact={compact}
     />
   );
 }
@@ -426,10 +438,53 @@ describe("ExpenseCardView — the optional title suppression", () => {
   });
 });
 
+/**
+ * The "Anything else?" card as `buildExpenseForm` actually builds it, with an
+ * optional stored home-hours answer. Built from the real builder rather than a
+ * literal so these tests cannot drift from the fields the page renders.
+ */
+
 describe("ExpenseCardView", () => {
+  it("lets a user with motor-labelled payments say they did not use a work van", async () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "shell",
+            exampleDescription: "SHELL",
+            lines: [],
+            totalPence: 18_600,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "motor_and_fuel",
+            confidence: "high",
+            reason: "Fuel.",
+          },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find(
+      (item) => item.presentationCategory === "vehicle",
+    );
+    if (!card) throw new Error("fixture missing vehicle card");
+    const onSave = vi.fn();
+    render(<Harness card={card} onSave={onSave} onSavePair={noop} />);
+
+    await userEvent.click(
+      screen.getByRole("radio", { name: "I don't use a van for work" }),
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: "vehicle_roster",
+      kind: "vehicle_roster",
+      vehicles: [],
+    });
+  });
   /**
    * Task 11: the work-use choice is now a radio group, not a `<select>`.
-   * ⚠️ Not the "Some for work" reset fix (Task 12/spec §1.1) — this only
+   * ⚠️ Not the "Some work" reset fix (Task 12/spec §1.1) — this only
    * changes the control, never what a choice saves.
    */
   it("offers the work-use choices as radios, with nothing preselected", () => {
@@ -443,7 +498,7 @@ describe("ExpenseCardView", () => {
       />,
     );
     const options = screen.getAllByRole("radio");
-    expect(options).toHaveLength(4);
+    expect(options).toHaveLength(3);
   });
 
   it("reports the chosen option to its parent, and saves nothing for it", async () => {
@@ -458,7 +513,7 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     expect(onChange).toHaveBeenCalledWith("business_use", {
       kind: "choice",
       value: "some",
@@ -600,10 +655,15 @@ describe("ExpenseCardView", () => {
 
     // Offered, with its scope clear — never silently applied. Matched on the
     // suggestion banner's own text rather than a bare `getByText("Some for
-    // work")`, which also matches the (unselected) "Some for work" radio
+    // work")`, which also matches the (unselected) "Some work" radio
     // below it.
     const banner = screen.getByText(/you previously said/i);
-    expect(banner.textContent).toContain("Some for work");
+    expect(banner.textContent).toContain("Some work");
+    const suggestionNote = screen
+      .getByText("Previous answer")
+      .closest('[data-slot="alert"]');
+    expect(suggestionNote?.getAttribute("role")).toBe("note");
+    expect(suggestionNote?.querySelector("svg[aria-hidden=true]")).toBeTruthy();
 
     // NEVER prefilled: the choice control still reads as unanswered — no
     // radio in the group carries `aria-checked="true"`.
@@ -619,130 +679,6 @@ describe("ExpenseCardView", () => {
     expect(screen.queryByLabelText("How much was for work?")).toBeNull();
   });
 
-  /**
-   * ⚠️ THE RETRACTION BUG. "Do you do paperwork at home?" carries
-   * `questionId: null` because it is a reveal, not a stored fact — and
-   * `choiceAnswerDraft` returned null for EVERY such field, which made "No" a
-   * no-op. The hours field hid, nothing saved, and `buildExpenseForm`
-   * re-derived the toggle from the surviving `use_of_home_hours` answer, so it
-   * snapped back to "Yes" with the old figure still in the return. The only
-   * working retraction was typing a sub-threshold number into the very field
-   * the "No" click had just hidden.
-   *
-   * Zero hours IS the withdrawal: `useOfHomeMonthlyRate` returns null below
-   * USE_OF_HOME_MIN_HOURS_PER_MONTH, so recompute withholds the allowance
-   * under `use_of_home_below_minimum` — a reason that already carries its own
-   * customer copy on the authorisation summary.
-   */
-  it("saves a zero-hours answer when the home-working toggle is set to No", async () => {
-    const card = anythingElseCardWithHours(60);
-    const saved: AnswerDraft[] = [];
-
-    render(
-      <ExpenseCardView
-        card={card}
-        values={seededValues(card)}
-        onChange={noop}
-        onSave={(draft) => saved.push(draft)}
-        onSavePair={noop}
-      />,
-    );
-
-    expect(
-      screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
-    ).toBe("true");
-
-    await userEvent.click(screen.getByRole("radio", { name: "No" }));
-
-    expect(saved).toEqual([
-      {
-        questionId: questionId("use_of_home_hours"),
-        kind: "use_of_home_hours",
-        hoursPerMonth: 0,
-      },
-    ]);
-  });
-
-  /**
-   * The read side of the same fix. A stored zero must display as "No" and keep
-   * the hours field hidden; deriving the toggle from "is there an answer?"
-   * alone showed "Yes" to someone who had just said no, and re-revealed the
-   * hours field with 0 sitting in it.
-   */
-  it("renders a stored zero-hours answer as No, with the hours field hidden", () => {
-    const card = anythingElseCardWithHours(0);
-
-    expect(card.fields.find((f) => f.id === "works_from_home")?.answer).toEqual(
-      {
-        kind: "choice",
-        value: "no",
-      },
-    );
-
-    render(
-      <ExpenseCardView
-        card={card}
-        values={seededValues(card)}
-        onChange={noop}
-        onSave={noop}
-        onSavePair={noop}
-      />,
-    );
-
-    expect(
-      screen.queryByLabelText("Roughly how many hours a month?"),
-    ).toBeNull();
-  });
-
-  /**
-   * The `SegmentedRadio` branch's own "nothing preselected" check. The
-   * vertical-list branch (business_use, above) already gets one from a
-   * from-scratch fixture; `works_from_home` (2 options, no placeholder) is
-   * the `SegmentedRadio` branch, and its answered-state case is already
-   * covered above ("saves a zero-hours answer..." asserts "Yes" checked).
-   * This is the missing unanswered case, so both branches are checked the
-   * same way rather than leaving the omission to wonder about.
-   */
-  it("starts an unanswered SegmentedRadio field with nothing preselected either", () => {
-    const card = anythingElseCardWithHours(null);
-
-    render(
-      <ExpenseCardView
-        card={card}
-        values={seededValues(card)}
-        onChange={noop}
-        onSave={noop}
-        onSavePair={noop}
-      />,
-    );
-
-    expect(
-      screen
-        .getAllByRole("radio")
-        .every((r) => r.getAttribute("aria-checked") === "false"),
-    ).toBe(true);
-  });
-
-  /** "Yes" only reveals the hours field — the figure itself is what saves. */
-  it("saves nothing when the home-working toggle is set to Yes", async () => {
-    const card = anythingElseCardWithHours(null);
-    const saved: AnswerDraft[] = [];
-
-    render(
-      <ExpenseCardView
-        card={card}
-        values={seededValues(card)}
-        onChange={noop}
-        onSave={(draft) => saved.push(draft)}
-        onSavePair={noop}
-      />,
-    );
-
-    await userEvent.click(screen.getByRole("radio", { name: "Yes" }));
-
-    expect(saved).toEqual([]);
-  });
-
   // ── Task 13: excluded cards get their own control ─────────────────────────
 
   it("shows a deny-list card the phrase that matched, and a way to correct it", () => {
@@ -756,20 +692,12 @@ describe("ExpenseCardView", () => {
       />,
     );
     expect(screen.getByText(/payment on account/)).toBeTruthy();
-    expect(screen.getByLabelText("That's not what this was")).toBeTruthy();
-  });
-
-  it("offers no use_of_home option in any category picker", () => {
-    render(
-      <ExpenseCardView
-        card={personalCard()}
-        values={new Map()}
-        onChange={noop}
-        onSave={noop}
-        onSavePair={noop}
-      />,
-    );
-    expect(screen.queryByRole("option", { name: /home/i })).toBeNull();
+    expect(screen.getByLabelText("Category")).toBeTruthy();
+    const explanation = screen
+      .getByText("Why we left this out")
+      .closest('[data-slot="alert"]');
+    expect(explanation?.getAttribute("role")).toBe("note");
+    expect(explanation?.querySelector("svg[aria-hidden=true]")).toBeTruthy();
   });
 
   it("saves a corrected category, and 'not for the business' as null", async () => {
@@ -783,18 +711,15 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
-    await userEvent.selectOptions(
-      screen.getByLabelText("That's not what this was"),
-      "materials",
-    );
+    chooseSelectOption(screen.getByLabelText("Category"), "Materials");
     expect(onSave).toHaveBeenCalledWith({
       questionId: "deny_list_correction:travis perkins",
       kind: "deny_list_correction",
       category: "materials",
     });
 
-    await userEvent.selectOptions(
-      screen.getByLabelText("That's not what this was"),
+    chooseSelectOption(
+      screen.getByLabelText("Category"),
       "Not for the business",
     );
     expect(onSave).toHaveBeenCalledWith({
@@ -815,9 +740,9 @@ describe("ExpenseCardView", () => {
         onSavePair={noop}
       />,
     );
-    await userEvent.selectOptions(
+    chooseSelectOption(
       screen.getByLabelText("Was any of this for work?"),
-      "materials",
+      "Materials",
     );
     expect(onSave).toHaveBeenCalledWith({
       questionId: "personal_spend:netflix",
@@ -841,34 +766,110 @@ describe("ExpenseCardView", () => {
     expect(screen.queryByRole("radio")).toBeNull();
   });
 
-  /**
-   * Round-1 fix: `claimed_elsewhere` had a dedicated assertion but
-   * `cash_withdrawal` — the other reason with no field at all — did not,
-   * though both go through the same `exclusionOnlyCopy`. Pins the payment
-   * behind the card (Aaron's condition that a subbie can inspect it), the
-   * pointer copy, and — the part worth failing on — NO control: this card
-   * needs an AMOUNT as well as a category (what was the cash spent on, and
-   * how much of it), which is why it stays on the still-mounted question
-   * runner rather than getting a picker here.
-   */
-  it("renders cash_withdrawal with its payment but no control", () => {
+  it("saves a cash withdrawal category and work-spend amount together from its card", () => {
+    const onSave = vi.fn();
     render(
       <ExpenseCardView
         card={cashWithdrawalCard()}
         values={new Map()}
         onChange={noop}
-        onSave={noop}
+        onSave={onSave}
         onSavePair={noop}
       />,
     );
     expect(screen.getByText(/1 payment/i)).toBeTruthy();
+    expect(screen.queryByText(/We've asked about this below/)).toBeNull();
+    const category = screen.getByRole("combobox", {
+      name: "What was this cash withdrawal for?",
+    });
+    const save = screen.getByRole("button", { name: "Save cash withdrawal" });
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+    chooseSelectOption(category, "Materials");
+    const amount = screen.getByRole("textbox", {
+      name: "Business amount of this cash withdrawal",
+    });
+    expect((amount as HTMLInputElement).value).toBe("");
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(amount, { target: { value: "-10" } });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(amount, { target: { value: "30.00" } });
+    fireEvent.click(save);
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: questionId("cash_withdrawal", "atm withdrawal"),
+      kind: "cash_withdrawal",
+      category: "materials",
+      spentPence: 3_000,
+    });
+  });
+
+  it("can mark a cash withdrawal as not for the business without an amount", () => {
+    const onSave = vi.fn();
+    render(
+      <ExpenseCardView
+        card={cashWithdrawalCard()}
+        values={new Map()}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+      />,
+    );
+    chooseSelectOption(
+      screen.getByRole("combobox", {
+        name: "What was this cash withdrawal for?",
+      }),
+      "Not for the business",
+    );
     expect(
-      screen.getByText(
-        "We've asked about this below, where you can tell us what the cash was spent on.",
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByRole("combobox")).toBeNull();
-    expect(screen.queryByRole("radio")).toBeNull();
+      screen.queryByRole("textbox", { name: /Business amount/ }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Save cash withdrawal" }),
+    );
+    expect(onSave).toHaveBeenCalledWith({
+      questionId: questionId("cash_withdrawal", "atm withdrawal"),
+      kind: "cash_withdrawal",
+      category: null,
+      spentPence: 0,
+    });
+  });
+
+  it("prefills a saved cash withdrawal so its category and amount can be corrected", () => {
+    const saved: Answer = {
+      questionId: questionId("cash_withdrawal", "atm withdrawal"),
+      kind: "cash_withdrawal",
+      category: "materials",
+      spentPence: 3_000,
+    };
+    const card = cashWithdrawalCard([saved]);
+    const savedValue = card.fields[0]?.answer;
+    expect(savedValue).toEqual({
+      kind: "cash_withdrawal",
+      category: "materials",
+      spentPence: 3_000,
+    });
+    if (savedValue === null || savedValue === undefined)
+      throw new Error("fixture missing saved cash-withdrawal answer");
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map([["cash_withdrawal", savedValue]])}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(
+      screen.getByRole("combobox", {
+        name: "What was this cash withdrawal for?",
+      }).textContent,
+    ).toContain("Materials");
+    expect(
+      (
+        screen.getByRole("textbox", {
+          name: "Business amount of this cash withdrawal",
+        }) as HTMLInputElement
+      ).value,
+    ).toBe("30.00");
   });
 
   /**
@@ -972,6 +973,25 @@ describe("ExpenseCardView", () => {
     expect(screen.getByText(FORM_COPY.askedBelow)).toBeTruthy();
   });
 
+  it("does not point every merchant below while a case-wide van answer is pending", () => {
+    const card = {
+      ...toolsCard(),
+      status: "needs_answer" as const,
+      askedBelow: true,
+      questionBelow: false,
+    };
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+      />,
+    );
+    expect(screen.queryByText(FORM_COPY.askedBelow)).toBeNull();
+  });
+
   // ── Task 15: highlight the cards that still need an answer ───────────────
   describe("the needs-answer highlight", () => {
     it("marks a card that still needs an answer", () => {
@@ -1013,7 +1033,7 @@ describe("ExpenseCardView", () => {
     });
 
     it("never badges 'Anything else?', even though it is needs_answer by construction", () => {
-      const card = anythingElseCardWithHours(null);
+      const card = anythingElseCard();
       // Premise: this card really does carry the status the badge would
       // otherwise key off — the exclusion in `needsAnswer` is what stops it.
       expect(card.status).toBe("needs_answer");
@@ -1034,6 +1054,89 @@ describe("ExpenseCardView", () => {
   // ── Task 19: accountancy's "Both"/"Personal tax return" must not read as
   // the generic "some"/"none" ────────────────────────────────────────────────
   describe("the accountancy card's some/none choices", () => {
+    it("asks for one merchant percentage and saves the corresponding work amount", async () => {
+      const onSavePair = vi.fn();
+      render(
+        <Harness
+          card={accountancyCard()}
+          onSave={noop}
+          onSavePair={onSavePair}
+          compact
+        />,
+      );
+
+      await userEvent.click(
+        within(screen.getByLabelText("What did the accountant do?")).getByRole(
+          "radio",
+          { name: "Some work" },
+        ),
+      );
+
+      expect(
+        screen.queryByLabelText("Business accounts part of the fee"),
+      ).toBeNull();
+      expect(
+        screen.getByText(
+          "What percentage of this accountant's fee was for work?",
+        ),
+      ).toBeTruthy();
+      const percentage = screen.getByRole("spinbutton", {
+        name: "Percentage of these payments that was for work",
+      });
+      await userEvent.type(percentage, "50");
+      fireEvent.blur(percentage);
+
+      expect(
+        screen.getByText(/50% of this fee counts: £300\.00 of £600\.00 found/),
+      ).toBeTruthy();
+      expect(onSavePair).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+        expect.objectContaining({
+          kind: "group_work_amount",
+          workPence: 30_000,
+        }),
+      );
+    });
+
+    it("shows a saved partial fee without changing its counted pennies on read-back", () => {
+      const card = accountancyCardWithPartialAmount();
+      render(
+        <Harness
+          card={card}
+          initialValues={seededValues(card)}
+          onSave={noop}
+          onSavePair={noop}
+          compact
+        />,
+      );
+
+      expect(
+        screen
+          .getByRole("spinbutton", {
+            name: "Percentage of these payments that was for work",
+          })
+          .getAttribute("value"),
+      ).toBe("33.33");
+      expect(
+        screen.getByText(
+          /33\.33% of this fee counts: £200\.00 of £600\.00 found/,
+        ),
+      ).toBeTruthy();
+    });
+
+    it("shows work-use radios from all work through some work to all personal", () => {
+      render(
+        <Harness card={accountancyCard()} onSave={noop} onSavePair={noop} />,
+      );
+
+      const service = screen.getByLabelText("What did the accountant do?");
+      expect(within(service).getAllByRole("radio")).toEqual(
+        ["All work", "Some work", "All personal"].map((name) =>
+          within(service).getByRole("radio", { name }),
+        ),
+      );
+    });
+
     /**
      * ⚠️ THE OVER-CLAIM THIS TEST GUARDS. Before the fix, `choiceAnswerDraft`
      * tested the raw literal `"some"` — never true for accountancy's "Both"
@@ -1067,7 +1170,7 @@ describe("ExpenseCardView", () => {
 
       const service = screen.getByLabelText("What did the accountant do?");
       await userEvent.click(
-        within(service).getByRole("radio", { name: "Both" }),
+        within(service).getByRole("radio", { name: "Some work" }),
       );
 
       expect(onSave).not.toHaveBeenCalled();
@@ -1123,7 +1226,7 @@ describe("ExpenseCardView", () => {
 
       const service = screen.getByLabelText("What did the accountant do?");
       await userEvent.click(
-        within(service).getByRole("radio", { name: "Personal tax return" }),
+        within(service).getByRole("radio", { name: "All personal" }),
       );
 
       expect(onSavePair).not.toHaveBeenCalled();
@@ -1148,25 +1251,25 @@ describe("ExpenseCardView", () => {
     /**
      * ⚠️ THE UNDER-CLAIM THIS TEST GUARDS — the reported reset's mirror
      * image. `group_work_amount` is append-only and latest-wins per question
-     * id, so once "Some for work" has posted a partial figure (£50 of this
+     * id, so once "Some work" has posted a partial figure (£50 of this
      * £200 group), `priorAnswersForGroup` (build.ts) reads the group back as
-     * SOME forever. A bare confirmation on selecting "All for work" would
+     * SOME forever. A bare confirmation on selecting "All work" would
      * leave the £50 on record and understate the claim by £150 — every
      * figure real, nothing erroring. `choiceAnswerDraft` now posts the PAIR
      * (the confirmation and a NEW `group_work_amount` equal to the whole
      * statement total), so a re-derived claim uses the corrected figure.
      *
      * ⚠️ FIX ROUND 1: the choice control now DOES re-render reading "All for
-     * work" selected, and the money box stays visible holding the corrected
-     * figure — `CardField.when`'s `equalsIfAnswered` (types.ts) widens the
+     * work" selected, and the money field stays answerable holding the
+     * corrected figure — `CardField.when`'s `equalsIfAnswered` (types.ts) widens the
      * money field's gate to accept ALL too, but only once this field's own
-     * id already carries an answer, so a FRESH "All for work" (nothing to
+     * id already carries an answer, so a FRESH "All work" (nothing to
      * correct) still shows no box. See `priorAnswersForGroup`'s own ⚠️
      * (build.ts) for why this had to ship together with that widening: read
      * back as ALL on its own, the money field would go invisible in the save
      * route's own rebuild and the correction would 400.
      */
-    it('selecting "All for work" over a stored partial amount posts the pair and claims the whole group', async () => {
+    it('selecting "All work" over a stored partial amount posts the pair and claims the whole group', async () => {
       const onSave = vi.fn();
       const onSavePair = vi.fn();
       const card = toolsCardWithPartialAmount();
@@ -1186,16 +1289,16 @@ describe("ExpenseCardView", () => {
         "Were these purchases for work?",
       );
       // The read-back BEFORE the correction: the stored £50 already reads as
-      // "Some for work", never "All" — confirming the starting state this
+      // "Some work", never "All" — confirming the starting state this
       // test's fixture claims to build.
       expect(
         within(businessUse)
-          .getByRole("radio", { name: "Some for work" })
+          .getByRole("radio", { name: "Some work" })
           .getAttribute("aria-checked"),
       ).toBe("true");
 
       await userEvent.click(
-        within(businessUse).getByRole("radio", { name: "All for work" }),
+        within(businessUse).getByRole("radio", { name: "All work" }),
       );
 
       expect(onSave).not.toHaveBeenCalled();
@@ -1244,10 +1347,10 @@ describe("ExpenseCardView", () => {
       expect(correctedCard?.claimablePence).toBe(20_000);
 
       // THE READ-BACK ASSERTION (fix round 1): the choice control itself now
-      // reads "All for work", never "Some" — and the money box, seeded with
-      // the corrected £200.00, stays VISIBLE rather than hidden, because
-      // `CardField.when`'s `equalsIfAnswered` (types.ts) admits ALL once this
-      // field already carries an answer.
+      // reads "All work", never "Some" — and the money field, seeded with
+      // the corrected £200.00, stays ANSWERABLE because `equalsIfAnswered`
+      // admits ALL once this field already carries an answer. The compact
+      // customer review hides its percentage row separately.
       const correctedFields = correctedCard?.fields ?? [];
       expect(
         correctedFields.find((f) => f.id === "business_use")?.answer,
@@ -1266,7 +1369,7 @@ describe("ExpenseCardView", () => {
     });
 
     /**
-     * ⚠️ THE OTHER HALF OF THE WIDENED GATE — a FRESH "All for work" (never
+     * ⚠️ THE OTHER HALF OF THE WIDENED GATE — a FRESH "All work" (never
      * touched "Some") must still show no money box. `CardField.when`'s
      * `equalsIfAnswered` only reveals the money field once its OWN id
      * already carries an answer (`answers.has(f.id)`), and a fresh
@@ -1279,7 +1382,7 @@ describe("ExpenseCardView", () => {
      * "fixing" the gate by dropping the `answers.has` condition, which would
      * show every ALL selection a money box it has no figure for.
      */
-    it('a fresh "All for work" selection (nothing stored yet) posts no amount and shows no box', async () => {
+    it('a fresh "All work" selection (nothing stored yet) posts no amount and shows no box', async () => {
       const onSave = vi.fn();
       const onSavePair = vi.fn();
       render(
@@ -1290,7 +1393,7 @@ describe("ExpenseCardView", () => {
         "Were these purchases for work?",
       );
       await userEvent.click(
-        within(businessUse).getByRole("radio", { name: "All for work" }),
+        within(businessUse).getByRole("radio", { name: "All work" }),
       );
 
       expect(onSavePair).not.toHaveBeenCalled();
@@ -1307,10 +1410,10 @@ describe("ExpenseCardView", () => {
     /**
      * ⚠️ FIX ROUND 2 — THE RACE THE PERSISTED READ LOST. Drafts are re-seeded
      * only when a fresh `form` prop arrives after `router.refresh()`
-     * (`ExpenseFormPage`), so between a "Some for work → £50" blur-save and
+     * (`ExpenseFormPage`), so between a "Some work → £50" blur-save and
      * that refresh landing, `card.fields[work_amount_minor].answer` is STILL
      * NULL while the draft map already holds the £50. A customer who types £50
-     * and then clicks "All for work" in one gesture does exactly this: the
+     * and then clicks "All work" in one gesture does exactly this: the
      * click blurs the input (firing the £50 save) and then runs `handleSelect`
      * against the stale card.
      *
@@ -1357,7 +1460,7 @@ describe("ExpenseCardView", () => {
         "Were these purchases for work?",
       );
       await userEvent.click(
-        within(businessUse).getByRole("radio", { name: "All for work" }),
+        within(businessUse).getByRole("radio", { name: "All work" }),
       );
 
       // A BARE `onSave` here is the defect: it leaves the draft £50 as the
@@ -1407,13 +1510,13 @@ describe("ExpenseCardView", () => {
       const service = screen.getByLabelText("What did the accountant do?");
       expect(
         within(service)
-          .getByRole("radio", { name: "Both" })
+          .getByRole("radio", { name: "Some work" })
           .getAttribute("aria-checked"),
       ).toBe("true");
 
       await userEvent.click(
         within(service).getByRole("radio", {
-          name: "Business accounts / bookkeeping",
+          name: "All work",
         }),
       );
 
@@ -1437,29 +1540,13 @@ describe("ExpenseCardView", () => {
     });
   });
 });
-
-/**
- * The "Anything else?" card as `buildExpenseForm` actually builds it, with an
- * optional stored home-hours answer. Built from the real builder rather than a
- * literal so these tests cannot drift from the fields the page renders.
- */
-function anythingElseCardWithHours(hoursPerMonth: number | null): ExpenseCard {
-  const form = buildExpenseForm({
+function anythingElseCard(): ExpenseCard {
+  const card = buildExpenseForm({
     proposals: [],
-    answers:
-      hoursPerMonth === null
-        ? []
-        : [
-            {
-              questionId: questionId("use_of_home_hours"),
-              kind: "use_of_home_hours",
-              hoursPerMonth,
-            },
-          ],
+    answers: [],
     taxYear: "2025/26",
-  });
-  const card = form.cards.find((c) => c.id === "additional_expenses");
-  if (!card) throw new Error("the Anything else? card is always built");
+  }).cards.find((c) => c.id === "additional_expenses");
+  if (!card) throw new Error("expected optional extra-cost card");
   return card;
 }
 
@@ -1531,7 +1618,7 @@ const AMOUNT_BOX = "Amount of these payments that was for work";
 describe("the linked amount and percentage boxes", () => {
   it("fills the share box from an amount typed on a money-backed card", async () => {
     render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
 
     // £2,550 of the specimen materials group's £10,200.
     await userEvent.type(
@@ -1548,7 +1635,7 @@ describe("the linked amount and percentage boxes", () => {
     render(
       <Harness card={toolsCard()} onSave={noop} onSavePair={onSavePair} />,
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
 
     await userEvent.type(screen.getByLabelText(SHARE_BOX), "25");
     expect(
@@ -1657,7 +1744,7 @@ describe("the linked amount and percentage boxes", () => {
     render(
       <Harness card={zeroTotalToolsCard()} onSave={noop} onSavePair={noop} />,
     );
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
 
     expect(screen.getByLabelText("How much was for work?")).toBeTruthy();
     expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
@@ -1678,7 +1765,7 @@ describe("an entry the linked boxes cannot use", () => {
   const message = () => screen.queryByRole("alert")?.textContent ?? "";
 
   async function someForWork() {
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
   }
 
   it("keeps the share box when the amount exceeds the group total", async () => {
@@ -1898,7 +1985,9 @@ describe("an accountancy fee the box cannot use", () => {
       />,
     );
     const service = screen.getByLabelText("What did the accountant do?");
-    await userEvent.click(within(service).getByRole("radio", { name: "Both" }));
+    await userEvent.click(
+      within(service).getByRole("radio", { name: "Some work" }),
+    );
     return (await screen.findByLabelText(
       ACCOUNTANCY_FEE_BOX,
     )) as HTMLInputElement;
@@ -1986,7 +2075,7 @@ describe("two linked boxes flagged at once", () => {
 
   it("keeps both faults on screen on the money-backed card", async () => {
     render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     const amount = screen.getByLabelText(
       "How much was for work?",
     ) as HTMLInputElement;
@@ -2045,7 +2134,7 @@ describe("two linked boxes flagged at once", () => {
    */
   it("clears both once a usable share re-derives the amount", async () => {
     render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     const amount = screen.getByLabelText(
       "How much was for work?",
     ) as HTMLInputElement;
@@ -2069,7 +2158,7 @@ describe("two linked boxes flagged at once", () => {
   // the amount's fault rather than whichever one was written last.
   it("points each box at its own message", async () => {
     render(<Harness card={toolsCard()} onSave={noop} onSavePair={noop} />);
-    await userEvent.click(screen.getByRole("radio", { name: "Some for work" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     const amount = screen.getByLabelText(
       "How much was for work?",
     ) as HTMLInputElement;
@@ -2174,6 +2263,788 @@ function toolsCardAtTotal(totalPence: number, workPence: number): ExpenseCard {
   if (!card) throw new Error("fixture missing the materials card");
   return card;
 }
+
+function selectedPayment(
+  merchantKey: string,
+  category: LedgerRow["category"],
+  lineKey: string,
+): LedgerRow {
+  return {
+    lineKey,
+    merchantKey,
+    date: "2025-06-01",
+    description: `PAYMENT ${lineKey}`,
+    amountPence: 10_000,
+    category,
+    workUsePercent: category === null ? 0 : 50,
+    groupWorkUsePercent: 50,
+    source: "line",
+    sourceFileIndex: null,
+    notEditableReason: null,
+  };
+}
+
+describe("linked amount after excluding a merchant payment", () => {
+  it("uses only a 0–100% phone share and saves zero as no claim", async () => {
+    const card = phoneCard();
+    const onSave = vi.fn();
+    const onSavePair = vi.fn();
+    render(
+      <Harness card={card} onSave={onSave} onSavePair={onSavePair} compact />,
+    );
+    const shareLabel = "How much of each bill is for work?";
+    expect(screen.queryByRole("radio")).toBeNull();
+    const share = screen.getByLabelText(shareLabel) as HTMLInputElement;
+    expect(share.value).toBe("50");
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onSavePair).not.toHaveBeenCalled();
+    await userEvent.clear(share);
+    await userEvent.type(share, "50");
+    fireEvent.blur(share);
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({
+        kind: "apportionment_work_use",
+        workUsePercent: 50,
+      }),
+    );
+
+    await userEvent.clear(share);
+    await userEvent.type(share, "100");
+    fireEvent.blur(share);
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({
+        kind: "apportionment_work_use",
+        workUsePercent: 100,
+      }),
+    );
+
+    await userEvent.clear(share);
+    await userEvent.type(share, "0");
+    fireEvent.blur(share);
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: false }),
+    );
+    expect(screen.queryByRole("radio")).toBeNull();
+  });
+
+  it("preserves an existing phone percentage instead of the 50% default", () => {
+    const percent = asWorkUsePercent(80);
+    if (percent === null) throw new Error("invalid fixture percentage");
+    render(
+      <Harness
+        card={phoneCard()}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={
+          new Map<string, CardAnswerValue>([
+            ["work_use_percent", { kind: "work_use_percent", percent }],
+          ])
+        }
+        compact
+      />,
+    );
+    expect(
+      (
+        screen.getByLabelText(
+          "How much of each bill is for work?",
+        ) as HTMLInputElement
+      ).value,
+    ).toBe("80");
+  });
+
+  it("hides the compact percentage after changing a saved partial merchant to All work", async () => {
+    const card = toolsCardAtTotal(20_000, 10_000);
+    const onSavePair = vi.fn();
+    render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        compact
+      />,
+    );
+    expect(screen.getByLabelText(SHARE_BOX)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("radio", { name: "All work" }));
+
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 20_000 }),
+    );
+
+    // The server's saved read-back still carries a full work amount.
+    const correctedCard = toolsCardAtTotal(20_000, 20_000);
+    cleanup();
+    render(
+      <Harness
+        card={correctedCard}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(correctedCard)}
+        compact
+      />,
+    );
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+  });
+
+  it("restores a saved non-shortcut share after returning to Some work", async () => {
+    const card = toolsCardAtTotal(20_000, 17_544);
+    const onSavePair = vi.fn();
+    render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        compact
+      />,
+    );
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "87.72",
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "All personal" }));
+    expect(screen.queryByLabelText(SHARE_BOX)).toBeNull();
+    await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "87.72",
+    );
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch", accepted: true }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 17_544 }),
+    );
+  });
+
+  it("asks only for a merchant percentage in the compact Questions review", () => {
+    const card = toolsCardAtTotal(20_000, 10_000);
+    const onSavePair = vi.fn();
+    const initialRows = [
+      selectedPayment("screwfix", "tools_and_equipment", "a"),
+      selectedPayment("screwfix", "tools_and_equipment", "b"),
+    ];
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={initialRows}
+        compact
+      />,
+    );
+    expect(screen.queryByLabelText("How much was for work?")).toBeNull();
+    expect(screen.getByText("How much of each bill is for work?")).toBeTruthy();
+    expect(screen.queryByText(/Enter only the work part/)).toBeNull();
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "50",
+    );
+    expect(screen.getByText(/£100.00 of £200.00 found/)).toBeTruthy();
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={[initialRows[0], selectedPayment("screwfix", null, "b")]}
+        compact
+      />,
+    );
+    expect(screen.getByText(/£50.00 of £200.00 found/)).toBeTruthy();
+    expect((screen.getByLabelText(SHARE_BOX) as HTMLInputElement).value).toBe(
+      "50",
+    );
+
+    fireEvent.change(screen.getByLabelText(SHARE_BOX), {
+      target: { value: "75" },
+    });
+    fireEvent.blur(screen.getByLabelText(SHARE_BOX));
+    expect(screen.getByText(/£75.00 of £200.00 found/)).toBeTruthy();
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch" }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 15_000 }),
+    );
+  });
+
+  it("asks only for the phone percentage and updates its counted summary", () => {
+    const card = phoneCardAtTotal(20_000, 50);
+    const initialRows = [
+      selectedPayment("phone", "phone_and_internet", "a"),
+      selectedPayment("phone", "phone_and_internet", "b"),
+    ];
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={initialRows}
+        compact
+      />,
+    );
+    expect(screen.queryByLabelText(AMOUNT_BOX)).toBeNull();
+    expect(screen.getByText(/£100.00 of £200.00 found/)).toBeTruthy();
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={[initialRows[0], selectedPayment("phone", null, "b")]}
+        compact
+      />,
+    );
+    expect(screen.getByText(/£50.00 of £200.00 found/)).toBeTruthy();
+  });
+
+  it("keeps Some work at 50% while showing the amount counted from selected payments", () => {
+    const card = toolsCardAtTotal(20_000, 10_000);
+    const onSave = vi.fn();
+    const onSavePair = vi.fn();
+    const initialRows = [
+      selectedPayment("screwfix", "tools_and_equipment", "a"),
+      selectedPayment("screwfix", "tools_and_equipment", "b"),
+    ];
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={onSave}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={initialRows}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+    expect(amount.value).toBe("100");
+    expect(share.value).toBe("50");
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={onSave}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={[initialRows[0], selectedPayment("screwfix", null, "b")]}
+      />,
+    );
+    expect(amount.value).toBe("50.00");
+    expect(share.value).toBe("50");
+
+    fireEvent.change(amount, { target: { value: "30.00" } });
+    expect(share.value).toBe("30");
+    fireEvent.blur(amount);
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch" }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 6_000 }),
+    );
+  });
+
+  it("updates a phone merchant's linked amount when one bill is excluded", () => {
+    const card = phoneCardAtTotal(20_000, 50);
+    const initialRows = [
+      selectedPayment("phone", "phone_and_internet", "a"),
+      selectedPayment("phone", "phone_and_internet", "b"),
+    ];
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={initialRows}
+      />,
+    );
+    const amount = screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement;
+    const share = screen.getByLabelText(
+      "What percentage was for work?",
+    ) as HTMLInputElement;
+    expect(amount.value).toBe("100.00");
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={[initialRows[0], selectedPayment("phone", null, "b")]}
+      />,
+    );
+    expect(amount.value).toBe("50.00");
+    expect(share.value).toBe("50");
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={[
+          selectedPayment("phone", null, "a"),
+          selectedPayment("phone", null, "b"),
+        ]}
+      />,
+    );
+    expect((screen.getByLabelText(AMOUNT_BOX) as HTMLInputElement).value).toBe(
+      "0.00",
+    );
+    expect(share.value).toBe("50");
+  });
+
+  it("keeps the work share when all selected payments are unticked", () => {
+    const card = toolsCardAtTotal(20_000, 10_000);
+    const onSavePair = vi.fn();
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={[
+          selectedPayment("screwfix", "tools_and_equipment", "a"),
+          selectedPayment("screwfix", "tools_and_equipment", "b"),
+        ]}
+      />,
+    );
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={onSavePair}
+        initialValues={seededValues(card)}
+        ledgerRows={[
+          selectedPayment("screwfix", null, "a"),
+          selectedPayment("screwfix", null, "b"),
+        ]}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    const share = screen.getByLabelText(SHARE_BOX) as HTMLInputElement;
+    expect(amount.value).toBe("0.00");
+    expect(share.value).toBe("50");
+    fireEvent.change(share, { target: { value: "40" } });
+    fireEvent.blur(share);
+    expect(amount.value).toBe("0.00");
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: "confirm_batch" }),
+      expect.objectContaining({ kind: "group_work_amount", workPence: 8_000 }),
+    );
+  });
+
+  it("matches per-payment penny rounding in the counted amount", () => {
+    const card = toolsCardAtTotal(404, 202);
+    const rows = ["a", "b", "c", "d"].map((key) => ({
+      ...selectedPayment("screwfix", "tools_and_equipment", key),
+      amountPence: 101,
+    }));
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={rows}
+      />,
+    );
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={[rows[0], rows[1], rows[2], { ...rows[3], category: null }]}
+      />,
+    );
+    expect(
+      (screen.getByLabelText("How much was for work?") as HTMLInputElement)
+        .value,
+    ).toBe("1.53");
+  });
+
+  it("refreshes the amount when a different payment selection has the same total", () => {
+    const card = toolsCardAtTotal(404, 202);
+    const rows = [101, 101, 100, 102].map((amountPence, index) => ({
+      ...selectedPayment("screwfix", "tools_and_equipment", String(index)),
+      amountPence,
+    }));
+    const { rerender } = render(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={rows.map((row, index) =>
+          index < 2 ? row : { ...row, category: null },
+        )}
+      />,
+    );
+    const amount = screen.getByLabelText(
+      "How much was for work?",
+    ) as HTMLInputElement;
+    expect(amount.value).toBe("1.02");
+
+    rerender(
+      <Harness
+        card={card}
+        onSave={noop}
+        onSavePair={noop}
+        initialValues={seededValues(card)}
+        ledgerRows={rows.map((row, index) =>
+          index < 2 ? { ...row, category: null } : row,
+        )}
+      />,
+    );
+    expect(amount.value).toBe("1.01");
+  });
+});
+
+describe("payment-by-payment merchant decisions", () => {
+  it("saves a payment rescued from personal spending into travel by line", async () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "tesco stores 3241",
+            exampleDescription: "TESCO STORES 3241",
+            totalPence: 4_000,
+            lines: [
+              {
+                date: "2025-06-01",
+                description: "TESCO STORES 3241",
+                moneyOutPence: 4_000,
+              },
+            ],
+          },
+          outcome: {
+            kind: "personal",
+            confidence: "high",
+            reason: "Household shopping.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "personal_spend:tesco stores 3241",
+          kind: "personal_spend",
+          category: "travel_and_subsistence",
+        },
+        { questionId: "stays_away", kind: "stays_away", staysAway: true },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find(
+      (candidate) => candidate.id === "tesco stores 3241",
+    );
+    if (!card) throw new Error("missing recategorized Tesco card");
+    const onSave = vi.fn(async () => true);
+    const onSaveDispositions = vi.fn(async () => true);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          compact
+          paymentSelection
+          ownership={{ kind: "token", token: "tok" }}
+          ledgerRows={[selectedPayment("tesco stores 3241", null, "tesco-1")]}
+          onSaveDispositions={onSaveDispositions}
+          paymentDisclosureOpen
+        />
+      </Collapsible>,
+    );
+    const payment = within(screen.getByRole("table"))
+      .getAllByRole("row")[1]
+      .querySelector('[role="checkbox"]');
+    if (!payment) throw new Error("missing payment checkbox");
+    await userEvent.click(payment);
+    await waitFor(() =>
+      expect(onSaveDispositions).toHaveBeenCalledWith([
+        {
+          lineKey: "tesco-1",
+          merchantKey: "tesco stores 3241",
+          category: "travel_and_subsistence",
+          workUsePercent: 100,
+        },
+      ]),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(payment.getAttribute("aria-checked")).toBe("true");
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
+  it("uses travel payment ticks instead of a merchant Yes/No choice", async () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "premier inn",
+            exampleDescription: "Premier Inn",
+            totalPence: 8_200,
+            lines: [
+              {
+                date: "2025-05-24",
+                description: "PREMIER INN BIRMINGHAM",
+                moneyOutPence: 8_200,
+              },
+            ],
+          },
+          outcome: {
+            kind: "proposed",
+            category: "travel_and_subsistence",
+            confidence: "high",
+            reason: "Hotel stay.",
+          },
+        }),
+      ],
+      answers: [],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "premier inn");
+    expect(card?.presentationCategory).toBe("accommodation");
+    if (!card) return;
+    const onSave = vi.fn(async () => true);
+    render(
+      <Collapsible>
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          compact
+          paymentSelection
+          ownership={{ kind: "token", token: "tok" }}
+          ledgerRows={[selectedPayment("premier inn", null, "stay-1")]}
+          onSaveDispositions={async () => true}
+        />
+      </Collapsible>,
+    );
+
+    expect(screen.queryByRole("radio", { name: /Yes|No/ })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: /View 1 payment/ }),
+    );
+    const payment = within(screen.getByRole("table"))
+      .getAllByRole("row")[1]
+      .querySelector('[role="checkbox"]');
+    expect(payment).toBeTruthy();
+    if (!payment) return;
+    expect(payment.getAttribute("aria-checked")).toBe("false");
+    await userEvent.click(payment);
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "confirm_batch",
+          accepted: true,
+          paymentsConfirmed: true,
+          selectedLineKeys: ["stay-1"],
+        }),
+      ),
+    );
+  });
+});
+
+describe("merchant category choices", () => {
+  it("shows only the merchant category dropdown on a single-merchant van card", () => {
+    const form = buildExpenseForm({
+      proposals: specimenProposals(),
+      answers: specimenAnswers(),
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find(
+      (item) => item.presentationCategory === "vehicle",
+    );
+    if (!card) throw new Error("Missing van card");
+    expect(card.groups).toHaveLength(1);
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        compact
+      />,
+    );
+    expect(
+      screen.getAllByRole("combobox", { name: /Category for/ }),
+    ).toHaveLength(1);
+    const merchant = screen.getByRole("region", {
+      name: `${card.groups[0].exampleDescription} vehicle costs`,
+    });
+    expect(
+      within(merchant).getByRole("combobox", { name: /Category for/ }),
+    ).toBeTruthy();
+  });
+
+  it("offers one merged Travel, accommodation & food category", async () => {
+    const form = buildExpenseForm({
+      proposals: specimenProposals(),
+      answers: [
+        {
+          questionId: questionId("confirm_batch", "materials"),
+          kind: "confirm_batch",
+          accepted: true,
+          category: "materials",
+        },
+      ],
+      knownVehicles: [SPECIMEN_VAN],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "materials");
+    if (!card) throw new Error("missing materials card");
+    const onSave = vi.fn(async () => true);
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={onSave}
+        onSavePair={noop}
+        compact
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", {
+      name: "Category for Travis Perkins",
+    });
+    openSelect(trigger);
+    expect(screen.getAllByRole("option")).toHaveLength(8);
+    expect(screen.getByRole("option", { name: "Van costs" })).toBeTruthy();
+    expect(
+      screen.getByRole("option", { name: "Phone & internet" }),
+    ).toBeTruthy();
+    const travelAndFood = screen.getByRole("option", {
+      name: "Travel, accommodation & food",
+    });
+    expect(screen.queryByRole("option", { name: "Food" })).toBeNull();
+    fireEvent.pointerDown(travelAndFood);
+    fireEvent.pointerUp(travelAndFood);
+    fireEvent.click(travelAndFood);
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "confirm_batch",
+          category: "travel_and_subsistence",
+          reviewGroup: "travel_and_accommodation",
+          paymentsConfirmed: false,
+        }),
+      ),
+    );
+  });
+
+  it("carries a phone merchant's work percentage into a fixed-work category", async () => {
+    const card = phoneCardAtTotal(10_000, 50);
+    const onSavePair = vi.fn();
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={onSavePair}
+        compact
+      />,
+    );
+    expect(screen.queryByRole("radio")).toBeNull();
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: "Category for Vodafone" }),
+      "Materials",
+    );
+    expect(screen.getByRole("radio", { name: "All work" })).toBeTruthy();
+    await waitFor(() => expect(onSavePair).toHaveBeenCalledTimes(1));
+    expect(onSavePair.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ category: "materials", accepted: true }),
+    );
+    expect(onSavePair.mock.calls[0][1]).toEqual(
+      expect.objectContaining({ kind: "group_work_amount", workPence: 5_000 }),
+    );
+  });
+
+  it("lets a new phone merchant change category before giving a phone percentage", async () => {
+    const onSavePair = vi.fn();
+    render(
+      <Harness
+        card={phoneCard()}
+        onSave={noop}
+        onSavePair={onSavePair}
+        compact
+      />,
+    );
+    expect(screen.queryByRole("radio")).toBeNull();
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: /Category for/ }),
+      "Materials",
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "All work" }));
+    expect(onSavePair).toHaveBeenCalledWith(
+      expect.objectContaining({ category: "materials", accepted: true }),
+      expect.objectContaining({ kind: "group_work_amount" }),
+    );
+  });
+
+  it("shows a saved Food merchant under the merged category choice", () => {
+    const form = buildExpenseForm({
+      proposals: [
+        asProposal({
+          group: {
+            merchantKey: "corner shop",
+            exampleDescription: "Corner Shop",
+            lines: [],
+            totalPence: 2_500,
+          },
+          outcome: {
+            kind: "proposed",
+            category: "materials",
+            confidence: "high",
+            reason: "Merchant payment.",
+          },
+        }),
+      ],
+      answers: [
+        {
+          questionId: "confirm_batch:corner shop",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "travel_and_subsistence",
+          reviewGroup: "food",
+          paymentsConfirmed: false,
+        },
+      ],
+      taxYear: "2025/26",
+    });
+    const card = form.cards.find((candidate) => candidate.id === "corner shop");
+    if (!card) throw new Error("missing Food card");
+    render(
+      <ExpenseCardView
+        card={card}
+        values={seededValues(card)}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        compact
+      />,
+    );
+    const trigger = screen.getByRole("combobox", {
+      name: "Category for Corner Shop",
+    });
+    expect(trigger.textContent).toContain("Travel, accommodation & food");
+    openSelect(trigger);
+    expect(screen.queryByRole("option", { name: "Food" })).toBeNull();
+  });
+});
 
 /**
  * ⚠️ THE DERIVED BOX GOES STALE WHEN THE GROUP GROWS. Both texts are seeded
@@ -2477,6 +3348,383 @@ function screwfixCaseLedgerRows(screwfix: ExpenseCard): readonly LedgerRow[] {
 }
 
 describe("ExpenseCardView payment disclosure", () => {
+  it("labels Van Costs payments by merchant", () => {
+    const base = toolsCard();
+    const card: ExpenseCard = {
+      ...base,
+      id: "van-costs",
+      title: "Van costs",
+      presentationCategory: "vehicle",
+      claimCategory: "motor_and_fuel",
+      fields: [],
+      groups: [
+        {
+          merchantKey: "shell",
+          exampleDescription: "SHELL",
+          totalPence: 4_200,
+          lines: [
+            { date: "2025-08-12", description: "SHELL", moneyOutPence: 4_200 },
+          ],
+        },
+        {
+          merchantKey: "esso",
+          exampleDescription: "ESSO",
+          totalPence: 5_000,
+          lines: [
+            { date: "2025-08-13", description: "ESSO", moneyOutPence: 5_000 },
+          ],
+        },
+      ],
+    };
+    const rows: LedgerRow[] = card.groups.map((group) => ({
+      lineKey: group.merchantKey,
+      merchantKey: group.merchantKey,
+      date: group.lines[0].date,
+      description: group.exampleDescription,
+      amountPence: group.totalPence,
+      category: "motor_and_fuel",
+      workUsePercent: 100,
+      source: "suggested",
+      sourceFileIndex: null,
+      notEditableReason: null,
+    }));
+    render(
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        ledgerRows={rows}
+        ownership={{ kind: "token", token: "tok" }}
+        paymentSelection
+      />,
+    );
+    expect(
+      screen.getByRole("table", { name: "Payments from SHELL" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "Payments from ESSO" }),
+    ).toBeTruthy();
+  });
+
+  it("shows phone payments without individual selection controls", () => {
+    const group = {
+      merchantKey: "vodafone",
+      exampleDescription: "Vodafone",
+      lines: [
+        {
+          date: "2025-04-21",
+          description: "VODAFONE APR",
+          moneyOutPence: 10_000,
+          sourceFileIndex: 0,
+        },
+        {
+          date: "2025-05-21",
+          description: "VODAFONE MAY",
+          moneyOutPence: 10_000,
+          sourceFileIndex: 1,
+        },
+      ],
+      totalPence: 20_000,
+    };
+    const proposal = asProposal({
+      group,
+      outcome: {
+        kind: "proposed",
+        category: "phone_and_internet",
+        confidence: "high",
+        reason: "Phone bill.",
+      },
+    });
+    const answers: Answer[] = [
+      {
+        questionId: questionId("confirm_batch", "vodafone"),
+        kind: "confirm_batch",
+        accepted: true,
+        category: "phone_and_internet",
+      },
+      {
+        questionId: questionId("apportionment", "vodafone"),
+        kind: "apportionment",
+        privateUsePercent: 50,
+      },
+    ];
+    const card = buildExpenseForm({
+      proposals: [proposal],
+      answers,
+      taxYear: "2025/26",
+    }).cards.find((candidate) => candidate.id === "vodafone");
+    if (!card) throw new Error("fixture missing the phone card");
+    const rows = buildLedger(
+      [group],
+      new Map([[group.merchantKey, proposal]]),
+      new Map(),
+      {
+        lineEditableMerchantKeys: new Set([group.merchantKey]),
+        groupWorkShareByMerchantKey: new Map([[group.merchantKey, 50]]),
+      },
+    );
+    const onSaveDispositions = vi.fn(async () => true);
+    render(
+      <StatementOpenerProvider
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        batchId="batch-1"
+        fileNames={["phone-apr.pdf", "phone-may.pdf"]}
+      >
+        <Collapsible>
+          <ExpenseCardView
+            card={card}
+            values={seededValues(card)}
+            onChange={noop}
+            onSave={noop}
+            onSavePair={noop}
+            ledgerRows={rows}
+            onSaveDispositions={onSaveDispositions}
+            ownership={{ kind: "session", leadId: "lead-1" }}
+            compact
+            paymentSelection
+          />
+        </Collapsible>
+      </StatementOpenerProvider>,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "View 2 payments from Vodafone" }),
+    );
+    const table = screen.getByRole("table");
+    expect(within(table).queryAllByRole("checkbox")).toHaveLength(0);
+    expect(
+      within(table).getByRole("button", { name: "Open phone-apr.pdf" }),
+    ).toBeTruthy();
+    expect(
+      within(table).getByRole("button", { name: "Open phone-may.pdf" }),
+    ).toBeTruthy();
+    expect(within(table).queryByText("No source")).toBeNull();
+    expect(
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent?.trim()),
+    ).toEqual(["Date", "As printed on your statement", "Source", "Amount"]);
+    expect(
+      within(table).queryByRole("columnheader", { name: "Select payment" }),
+    ).toBeNull();
+    expect(
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .every((row) => within(row).getAllByRole("cell").length === 4),
+    ).toBe(true);
+    expect(within(table).queryByRole("combobox")).toBeNull();
+    expect(onSaveDispositions).not.toHaveBeenCalled();
+  });
+
+  it("saves ordinary merchant ticks as an exact payment selection", async () => {
+    const card = screwfixCardWithLines();
+    const rows = screwfixCaseLedgerRows(card);
+    const onSave = vi.fn(async () => true);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={new Map()}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          ledgerRows={rows}
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          compact
+          paymentSelection
+          paymentDisclosureOpen
+        />
+      </Collapsible>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Some work" }));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({ accepted: true, selectedLineKeys: [] }),
+      ),
+    );
+    expect(
+      screen
+        .getByRole("radio", { name: "Some work" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    const table = screen.getByRole("table", {
+      name: "Payments from Screwfix 402",
+    });
+    fireEvent.click(
+      within(within(table).getAllByRole("row")[1]).getByRole("checkbox"),
+    );
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accepted: true,
+          selectedLineKeys: [rows[0].lineKey],
+        }),
+      ),
+    );
+  });
+
+  it("keeps the Workwear header checkbox visible in All work and Some work", async () => {
+    const group = {
+      merchantKey: "arco",
+      exampleDescription: "ARCO",
+      lines: [
+        { date: "2025-08-12", description: "ARCO BOOTS", moneyOutPence: 4_200 },
+        {
+          date: "2025-08-13",
+          description: "ARCO GLOVES",
+          moneyOutPence: 3_000,
+        },
+      ],
+      totalPence: 7_200,
+    };
+    const proposal = asProposal({
+      group,
+      outcome: {
+        kind: "proposed",
+        category: "protective_clothing",
+        confidence: "high",
+        reason: "Workwear.",
+      },
+    });
+    const card = buildExpenseForm({
+      proposals: [proposal],
+      answers: [
+        {
+          questionId: "confirm_batch:arco",
+          kind: "confirm_batch",
+          accepted: true,
+          category: "protective_clothing",
+        },
+      ],
+      taxYear: "2025/26",
+    }).cards.find((candidate) => candidate.id === "arco");
+    if (!card) throw new Error("fixture missing Workwear card");
+    const rows = buildLedger(
+      [group],
+      new Map([[group.merchantKey, proposal]]),
+      new Map(),
+      {
+        lineEditableMerchantKeys: new Set([group.merchantKey]),
+        groupWorkShareByMerchantKey: new Map(),
+      },
+    );
+    const onSave = vi.fn(async (_draft: AnswerDraft) => true);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={seededValues(card)}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          ledgerRows={rows}
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          compact
+          paymentSelection
+          paymentDisclosureOpen
+        />
+      </Collapsible>,
+    );
+    const table = screen.getByRole("table", { name: "Payments from ARCO" });
+    expect(
+      within(table).getByRole("checkbox", { name: "Deselect all payments" }),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO BOOTS/ }),
+    );
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          accepted: true,
+          selectedLineKeys: [
+            rows.find((row) => row.description === "ARCO GLOVES")?.lineKey,
+          ],
+        }),
+      ),
+    );
+    expect(
+      within(table).getByRole("checkbox", { name: "Select all payments" }),
+    ).toBeTruthy();
+
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: "Select all payments" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "All work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: "Deselect all payments" }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "All personal" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(onSave.mock.calls.at(-1)?.[0]).toMatchObject({
+      accepted: false,
+      selectedLineKeys: [],
+    });
+
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO BOOTS/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "Some work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO GLOVES/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "All work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(onSave.mock.calls.at(-1)?.[0]).toMatchObject({
+      accepted: true,
+      selectedLineKeys: expect.arrayContaining(rows.map((row) => row.lineKey)),
+    });
+
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO BOOTS/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "Some work" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    fireEvent.click(
+      within(table).getByRole("checkbox", { name: /Count ARCO GLOVES/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole("radio", { name: "All personal" })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(onSave.mock.calls.at(-1)?.[0]).toMatchObject({
+      accepted: false,
+      selectedLineKeys: [],
+    });
+  });
+
   it("opens an EDITABLE ledger, not a read-only list", () => {
     const card = screwfixCardWithLines();
     render(
@@ -2497,9 +3745,9 @@ describe("ExpenseCardView payment disclosure", () => {
     // editable control per row is the fix. Counted on the category picker
     // itself since the "Change this" button that used to reveal it was
     // removed (22 Sep 2026): the controls are now always on the row.
-    expect(screen.getAllByLabelText("What was this payment for?")).toHaveLength(
-      7,
-    );
+    expect(
+      screen.getAllByRole("combobox", { name: /^Select category for / }),
+    ).toHaveLength(7);
   });
 
   it("passes the card's own merchantKey as the initial filter", () => {
@@ -2637,7 +3885,7 @@ function groupDecidedLedgerRows(card: ExpenseCard): readonly LedgerRow[] {
  * file) provides.
  */
 describe("the ledger's go-to-that-question pointer", () => {
-  it("still offers the pointer on an askedBelow card that DOES carry a visible field", () => {
+  it("keeps a rescued phone merchant's category control while its payments are read only", () => {
     const card = rescuedCardWithLines();
     const rows = groupDecidedLedgerRows(card);
     // Both premises asserted: `askedBelow` is true (proving this is the
@@ -2664,26 +3912,20 @@ describe("the ledger's go-to-that-question pointer", () => {
         ownership={{ kind: "session", leadId: "lead-1" }}
       />,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: /see the 2 payments/i }),
-    );
-    const pointers = screen.getAllByRole("link", {
-      name: "Go to that question",
-    });
-    expect(pointers.length).toBe(2);
-    expect(pointers[0].getAttribute("href")).toBe(`#${card.id}`);
+    expect(screen.getByText("Was any of this for work?")).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "Payments from EE" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Go to that question" }),
+    ).toBeNull();
   });
 
-  it("offers no pointer on a card with no focusable field at all", () => {
-    // `cashWithdrawalCard` carries NO card field (`fieldsFor` gives cash
-    // withdrawal nothing: its category is named through the still-mounted
-    // question runner instead), so `visible` is empty and the pointer would
-    // resolve to nothing. This, not `askedBelow` alone, is the case the
-    // suppression exists for.
+  it("links a cash payment back to its card's category and amount control", () => {
     const card = cashWithdrawalCard();
     const rows = groupDecidedLedgerRows(card);
-    expect(card.askedBelow).toBe(true);
-    expect(card.fields.length).toBe(0);
+    expect(card.askedBelow).toBe(false);
+    expect(card.fields.length).toBe(1);
     expect(
       rows.every((row) => row.notEditableReason === "decided_as_a_whole"),
     ).toBe(true);
@@ -2700,15 +3942,12 @@ describe("the ledger's go-to-that-question pointer", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: /see the 1 payment/i }));
-    // The refusal sentence still shows: suppressing the control must not
-    // suppress the explanation.
     expect(screen.getAllByTestId("ledger-row-not-editable").length).toBe(1);
     expect(
-      screen.queryByRole("link", { name: "Go to that question" }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole("button", { name: "Go to that question" }),
-    ).toBeNull();
+      screen
+        .getByRole("link", { name: "Go to that question" })
+        .getAttribute("href"),
+    ).toBe(`#${card.id}`);
   });
 
   it("still offers it where the card DOES carry the question", () => {
@@ -2778,4 +4017,50 @@ describe("the ledger's go-to-that-question pointer", () => {
       ),
     ).toBeTruthy();
   });
+});
+
+it("selects Some work immediately while its save is still pending and restores it on failure", async () => {
+  const card = screwfixCardWithLines();
+  let finish: ((ok: boolean) => void) | undefined;
+  const onSave = vi.fn(
+    () =>
+      new Promise<boolean>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const openPayments = vi.fn();
+  const onChange = vi.fn();
+  render(
+    <Collapsible defaultOpen>
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={onChange}
+        onSave={onSave}
+        onSavePair={noop}
+        ledgerRows={screwfixCaseLedgerRows(card)}
+        ownership={{ kind: "token", token: "tok" }}
+        compact
+        paymentSelection
+        onRequestOpenPayments={openPayments}
+      />
+    </Collapsible>,
+  );
+  fireEvent.click(screen.getByRole("radio", { name: "Some work" }));
+  expect(
+    screen
+      .getByRole("radio", { name: "Some work" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  expect(openPayments).toHaveBeenCalledOnce();
+  // Local optimistic state must not dirty the parent form before a save.
+  expect(onChange).not.toHaveBeenCalled();
+  await act(async () => {
+    finish?.(false);
+  });
+  expect(
+    screen
+      .getByRole("radio", { name: "Some work" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
 });

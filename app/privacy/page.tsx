@@ -13,7 +13,11 @@ import Link from "next/link";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
-import { RETURN_RECORD_RETENTION_PERIOD } from "@/config/retention";
+import {
+  FILING_DRAFT_RETENTION_DAYS,
+  PREPARED_RETURN_PDF_RETENTION_DAYS,
+  RETURN_RECORD_RETENTION_PERIOD,
+} from "@/config/retention";
 import {
   ANTHROPIC_NAME,
   requiresTransferSafeguard,
@@ -40,7 +44,7 @@ export const metadata: Metadata = {
  * on every deploy with no policy change. On a legal page that date is the
  * evidence of when a disclosure was published, so it has to be a decision.
  */
-const LAST_UPDATED = "29 September 2026";
+const LAST_UPDATED = "2 October 2026";
 
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
@@ -143,8 +147,8 @@ export default function Privacy() {
             form's own privacy link — so it has to name every field that form asks
             for, not just the ones the calculator asks for.
 
-            "the rough monthly pay you tell us" is `leads.declared_monthly_pay`,
-            written only by the lead-form intake path (lib/lead-form/intake.ts), and
+            "the rough monthly pay you tell us" is recorded in an append-only
+            question submission by the lead-form intake path, and
             it lands here DELIBERATELY AHEAD OF COLLECTION: the campaign 3 form gains
             its fourth question next, and you disclose before you collect, never
             after. This is the opposite case from the built-but-dark VENDOR trap in
@@ -335,6 +339,19 @@ export default function Privacy() {
             length of time.
           </p>
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-3 pl-5">
+            <li>
+              <strong>Your filing draft</strong>: we save the identity and
+              optional repayment details you enter for up to{" "}
+              {FILING_DRAFT_RETENTION_DAYS}
+              days so you can resume before payment.
+            </li>
+            <li>
+              <strong>Your completed PDF</strong>: we store a private copy for
+              up to {PREPARED_RETURN_PDF_RETENTION_DAYS} days so you can
+              download it after payment or return to it if your browser closes.
+              It includes the identity and optional repayment details you enter.
+              Keep your own copy after downloading it.
+            </li>
             <li>
               <strong>Our workings</strong>: the figures that go in each box of
               your return, and how we arrived at them. We keep these for{" "}

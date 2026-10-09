@@ -73,44 +73,6 @@ describe("describeAnswer", () => {
     ).toBe("Paid £4,250.00, CIS deducted £850.00");
   });
 
-  it("reads zero disposal proceeds as an answer, not an absence", () => {
-    // Zero is "I sold nothing" and is stored; an ABSENT answer means the question
-    // is still outstanding. Collapsing the two is what would let an unanswered
-    // case reach a final figure.
-    expect(
-      describeAnswer({
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
-      }),
-    ).toBe("Nothing sold");
-
-    expect(
-      describeAnswer({
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 120_000,
-      }),
-    ).toBe("Sold for £1,200.00");
-  });
-
-  it("distinguishes a car disposal from ordinary kit", () => {
-    expect(
-      describeAnswer({
-        questionId: "disposal_asset_kind",
-        kind: "disposal_asset_kind",
-        assetKind: "expensed_kit",
-      }),
-    ).toBe("Tools, plant or equipment");
-    expect(
-      describeAnswer({
-        questionId: "disposal_asset_kind",
-        kind: "disposal_asset_kind",
-        assetKind: "capital_allowance_asset",
-      }),
-    ).toBe("A car, or something you're claiming an allowance on");
-  });
-
   it("uses the category's own label, never its id", () => {
     expect(
       describeAnswer({
@@ -328,7 +290,7 @@ describe("describeAnswer", () => {
     ).toBe("£450.00 of this was for work");
 
     // An empty list CLOSES the card ("no, there's nothing else") and must
-    // read as an answer, not a blank line — mirrors `disposal_proceeds`'s
+    // read as an answer, not a blank line
     // zero-is-real-answer treatment above.
     expect(
       describeAnswer({
@@ -343,8 +305,22 @@ describe("describeAnswer", () => {
         questionId: "additional_expenses",
         kind: "additional_expenses",
         items: [
-          { label: "Site radio", workPence: 4_500 },
-          { label: "Ladder", workPence: 5_500 },
+          {
+            id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+            label: "Site radio",
+            group: "tools_and_equipment",
+            category: "tools_and_equipment",
+            month: "2025-09",
+            workPence: 4_500,
+          },
+          {
+            id: "f74d603e-738c-4d7b-8151-4bcf2e6d9cb5",
+            label: "Ladder",
+            group: "tools_and_equipment",
+            category: "tools_and_equipment",
+            month: "2025-10",
+            workPence: 5_500,
+          },
         ],
       }),
     ).toBe("2 extra costs totalling £100.00");
@@ -423,11 +399,6 @@ describe("replaceability", () => {
         questionId: "use_of_home_hours",
         kind: "use_of_home_hours",
         hoursPerMonth: 5,
-      },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
       },
       {
         questionId: "confirm_batch:x",

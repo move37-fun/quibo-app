@@ -32,7 +32,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 
 /**
  * What was done. Mirrored by the `action` column comment, most recently restated in
- * supabase/migrations/20260730120000_audit_login_link_vocabulary.sql — deliberately NOT a
+ * supabase/migrations/20261002120000_remove_lead_status.sql — deliberately NOT a
  * CHECK constraint there, because a vocabulary drift would take fail-closed file access
  * down. Keep the two in step when adding an action: extend the vocabulary by re-commenting
  * the column from a NEW migration, since an applied one will not run again.
@@ -43,7 +43,6 @@ export type AuditAction =
   | "admin_invited"
   | "admin_role_changed"
   | "profile_updated"
-  | "lead_status_changed"
   | "lead_owner_changed"
   | "lead_note_added"
   | "table_exported"
@@ -104,17 +103,9 @@ export type AuditAction =
    */
   | "upload_link_revoked"
   /**
-   * An admin corrected a category the model proposed
-   * (POST /api/admin/bank-statements/[batchId]/proposals).
-   *
-   * Recorded because it changes WHAT A CUSTOMER IS ASKED about their own tax return.
-   * It is not a disclosure — nothing leaves the system — so unlike statements_parsed
-   * and categorise_proposed this route is NOT fail-closed on the row: the provenance
-   * that matters travels with the data itself, in `categorize_proposals.proposed_by`,
-   * written in the same insert.
-   *
-   * ⚠️ It amends the PROPOSAL, never the claim. The customer still confirms it, which
-   * is what keeps a staff member's judgement off a return they did not sign.
+   * Historical category correction, retained for existing audit records.
+   * Statement review is now view-only and the category-override route is removed.
+   * Existing provenance stays readable; these events amended proposals, never claims.
    */
   | "categorise_overridden"
   /**

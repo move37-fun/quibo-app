@@ -29,18 +29,22 @@ import {
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
+import { preparePipelineDispatch } from "./pipeline-queue";
 
 export async function kickOffStatementPipeline(batchId: string): Promise<void> {
   // Off by default in every environment — see AUTO_PIPELINE_ENABLED's own doc.
   if (!AUTO_PIPELINE_ENABLED) return;
 
-  const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+  const base = await getPipelineBaseUrl();
   const token = readEnv("PIPELINE_TOKEN");
   // Unset ⇒ never an unauthenticated POST and never a relative URL guessed at.
   // Nothing has been transmitted yet, so stopping here costs an admin click.
   if (!base || !token) return;
 
   try {
+    const dispatch = await preparePipelineDispatch(batchId);
+    if (dispatch.kind !== "ready") return;
     const response = await fetch(`${base}${PIPELINE_STEP_PATH}`, {
       method: "POST",
       headers: {

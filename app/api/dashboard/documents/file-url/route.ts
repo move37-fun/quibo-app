@@ -60,6 +60,7 @@ import { logAdminAction } from "@/lib/admin/audit";
 import { createSignedUrl, listCisFiles } from "@/lib/admin/files";
 import type { Profile } from "@/lib/admin/session";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
@@ -100,18 +101,21 @@ export async function POST(request: Request) {
       ? ({ kind: "session", leadId: body.leadId.trim() } as const)
       : null);
   const groupId = typeof body.groupId === "string" ? body.groupId.trim() : "";
+  const fileRef = typeof body.fileRef === "string" ? body.fileRef.trim() : "";
   const kind: Kind | null =
     body.kind === "statement" || body.kind === "cis" ? body.kind : null;
   // Number, not a numeric string: an index is an array position, and coercing "1e0" or
   // " 1 " into one is exactly the sort of latitude an addressing parameter should not have.
   const index = typeof body.index === "number" ? body.index : Number.NaN;
+  const tokenReference = ownership?.kind === "token" && fileRef.length > 0;
 
   if (
     ownership === null ||
-    groupId.length === 0 ||
-    kind === null ||
-    !Number.isInteger(index) ||
-    index < 0
+    (!tokenReference &&
+      (groupId.length === 0 ||
+        kind === null ||
+        !Number.isInteger(index) ||
+        index < 0))
   ) {
     return NextResponse.json(
       { ok: false, error: "Invalid request." },
@@ -176,9 +180,11 @@ export async function POST(request: Request) {
   }
 
   const resolved =
-    kind === "statement"
-      ? await resolveStatementPath(leadId, groupId, index)
-      : await resolveCisPath(leadId, groupId, index);
+    tokenReference && ownership.kind === "token"
+      ? await resolveTokenFileReference(leadId, ownership.token, fileRef)
+      : kind === "statement"
+        ? await resolveStatementPath(leadId, groupId, index)
+        : await resolveCisPath(leadId, groupId, index);
   if (!resolved) return notFound();
 
   const url = await createSignedUrl(
@@ -242,6 +248,48 @@ export async function POST(request: Request) {
   return NextResponse.json({ ok: true, url });
 }
 
+/** Resolve an opaque token-scoped file handle without sending database ids to the browser. */
+async function resolveTokenFileReference(
+  leadId: string,
+  token: string,
+  fileRef: string,
+): Promise<Resolved | null> {
+  const bank = getBankStatementStore();
+  const batchIds = await bank.listBatchIdsForLead(leadId);
+  if (batchIds) {
+    for (const batchId of batchIds) {
+      const batch = await bank.getBatch(batchId);
+      if (!batch || batch.leadId !== leadId) continue;
+      for (let index = 0; index < batch.files.length; index++) {
+        if (holdReference(token, batchId, index) !== fileRef) continue;
+        const path = batch.files[index]?.path;
+        return path ? { bucket: "bank-statements", path } : null;
+      }
+    }
+  }
+
+  const client = getServiceSupabase();
+  if (!client) return null;
+  const { data, error } = await client
+    .from("cis_documents")
+    .select("id, upload_token, statements_received_at")
+    .eq("lead_id", leadId)
+    .not("statements_received_at", "is", null);
+  if (error || !data) return null;
+  for (const row of data) {
+    const documentToken = String(row.upload_token ?? "");
+    const documentId = String(row.id ?? "");
+    if (!documentToken || !documentId) continue;
+    const files = await listCisFiles(leadId, documentToken);
+    for (let index = 0; index < files.length; index++) {
+      if (holdReference(documentToken, documentId, index) !== fileRef) continue;
+      const path = files[index]?.path;
+      return path ? { bucket: "cis-statements", path } : null;
+    }
+  }
+  return null;
+}
+
 interface Resolved {
   bucket: "bank-statements" | "cis-statements";
   path: string;
@@ -282,7 +330,7 @@ async function resolveCisPath(
 
   const { data, error } = await client
     .from("cis_documents")
-    .select("lead_id, upload_token, submitted_at, statements_received_at")
+    .select("lead_id, upload_token, statements_received_at")
     .eq("id", groupId)
     .maybeSingle();
   if (error || !data) return null;
@@ -291,7 +339,7 @@ async function resolveCisPath(
   // this to `submitted_at` alone would list the files-only batch on the dashboard and
   // then 404 every download of it.
   if (String(data.lead_id ?? "") !== leadId) return null;
-  if (!data.submitted_at && !data.statements_received_at) return null;
+  if (!data.statements_received_at) return null;
 
   const token = data.upload_token ? String(data.upload_token) : "";
   if (!token) return null;

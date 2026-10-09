@@ -69,8 +69,7 @@ export type PreparePane = (typeof PREPARE_PANES)[number];
 
 /**
  * Narrow an untrusted string (a query param — stale, shared or hand-edited) to a
- * Step. Exact match only, no trimming or case-folding, mirroring the vocabulary
- * checks in lib/admin/lead-status.ts. Returns null for anything unrecognised, so
+ * Step. Exact match only, no trimming or case-folding. Returns null for anything unrecognised, so
  * the caller falls back to the default step rather than rendering a guarded
  * screen with nothing behind it.
  */

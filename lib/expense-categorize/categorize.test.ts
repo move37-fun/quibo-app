@@ -18,7 +18,14 @@ function group(
 }
 
 function response(assignments: unknown) {
-  return JSON.stringify({ assignments });
+  return JSON.stringify({
+    assignments: Array.isArray(assignments)
+      ? assignments.map((assignment) => ({
+          personalReason: null,
+          ...assignment,
+        }))
+      : assignments,
+  });
 }
 
 describe("categorizeGroups", () => {
@@ -98,12 +105,8 @@ describe("categorizeGroups", () => {
     expect(result.value[0].outcome.kind).toBe("unplaceable");
   });
 
-  it("rejects a response that omits a merchant it was given", () => {
-    // The error must report POSITION, never the merchant key itself: a
-    // merchantKey is transcribed narrative (it falls back to the raw
-    // description when normalisation would empty it — see merchant.ts), so
-    // interpolating it into an error string bound for a log would leak
-    // customer narrative through the one channel meant to carry none of it.
+  it("leaves an omitted merchant out without failing the finished job", () => {
+    // Missing assignments are safe exclusions, not a reason to strand the job.
     const result = categorizeGroups(
       [group("screwfix"), group("shell")],
       response([
@@ -116,11 +119,11 @@ describe("categorizeGroups", () => {
       ]),
     );
 
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.error).toContain("index 1 of 2");
-    expect(result.error).not.toContain("shell");
-    expect(result.error).not.toContain("SHELL");
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toHaveLength(2);
+    expect(result.value[0].outcome.kind).toBe("proposed");
+    expect(result.value[1].outcome.kind).toBe("unplaceable");
   });
 
   it("rejects a merchantKey that was never sent", () => {
@@ -262,6 +265,7 @@ describe("categorizeGroups", () => {
           category: "personal",
           confidence: "medium",
           reason: "Streaming entertainment subscription.",
+          personalReason: "other",
         },
       ]),
     );
@@ -272,7 +276,46 @@ describe("categorizeGroups", () => {
       kind: "personal",
       confidence: "medium",
       reason: "Streaming entertainment subscription.",
+      personalReason: "other",
     });
+  });
+
+  it("preserves ordinary clothing as a structured personal reason", () => {
+    const result = categorizeGroups(
+      [group("high-street clothes")],
+      response([
+        {
+          merchantKey: "high-street clothes",
+          category: "personal",
+          confidence: "high",
+          reason: "Ordinary clothing shop.",
+          personalReason: "ordinary_clothing",
+        },
+      ]),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value[0].outcome).toMatchObject({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
+  });
+
+  it("rejects new personal assignments without a structured reason", () => {
+    const result = categorizeGroups(
+      [group("clothes")],
+      JSON.stringify({
+        assignments: [
+          {
+            merchantKey: "clothes",
+            category: "personal",
+            confidence: "high",
+            reason: "Clothes.",
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(false);
   });
 
   // The model's weakest calls must still be ASKED, not quietly dropped. Same
@@ -288,6 +331,7 @@ describe("categorizeGroups", () => {
           category: "personal",
           confidence: "low",
           reason: "General online retailer.",
+          personalReason: "other",
         },
       ]),
     );

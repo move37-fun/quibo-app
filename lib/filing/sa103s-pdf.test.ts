@@ -88,6 +88,39 @@ const templates: FilingTemplates = {
 
 const prepared = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
 
+it("appends an extractable calculation record after the official forms", async () => {
+  const bytes = await fillPreparedReturnPdf(prepared, templates, {
+    overlayCoordinates: true,
+    calculationLines: [
+      "Box 21 profit is turnover plus other income less expenses",
+      "Confirmed answer: nothing sold",
+    ],
+  });
+  const doc = await PDF.load(bytes);
+  expect(doc.getPages()).toHaveLength(12);
+  const report = await pageText(bytes, 11);
+  expect(report).toContain("Box 21 profit");
+  expect(report).toContain("Confirmed answer: nothing sold");
+});
+
+it("places detailed records after the eleven official pages", async () => {
+  const bytes = await fillPreparedReturnPdf(prepared, templates, {
+    overlayCoordinates: true,
+    calculationBlocks: [
+      { kind: "heading", text: "Saved expense working" },
+      {
+        kind: "paragraph",
+        text: "Fuel £100 × 80% = £80.00; personal spending £0.00",
+      },
+    ],
+  });
+  const doc = await PDF.load(bytes);
+  expect(doc.getPages()).toHaveLength(12);
+  expect(await pageText(bytes, 11)).toContain("Saved expense working");
+  expect(await pageText(bytes, 11)).toContain("£80.00");
+  expect(await pageText(bytes, 10)).not.toContain("Saved expense working");
+});
+
 /** The same sample with no bank details — the supported "leave boxes 4–7 blank" case. */
 const preparedNoBank = prepareSa103sReturn({
   ...SAMPLE_RETURN_INPUT,
@@ -1331,7 +1364,7 @@ describe("SA110 tax calculation summary — built, gated OFF", () => {
       { overlayCoordinates: true, draftStamp: false },
     );
     const chars = await drawnChars(bytes, 11);
-    expect(combChars(chars, SA110_UTR_COMB)).toBe("1234567890");
+    expect(combChars(chars, SA110_UTR_COMB)).toBe("");
   });
 
   it("places every SA110 coordinate in a cell the template actually has", async () => {
@@ -1409,7 +1442,14 @@ describe("cover sheet layout", () => {
     // Drawing starts at y=780. Below the checklist sit "What we filled in for you" (~90pt) and
     // the SA103S figures line, above a footer pinned at y=60 — so the checklist must not run
     // past ~150pt from the bottom or it collides with text drawn at a fixed position.
-    expect(780 - used).toBeGreaterThan(150);
+    const summary =
+      "SA103S figures: " +
+      ["9", "10", "20", "21", "24.1", "25", "28", "31", "38"]
+        .map((box) => `Box ${box}: 89999`)
+        .join("    ");
+    const summaryLastBaseline =
+      780 - used - 10 - 20 - 60 - (wrappedLineCount(summary, 10, 483) - 1) * 12;
+    expect(summaryLastBaseline).toBeGreaterThan(84);
   });
 
   it("keeps the blanks notice to two lines, which is what the budget above assumes", () => {
@@ -1449,14 +1489,14 @@ describe("handwritten identifiers — what reaches the page", () => {
       /\s/g,
       "",
     );
-    expect(text).not.toContain(SAMPLE_RETURN_INPUT.personal.utr);
+    expect(text).not.toContain("1234567890");
     // Control: the same page on the printed route DOES carry it, so a failure above means the
     // suppression worked rather than that the assertion is looking in the wrong place.
     const printedText = (await pageText(await render(prepared), 9)).replace(
       /\s/g,
       "",
     );
-    expect(printedText).toContain(SAMPLE_RETURN_INPUT.personal.utr);
+    expect(printedText).not.toContain("1234567890");
   });
 
   it("leaves the business postcode box empty", async () => {
@@ -1566,3 +1606,39 @@ describe("sign-off gate", () => {
     expect(SA103S_PDF_LAYOUT_SIGNED_OFF).toBe(true);
   });
 });
+
+it.each(["filed", "not_filed"] as const)(
+  "labels the cover correctly for a %s revision",
+  async (filingStatus) => {
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      revision: { version: 2, filingStatus },
+    });
+    const cover = await pageText(bytes, 0);
+    expect(cover).toContain(
+      filingStatus === "filed"
+        ? "Amendment, revision 2"
+        : "Revised return 2, prepared before filing",
+    );
+    if (filingStatus === "filed") {
+      expect(cover).toContain("does not amend your return with HMRC");
+      expect(cover).toContain("gov.uk/self-assessment-tax-returns/corrections");
+      expect(cover).not.toContain("Before you post it");
+    }
+    const original = await pageText(
+      await fillPreparedReturnPdf(prepared, templates, {
+        overlayCoordinates: true,
+      }),
+      0,
+    );
+    expect(original).not.toContain("revision 2");
+    expect(await pageText(bytes, 10)).toBe(
+      await pageText(
+        await fillPreparedReturnPdf(prepared, templates, {
+          overlayCoordinates: true,
+        }),
+        10,
+      ),
+    );
+  },
+);

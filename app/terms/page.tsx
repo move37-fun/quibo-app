@@ -115,23 +115,18 @@ export default function Terms() {
       </section>
 
       {/* ── 3. When we charge ───────────────────────────────────── */}
-      {/* The charge trigger is HANDOVER of the completed return, not HMRC
-          confirming a refund — Rich's decision, 12 Aug 2026. The old "no win,
-          no fee" heading and claim are gone deliberately: nothing in the
-          codebase can tell whether HMRC has paid (we are not the subbie's
-          agent, so HMRC tells us nothing), so the previous wording promised a
-          condition we cannot observe. Mirrors app/api/dashboard/authorize. */}
+      {/* The priced Pay action is the charge trigger in
+          app/api/dashboard/authorize. It follows return validation and precedes
+          access to the completed document. */}
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
         <h2 className="text-2xl font-bold sm:text-3xl">When we charge</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          We charge when your return is ready: the moment we hand you the
-          completed return to submit to HMRC. That is the point at which our
-          work is done and yours begins. You submit it yourself, on HMRC&apos;s
-          website, in your own name.
+          We charge when you confirm the one-off fee with the Pay button. Once
+          payment succeeds, you can access your completed return to file with
+          HMRC yourself.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          If we never produce a return for you, we never charge you. If you
-          check your figure and go no further, there is nothing to pay.
+          If you review your figure and go no further, there is nothing to pay.
         </p>
         {/* Aaron, 13 Aug 2026, Q4: "Remove this, it implies our figures can be
             wrong." The cut sentence was "Our estimate is deliberately
@@ -226,14 +221,9 @@ export default function Terms() {
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
           <h2 className="text-2xl font-bold sm:text-3xl">Saving your card</h2>
           <p className="text-muted-foreground mt-3 max-w-xl">
-            When you save a payment card with us, you pre-authorise us to charge
-            our fee to that card off-session (without you needing to be
-            present). We will only ever make that charge{" "}
-            <strong>
-              once we have handed you your completed return to submit
-            </strong>
-            {", "}
-            consistent with &quot;When we charge&quot; above.
+            Saving a payment card does not take payment. We show you the exact
+            one-off fee before the Pay button. We charge that saved card when
+            you confirm payment with that button.
           </p>
           {/* Not decoration: this describes a guarantee the code enforces. The
               fee is resolved once in createMandate and persisted as
@@ -242,9 +232,9 @@ export default function Terms() {
               See .claude/rules/billing.md. */}
           <p className="text-muted-foreground mt-4 max-w-xl">
             The amount is the one shown to you at the moment you saved your
-            card, and it does not change afterwards. If we never produce your
-            return, your card is never charged, and if you change your mind
-            before you download it we refund you in full.
+            card, and it does not change afterwards. If we cannot provide your
+            completed return after payment, we refund the fee. If you change
+            your mind before you download it, we refund you in full.
           </p>
         </div>
       </section>

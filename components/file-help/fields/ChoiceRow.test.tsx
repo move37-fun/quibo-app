@@ -66,10 +66,10 @@ describe("ChoiceRow", () => {
 
   it("offers No before Yes, matching the printed form", () => {
     render(<Harness />);
-    const names = screen
-      .getAllByRole("radio")
-      .map((r) => r.textContent?.trim());
-    expect(names).toEqual(["No", "Yes"]);
+    expect(screen.getAllByRole("radio")).toEqual([
+      screen.getByRole("radio", { name: "No" }),
+      screen.getByRole("radio", { name: "Yes" }),
+    ]);
   });
 
   it("can be focused by react-hook-form, so a failed submit can reach it", async () => {

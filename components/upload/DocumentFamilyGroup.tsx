@@ -26,17 +26,20 @@ export function DocumentFamilyGroup({
   title,
   count,
   defaultOpen = true,
+  documentFamily,
   trailing,
   children,
 }: {
   title: string;
   count?: number;
   defaultOpen?: boolean;
+  documentFamily?: "bank" | "credit_card";
   trailing?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <CollapsibleSection
+      documentFamily={documentFamily}
       title={title}
       count={count}
       defaultOpen={defaultOpen}

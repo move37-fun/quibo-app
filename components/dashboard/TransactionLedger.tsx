@@ -8,10 +8,24 @@ import {
   useRef,
   useState,
 } from "react";
+import {
+  useRevisionContext,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
+import {
+  ExpenseTable,
+  ExpenseTableRow,
+} from "@/components/shadcn-studio/table/table-01";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   type ExpenseCategoryId,
   expenseCategoryById,
@@ -28,8 +42,7 @@ import {
 } from "@/lib/expense-form/transaction-categories";
 import { formatPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
-import { cn } from "@/lib/utils";
-import { CATEGORY_SELECT_CLASS, CategoryOptions } from "./CategoryOptions";
+import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
 import { useStatementName, useStatementOpener } from "./StatementOpener";
 
 /** The correction a row's control posts. */
@@ -44,7 +57,7 @@ interface LedgerEdit {
  * How long a correction sits on screen before it is actually sent.
  *
  * ⛔ THE WRITE IS DEFERRED, AND THAT IS WHAT MAKES "UNDO" HONEST.
- * `transaction_dispositions` is append-only by database trigger, so a row
+ * `question_submissions` is append-only by database trigger, so a decision
  * cannot be un-written: an undo that posted the PREVIOUS values back would have
  * to stamp them `decidedBy: "line"`, and that tag means "an explicit, later,
  * narrower statement by the customer about this one payment". It is what
@@ -125,11 +138,12 @@ const UNDO_WINDOW_MS = 6000;
  * of the whole overlay — a snapshot restore would be able to resurrect an
  * edit a DIFFERENT, concurrently-failing flush had just correctly removed.
  */
-export function TransactionLedger({
+function TransactionLedgerBody({
   rows,
   initialFilter,
   ownership,
   ownerCardId,
+  merchantTable,
   onSave,
   onSaved,
   onUnsettledChange,
@@ -163,7 +177,9 @@ export function TransactionLedger({
    * resolves to nothing is worse than none (see `StatementCell` below).
    */
   ownerCardId?: string;
-  /** Test seam. Production callers leave this alone — see the module doc. */
+  /** Use the reference's six-column table inside a merchant disclosure. */
+  merchantTable?: { name: string; counted: boolean };
+  /** Test and development-preview seam. Production callers use the API. */
   onSave?: (edits: readonly LedgerEdit[]) => Promise<boolean>;
   /** Called after a deferred write lands, so figure summaries can recompute. */
   onSaved?: () => void;
@@ -173,6 +189,7 @@ export function TransactionLedger({
    */
   onUnsettledChange?: (delta: 1 | -1) => void;
 }) {
+  const revisionFetch = useRevisionFetch();
   const filtered = useMemo(
     () => (initialFilter ? filterLedger(rows, initialFilter) : rows),
     [rows, initialFilter],
@@ -209,14 +226,14 @@ export function TransactionLedger({
     async (edits: readonly LedgerEdit[]): Promise<boolean> => {
       if (onSave) return onSave(edits);
       if (!ownership) return false;
-      const res = await fetch("/api/dashboard/dispositions", {
+      const res = await revisionFetch("/api/dashboard/dispositions", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ownership, edits }),
       });
       return res.ok;
     },
-    [onSave, ownership],
+    [onSave, ownership, revisionFetch],
   );
 
   /**
@@ -383,7 +400,9 @@ export function TransactionLedger({
     [filtered, applied],
   );
 
-  const editable = ownership !== undefined || onSave !== undefined;
+  const { editable: revisionEditable } = useRevisionContext();
+  const editable =
+    revisionEditable && (ownership !== undefined || onSave !== undefined);
 
   // ⚠️ C2: THE ONE PLACE "SELECTABLE" IS DECIDED. A row with a
   // `notEditableReason` is filtered out HERE, at the source, rather than
@@ -664,97 +683,190 @@ export function TransactionLedger({
           ) : null}
         </div>
       ) : null}
-      <ul data-slot="transaction-ledger" className="text-sm">
-        {visibleRows.map((row) => (
-          <li
-            key={row.lineKey}
-            data-testid="ledger-row"
-            className="flex items-start gap-2 border-border border-b py-2 last:border-b-0"
-          >
-            {/* One checkbox per correctable row, feeding the "Set all" bar
-                above — never rendered for a row `notEditableReason` has
-                already declined, so a batch can never gather a line the route
-                would refuse (see the module doc's C2 note). */}
-            {editable && row.notEditableReason === null ? (
-              // No paired `<Label>`: the row's own description is already the
-              // accessible name via `aria-label`, and the visible text beside
-              // it is the payment itself, which must stay clickable as a
-              // disclosure rather than toggling the selection.
-              <Checkbox
-                data-testid={`ledger-select-${row.lineKey}`}
-                aria-label={`Select ${row.description}`}
-                checked={selected.has(row.lineKey)}
-                onCheckedChange={() => toggleSelected(row.lineKey)}
-                className="mt-1.5 shrink-0"
-              />
-            ) : null}
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
-              {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
-              `GroupLines`: five-plus columns do not fit a phone, and without
-              both the description is the only flexible column, so it absorbs
-              every pixel the others do not want and wraps character by
-              character into a ribbon (Gabriel, 10 Sep 2026). */}
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <span className="text-muted-foreground">{row.date}</span>
-                {/* Raw bank narrative, rendered as text, never as markup.
-                `break-words` lets a long narrative wrap onto a second line
-                rather than being truncated with no way to read the tail;
-                `title` covers the pointer-device hover case. */}
+      {merchantTable ? (
+        <ExpenseTable caption={`Payments from ${merchantTable.name}`}>
+          {visibleRows.map((row) => (
+            <ExpenseTableRow
+              key={row.lineKey}
+              testId="ledger-row"
+              date={row.date}
+              amountPence={row.amountPence}
+              countedPence={
+                merchantTable.counted && row.category !== null
+                  ? Math.round((row.amountPence * row.workUsePercent) / 100)
+                  : 0
+              }
+              selection={
+                merchantTable && row.notEditableReason !== null ? (
+                  <Checkbox
+                    aria-label={`${row.description}, ${merchantTable.counted && row.category !== null && row.workUsePercent > 0 ? "counted" : "not counted"} as a work payment`}
+                    checked={
+                      merchantTable.counted &&
+                      row.category !== null &&
+                      row.workUsePercent > 0
+                    }
+                    disabled
+                  />
+                ) : editable && row.notEditableReason === null ? (
+                  <Checkbox
+                    data-testid={`ledger-select-${row.lineKey}`}
+                    aria-label={`Select ${row.description}`}
+                    checked={selected.has(row.lineKey)}
+                    onCheckedChange={() => toggleSelected(row.lineKey)}
+                  />
+                ) : null
+              }
+              description={
                 <span
                   data-testid="ledger-row-description"
-                  className="min-w-[12rem] flex-1 break-words"
                   title={row.description}
                 >
                   {row.description}
                 </span>
-                <span className="tabular-nums">
-                  {formatPence(row.amountPence)}
-                </span>
-                <span
-                  data-testid="ledger-row-category"
-                  className="shrink-0 text-muted-foreground"
-                >
-                  {row.category === null
-                    ? "Not yet classified"
-                    : (expenseCategoryById(row.category)?.label ??
-                      "Not yet classified")}
-                </span>
-                <StatementCell fileIndex={row.sourceFileIndex} />
-              </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
-                <span>{provenanceLabel(row.source)}</span>
-                {/* Only shown away from 100%: "100% for work" explains nothing and
+              }
+              descriptionDetail={
+                // The merchant's category and answer are already above this
+                // table. A group-level refusal on every payment makes this
+                // read-only path look unlike the selectable payment tables.
+                merchantTable &&
+                row.notEditableReason === "decided_as_a_whole" ? null : (
+                  <div className="space-y-1 text-muted-foreground text-xs">
+                    <span data-testid="ledger-row-category" className="block">
+                      {row.category === null
+                        ? "Not yet classified"
+                        : (expenseCategoryById(row.category)?.label ??
+                          "Not yet classified")}
+                    </span>
+                    <span className="block">{provenanceLabel(row.source)}</span>
+                    {row.workUsePercent !== 100 ? (
+                      <span className="block">
+                        {row.workUsePercent}% for work
+                      </span>
+                    ) : null}
+                    <EditCell
+                      key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
+                      row={row}
+                      editable={editable}
+                      onSave={save}
+                      onApplyToMerchant={
+                        (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
+                          ? applyToMerchant
+                          : undefined
+                      }
+                      merchantPaymentCount={
+                        correctableByMerchant.get(row.merchantKey) ?? 0
+                      }
+                      ownerCardId={ownerCardId}
+                    />
+                  </div>
+                )
+              }
+              source={
+                <StatementCell
+                  fileIndex={row.sourceFileIndex}
+                  sourceBatchId={row.sourceBatchId}
+                />
+              }
+            />
+          ))}
+        </ExpenseTable>
+      ) : (
+        <ul data-slot="transaction-ledger" className="text-sm">
+          {visibleRows.map((row) => (
+            <li
+              key={row.lineKey}
+              data-testid="ledger-row"
+              className="flex items-start gap-2 border-border border-b py-2 last:border-b-0"
+            >
+              {/* One checkbox per correctable row, feeding the "Set all" bar
+                above — never rendered for a row `notEditableReason` has
+                already declined, so a batch can never gather a line the route
+                would refuse (see the module doc's C2 note). */}
+              {editable && row.notEditableReason === null ? (
+                // No paired `<Label>`: the row's own description is already the
+                // accessible name via `aria-label`, and the visible text beside
+                // it is the payment itself, which must stay clickable as a
+                // disclosure rather than toggling the selection.
+                <Checkbox
+                  data-testid={`ledger-select-${row.lineKey}`}
+                  aria-label={`Select ${row.description}`}
+                  checked={selected.has(row.lineKey)}
+                  onCheckedChange={() => toggleSelected(row.lineKey)}
+                  className="mt-1.5 shrink-0"
+                />
+              ) : null}
+              <div className="flex min-w-0 flex-1 flex-col gap-1">
+                {/* ⚠️ `flex-wrap` AND a minimum on the description, same as
+              `GroupLines`: five-plus columns do not fit a phone, and without
+              both the description is the only flexible column, so it absorbs
+              every pixel the others do not want and wraps character by
+              character into a ribbon (Gabriel, 10 Sep 2026). */}
+                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <span className="text-muted-foreground">{row.date}</span>
+                  {/* Raw bank narrative, rendered as text, never as markup.
+                `break-words` lets a long narrative wrap onto a second line
+                rather than being truncated with no way to read the tail;
+                `title` covers the pointer-device hover case. */}
+                  <span
+                    data-testid="ledger-row-description"
+                    className="min-w-[12rem] flex-1 break-words"
+                    title={row.description}
+                  >
+                    {row.description}
+                  </span>
+                  <span className="tabular-nums">
+                    {formatPence(row.amountPence)}
+                  </span>
+                  <span
+                    data-testid="ledger-row-category"
+                    className="shrink-0 text-muted-foreground"
+                  >
+                    {row.category === null
+                      ? "Not yet classified"
+                      : (expenseCategoryById(row.category)?.label ??
+                        "Not yet classified")}
+                  </span>
+                  <StatementCell
+                    fileIndex={row.sourceFileIndex}
+                    sourceBatchId={row.sourceBatchId}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground text-xs">
+                  <span>{provenanceLabel(row.source)}</span>
+                  {/* Only shown away from 100%: "100% for work" explains nothing and
+
                 is noise on every single row, since 100 is the default. */}
-                {row.workUsePercent !== 100 ? (
-                  <span>{row.workUsePercent}% for work</span>
-                ) : null}
-                {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key,
+                  {row.workUsePercent !== 100 ? (
+                    <span>{row.workUsePercent}% for work</span>
+                  ) : null}
+                  {/* ⚠️ KEYED ON THE ROW'S CURRENT VALUES, not just its line key,
                   and MORE load-bearing now the controls never close.
                   `EditCell` seeds its draft from the row once, so without this
                   a row corrected by an "Apply to all" on a sibling, or put
                   back by Undo, would keep showing the draft it was seeded with
                   and disagree with the value printed beside it. Remounting on
                   a value change reseeds from what the row actually says. */}
-                <EditCell
-                  key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
-                  row={row}
-                  editable={editable}
-                  onSave={save}
-                  onApplyToMerchant={
-                    (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
-                      ? applyToMerchant
-                      : undefined
-                  }
-                  merchantPaymentCount={
-                    correctableByMerchant.get(row.merchantKey) ?? 0
-                  }
-                  ownerCardId={ownerCardId}
-                />
+                  <EditCell
+                    key={`${row.lineKey}:${row.category}:${row.workUsePercent}`}
+                    row={row}
+                    editable={editable}
+                    onSave={save}
+                    onApplyToMerchant={
+                      (correctableByMerchant.get(row.merchantKey) ?? 0) > 1
+                        ? applyToMerchant
+                        : undefined
+                    }
+                    merchantPaymentCount={
+                      correctableByMerchant.get(row.merchantKey) ?? 0
+                    }
+                    ownerCardId={ownerCardId}
+                  />
+                </div>
               </div>
-            </div>
-          </li>
-        ))}
-      </ul>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -974,19 +1086,11 @@ function EditCell({
 
   return (
     <span className="flex w-full flex-wrap items-center gap-2">
-      <label className="sr-only" htmlFor={`cat-${row.lineKey}`}>
-        What was this payment for?
-      </label>
-      <select
-        id={`cat-${row.lineKey}`}
-        className={cn(CATEGORY_SELECT_CLASS, "max-w-56")}
+      <Select
+        items={categorySelectItems("Not for the business")}
         value={choice}
-        // ⚠️ COMMITTED ON CHANGE, not on a later blur. A `<select>` is a
-        // deliberate act with no half-finished state, and the undo bar is
-        // already the way back. The share input below is the opposite case: it
-        // is half-finished on every keystroke, so it waits for blur.
-        onChange={(e) => {
-          const next = e.target.value;
+        onValueChange={(next) => {
+          if (next === null) return;
           setChoice(next);
           const nb = next === NOT_BUSINESS;
           if (!nb && !shareValid) return;
@@ -1005,8 +1109,16 @@ function EditCell({
           });
         }}
       >
-        <CategoryOptions notBusinessLabel="Not for the business" />
-      </select>
+        <SelectTrigger
+          aria-label={`Select category for ${row.description}`}
+          className="w-full max-w-56"
+        >
+          <SelectValue placeholder="Choose one" />
+        </SelectTrigger>
+        <SelectContent>
+          <CategoryOptions notBusinessLabel="Not for the business" />
+        </SelectContent>
+      </Select>
       {/* Hidden for "not for the business": such a line claims nothing, so a
           work share for it is a figure with no meaning. The saved value is 0,
           never whatever was last typed here. */}
@@ -1107,11 +1219,17 @@ function provenanceLabel(source: LedgerRow["source"]): string {
  * audited disclosure — a link would mean minting one per row on every page
  * load.
  */
-function StatementCell({ fileIndex }: { fileIndex: number | null }) {
+export function StatementCell({
+  fileIndex,
+  sourceBatchId,
+}: {
+  fileIndex: number | null;
+  sourceBatchId?: string | null;
+}) {
   const openStatement = useStatementOpener();
   // Same fallback and the same reasoning as `GroupLines`' own link: these two
   // controls must never disagree about what they offer.
-  const name = useStatementName(fileIndex);
+  const name = useStatementName(fileIndex, sourceBatchId);
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1127,13 +1245,15 @@ function StatementCell({ fileIndex }: { fileIndex: number | null }) {
         variant="subtle-link"
         size="xs"
         disabled={opening}
+        title={name ?? undefined}
+        className="max-w-full justify-start overflow-hidden"
         // The visible label is the file name, which says WHICH document but
         // not that pressing it opens one. The accessible name says both.
         aria-label={name ? `Open ${name}` : undefined}
         onClick={() => {
           setError(null);
           setOpening(true);
-          openStatement(fileIndex)
+          openStatement(fileIndex, sourceBatchId)
             .catch((cause: unknown) => {
               setError(
                 cause instanceof Error && cause.message
@@ -1144,11 +1264,19 @@ function StatementCell({ fileIndex }: { fileIndex: number | null }) {
             .finally(() => setOpening(false));
         }}
       >
-        {opening ? "Opening…" : (name ?? "Statement")}
+        <span className="block min-w-0 truncate font-mono underline decoration-solid underline-offset-2">
+          {opening ? "Opening…" : (name ?? "Statement")}
+        </span>
       </Button>
       {error ? (
         <span className="mt-0.5 block text-destructive text-xs">{error}</span>
       ) : null}
     </span>
   );
+}
+
+export function TransactionLedger(
+  props: Parameters<typeof TransactionLedgerBody>[0],
+) {
+  return <TransactionLedgerBody {...props} />;
 }

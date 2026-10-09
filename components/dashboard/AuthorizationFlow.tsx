@@ -46,7 +46,19 @@ function RefreshingAuthorizationSummary(
 }
 
 /** Avoid requiring a router when there is no editable ledger to refresh. */
-function FlowSummary(props: ComponentProps<typeof AuthorizationSummary>) {
+function FlowSummary({
+  compact,
+  ...props
+}: ComponentProps<typeof AuthorizationSummary> & { compact?: boolean }) {
+  // The final Form already owns a collapsed calculation explanation.
+  if (compact)
+    return props.onAuthorize ? (
+      <Button className="w-full" onClick={props.onAuthorize}>
+        {props.savedFeePence === 9900
+          ? "Pay £99 and download my PDF"
+          : `Pay ${formatPence(props.savedFeePence ?? 0)} and download my PDF`}
+      </Button>
+    ) : null;
   return props.ledgerRows && props.ledgerRows.length > 0 ? (
     <RefreshingAuthorizationSummary {...props} />
   ) : (
@@ -82,8 +94,14 @@ export function AuthorizationFlow({
   alreadyAuthorized = false,
   savedFeePence = null,
   ledgerRows = [],
+  ledgerEditable = true,
+  payToDownload = false,
+  compact = false,
+  onCardSaved,
   reviewHref,
   onAuthorized,
+  filingDetails,
+  onCharge,
 }: {
   /**
    * How the caller proves it may authorise this case: a signed-in customer's
@@ -168,6 +186,14 @@ export function AuthorizationFlow({
   savedFeePence?: number | null;
   /** Resolved payments behind the category-first confirmation totals. */
   ledgerRows?: readonly LedgerRow[];
+  /** The Form recap is read-only; corrections live on Questions. */
+  ledgerEditable?: boolean;
+  /** On the token Form page, a successful charge unlocks the prepared PDF. */
+  payToDownload?: boolean;
+  /** Payment controls only; the parent supplies its own calculation explanation. */
+  compact?: boolean;
+  /** Gives the page the exact fee returned by the saved mandate. */
+  onCardSaved?: (amountPence: number) => void;
   /** Review surface for group-wide corrections. */
   reviewHref?: string;
   /**
@@ -184,6 +210,9 @@ export function AuthorizationFlow({
    * derives the same fact from `return_authorizations` and only ORs this in.
    */
   onAuthorized?: () => void;
+  /** Checked PDF details for the token close; never logged or persisted. */
+  filingDetails?: Record<string, unknown>;
+  onCharge?: (charge: AuthorizeOutcome["charge"]) => void;
 }) {
   const [state, setState] = useState<
     "idle" | "saving" | "flagged" | "code" | "done" | "failed"
@@ -202,6 +231,9 @@ export function AuthorizationFlow({
   // Card capture gates the authorise step rather than following it: the charge
   // fires when they authorise, so the mandate has to exist by then.
   const [cardSaved, setCardSaved] = useState(false);
+  const [savedPaymentId, setSavedPaymentId] = useState<string | null>(null);
+  const [newCardFeePence, setNewCardFeePence] = useState<number | null>(null);
+  const amountToPayPence = savedFeePence ?? newCardFeePence;
   // What happened to the money, as reported by the route. Null once authorised
   // means the response body could not be read — the authorisation still stands
   // (the route had already committed it), so this must never downgrade `done`.
@@ -235,8 +267,10 @@ export function AuthorizationFlow({
         // its own: the route resolves the case from whichever proof arrives.
         body: JSON.stringify({
           ownership,
+          ...(savedPaymentId ? { paymentId: savedPaymentId } : {}),
           acknowledgedFlagCodes,
           code: presentedCode,
+          ...(filingDetails ? { filingDetails } : {}),
         }),
       });
       if (!res.ok) {
@@ -281,9 +315,11 @@ export function AuthorizationFlow({
       // Read the fee outcome before settling on "done". A parse failure leaves
       // `outcome` null and shows the plain acknowledgement rather than claiming
       // anything about a card.
-      setOutcome(
-        (await res.json().catch(() => null)) as AuthorizeOutcome | null,
-      );
+      const result = (await res
+        .json()
+        .catch(() => null)) as AuthorizeOutcome | null;
+      setOutcome(result);
+      if (result) onCharge?.(result.charge);
       setState("done");
       // The authorisation is committed server-side by now, so a parent may
       // safely reveal whatever comes next. Called AFTER the state move, so a
@@ -355,7 +391,11 @@ export function AuthorizationFlow({
         <p data-slot="authorised-notice" className="text-sm">
           Thanks. We&apos;ve recorded that you&apos;re happy with this figure.{" "}
           {onwardStepFollows
-            ? "Carry on below to finish your return."
+            ? outcome?.charge === "failed"
+              ? "Save a different card below to finish payment."
+              : outcome?.charge === "processing"
+                ? "Your bank is confirming the payment. Your return will be available once it succeeds."
+                : "Carry on below to finish your return."
             : "We'll check it over and be in touch about signing and posting your return."}
         </p>
 
@@ -368,11 +408,9 @@ export function AuthorizationFlow({
           outcome?.charge === "processing") &&
           outcome.feePence !== null && (
             <p data-slot="charge-receipt" className="text-sm">
-              We&apos;ve taken the {formatPence(outcome.feePence)} filing fee
-              from your saved card
               {outcome.charge === "processing"
-                ? ", and your bank is still confirming it"
-                : ""}
+                ? `Your bank is still confirming the ${formatPence(outcome.feePence)} filing fee on your saved card`
+                : `We've taken the ${formatPence(outcome.feePence)} filing fee from your saved card`}
               . It shows on your statement as{" "}
               {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}
               {QUIBO_STATEMENT_DESCRIPTOR_SUFFIX}. The account name is our
@@ -387,8 +425,10 @@ export function AuthorizationFlow({
         {outcome?.charge === "failed" && (
           <p data-slot="charge-failed" className="text-sm text-destructive">
             We couldn&apos;t take the filing fee from your card, so nothing has
-            been charged. Your figure is authorised either way. We&apos;ll be in
-            touch about payment.
+            been charged. Your figure is authorised either way.{" "}
+            {onwardStepFollows
+              ? "Save a new card below and retry payment."
+              : "We'll be in touch about payment."}
           </p>
         )}
 
@@ -413,6 +453,7 @@ export function AuthorizationFlow({
             and taking it off screen the moment they do is exactly when they
             most want to re-read it. */}
         <FlowSummary
+          compact={compact}
           result={result}
           applied={applied}
           flags={flags}
@@ -428,11 +469,12 @@ export function AuthorizationFlow({
     return (
       <div className="flex flex-col gap-4">
         <FlowSummary
+          compact={compact}
           result={result}
           applied={applied}
           flags={flags}
           ledgerRows={ledgerRows}
-          ledgerOwnership={ownership}
+          ledgerOwnership={ledgerEditable ? ownership : undefined}
           reviewHref={reviewHref}
           onLedgerUnsettledChange={handleLedgerUnsettledChange}
         />
@@ -441,7 +483,13 @@ export function AuthorizationFlow({
           // The claim is the figure the server just recomputed, so the fee band
           // is derived from a number the customer cannot influence.
           claimPence={result.overpaidPence}
-          onSaved={() => setCardSaved(true)}
+          onSaved={(paymentId, amountPence) => {
+            // Concurrent setup requests can finish out of order; retain this exact record.
+            setSavedPaymentId(paymentId);
+            setNewCardFeePence(amountPence);
+            onCardSaved?.(amountPence);
+            setCardSaved(true);
+          }}
         />
       </div>
     );
@@ -497,7 +545,9 @@ export function AuthorizationFlow({
               disabled={!codeIsValid}
               onClick={() => authorize(undefined, code)}
             >
-              Confirm and authorise
+              {amountToPayPence !== null
+                ? `Confirm code and pay ${formatPence(amountToPayPence)}`
+                : "Confirm and authorise"}
             </Button>
           </>
         )}
@@ -552,15 +602,18 @@ export function AuthorizationFlow({
             // to the height of its own text. See the size's comment in button.tsx.
             className="w-full"
           >
-            I&apos;ve checked these, authorise my return
+            {amountToPayPence !== null
+              ? `I've checked these. Pay ${formatPence(amountToPayPence)} and ${payToDownload ? "download my return" : "see my form"}`
+              : "I've checked these, authorise my return"}
           </Button>
         )}
         <FlowSummary
+          compact={compact}
           result={result}
           applied={applied}
           flags={flags}
           ledgerRows={ledgerRows}
-          ledgerOwnership={ownership}
+          ledgerOwnership={ledgerEditable ? ownership : undefined}
           reviewHref={reviewHref}
           onLedgerUnsettledChange={handleLedgerUnsettledChange}
         />
@@ -577,15 +630,17 @@ export function AuthorizationFlow({
         </p>
       )}
       <FlowSummary
+        compact={compact}
         result={result}
         applied={applied}
         flags={flags}
         ledgerRows={ledgerRows}
-        ledgerOwnership={ownership}
+        ledgerOwnership={ledgerEditable ? ownership : undefined}
         reviewHref={reviewHref}
         onLedgerUnsettledChange={handleLedgerUnsettledChange}
         // Straight through: the summary owns the priced action, this owns the POST.
-        savedFeePence={savedFeePence}
+        savedFeePence={amountToPayPence}
+        payToDownload={payToDownload}
         // Disabled while in flight by omitting the handler would hide the
         // button entirely (that is the provisional signal), so the guard is
         // inside `authorize` instead: a second click while saving re-POSTs,

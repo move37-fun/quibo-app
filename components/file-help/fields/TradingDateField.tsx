@@ -1,7 +1,7 @@
 "use client";
 
 import type { Control, FieldPath, FieldValues } from "react-hook-form";
-import { TextField } from "@/components/forms/TextField";
+import { DateField } from "@/components/forms/DateField";
 import {
   SA103S_TAX_YEAR_END,
   SA103S_TAX_YEAR_START,
@@ -26,11 +26,10 @@ function TradingDateField<TFieldValues extends FieldValues>({
   label: string;
 }) {
   return (
-    <TextField
+    <DateField
       control={control}
       name={name}
       label={label}
-      type="date"
       min={SA103S_TAX_YEAR_START}
       max={SA103S_TAX_YEAR_END}
     />

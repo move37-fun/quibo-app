@@ -25,6 +25,25 @@ interface SpecimenGroup {
   totalMinor: number;
   merchants: string[];
   transactionIds: string[];
+  sources: {
+    file: string;
+    date: string;
+    description: string;
+    amountMinor: number;
+  }[];
+}
+
+/** The specimen bank PDFs, in the same order as each payment's source index. */
+export function specimenPreviewStatementFiles(): readonly string[] {
+  const raw = JSON.parse(
+    readFileSync(join(DIR, "bank-form-input.json"), "utf8"),
+  ) as { groups: SpecimenGroup[] };
+  const bankFiles = [
+    ...new Set(
+      raw.groups.flatMap((group) => group.sources.map((source) => source.file)),
+    ),
+  ].sort();
+  return [...bankFiles, "preview/excluded-samples.txt"];
 }
 
 /** Rich's category codes → our nine. `null` means the group produces no proposal. */
@@ -67,6 +86,172 @@ export function specimenProposals(): readonly Proposal[] {
       }),
     ];
   });
+}
+
+/**
+ * The development Questions page uses every fictional statement payment.
+ * Split the specimen's two mixed-merchant groups so a card named for one
+ * merchant never contains another merchant's payments. The golden-master
+ * proposals above stay untouched.
+ */
+export function specimenPreviewProposals({
+  includeExcluded = false,
+}: {
+  includeExcluded?: boolean;
+} = {}): readonly Proposal[] {
+  const raw = JSON.parse(
+    readFileSync(join(DIR, "bank-form-input.json"), "utf8"),
+  ) as { groups: SpecimenGroup[] };
+  const groups = new Map(raw.groups.map((group) => [group.id, group]));
+  const sourceFiles = specimenPreviewStatementFiles();
+  const previewProposals = [
+    ...specimenProposals().map((proposal) => {
+      const specimen = groups.get(proposal.group.merchantKey);
+      // The reference's shopping and food merchants are AI-left-out examples.
+      // Only the opt-in preview changes their classifier outcome.
+      if (!includeExcluded || specimen?.category !== "food_shopping")
+        return proposal;
+      return asProposal({
+        group: proposal.group,
+        outcome: {
+          kind: "personal",
+          confidence: "high",
+          reason: "Food and shopping looked personal.",
+          personalReason: "food_shopping",
+        },
+      });
+    }),
+    ...(includeExcluded
+      ? raw.groups
+          .filter((group) => group.category === "excluded")
+          .map((group) =>
+            asProposal({
+              group: {
+                merchantKey: group.id,
+                exampleDescription: group.merchants[0] ?? group.title,
+                lines: [],
+                totalPence: group.totalMinor,
+              },
+              outcome: { kind: "never_allowable", matched: group.title },
+            }),
+          )
+      : []),
+  ];
+  const splitProposals = previewProposals.flatMap((proposal) => {
+    const specimen = groups.get(proposal.group.merchantKey);
+    if (!specimen) throw new Error("Specimen group is missing");
+    const byMerchant = new Map(
+      specimen.merchants.map((merchant) => [
+        merchant,
+        [] as typeof specimen.sources,
+      ]),
+    );
+    for (const source of specimen.sources) {
+      const merchant =
+        specimen.merchants.length === 1
+          ? specimen.merchants[0]
+          : specimen.merchants.find((name) =>
+              source.description.toLowerCase().includes(name.toLowerCase()),
+            );
+      if (!merchant)
+        throw new Error(`Unmatched specimen payment: ${source.description}`);
+      byMerchant.get(merchant)?.push(source);
+    }
+    return specimen.merchants.map((merchant, index) => {
+      const sources = byMerchant.get(merchant) ?? [];
+      if (sources.length === 0)
+        throw new Error(`No specimen payments for ${merchant}`);
+      const lines = sources.map((source) => {
+        const sourceFileIndex = sourceFiles.indexOf(source.file);
+        if (sourceFileIndex < 0)
+          throw new Error(`Missing specimen source file: ${source.file}`);
+        return {
+          date: source.date,
+          description: source.description,
+          moneyOutPence: source.amountMinor,
+          sourceFileIndex,
+        };
+      });
+      return asProposal({
+        group: {
+          merchantKey:
+            index === 0
+              ? specimen.id
+              : `${specimen.id}-${merchant.toLowerCase().replaceAll(" ", "-")}`,
+          exampleDescription: merchant,
+          lines,
+          totalPence: lines.reduce((sum, line) => sum + line.moneyOutPence, 0),
+        },
+        outcome: proposal.outcome,
+      });
+    });
+  });
+  if (!includeExcluded) return splitProposals;
+  const extraSourceIndex = sourceFiles.indexOf("preview/excluded-samples.txt");
+  const extraExamples = [
+    {
+      key: "ordinary-clothing",
+      description: "HIGH STREET FASHION",
+      date: "2025-10-14",
+      amount: 9_500,
+      outcome: {
+        kind: "personal",
+        confidence: "high",
+        reason: "Everyday clothes and footwear.",
+        personalReason: "ordinary_clothing",
+      },
+    },
+    {
+      key: "other-personal",
+      description: "STREAMING MEMBERSHIP",
+      date: "2025-11-03",
+      amount: 1_900,
+      outcome: {
+        kind: "personal",
+        confidence: "high",
+        reason: "Private entertainment subscription.",
+        personalReason: "other",
+      },
+    },
+    {
+      key: "unknown-place",
+      description: "MYSTERY TRADING",
+      date: "2025-12-12",
+      amount: 4_500,
+      outcome: {
+        kind: "unplaceable",
+        reason: "Could not identify this merchant.",
+      },
+    },
+    {
+      key: "cash-withdrawal",
+      description: "ATM CASH WITHDRAWAL",
+      date: "2026-01-08",
+      amount: 10_000,
+      outcome: { kind: "unplaceable", reason: "Cash withdrawn from an ATM." },
+    },
+  ] as const;
+  return [
+    ...splitProposals,
+    ...extraExamples.map((example) =>
+      asProposal({
+        group: {
+          merchantKey: example.key,
+          exampleDescription: example.description,
+          lines: [
+            {
+              date: example.date,
+              description: example.description,
+              moneyOutPence: example.amount,
+              sourceFileIndex: extraSourceIndex,
+            },
+          ],
+          totalPence: example.amount,
+        },
+        outcome: example.outcome,
+      }),
+    ),
+  ];
 }
 
 /**

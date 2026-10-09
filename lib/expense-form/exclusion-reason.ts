@@ -11,10 +11,9 @@
  *     their own category picker;
  *   - `declined` is the customer's own choice, reversed with the very same
  *     all/some/none control they used, so it needs nothing extra;
- *   - `cash_withdrawal` and `claimed_elsewhere` get NO control at all — the
- *     first is answered in the still-mounted question runner, and the second is
- *     already claimed by another mechanism, so a picker would invite claiming it
- *     twice.
+ *   - `cash_withdrawal` gets one combined category and work-amount control;
+ *     `claimed_elsewhere` gets none because another mechanism already claims
+ *     it, so a picker would invite claiming it twice.
  * A single flag would make the deny-list card look like the others and invite
  * giving it the same control.
  *
@@ -51,7 +50,7 @@ export type ExclusionReason =
    * excludes for a reason none of this function's other branches can see: a
    * double-claim refusal (`refusalBeforeAsking`/`refusalAfterAnswering` in
    * apply.ts) — the mileage lock already claiming this spend as part of a
-   * flat rate, or the use-of-home flat rate already covering it. Both mean
+   * flat rate, or a retired household category. Both mean
    * the same thing to the customer ("this is already claimed a different
    * way"), so both resolve to one reason rather than the caller stamping
    * `status: "excluded"` on a card with `exclusionReason: null`, which reads
@@ -158,6 +157,16 @@ export function exclusionReasonFor(
   ) {
     return "declined";
   }
+  // Choosing Some work before ticking a payment creates a deliberately
+  // incomplete answer. applyAnswers excludes every line for now, but nothing
+  // has been claimed elsewhere; the merchant must retain its choice controls.
+  if (
+    (answer?.kind === "confirm_group" || answer?.kind === "confirm_batch") &&
+    answer.accepted &&
+    answer.selectedLineKeys?.length === 0
+  ) {
+    return null;
+  }
   // ⛔ A RESCUE OVERRULES THE CLASSIFIER'S REASON, so the reason must not
   // outlive it. A `personal`/`unplaceable`/`never_allowable` group the customer
   // has put into a REAL category (`effectiveCategory` non-null) is no longer
@@ -165,7 +174,7 @@ export function exclusionReasonFor(
   // the rescue path, `applyAnswers` never looks at it again. If `applyAnswers`
   // still excludes the group, the only cause left is one of
   // `claimRescuedGroup`'s two double-claim refusals: the mileage rate already
-  // claiming this spend, or the use-of-home flat rate already covering it.
+  // claiming this spend, or a retired household category.
   //
   // Returning the classifier's original reason there is not just wrong copy —
   // `ExclusionReason`'s own doc is explicit that the reason decides which

@@ -47,6 +47,7 @@ Read off the live schema on 10 August 2026, not from the privacy policy's descri
 | `bank_statement_uploads` | account label, statement period, file references | Reference only |
 | Private storage buckets | **the uploaded bank statement and CIS document images themselves** | **High** |
 | `parsed_statements` | **the full parsed transaction set** extracted from those statements | **High** |
+| `ai_review_labels` | verified field values, merchant decisions and reviewer notes linked to parsed evidence | **High** |
 | `bank_feed_transactions` | transaction description, merchant, amount, date (bank feed is dark) | High |
 | `whatsapp_messages` | **free-text message bodies**, from/to phone numbers | Unbounded — free text |
 | `contact_enquiries` | name, email, phone, trade, free-text message | Ordinary |
@@ -122,6 +123,7 @@ that suspends deletion for a specific person when an enquiry or dispute is actua
 | `cis_documents` identity set (UTR, NI, DOB, name, address, phone) | **6 years** from end of tax year | Needed to evidence and defend the return |
 | Uploaded statement/CIS images (storage buckets) | **6 years** from end of tax year | An enquiry asks for the source document; a figure without it is weak evidence. **Aaron to confirm** — if a reconciled figure suffices, these drop to 12 months post-filing and it's a large risk reduction |
 | `parsed_statements`, `bank_feed_transactions` | **6 years** from end of tax year | Same evidential role as the images |
+| `ai_review_labels` | **6 years** from end of tax year | Review evidence for the same source documents; erase explicitly with the lead when the retention period ends |
 | `return_declarations` | **6 years** from end of tax year | The evidence the subbie made the declaration; must outlive challenges to it |
 | `live_question_answers` | **6 years** from end of tax year | Supports how a figure was arrived at |
 | `leads` — became a customer | **6 years** from end of last tax year filed | Rides the tax clock |

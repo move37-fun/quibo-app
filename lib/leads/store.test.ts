@@ -37,22 +37,21 @@ const MOBILE = "07412 345678";
 type PgError = { code: string; message: string; details: string | null };
 
 /**
- * Minimal stand-in for the two chains `save()` uses: the insert
- * (`.insert().select().single()`) and the duplicate re-read
+ * Minimal stand-in for the atomic capture RPC and duplicate re-read
  * (`.select().eq().maybeSingle()`). Deliberately not a full client — a fuller fake
  * would only test itself.
  */
-function fakeClient(insertError: PgError | null, existingId: string | null) {
+function fakeClient(
+  insertError: PgError | null,
+  existingId: string | null,
+  onInsert?: (row: Record<string, unknown>) => void,
+) {
   return {
+    rpc: async (_name: string, args: Record<string, unknown>) => {
+      onInsert?.(args);
+      return { data: insertError ? null : "new-id", error: insertError };
+    },
     from: () => ({
-      insert: () => ({
-        select: () => ({
-          single: async () => ({
-            data: insertError ? null : { id: "new-id" },
-            error: insertError,
-          }),
-        }),
-      }),
       select: () => ({
         eq: () => ({
           maybeSingle: async () => ({
@@ -116,6 +115,31 @@ describe("SupabaseLeadStore.save", () => {
     const store = new SupabaseLeadStore(fakeClient(null, null));
 
     expect(await store.save(lead)).toEqual({ ok: true, id: "new-id" });
+  });
+
+  it("passes question answers to the atomic capture RPC without copying identity", async () => {
+    let inserted: Record<string, unknown> = {};
+    const store = new SupabaseLeadStore(
+      fakeClient(null, null, (row) => {
+        inserted = row;
+      }),
+    );
+
+    await store.save({ ...lead, declaredMonthlyPay: 3000, expenses: 100 });
+
+    expect(inserted.p_payload).toEqual({
+      version: 1,
+      entries: [
+        expect.objectContaining({
+          questionId: "capture.monthly_pay_net_cis",
+          value: 3000,
+        }),
+        expect.objectContaining({
+          questionId: "capture.expenses",
+          value: 100,
+        }),
+      ],
+    });
   });
 });
 
@@ -317,6 +341,7 @@ function emailLookupClient(
   spy?: { ilikePattern?: string; orderArgs?: unknown[]; limitArg?: number },
 ) {
   return {
+    rpc: async () => ({ data: row?.declared_monthly_pay ?? null, error: null }),
     from: () => ({
       select: () => ({
         ilike: (_column: string, pattern: string) => {

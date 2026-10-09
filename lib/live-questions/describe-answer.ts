@@ -51,7 +51,7 @@ const REPLACEABLE: Replaceability = { replaceable: true };
  *    history and could be put on the other method. Adding a vehicle is a forward
  *    action, not an edit.
  *
- * Everything else is genuinely replaceable: `live_question_answers` is append-only
+ * Everything else is genuinely replaceable: `question_submissions` is append-only
  * and read latest-per-question, so a second answer supersedes the first with no
  * migration and nothing to clean up.
  */
@@ -126,6 +126,11 @@ export function describeAnswer(answer: AnswerDraft): string {
     case "use_of_home_hours":
       return `${plural(answer.hoursPerMonth, "hour", "hours")} a month`;
 
+    case "stays_away":
+      return answer.staysAway
+        ? "I stay away for work"
+        : "I do not stay away for work";
+
     case "use_of_home_months":
       return `${plural(answer.monthsWorkedFromHome, "month", "months")} of the year`;
 
@@ -136,18 +141,6 @@ export function describeAnswer(answer: AnswerDraft): string {
 
     case "cis_materials_declared":
       return `Materials on your CIS statements: ${formatPence(answer.materialsPence)}`;
-
-    case "disposal_proceeds":
-      // Zero is a real answer here ("I sold nothing"), so it must read as an answer
-      // rather than as an unanswered question.
-      return answer.proceedsPence === 0
-        ? "Nothing sold"
-        : `Sold for ${formatPence(answer.proceedsPence)}`;
-
-    case "disposal_asset_kind":
-      return answer.assetKind === "expensed_kit"
-        ? "Tools, plant or equipment"
-        : "A car, or something you're claiming an allowance on";
 
     case "missing_vehicle_costs":
       return answer.additionalPence === null
@@ -183,6 +176,13 @@ export function describeAnswer(answer: AnswerDraft): string {
     case "vehicle_private_use":
       return `${answer.privateUsePercent}% personal use`;
 
+    case "van_details":
+      return answer.onFinance
+        ? `On finance with ${answer.financeProvider}`
+        : answer.boughtMonth === "before"
+          ? "Bought before this tax year"
+          : `Bought in ${answer.boughtMonth} for ${formatPence(answer.purchasePence ?? 0)}`;
+
     case "vehicle_acquisition":
       return answer.acquiredInTaxYear && answer.costPence !== null
         ? `Bought this year for ${formatPence(answer.costPence)}`
@@ -205,7 +205,7 @@ export function describeAnswer(answer: AnswerDraft): string {
 
     case "additional_expenses":
       // An empty list closes the card ("no, there's nothing else") and must
-      // read as an answer, not as a blank line — mirrors `disposal_proceeds`'s
+      // read as an answer, not as a blank line
       // zero-is-real-answer treatment above.
       return answer.items.length === 0
         ? "Nothing else to add"

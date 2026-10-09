@@ -19,19 +19,23 @@
  * `confirm_group` — still gets its own full screen, because that is exactly
  * the uncertainty a list view would let a customer skim past.
  *
- * Two rules carried from the brief, both load-bearing:
- * 1. "Fewer than 25 hours" for use-of-home is a VALID answer, not a
- *    validation error — see UseOfHomeHoursQuestion below. The explanatory
- *    line is static and always shown, never a red/alert state.
- * 2. The phone (and any future) apportionment input starts EMPTY. Aaron's
- *    "~10% is typical" guidance is text, never a `defaultValue` — prefilling
- *    it would make the apportionment ours, which is what "we are software,
- *    not agents" forbids.
  */
 
 import { ChevronLeft } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useMemo, useState } from "react";
+import {
+  type ReactNode,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  RevisionFields,
+  useRevisionContext,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -43,19 +47,22 @@ import {
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
-  SegmentedRadio,
-  SegmentedRadioItem,
-} from "@/components/ui/segmented-radio";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type {
   VehicleFinanceType,
   VehicleOwnerOption,
 } from "@/config/capital-allowances";
-import type { DisposalAssetKind } from "@/config/disposal";
 import {
   type ExpenseCategoryId,
   expenseCategoryById,
-  USE_OF_HOME_MIN_HOURS_PER_MONTH,
 } from "@/config/expense-categories";
 import {
   MILEAGE_OPEN_TO_NEW_VEHICLES,
@@ -70,16 +77,20 @@ import {
   describeAnswer,
   replaceability,
 } from "@/lib/live-questions/describe-answer";
-import type { Vehicle, VehicleKind } from "@/lib/live-questions/method-lock";
+import type { Vehicle } from "@/lib/live-questions/method-lock";
 import type { AnswerDraft, Question } from "@/lib/live-questions/types";
 import { formatPence, parseAmountToPence } from "@/lib/statement-parse/money";
 import { cn } from "@/lib/utils";
-import { CategoryOptions } from "./CategoryOptions";
+import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
+import { CurrencyInput } from "./CurrencyInput";
 import { GroupLines } from "./GroupLines";
+import { StayAwayQuestion } from "./StayAwayQuestion";
 
 export interface QuestionRunnerProps {
   /** The OUTSTANDING set — already-answered questions must not appear here. */
   questions: readonly Question[];
+  /** Flatten the runner's cards when its questions live inside a category. */
+  embedded?: boolean;
   /**
    * Called once per answer produced. Never batched into a single call for a
    * screen.
@@ -92,16 +103,6 @@ export interface QuestionRunnerProps {
    */
   onAnswer: (answer: AnswerDraft) => Promise<boolean>;
 }
-
-/** A native `<select>` styled to match `Input` — see the module doc for why a
- * native element rather than the Base UI `Select` is used here: Base UI's
- * popup positions itself through Floating UI, which needs real layout
- * measurements jsdom does not provide, making it the flakiest thing to test
- * in this whole runner. A native `<select>` is fully keyboard/touch
- * accessible on its own and needs no such measurement. */
-const nativeSelectClass = cn(
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
-);
 
 type Step =
   | { kind: "sweep"; questions: readonly Question[] }
@@ -138,7 +139,7 @@ type AnsweredStep =
  * Why this step cannot be re-answered, or null when it can.
  *
  * A sweep is always replaceable: every answer it produces is a `confirm_batch` or
- * `personal_spend`, and `live_question_answers` is append-only read
+ * `personal_spend`, and `question_submissions` is append-only read
  * latest-per-question, so a second pass supersedes the first. Only two single
  * answers are fixed — see `replaceability` for which, and why the rule lives
  * outside this component.
@@ -218,7 +219,11 @@ function buildSteps(questions: readonly Question[]): Step[] {
   return steps;
 }
 
-export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
+export function QuestionRunner({
+  questions,
+  onAnswer,
+  embedded = false,
+}: QuestionRunnerProps) {
   const steps = useMemo(() => buildSteps(questions), [questions]);
   const [index, setIndex] = useState(0);
   const advance = () => setIndex((i) => i + 1);
@@ -378,14 +383,18 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
       />
     );
   } else if (step.kind === "vehicle") {
+    // Embedded controls belong to Van costs, without a separate named section.
+    const VehicleContainer = embedded ? "div" : "section";
     body = (
-      <section
+      <VehicleContainer
         className="space-y-3"
-        aria-label={`${step.vehicle.label} questions`}
+        aria-label={embedded ? undefined : `${step.vehicle.label} questions`}
       >
-        <p className="text-muted-foreground text-sm">
-          Tell us everything about this vehicle in one place.
-        </p>
+        {embedded ? null : (
+          <p className="text-muted-foreground text-sm">
+            Tell us everything about this vehicle in one place.
+          </p>
+        )}
         {step.questions.map((question) => (
           <SingleQuestion
             key={question.id}
@@ -395,7 +404,7 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
             }}
           />
         ))}
-      </section>
+      </VehicleContainer>
     );
   } else {
     body = (
@@ -467,8 +476,14 @@ export function QuestionRunner({ questions, onAnswer }: QuestionRunnerProps) {
     : 0;
 
   return (
-    <div className="flex flex-col gap-3">
-      {totalSteps > 0 ? (
+    <div
+      className={cn(
+        "flex flex-col gap-3",
+        embedded &&
+          "[&_[data-slot=card]]:overflow-visible [&_[data-slot=card]]:rounded-none [&_[data-slot=card]]:bg-transparent [&_[data-slot=card]]:py-0 [&_[data-slot=card]]:ring-0 [&_[data-slot=card-header]]:px-0 [&_[data-slot=card-content]]:px-0 [&_[data-slot=card-footer]]:rounded-none [&_[data-slot=card-footer]]:border-0 [&_[data-slot=card-footer]]:bg-transparent [&_[data-slot=card-footer]]:px-0",
+      )}
+    >
+      {!embedded && totalSteps > 0 ? (
         <div className="flex items-center justify-between gap-3 text-sm font-medium">
           <span>
             {currentPosition} of {totalSteps}
@@ -608,6 +623,20 @@ export function SingleQuestion({
   onAnswer: (answer: AnswerDraft) => void;
 }) {
   switch (question.kind) {
+    case "stays_away":
+      return (
+        <StayAwayQuestion
+          value={null}
+          onSave={async (staysAway) => {
+            onAnswer({
+              questionId: question.id,
+              kind: "stays_away",
+              staysAway,
+            });
+            return true;
+          }}
+        />
+      );
     case "vehicle_roster":
       return <VehicleRosterQuestion question={question} onAnswer={onAnswer} />;
     case "motor_method":
@@ -615,14 +644,6 @@ export function SingleQuestion({
     case "vehicle_attribution":
       return (
         <VehicleAttributionQuestion question={question} onAnswer={onAnswer} />
-      );
-    case "use_of_home_hours":
-      return (
-        <UseOfHomeHoursQuestion questionId={question.id} onAnswer={onAnswer} />
-      );
-    case "use_of_home_months":
-      return (
-        <UseOfHomeMonthsQuestion questionId={question.id} onAnswer={onAnswer} />
       );
     case "missing_vehicle_costs":
       return (
@@ -638,17 +659,6 @@ export function SingleQuestion({
     case "cis_materials_declared":
       return (
         <CisMaterialsDeclaredQuestion
-          questionId={question.id}
-          onAnswer={onAnswer}
-        />
-      );
-    case "disposal_asset_kind":
-      return (
-        <DisposalAssetKindQuestion question={question} onAnswer={onAnswer} />
-      );
-    case "disposal_proceeds":
-      return (
-        <DisposalProceedsQuestion
           questionId={question.id}
           onAnswer={onAnswer}
         />
@@ -723,25 +733,18 @@ export function SingleQuestion({
   }
 }
 
-/** Customer-facing label for each `VehicleKind`, used once a vehicle is added. */
-const VEHICLE_KIND_LABEL: Record<VehicleKind, string> = {
-  car: "car",
-  van: "van",
-  motorcycle: "motorcycle",
-};
-
 /**
  * Which vehicles they used for work this year.
  *
  * Asked before any other motor question, because HMRC's method rule is per
- * vehicle and there is nothing to ask about until the vehicles are named. A
+ * vehicle and there is nothing to ask about until a vehicle is identified. A
  * returning subbie ticks the ones they already told us about — that tick IS the
  * "same vehicle as last year?" answer, and it is what carries the method lock
  * forward to the right van.
  *
- * Labels are the customer's own words and never a registration number: see the
- * `Vehicle` type. Ids are minted by the API, so a vehicle named here posts
- * `id: null` and comes back with a real one.
+ * Existing labels are preserved; new vans use "Your van" without asking for a
+ * nickname. Ids are minted by the API, so a new vehicle posts `id: null` and
+ * comes back with a real one.
  */
 function VehicleRosterQuestion({
   question,
@@ -750,171 +753,54 @@ function VehicleRosterQuestion({
   question: Question & { kind: "vehicle_roster" };
   onAnswer: (answer: AnswerDraft) => void;
 }) {
-  const [picked, setPicked] = useState<readonly string[]>([]);
-  const [added, setAdded] = useState<
-    readonly { label: string; kind: VehicleKind }[]
-  >([]);
-  const [draft, setDraft] = useState("");
-  // The kind for the vehicle currently being typed. NO default: car and van now
-  // decide a capital allowance, not just a mileage rate (see VehicleKind's doc
-  // in lib/live-questions/method-lock.ts), so pre-selecting either one would
-  // silently misstate a customer's answer they never gave. `null` means "not
-  // yet chosen", and Add stays disabled until it is.
-  const [draftKind, setDraftKind] = useState<VehicleKind | null>(null);
-
-  const trimmedDraft = draft.trim();
-  const entries = [
-    ...question.known
-      .filter((v) => picked.includes(v.id))
-      // The stored kind rides along, but the SERVER re-reads it from its own
-      // row for an existing vehicle — this value is never what decides the rate.
-      .map((v) => ({
-        id: v.id as string | null,
-        label: v.label,
-        kind: v.kind,
-      })),
-    ...added.map(({ label, kind }) => ({
-      id: null as string | null,
-      label,
-      kind,
-    })),
-  ];
+  const knownVan = question.known.find((vehicle) => vehicle.kind === "van");
+  const [usesVan, setUsesVan] = useState<boolean | null>(null);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Which vehicles did you use for work?</CardTitle>
+        <CardTitle>Tell us about your van</CardTitle>
         <CardDescription>
-          List each one separately. You can claim mileage on one vehicle and
-          actual costs on another. HMRC treats each vehicle on its own.
-          {question.allowNone
-            ? " If you didn't use a vehicle for work this year, say so below."
-            : ""}
+          We&apos;ll use this to help you review the van payments on your
+          statements.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {question.known.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <p className="text-sm text-muted-foreground">
-              Vehicles you&apos;ve told us about before:
-            </p>
-            {question.known.map((vehicle) => (
-              // `htmlFor`/`id` rather than wrapping the control: Base UI's
-              // Checkbox renders a <button>, not an <input>, so a wrapping
-              // <label> associates with nothing and the label text is not a
-              // click target or an accessible name.
-              <div key={vehicle.id} className="flex items-center gap-2 text-sm">
-                <Checkbox
-                  id={`vehicle-${vehicle.id}`}
-                  checked={picked.includes(vehicle.id)}
-                  onCheckedChange={(checked) =>
-                    setPicked((current) =>
-                      checked
-                        ? [...current, vehicle.id]
-                        : current.filter((id) => id !== vehicle.id),
-                    )
-                  }
-                />
-                <label htmlFor={`vehicle-${vehicle.id}`}>{vehicle.label}</label>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Every added vehicle now shows its kind — there is no majority
-            segment left to leave unlabelled once car and van are separate. */}
-        {added.map(({ label, kind }) => (
-          <p key={label} className="text-sm">
-            {label}: {VEHICLE_KIND_LABEL[kind]}
-          </p>
-        ))}
-
-        <div className="flex gap-2">
-          <Input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="e.g. White Transit"
-            maxLength={60}
-          />
-          <Button
-            variant="outline"
-            disabled={
-              trimmedDraft.length === 0 ||
-              added.some((v) => v.label === trimmedDraft) ||
-              entries.length >= 10 ||
-              draftKind === null
-            }
-            onClick={() => {
-              // Belt-and-braces alongside `disabled` above: the button cannot
-              // be clicked with no kind chosen, but this keeps the compiler's
-              // narrowing (and the invariant) explicit rather than casting.
-              if (draftKind === null) return;
-              setAdded((current) => [
-                ...current,
-                { label: trimmedDraft, kind: draftKind },
-              ]);
-              setDraft("");
-              setDraftKind(null);
-            }}
+      <CardContent className="flex flex-col gap-5">
+        <div>
+          <p className="mb-2 text-sm font-medium">Do you use a van for work?</p>
+          <RadioGroup
+            aria-label="Do you use a van for work?"
+            value={usesVan === null ? null : usesVan ? "yes" : "no"}
+            onValueChange={(value) => setUsesVan(value === "yes")}
+            className="flex flex-wrap items-center gap-x-4 gap-y-2"
           >
-            Add
-          </Button>
-        </div>
-
-        {/* Asked because the kind now decides TWO things: HMRC pays a
-            DIFFERENT mileage rate for motorcycles (24p) than for cars and vans
-            (45p/25p, and we compute only the latter), AND only a car earns a
-            capital allowance under the cash basis while a van's purchase is an
-            ordinary expense. A vehicle never asked about would silently be
-            priced at nearly double the approved mileage rate, or lose (or gain)
-            an allowance it was never asked to have. */}
-        <div className="flex flex-col gap-2">
-          <p className="text-sm text-muted-foreground" id="vehicle-kind-label">
-            Is it a car, a van, or a motorcycle?
-          </p>
-          <SegmentedRadio
-            aria-labelledby="vehicle-kind-label"
-            value={draftKind}
-            onValueChange={(value) => setDraftKind(value as VehicleKind)}
-          >
-            <SegmentedRadioItem value="car">Car</SegmentedRadioItem>
-            <SegmentedRadioItem value="van">Van or pickup</SegmentedRadioItem>
-            <SegmentedRadioItem value="motorcycle">
-              Motorcycle
-            </SegmentedRadioItem>
-          </SegmentedRadio>
+            <div className="flex items-center gap-2">
+              <RadioGroupItem id="question-van-yes" value="yes" />
+              <Label htmlFor="question-van-yes">Yes</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <RadioGroupItem id="question-van-no" value="no" />
+              <Label htmlFor="question-van-no">No</Label>
+            </div>
+          </RadioGroup>
         </div>
       </CardContent>
-      <CardFooter className="justify-end gap-2">
-        {/* The way out of a question everyone is now asked. Rendered only when
-            `allowNone` says nothing in this case's spend points at a vehicle:
-            offering it to a subbie with fuel receipts would strand that spend
-            unattributable. Without it, a subbie with no vehicle would sit on a
-            screen whose only button is disabled — which is precisely why the
-            roster used to be gated on motor spend. An empty roster is a real
-            answer ("no vehicle"), so it settles the question rather than
-            leaving it outstanding. */}
-        {question.allowNone && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              onAnswer({
-                questionId: question.id,
-                kind: "vehicle_roster",
-                vehicles: [],
-              })
-            }
-          >
-            I didn&apos;t use a vehicle
-          </Button>
-        )}
+      <CardFooter className="justify-end">
         <Button
-          disabled={entries.length === 0}
+          disabled={usesVan === null}
           onClick={() =>
             onAnswer({
               questionId: question.id,
               kind: "vehicle_roster",
-              vehicles: entries,
+              vehicles: usesVan
+                ? [
+                    {
+                      id: knownVan?.id ?? null,
+                      label: knownVan?.label ?? "Your van",
+                      kind: "van",
+                    },
+                  ]
+                : [],
             })
           }
         >
@@ -1190,130 +1076,6 @@ function MotorMethodQuestion({
   );
 }
 
-function UseOfHomeHoursQuestion({
-  questionId,
-  onAnswer,
-}: {
-  questionId: string;
-  onAnswer: (answer: AnswerDraft) => void;
-}) {
-  const [hours, setHours] = useState("");
-  const parsed = hours.trim() === "" ? null : Number(hours);
-  const valid = parsed !== null && Number.isFinite(parsed) && parsed >= 0;
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>How many hours a month do you work from home?</CardTitle>
-        <CardDescription>
-          Admin, quoting, ordering materials: anything for the business done at
-          home.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <Input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          value={hours}
-          onChange={(e) => setHours(e.target.value)}
-          placeholder="e.g. 12"
-        />
-        {/*
-         * STATIC, always shown, never conditional on the typed value and
-         * never styled as an error. "Fewer than 25 hours" is a valid answer
-         * — HMRC's simplified-expenses flat rate starts at 25 hours/month, so
-         * below that there is simply no flat-rate claim, which the customer
-         * needs to know BEFORE typing a number, not as a red flag after.
-         */}
-        <p className="text-sm text-muted-foreground">
-          Fewer than {USE_OF_HOME_MIN_HOURS_PER_MONTH} hours a month means no
-          flat-rate claim applies for use of home. That's fine, just tell us the
-          real number.
-        </p>
-      </CardContent>
-      <CardFooter className="justify-end">
-        <Button
-          disabled={!valid}
-          onClick={() =>
-            onAnswer({
-              questionId,
-              kind: "use_of_home_hours",
-              hoursPerMonth: parsed as number,
-            })
-          }
-        >
-          Continue
-        </Button>
-      </CardFooter>
-    </Card>
-  );
-}
-
-/**
- * How many months of the year they worked from home.
- *
- * Only ever reached once the hours answer cleared the 25-hour floor
- * (`questions.ts` gates it), so the copy can assume a claim exists and ask only
- * about duration. HMRC's flat rate is charged per month, and assuming twelve
- * would over-claim for anyone who started trading part-way through the year —
- * which is why this is asked rather than defaulted.
- */
-function UseOfHomeMonthsQuestion({
-  questionId,
-  onAnswer,
-}: {
-  questionId: string;
-  onAnswer: (answer: AnswerDraft) => void;
-}) {
-  const [months, setMonths] = useState("");
-  const parsed = months.trim() === "" ? null : Number(months);
-  // Bounded at 12 to match the server rule: a tax year has twelve months, and a
-  // larger figure would inflate the flat-rate claim with nothing downstream
-  // noticing. Fractional is allowed — starting mid-month is ordinary.
-  const valid =
-    parsed !== null && Number.isFinite(parsed) && parsed >= 0 && parsed <= 12;
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          How many months of the year did you work from home like that?
-        </CardTitle>
-        <CardDescription>
-          Count only the months you were trading and working those hours at
-          home. If that was the whole year, say 12.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <Input
-          type="number"
-          inputMode="numeric"
-          min={0}
-          max={12}
-          value={months}
-          onChange={(e) => setMonths(e.target.value)}
-          placeholder="e.g. 12"
-        />
-      </CardContent>
-      <CardFooter className="justify-end">
-        <Button
-          disabled={!valid}
-          onClick={() =>
-            onAnswer({
-              questionId,
-              kind: "use_of_home_months",
-              monthsWorkedFromHome: parsed as number,
-            })
-          }
-        >
-          Continue
-        </Button>
-      </CardFooter>
-    </Card>
-  );
-}
-
 /**
  * The customer's declaration of turnover and CIS deducted.
  *
@@ -1358,7 +1120,8 @@ function TurnoverDeclaredQuestion({
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <span className="text-sm">Total paid before deductions</span>
-          <Input
+          <CurrencyInput
+            aria-label="Total paid before deductions"
             inputMode="decimal"
             value={turnover}
             onChange={(e) => setTurnover(e.target.value)}
@@ -1367,7 +1130,8 @@ function TurnoverDeclaredQuestion({
         </div>
         <div className="flex flex-col gap-1">
           <span className="text-sm">CIS tax deducted</span>
-          <Input
+          <CurrencyInput
+            aria-label="CIS tax deducted"
             inputMode="decimal"
             value={cis}
             onChange={(e) => setCis(e.target.value)}
@@ -1444,7 +1208,8 @@ function CisMaterialsDeclaredQuestion({
           <span className="text-sm">
             Materials shown on your CIS statements
           </span>
-          <Input
+          <CurrencyInput
+            aria-label="Materials shown on your CIS statements"
             inputMode="decimal"
             value={materials}
             onChange={(e) => setMaterials(e.target.value)}
@@ -1470,88 +1235,6 @@ function CisMaterialsDeclaredQuestion({
               questionId,
               kind: "cis_materials_declared",
               materialsPence: materialsPence as number,
-            })
-          }
-        >
-          Continue
-        </Button>
-      </CardFooter>
-    </Card>
-  );
-}
-
-/**
- * Did they sell any previously-expensed kit this year?
- *
- * The INCOME half of the cash basis, and the only way it can ever be detected —
- * a sale is money IN, so `groupMoneyOut` never sees it, and turnover comes from
- * CIS statements. See config/disposal.ts.
- *
- * Two-step (No / Yes → amount) rather than a bare amount box, mirroring
- * MissingVehicleCostsQuestion: "no" must be an explicit answer, because an
- * empty box is indistinguishable from an unanswered question and would let the
- * case reach a final figure with the disposal silently missing.
- */
-function DisposalProceedsQuestion({
-  questionId,
-  onAnswer,
-}: {
-  questionId: string;
-  onAnswer: (answer: AnswerDraft) => void;
-}) {
-  const [sold, setSold] = useState<boolean | null>(null);
-  const [amount, setAmount] = useState("");
-  // `parseAmountToPence` reads "-50" and "(50)" as NEGATIVE, and proceeds
-  // cannot be negative — disable rather than let the API 400 a figure the
-  // screen appeared to accept.
-  const proceedsPence =
-    amount.trim() === "" ? null : parseAmountToPence(amount);
-  const valid =
-    sold === false ||
-    (sold === true && proceedsPence !== null && proceedsPence > 0);
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          Did you sell any tools, plant or equipment this year?
-        </CardTitle>
-        <CardDescription>
-          If you claimed the cost of something when you bought it and have since
-          sold it, what you sold it for counts as income. Only kit you used for
-          work, not anything personal.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <SegmentedRadio
-          aria-label="Did you sell any tools, plant or equipment this year?"
-          value={sold === null ? null : sold ? "yes" : "no"}
-          onValueChange={(value) => setSold(value === "yes")}
-        >
-          <SegmentedRadioItem value="no">No</SegmentedRadioItem>
-          <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
-        </SegmentedRadio>
-        {sold === true && (
-          <div className="flex flex-col gap-1">
-            <span className="text-sm">What did you sell it for, in total?</span>
-            <Input
-              inputMode="decimal"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="e.g. 450"
-            />
-          </div>
-        )}
-      </CardContent>
-      <CardFooter className="justify-end">
-        <Button
-          disabled={!valid}
-          onClick={() =>
-            onAnswer({
-              questionId,
-              kind: "disposal_proceeds",
-              // A "no" is stored as zero — a real answer, not an absence.
-              proceedsPence: sold === true ? (proceedsPence as number) : 0,
             })
           }
         >
@@ -1637,11 +1320,12 @@ function MissingVehicleCostsQuestion({
         <CardTitle>How much, in total?</CardTitle>
       </CardHeader>
       <CardContent>
-        <Input
+        <CurrencyInput
+          aria-label="Total missing vehicle costs"
           inputMode="decimal"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
-          placeholder="£"
+          placeholder="0.00"
         />
       </CardContent>
       <CardFooter className="justify-between">
@@ -1700,7 +1384,7 @@ function ConfirmQuestion({
               // an answered question. A force re-categorise that moves this merchant
               // to another category would therefore file the claim under something
               // the customer never saw, silently. Sending it explicitly also makes
-              // the append-only live_question_answers row self-describing, which is
+              // the append-only question submission self-describing, which is
               // what the HMRC-enquiry backup pack needs of it: a row reading
               // `{accepted: true, category: null}` cannot say WHICH proposal was
               // accepted. A future "pick a different one" control simply sends a
@@ -1773,17 +1457,25 @@ function PlaceUnknownQuestion({
         {/* null: naming the category IS this question, so there is nothing to
             show yet — see GroupLines' doc on why the prop is still required. */}
         <GroupLines group={question.group} category={null} />
-        <select
-          className={nativeSelectClass}
-          value={category}
-          onChange={(e) =>
+        <Select
+          value={category || null}
+          items={categorySelectItems("Not for the business")}
+          onValueChange={(value) =>
             setCategory(
-              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS | "",
+              (value ?? "") as ExpenseCategoryId | typeof NOT_BUSINESS | "",
             )
           }
         >
-          <CategoryOptions notBusinessLabel="Not for the business" />
-        </select>
+          <SelectTrigger
+            aria-label="What does this business sell?"
+            className="w-full"
+          >
+            <SelectValue placeholder="Choose one" />
+          </SelectTrigger>
+          <SelectContent>
+            <CategoryOptions notBusinessLabel="Not for the business" />
+          </SelectContent>
+        </Select>
       </CardContent>
       <CardFooter className="justify-end">
         <Button disabled={category === ""} onClick={submit}>
@@ -1829,22 +1521,36 @@ function PersonalSpendQuestion({
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <GroupLines group={question.group} category={null} />
-        <select
-          className={nativeSelectClass}
+        <Select
           value={category}
-          onChange={(e) =>
-            setCategory(
-              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS,
-            )
-          }
+          items={[
+            { value: NOT_BUSINESS, label: "Leave it out" },
+            ...TRANSACTION_CATEGORIES.map((categoryOption) => ({
+              value: categoryOption.id,
+              label: `Actually, this was ${categoryOption.label.toLowerCase()}`,
+            })),
+          ]}
+          onValueChange={(value) => {
+            if (value !== null) {
+              setCategory(value as ExpenseCategoryId | typeof NOT_BUSINESS);
+            }
+          }}
         >
-          <option value={NOT_BUSINESS}>Leave it out</option>
-          {TRANSACTION_CATEGORIES.map((c) => (
-            <option key={c.id} value={c.id}>
-              Actually, this was {c.label.toLowerCase()}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            aria-label={`How should we treat ${question.group.exampleDescription}?`}
+            className="w-full"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NOT_BUSINESS}>Leave it out</SelectItem>
+            {TRANSACTION_CATEGORIES.map((categoryOption) => (
+              <SelectItem key={categoryOption.id} value={categoryOption.id}>
+                Actually, this was {categoryOption.label.toLowerCase()}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </CardContent>
       <CardFooter className="justify-end">
         <Button
@@ -1921,23 +1627,32 @@ function CashWithdrawalQuestion({
         {/* null: a cash withdrawal has no category until they say what it was
             spent on, which is precisely what this question asks. */}
         <GroupLines group={question.group} category={null} />
-        <select
-          className={nativeSelectClass}
-          value={category}
-          onChange={(e) =>
+        <Select
+          value={category || null}
+          items={categorySelectItems("None of it was for the business")}
+          onValueChange={(value) =>
             setCategory(
-              e.target.value as ExpenseCategoryId | typeof NOT_BUSINESS | "",
+              (value ?? "") as ExpenseCategoryId | typeof NOT_BUSINESS | "",
             )
           }
         >
-          <CategoryOptions notBusinessLabel="None of it was for the business" />
-        </select>
+          <SelectTrigger
+            aria-label="What was this cash withdrawal for?"
+            className="w-full"
+          >
+            <SelectValue placeholder="Choose one" />
+          </SelectTrigger>
+          <SelectContent>
+            <CategoryOptions notBusinessLabel="None of it was for the business" />
+          </SelectContent>
+        </Select>
         {isBusiness && (
-          <Input
+          <CurrencyInput
+            aria-label="Business amount of this cash withdrawal"
             inputMode="decimal"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            placeholder="How much of it, in £?"
+            placeholder="0.00"
           />
         )}
       </CardContent>
@@ -2129,14 +1844,21 @@ function VehicleAcquisitionQuestion({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <SegmentedRadio
+        <RadioGroup
           aria-label={`Did you buy the ${question.vehicle.label} during the tax year?`}
           value={acquired === null ? null : acquired ? "yes" : "no"}
           onValueChange={(value) => setAcquired(value === "yes")}
+          className="flex flex-wrap items-center gap-x-4 gap-y-2"
         >
-          <SegmentedRadioItem value="no">No</SegmentedRadioItem>
-          <SegmentedRadioItem value="yes">Yes</SegmentedRadioItem>
-        </SegmentedRadio>
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id="vehicle-acquired-no" value="no" />
+            <Label htmlFor="vehicle-acquired-no">No</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id="vehicle-acquired-yes" value="yes" />
+            <Label htmlFor="vehicle-acquired-yes">Yes</Label>
+          </div>
+        </RadioGroup>
         {acquired === true && (
           <div className="flex flex-col gap-1">
             <label htmlFor="vehicle-acquisition-cost" className="text-sm">
@@ -2147,7 +1869,7 @@ function VehicleAcquisitionQuestion({
               monthly, don&apos;t include interest or fees, just the price of
               the car.
             </p>
-            <Input
+            <CurrencyInput
               id="vehicle-acquisition-cost"
               inputMode="decimal"
               value={cost}
@@ -2181,8 +1903,7 @@ function VehicleAcquisitionQuestion({
 /**
  * The car's CO2 figure, which picks the capital-allowance band and therefore
  * the rate — only ever reached once `vehicle_acquisition` says the car was
- * bought this year (`buildQuestions` gates it, same shape as
- * `use_of_home_months` on `use_of_home_hours`).
+ * bought this year (`buildQuestions` gates it).
  *
  * No default: the band turns on this exact figure, so inventing one would
  * silently pick the wrong rate. The hint points at the V5C log book because
@@ -2424,70 +2145,6 @@ function VehicleFinanceOwnerOptionQuestion({
   );
 }
 
-/**
- * WHAT they sold, asked only when they sold something.
- *
- * Aaron's exception to box 10 (2026-08-21): a car is relieved through the capital
- * allowance boxes, never box 20, so taxing its proceeds as other business income
- * while the allowance side goes unadjusted produces a wrong return that adds up.
- *
- * ⚠️ A VAN BELONGS ON THE LEFT-HAND OPTION, with the tools. Under the cash basis a
- * van's purchase was an ordinary expense, so its sale really is box 10 income — only
- * a car is different. The copy says "van" explicitly for that reason: a customer
- * reading the second option as "any vehicle" would withhold a disposal that should
- * be declared, and nothing downstream could detect it.
- */
-function DisposalAssetKindQuestion({
-  question,
-  onAnswer,
-}: {
-  question: Question & { kind: "disposal_asset_kind" };
-  onAnswer: (answer: AnswerDraft) => void;
-}) {
-  const options: readonly { value: DisposalAssetKind; label: string }[] = [
-    {
-      value: "expensed_kit",
-      label: "Tools, plant, equipment or a van",
-    },
-    {
-      value: "capital_allowance_asset",
-      label: "A car, or something else I claim a capital allowance on",
-    },
-  ];
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>What did you sell?</CardTitle>
-        <CardDescription>
-          A car is treated differently from everything else: its cost comes off
-          your tax through a capital allowance rather than as an expense, so
-          selling one has to be worked out against that allowance. If a car was
-          part of it, pick the second option and we will handle it separately.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        {options.map((o) => (
-          <Button
-            key={o.value}
-            variant="outline"
-            className="h-auto justify-start whitespace-normal py-3 text-left"
-            onClick={() =>
-              onAnswer({
-                questionId: question.id,
-                kind: "disposal_asset_kind",
-                assetKind: o.value,
-              })
-            }
-          >
-            {o.label}
-          </Button>
-        ))}
-      </CardContent>
-    </Card>
-  );
-}
-
 export interface LiveQuestionsFlowProps {
   /**
    * How this caller proves it may write to the case — a signed-in session
@@ -2505,6 +2162,9 @@ export interface LiveQuestionsFlowProps {
    * `router.refresh()` and this prop arrives re-derived.
    */
   initialQuestions: readonly Question[];
+  embedded?: boolean;
+  /** Save the fixed actual-costs method without asking the van owner to confirm it. */
+  autoSaveVanMethod?: boolean;
 }
 
 /**
@@ -2529,17 +2189,34 @@ export interface LiveQuestionsFlowProps {
  * API route receives — the route is what actually re-derives and checks
  * ownership before writing anything; this component is display only.
  */
-export function LiveQuestionsFlow({
+function LiveQuestionsFlowBody({
   ownership,
   initialQuestions,
+  embedded = false,
+  autoSaveVanMethod = false,
 }: LiveQuestionsFlowProps) {
+  const revisionState = useRevisionContext();
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const automaticMethod = initialQuestions.find(
+    (question) =>
+      autoSaveVanMethod &&
+      !MILEAGE_OPEN_TO_NEW_VEHICLES &&
+      question.kind === "motor_method" &&
+      question.vehicle.kind === "van" &&
+      question.locked !== "mileage",
+  );
+  const visibleQuestions = useMemo(
+    () => initialQuestions.filter((question) => question !== automaticMethod),
+    [initialQuestions, automaticMethod],
+  );
+  const attemptedMethods = useRef(new Set<string>());
 
   async function handleAnswer(answer: AnswerDraft): Promise<boolean> {
     setError(null);
     try {
-      const res = await fetch("/api/dashboard/answers", {
+      const res = await revisionFetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ownership, answer }),
@@ -2561,6 +2238,32 @@ export function LiveQuestionsFlow({
     return true;
   }
 
+  async function saveAutomaticMethod() {
+    if (automaticMethod?.kind !== "motor_method") return;
+    // Use the normal owned, lock-checked API so completion and recompute read
+    // the same persisted method. An existing mileage lock is never changed.
+    await handleAnswer({
+      questionId: automaticMethod.id,
+      kind: "motor_method",
+      vehicleId: automaticMethod.vehicle.id,
+      method: "actuals",
+      businessMiles: null,
+    });
+  }
+  const saveMethodFromEffect = useEffectEvent(saveAutomaticMethod);
+  useEffect(() => {
+    if (
+      !revisionState.editable ||
+      !automaticMethod ||
+      attemptedMethods.current.has(automaticMethod.id)
+    )
+      return;
+    attemptedMethods.current.add(automaticMethod.id);
+    void saveMethodFromEffect();
+  }, [automaticMethod, revisionState.editable]);
+
+  if (automaticMethod && visibleQuestions.length === 0 && !error) return null;
+
   return (
     <div className="flex flex-col gap-3">
       {error && (
@@ -2568,7 +2271,18 @@ export function LiveQuestionsFlow({
           {error}
         </p>
       )}
-      <QuestionRunner questions={initialQuestions} onAnswer={handleAnswer} />
+      {error && automaticMethod ? (
+        <Button type="button" variant="outline" onClick={saveAutomaticMethod}>
+          Try again
+        </Button>
+      ) : null}
+      {visibleQuestions.length > 0 || !autoSaveVanMethod ? (
+        <QuestionRunner
+          questions={visibleQuestions}
+          onAnswer={handleAnswer}
+          embedded={embedded}
+        />
+      ) : null}
     </div>
   );
 }
@@ -2733,7 +2447,7 @@ function BatchSweep({
  * whole reason this flow exists: the classifier used to offer a gym membership
  * as an allowable expense that a customer had to actively reject.
  *
- * ONE `<select>` per row rather than a checkbox that reveals a picker: it is a
+ * ONE Select per row rather than a checkbox that reveals a picker: it is a
  * single control, always in a submittable state, and its default IS the answer
  * we expect. Options come from the shared `TRANSACTION_CATEGORIES`, so
  * `use_of_home` is excluded here exactly as it is on `PlaceUnknownQuestion`.
@@ -2814,9 +2528,15 @@ function PersonalSweep({
                     classified" rather than a blank cell. */}
                 <GroupLines group={q.group} category={null} />
               </div>
-              <select
-                className={nativeSelectClass}
+              <Select
                 value={choice[q.id] ?? NOT_BUSINESS}
+                items={[
+                  { value: NOT_BUSINESS, label: "Leave it out" },
+                  ...TRANSACTION_CATEGORIES.map((categoryOption) => ({
+                    value: categoryOption.id,
+                    label: `Actually, this was ${categoryOption.label.toLowerCase()}`,
+                  })),
+                ]}
                 // One select per merchant with no visible label of its own (the
                 // merchant name sits in the paragraph above, not associated with
                 // the control) — fine with a single trigger, ambiguous here where
@@ -2825,24 +2545,33 @@ function PersonalSweep({
                 // Leave it out" controls otherwise has no way to tell them apart
                 // on the one screen where the wrong choice moves real money.
                 aria-label={`How should we treat ${q.group.exampleDescription}?`}
-                onChange={(e) =>
+                onValueChange={(value) =>
                   setChoice((prev) => ({
                     ...prev,
-                    [q.id]: e.target.value as
+                    [q.id]: (value ?? NOT_BUSINESS) as
                       | ExpenseCategoryId
                       | typeof NOT_BUSINESS,
                   }))
                 }
               >
-                {/* No disabled placeholder, unlike CategoryOptions: the default
-                    here is a real answer, not an empty state to be filled in. */}
-                <option value={NOT_BUSINESS}>Leave it out</option>
-                {TRANSACTION_CATEGORIES.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    Actually, this was {c.label.toLowerCase()}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  className="w-full"
+                  aria-label={`How should we treat ${q.group.exampleDescription}?`}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NOT_BUSINESS}>Leave it out</SelectItem>
+                  {TRANSACTION_CATEGORIES.map((categoryOption) => (
+                    <SelectItem
+                      key={categoryOption.id}
+                      value={categoryOption.id}
+                    >
+                      Actually, this was {categoryOption.label.toLowerCase()}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           );
         })}
@@ -2857,5 +2586,15 @@ function PersonalSweep({
         </Button>
       </CardFooter>
     </Card>
+  );
+}
+
+export function LiveQuestionsFlow(
+  props: Parameters<typeof LiveQuestionsFlowBody>[0],
+) {
+  return (
+    <RevisionFields>
+      <LiveQuestionsFlowBody {...props} />
+    </RevisionFields>
   );
 }

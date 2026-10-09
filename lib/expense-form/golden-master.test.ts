@@ -89,12 +89,12 @@ describe("Rich's specimen — the golden master", () => {
     ).toBe(54_000);
   });
 
-  it("gives the food group no card and never sums its estimate three times", () => {
+  it("shows the food group without adding its estimate to the claim", () => {
     // Rich §12: "The £300 is a group-level estimate across Tesco/Greggs/Subway.
     // Do not assign invented business amounts to individual food transactions or
     // sum it three times."
     const cards = form().cards;
-    expect(cards.map((c) => c.id)).not.toContain("food");
+    expect(cards.map((c) => c.id)).toContain("food");
     expect(form().draftTotalPence).toBe(EXPECTED_DRAFT_PENCE);
     expect(form().heldTotalPence).toBe(148_800);
   });

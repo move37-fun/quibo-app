@@ -3,7 +3,10 @@ paths:
   - "components/bank-statements/**"
   - "components/cis-documents/**"
   - "components/declaration/**"
+  - "components/upload/**"
+  - "components/shadcn-studio/spinner/**"
   - "lib/bank-statements/**"
+  - "lib/pipeline/**"
   - "lib/statement-parse/**"
   - "lib/cis-documents/**"
   - "lib/declarations/**"
@@ -23,8 +26,20 @@ paths:
 
 # Document Intake
 
+- **Putting `overflow-hidden` on the Questions loading shell** creates a scrolling ancestor that prevents the summary rail from sticking to page scroll. Keep the shell overflow visible. Let the rail show its full height when it fits, and scroll internally when it exceeds the available viewport; verify both behaviours in a browser. Incident: [corrections log](../../docs/corrections-log.md).
+
+**Local pipeline routing:** `lib/pipeline/base-url.ts` uses the incoming request’s
+loopback origin in Next development, including its port. Bank/card and CIS runners
+capture that origin before background work and carry it to the next dispatch.
+Production, staging and calls outside a request retain configured `BASE_URL`; only
+HTTP loopback origins can override it locally, because dispatch carries a bearer secret.
+
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
+
+- **Seeding CIS review inputs with raw pence** — `4200000` looks like £4,200,000 beside tax figures that correctly say £42,000.00, and typing a pound amount into the old form saved it as pence. **Do instead:** display sterling in `CisTaxReview`, parse edits into exact integer pence, and keep the API's `grossPence`/`deductedPence`/`materialsPence` contract unchanged.
+
+- **Placing the payment path below the full PDF and calculation explanation** — the Form page then looks complete while its required declaration, filing details, and payment controls are out of sight. **Do instead:** show the offer and the next-step action before the preview, link that action to the same-page completion section, and keep the price and download promise accurate for paid, unpaid, pending, and no-fee states.
 
 Beyond lead capture, two upload paths let a subcontractor hand over source documents, and they store **files + metadata only** at the point of upload. Parsing and categorisation are separate, flag-gated steps downstream of that upload (see the pipeline table in [CLAUDE.md](../../CLAUDE.md) and the two sections below) — neither feeds back into the calculator estimate, which is computed in one pass before any document is read. Files go to **private** Supabase Storage buckets (signed URLs only); the backing tables have RLS enabled with no policies, so they're reachable only through the service-role client on the server.
 
@@ -80,26 +95,16 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     dashboard is dark. The page resolves the token (`valid` / `expired` / `used` /
     `not_found`) and, when valid, renders
     [components/cis-documents/CisUploadForm.tsx](../../components/cis-documents/CisUploadForm.tsx).
-    Submitting posts files + UTR/NI + consent to `POST /api/cis-documents/submit`, which
+    Submitting posts files + personal details + consent to `POST /api/cis-documents/submit`, which
     encrypts the PII (`pgp_sym_encrypt`) and atomically claims the token (single-use, TTL
     from [config/uploads.ts](../../config/uploads.ts)) in the `cis_documents` table via
     [lib/cis-documents/store.ts](../../lib/cis-documents/store.ts). Bucket:
     `cis-statements`.
-  - ⚠️ **"Have we got their CIS documents?" now has TWO markers.** `submitted_at`
-    means the identity-bearing submission was claimed; `statements_received_at` means
-    files-only statements arrived. A reader that checks only the first reports a subbie
-    who uploaded twelve statements through the calculator as having sent nothing.
-    **Four readers consider both**, and they must be changed together: `lib/case-status/store.ts`
-    (the subbie's own status card), `lib/admin/overview.ts`, `lib/dashboard/documents.ts`
-    ("What you've sent us" on the signed-in dashboard) and
-    `app/api/dashboard/documents/file-url/route.ts` (the download door for those files).
-    ⚠️ **The last two are one pair, not two findings** — fixing only the listing yields
-    files that 404 on download; fixing only the route changes nothing visible. The
-    listing orders on `created_at`, **not** on either marker: both are nullable and
-    PostgREST cannot coalesce two columns in `order`, so ordering on one puts every row
-    of the other kind in an undefined position. Its `receivedAt` field is deliberately
-    not called `submittedAt` and holds the **first** arrival
-    (`statements_received_at ?? submitted_at`).
+  - **Document receipt uses `statements_received_at` on every CIS upload door.** The
+    legacy `submitted_at` column is backfilled into that field before removal.
+    `identity_claimed` separately guards the identity upload's single-use behavior;
+    files-only uploads never set it. Listing, counts and download authorization all
+    use the same receipt field. UTR/NI are no longer collected or stored.
   - ⚠️ **Both doors write the SAME `cis_documents.files` jsonb array, so every writer
     goes through `mergeStoredFiles`** ([lib/cis-documents/store.ts](../../lib/cis-documents/store.ts)).
     `submitCisDocuments` used to replace the array wholesale, which was harmless only
@@ -113,7 +118,7 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     read-then-write race (two concurrent calls) is a **documented known limit**, not an
     oversight; closing it needs a SECURITY DEFINER RPC plus a migration.
 
-  **The page carries a SECOND, independent submission — bank statements (above).** It renders for `valid` **and** `used`, and not for `expired`, which is the one asymmetry worth understanding: **single-use is a property of the CIS submission, not of the link**. The CIS half carries UTR/NI/DOB and is claimed atomically; bank statements are explicitly repeatable (one batch per account, many rows per lead), so burning the token on the CIS half would shut a door the subbie was told they could come back through, with no way for them to know a fresh link was needed. `findLeadForUnexpiredToken` therefore consults `token_expires_at` and deliberately **not** `submitted_at` — expiry is what bounds the repeatable half, and it closes both. **This widens what a leaked link grants**, which is why the `upload_link_generated` audit action's comment records the wider scope.
+  **The page carries a SECOND, independent submission — bank statements (above).** It renders for `valid` **and** `used`, and not for `expired`, which is the one asymmetry worth understanding: **single-use is a property of the CIS submission, not of the link**. The CIS half carries name/DOB/address and is claimed atomically; bank statements are explicitly repeatable (one batch per account, many rows per lead), so burning the token on the CIS half would shut a door the subbie was told they could come back through, with no way for them to know a fresh link was needed. `findLeadForUnexpiredToken` therefore consults `token_expires_at` and deliberately **not** `identity_claimed` — expiry is what bounds the repeatable half, and it closes both. **This widens what a leaked link grants**, which is why the `upload_link_generated` audit action's comment records the wider scope.
 - **Return-declaration gate** — [components/declaration/DeclarationGate.tsx](../../components/declaration/DeclarationGate.tsx) (four fixed confirmations from [config/declaration.ts](../../config/declaration.ts)) and its endpoint `POST /api/return-declaration` (writes `return_declarations` via [lib/declarations/store.ts](../../lib/declarations/store.ts)) are **mounted and recording real declarations**. This entry used to say the opposite — "merged but not mounted: nothing in the app imports the component" — and that had stopped being true, first at [Calculator.tsx:517](../../components/Calculator.tsx) (the `"declaration"` step, behind `PAPER_POST_FLOW_ENABLED`) and at [CisUploadForm.tsx:227](../../components/cis-documents/CisUploadForm.tsx). The stale claim was not harmless: it says no evidence exists for a compliance gate Aaron required, which is exactly backwards. ⚠️ **UPDATE, 14 Sep 2026:** Stage 1 removed the calculator's own `"declaration"` step entirely — `CALC_STEPS` no longer includes it, so the `Calculator.tsx:517` mount above is gone, and `clampStep` no longer needs to protect a `prepare_return` restore because that step no longer exists in the union either (see [calculator.md](calculator.md)). Re-grepping today, `DeclarationGate` is JSX-mounted in exactly two source files: `CisUploadForm.tsx` and [components/dashboard/PreparedReturnFlow.tsx](../../components/dashboard/PreparedReturnFlow.tsx) — but `CisUploadForm` itself has no production import anywhere (only its own test file), so the one flow verified live today is the dashboard's `PreparedReturnFlow`, gating entry to `PrepareReturnForm`'s hard-coded-`true` declaration payload exactly as before. Grep for the import before repeating either half of this claim — that is the lesson this entry exists to teach, and it just rotted on schedule.
   ⚠️ **UPDATE, 16 Sep 2026 (Stage 4): a THIRD mounter, and it needs no sign-in.** [components/upload/ReturnCloseBody.tsx](../../components/upload/ReturnCloseBody.tsx) renders the gate on `/upload/[token]/return` once the subbie has authorised, and `PrepareReturnForm` behind it once they have declared. So the count is three JSX mounts, two of them with a production import (`PreparedReturnFlow`, `ReturnCloseBody`).
   ⛔ **AND THE ROUTE'S CONTRACT CHANGED WITH IT.** `POST /api/return-declaration` used to read `leadId` straight off the body with **no session and no token** and write "I confirm this return is accurate and I am personally responsible" against it. It now parses the shared `CaseOwnership` discriminant, **refuses 400 without one**, resolves the lead itself (session via `findAdoptableCases`, token via `findLeadForUnexpiredToken`, both 404 on a case the caller cannot prove), and **never reads `body.leadId` anywhere**. Ownership is checked BEFORE the confirmations loop, so a 400-vs-404 split cannot tell a prober whether their token was real. `DeclarationGate`'s `ownership` prop is **required**, deliberately: an optional proof would let a future mounter fall back silently to the hole this closed — which is exactly what `CisUploadForm` was doing, mounting the gate with no lead id at all and writing an attestation attached to no case.
@@ -327,7 +332,7 @@ An unreconciled statement cannot reach a downstream step: `reconcile*()` is the 
 
 ✅ **Closed by `PIPELINE_RESUME_GIVE_UP_AFTER_MS`** (30 minutes, [config/auto-pipeline.ts](../../config/auto-pipeline.ts)), applied in `listStalledPipelineBatches` as an upper bound on quiet time alongside the existing lower one. A batch making no progress for half an hour stops being a candidate and the admin fallback owns it. **Do instead:** any replacement alert still needs its own throttle or dedupe keyed on (batch, reason), and note the customer-facing half already survives — `BlockedDocumentsNotice` still names every blocked family on both question doors.
 
-CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. We already hold UTR/NI as pgcrypto ciphertext from the upload form, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
+CIS parsing deliberately extracts **no identity fields** — no subcontractor UTR, NI, name or address. UTR/NI are not collected as app properties, and every field named in a prompt is a field sent to a third-party model (UK GDPR Art. 5(1)(c)).
 
 > ⛔ **The DPA is in place; both the bank-statement and categorisation transports are wired.** Anthropic's DPA is
 > incorporated by reference into the Commercial Terms and carries the EU SCCs plus the UK IDTA —
@@ -437,12 +442,12 @@ belongs to this area.
   instead:** read `assessBatchForGrouping`'s verdict, which now carries both the usable
   `chains` and the `blocked` families.
 
-- **Counting `parsed_statements` to answer "has the AI finished?"** — the table carries a
-  row for a FAILED parse too, so the count goes up when a document could not be read.
-  That is what reported a subbie as being on the questions step while their statements
-  were still being processed, with nothing to ask them. **Do instead:** count
-  `categorize_proposals`, which exists only when the reading produced something, and keep
-  `hasArtifact("ai_review")` pointed at it.
+- **Counting parsed files or the first proposal to answer "has AI Review finished?"** —
+  one account can have proposals while another account or CIS upload is still being read.
+  **Do instead:** use `loadAiReviewCompletion` and the shared `isAiReviewComplete`
+  predicate over every active upload and live job. Unknown merchants are safe exclusions
+  under "Not counting as expenses", not unfinished jobs. Gate Questions routes, writes,
+  links and restored browser pages on that same result.
 
 - **Writing copy, for a customer or for an operator, that asserts more than the code
   established** — this branch produced four separate instances in six tasks, so it is the
@@ -490,3 +495,25 @@ calculator session to bind to). The token door exists because 28 of 31 live lead
 | Stage | State |
 | --- | --- |
 | Statement parsing ([lib/statement-parse/](lib/statement-parse/)) | Pure library, wired behind `AI_PARSE_ENABLED` ([config/ai-parse.ts](config/ai-parse.ts)), which is unset (off) *in code* but **now SET in both staging and production** (12 Aug 2026). **No longer "admin-triggered only" — that statement is now false.** A customer's upload can now drive parse and categorise with no operator click at all, via the `waitUntil` trampoline behind `AUTO_PIPELINE_ENABLED` ([config/auto-pipeline.ts](config/auto-pipeline.ts)); the trigger is hooked into `writeBatch` ([lib/bank-statements/store.ts](lib/bank-statements/store.ts)) so all three upload doors reach it. **`AUTO_PIPELINE_ENABLED` is off in code, but SET to `"true"` in BOTH the `production` and `preview` blocks of [wrangler.jsonc](../../wrangler.jsonc)** (checked 14 Sep 2026) — this used to say "still unset in production", which stopped being true when it was flipped there too (10 Sep 2026); uploads now drive the chain unattended in both environments. ⚠️ The flag alone is not enough: `kickOffStatementPipeline` reads `BASE_URL` and `PIPELINE_TOKEN` and returns early if either is missing, so an unset token leaves the journey exactly as manual as before — fail-safe, never an unauthenticated POST, but no automation either. Set it with `npx wrangler secret put PIPELINE_TOKEN --env preview` **from a real terminal**, because with no TTY `wrangler secret put` reads stdin and uploads an empty string while still printing success (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)'s "concurrency is now locked" note for the lease that serialises automatic runs against each other). The admin route **remains, unchanged, as the fallback** — bypassed when the flag is on, never removed. `ANTHROPIC_API_KEY` is **present by name in BOTH environments** (`wrangler secret list`, checked 18 Aug 2026) — so the older "production is inert until the secret is set" line is wrong, but a listed **name is not evidence of a non-empty value**: a non-interactive `wrangler secret put` uploads `""` and still prints success, and only `readEnv`'s `length > 0` check notices (503 `not_configured`). A secret cannot be read back, so **prove it behaviourally** — `npm run probe:anthropic-key` asks the deployed Worker for a nonexistent batch, reaching the credential check and stopping at the batch lookup (404 `not_found` ⇒ non-empty; 503 ⇒ empty), transmitting nothing. **BOTH environments are now proven non-empty** — staging and then production, each returning 404 `not_found` on 18 Aug 2026, production confirmed from a `quibo.co.uk` tab with the host echoed in the result. They had to be proven **separately**: the secret is per-environment and the staging pass transferred nothing, which is how the distinction was first missed (see the corrections list). What is proven is **length, not validity** — the route checks `length > 0`, then hands the key to Anthropic, so a wrong-but-non-empty key passes this and fails later, at the model call, as an auth failure against a customer's file. Nothing has exercised the key against Anthropic yet, so **the first real parse is still the first proof that it works**. quibo-live has run **zero** parses (0 batches, 0 proposals, 18 Aug 2026), so the first real customer's upload is also this key's first exercise. Transport lives outside it in [lib/anthropic/](lib/anthropic/); Anthropic is an **active** sub-processor, published on /privacy. |
+
+- **Treating a held statement as still needing attention** — holding is an acknowledged
+  exclusion. Sorting warnings must distinguish it from a failure, while still checking
+  whether the remaining statements form a valid chain. A held middle statement can
+  leave a real gap; explain that gap and the excluded upload payments instead of
+  asking the customer to resolve the held file again.
+
+
+## Statement removal and saved AI results
+
+`remove_customer_document` supersedes the original bank/card batch and creates a
+replacement manifest. In the same transaction it copies the latest attempt and
+latest actual transcription for remaining paths, including failures, and carries held-file decisions by path with
+new manifest indexes. Original timestamps, model and protocol evidence remain;
+reuse records no additional AI token usage. The source-row pointer preserves provenance.
+
+`lib/bank-statements/document-removal.ts` reruns local reconciliation and merchant
+grouping, then reuses the latest valid category only for an unchanged payment
+multiset. Changed groups alone are categorised. Copied proposals do not count as a
+fresh categorisation attempt: the runner and resume path require complete valid
+coverage before retiring a replacement. Fresh attempts keep the existing refusal
+to retry automatically. A gap created by removal still blocks the affected chain.

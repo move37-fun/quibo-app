@@ -46,15 +46,15 @@ describe("cisSubmittedLeadIds", () => {
     expect(result).toEqual(new Set(["lead-1"]));
   });
 
-  it("filters on BOTH arrival markers, not just submitted_at", async () => {
+  it("filters on document receipt rather than minted links", async () => {
     queue.push({ data: [], error: null });
     await cisSubmittedLeadIds();
     const call = calls[0];
     expect(call.table).toBe("cis_documents");
-    const orCall = call.methods.find((m) => m.name === "or");
-    expect(orCall?.args[0]).toBe(
-      "submitted_at.not.is.null,statements_received_at.not.is.null",
+    const orCall = call.methods.find(
+      (m) => m.name === "not" && m.args[0] === "statements_received_at",
     );
+    expect(orCall?.args).toEqual(["statements_received_at", "is", null]);
   });
 
   it("returns null, not an empty set, when the read fails", async () => {

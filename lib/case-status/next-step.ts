@@ -18,7 +18,7 @@
  * than of the case. Deriving it from artefacts means a reload, a bookmark and a
  * fresh sign-in all land on the same place — the same reasoning as
  * `positionFromArtifacts` in lib/journey/stations.ts, and as the admin funnel
- * counting artefacts instead of `leads.status`.
+ * counting recorded artefacts instead of relying on manually assigned state.
  *
  * PURE. No network, no clock, no session — the page resolves the facts and this
  * decides what they mean.

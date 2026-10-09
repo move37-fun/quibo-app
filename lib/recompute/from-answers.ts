@@ -48,12 +48,6 @@ export function recomputeInputFromAnswers({
     return { ok: false, missing: "turnover_declared" };
   }
 
-  // null, not 0, when unanswered — see RecomputeInput's doc. Zero would assert
-  // they worked no months from home rather than withholding the component.
-  const months = caseAnswer(answers, "use_of_home_months");
-  const monthsWorkedFromHome =
-    months?.kind === "use_of_home_months" ? months.monthsWorkedFromHome : null;
-
   return {
     ok: true,
     input: {
@@ -63,7 +57,6 @@ export function recomputeInputFromAnswers({
       cisDeductedPence: turnover.cisDeductedPence,
       applied,
       answers,
-      monthsWorkedFromHome,
     },
   };
 }

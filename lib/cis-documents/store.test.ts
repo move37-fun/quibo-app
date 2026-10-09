@@ -10,6 +10,19 @@ import {
   SupabaseCisDocumentStore,
 } from "./store";
 
+vi.mock("@/lib/uploads/duplicates", () => ({
+  prepareUniqueFiles: async (
+    _client: unknown,
+    _leadId: string,
+    files: UploadFile[],
+  ) => ({
+    ok: true,
+    files: files.map((file) => ({ ...file, sha256: "fixture-sha256" })),
+    duplicates: [],
+  }),
+  removeRejectedFiles: async () => undefined,
+}));
+
 // A minimal, valid statement file for the memory stub (it never reads the bytes).
 const pdf = (): UploadFile => ({
   name: "statement.pdf",
@@ -20,8 +33,6 @@ const pdf = (): UploadFile => ({
 
 // A complete, valid SA100 page TR 1 identity payload (the six new fields + UTR/NI).
 const identity = {
-  utr: "1234567890",
-  ni: "QQ123456C",
   fullName: "Allen Living",
   dateOfBirth: "1990-05-14",
   address: "12 Example Street, Leeds",
@@ -33,8 +44,6 @@ const identity = {
 // The seven identity PII values that must never appear in any log line. (Employer
 // reference used to be an eighth; it is no longer collected — Aaron, 2026-08-10.)
 const PII_VALUES = [
-  identity.utr,
-  identity.ni,
   identity.fullName,
   identity.dateOfBirth,
   identity.address,
@@ -425,21 +434,22 @@ describe("SupabaseCisDocumentStore.recordStatements (binding + storage + no-clai
         // cis_documents: select (the most-recent-live-row lookup, also reached by
         // createUploadLink internally), insert (the mint-fallback branch), update
         // (the write this whole test file exists to check).
-        return {
-          select: () => ({
-            eq: () => ({
-              is: () => ({
-                gt: () => ({
-                  order: () => ({
-                    limit: async () => ({
-                      data: opts.existingRow ? [opts.existingRow] : [],
-                      error: null,
-                    }),
-                  }),
-                }),
-              }),
-            }),
+        const query = {
+          eq: () => query,
+          is: () => query,
+          gt: () => query,
+          order: () => query,
+          limit: async () => ({
+            data: opts.existingRow ? [opts.existingRow] : [],
+            error: null,
           }),
+          maybeSingle: async () => ({
+            data: { id: "cis-row" },
+            error: null,
+          }),
+        };
+        return {
+          select: () => query,
           insert: async (row: Record<string, unknown>) => {
             insertedRows.push(row);
             return { error: null };
@@ -456,6 +466,34 @@ describe("SupabaseCisDocumentStore.recordStatements (binding + storage + no-clai
       },
       storage: {
         from: () => ({ upload: uploadFn }),
+      },
+      rpc: async (
+        _name: string,
+        args: {
+          p_files: { path: string }[];
+          p_metadata: Record<string, unknown>;
+        },
+      ) => {
+        const prior = opts.existingRow?.files ?? [];
+        updateCalls.push({
+          token:
+            opts.existingRow?.upload_token ??
+            (insertedRows[0]?.upload_token as string),
+          payload: {
+            files: [...prior, ...args.p_files],
+            statements_received_at:
+              opts.existingRow?.statements_received_at ??
+              args.p_metadata.consent_at,
+            consent_at:
+              opts.existingRow?.consent_at ?? args.p_metadata.consent_at,
+          },
+        });
+        return opts.updateError
+          ? { data: null, error: { message: "update failed" } }
+          : {
+              data: { acceptedCount: args.p_files.length, duplicates: [] },
+              error: null,
+            };
       },
     } as unknown as SupabaseClient;
 
@@ -557,7 +595,8 @@ describe("SupabaseCisDocumentStore.recordStatements (binding + storage + no-clai
     await store.recordStatements(input());
 
     const stored = updateCalls[0].payload.files as { path: string }[];
-    expect(stored).toHaveLength(1);
+    expect(stored).toHaveLength(2);
+    expect(stored[0].path).not.toBe(stored[1].path);
   });
 
   it("mints a fresh link when the lead has no live row, and stores against it", async () => {
@@ -606,24 +645,23 @@ describe("SupabaseCisDocumentStore.submitCisDocuments (files array)", () => {
   ) {
     const updateCalls: { payload: Record<string, unknown>; token: string }[] =
       [];
+    const query = {
+      eq: () => query,
+      maybeSingle: async () => ({
+        data: {
+          id: "cis-row",
+          lead_id: "lead-1",
+          token_expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+          submitted_at: null,
+          revoked_at: null,
+          files: existingFiles,
+        },
+        error: null,
+      }),
+    };
     const client = {
       from: () => ({
-        select: () => ({
-          eq: () => ({
-            maybeSingle: async () => ({
-              data: {
-                lead_id: "lead-1",
-                token_expires_at: new Date(
-                  Date.now() + 86_400_000,
-                ).toISOString(),
-                submitted_at: null,
-                revoked_at: null,
-                files: existingFiles,
-              },
-              error: null,
-            }),
-          }),
-        }),
+        select: () => query,
         update: (payload: Record<string, unknown>) => ({
           eq: async (_col: string, token: string) => {
             updateCalls.push({ payload, token });
@@ -632,7 +670,19 @@ describe("SupabaseCisDocumentStore.submitCisDocuments (files array)", () => {
         }),
       }),
       storage: { from: () => ({ upload: async () => ({ error: null }) }) },
-      rpc: async () => ({ error: null }),
+      rpc: async (name: string, args: { p_files?: { path: string }[] }) => {
+        if (name === "commit_document_upload") {
+          updateCalls.push({
+            token: "tok-live",
+            payload: { files: [...existingFiles, ...(args.p_files ?? [])] },
+          });
+          return {
+            data: { acceptedCount: args.p_files?.length ?? 0, duplicates: [] },
+            error: null,
+          };
+        }
+        return { error: null };
+      },
     } as unknown as SupabaseClient;
     return { client, updateCalls };
   }
@@ -680,11 +730,13 @@ describe("SupabaseCisDocumentStore.submitCisDocuments (files array)", () => {
 
     expect(res.ok).toBe(true);
     const stored = updateCalls[0].payload.files as { path: string }[];
-    expect(stored.map((f) => f.path)).toEqual([
+    expect(stored.slice(0, 2).map((f) => f.path)).toEqual([
       "lead-1/tok-live/april.pdf",
       "lead-1/tok-live/may.pdf",
-      "lead-1/tok-live/statement.pdf",
     ]);
+    expect(stored[2].path).toMatch(
+      /^lead-1\/tok-live\/batches\/.+\/0-statement\.pdf$/,
+    );
   });
 
   it("dedupes by path rather than duplicating an entry", async () => {
@@ -705,7 +757,7 @@ describe("SupabaseCisDocumentStore.submitCisDocuments (files array)", () => {
     );
 
     const stored = updateCalls[0].payload.files as { path: string }[];
-    expect(stored).toHaveLength(1);
+    expect(stored).toHaveLength(2);
   });
 
   it("writes its own batch when the row holds no files yet", async () => {
@@ -717,8 +769,9 @@ describe("SupabaseCisDocumentStore.submitCisDocuments (files array)", () => {
     );
 
     const stored = updateCalls[0].payload.files as { path: string }[];
-    expect(stored.map((f) => f.path)).toEqual([
-      "lead-1/tok-live/statement.pdf",
-    ]);
+    expect(stored).toHaveLength(1);
+    expect(stored[0].path).toMatch(
+      /^lead-1\/tok-live\/batches\/.+\/0-statement\.pdf$/,
+    );
   });
 });

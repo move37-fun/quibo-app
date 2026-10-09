@@ -41,6 +41,37 @@ function emptyApplied(): AppliedAnswers {
   return applied([]);
 }
 
+it("counts saved manual work costs once beside confirmed statement claims", () => {
+  const item = {
+    id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+    label: "Public liability insurance",
+    group: "professional_fees",
+    category: "professional_fees",
+    month: "2025-09",
+    workPence: 12_000,
+  } as const;
+  const base = computeExpenseComponents(
+    applied([claim(50_000)]),
+    [],
+    "2025/26",
+  );
+  const withManual = computeExpenseComponents(
+    applied([claim(50_000)]),
+    [
+      {
+        questionId: "additional_expenses",
+        kind: "additional_expenses",
+        items: [item],
+      },
+    ],
+    "2025/26",
+  );
+  expect(withManual.manualCostsPence).toBe(12_000);
+  expect(withManual.manualCosts).toEqual([item]);
+  expect(withManual.totalPence - base.totalPence).toBe(12_000);
+  expect(withManual.confirmedClaimsPence).toBe(base.confirmedClaimsPence);
+});
+
 function rosterAnswer(
   vehicles: readonly {
     id: string;
@@ -89,6 +120,63 @@ function privateUseAnswer(
 }
 
 describe("computeExpenseComponents", () => {
+  it("counts an outright van purchase once at the van's work-use share", () => {
+    const van = { id: "van-1", label: "White Transit", kind: "van" as const };
+    const purchase: Answer = {
+      questionId: "van_details:van-1",
+      kind: "van_details",
+      vehicleId: van.id,
+      onFinance: false,
+      financeProvider: null,
+      boughtMonth: "2025-09",
+      purchasePence: 695_000,
+    };
+    const base: Answer[] = [
+      rosterAnswer([van]),
+      methodAnswer(van.id, "actuals"),
+      privateUseAnswer(van.id, 20),
+    ];
+    const outright = computeExpenseComponents(
+      emptyApplied(),
+      [...base, purchase],
+      "2025/26",
+    );
+    expect(outright.vanPurchasePence).toBe(556_000);
+    expect(outright.totalPence).toBe(556_000);
+
+    const financed = computeExpenseComponents(
+      emptyApplied(),
+      [
+        ...base,
+        {
+          ...purchase,
+          onFinance: true,
+          financeProvider: "Close Brothers",
+          boughtMonth: null,
+          purchasePence: null,
+        },
+      ],
+      "2025/26",
+    );
+    expect(financed.vanPurchasePence).toBe(0);
+    const beforeYear = computeExpenseComponents(
+      emptyApplied(),
+      [...base, { ...purchase, boughtMonth: "before", purchasePence: null }],
+      "2025/26",
+    );
+    expect(beforeYear.vanPurchasePence).toBe(0);
+    const mileage = computeExpenseComponents(
+      emptyApplied(),
+      [
+        rosterAnswer([van]),
+        methodAnswer(van.id, "mileage"),
+        privateUseAnswer(van.id, 20),
+        purchase,
+      ],
+      "2025/26",
+    );
+    expect(mileage.vanPurchasePence).toBe(0);
+  });
   it("includes CIS materials only after an explicit customer claim", () => {
     const declared: Answer = {
       questionId: "cis_materials_declared",
@@ -96,7 +184,7 @@ describe("computeExpenseComponents", () => {
       materialsPence: 125_00,
     };
     expect(
-      computeExpenseComponents(emptyApplied(), [declared], "2025/26", 12)
+      computeExpenseComponents(emptyApplied(), [declared], "2025/26")
         .totalPence,
     ).toBe(0);
     expect(
@@ -104,7 +192,6 @@ describe("computeExpenseComponents", () => {
         emptyApplied(),
         [{ ...declared, claimAsExpense: true }],
         "2025/26",
-        12,
       ).totalPence,
     ).toBe(125_00);
   });
@@ -113,7 +200,6 @@ describe("computeExpenseComponents", () => {
       applied([claim(1000), claim(2500)]),
       [],
       "2025/26",
-      12,
     );
     expect(out.confirmedClaimsPence).toBe(3500);
     expect(out.totalPence).toBe(3500);
@@ -130,7 +216,7 @@ describe("computeExpenseComponents", () => {
         businessMiles: 100,
       },
     ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    const out = computeExpenseComponents(applied([]), answers, "2025/26");
     // 100 miles × 45p = £45.00
     expect(out.mileagePence).toBe(4500);
     expect(out.totalPence).toBe(4500);
@@ -146,7 +232,7 @@ describe("computeExpenseComponents", () => {
         businessMiles: 100,
       },
     ];
-    const out = computeExpenseComponents(applied([]), answers, "2023/24", 12);
+    const out = computeExpenseComponents(applied([]), answers, "2023/24");
     // null, NOT 0 — we are withholding, not asserting a nil claim.
     expect(out.mileagePence).toBeNull();
     expect(out.withheld).toContain("mileage_rates_not_signed_off");
@@ -176,7 +262,7 @@ describe("computeExpenseComponents", () => {
         privateUsePercent: 0,
       },
     ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    const out = computeExpenseComponents(applied([]), answers, "2025/26");
     expect(out.missingVehiclePence).toBe(7500);
     expect(out.totalPence).toBe(7500);
   });
@@ -199,7 +285,7 @@ describe("computeExpenseComponents", () => {
         additionalPence: 7500,
       },
     ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    const out = computeExpenseComponents(applied([]), answers, "2025/26");
     expect(out.missingVehiclePence).toBe(0);
   });
 
@@ -238,7 +324,7 @@ describe("computeExpenseComponents", () => {
         privateUsePercent: 0,
       },
     ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    const out = computeExpenseComponents(applied([]), answers, "2025/26");
     expect(out.missingVehiclePence).toBe(7500);
     // …and the mileage van still gets its flat-rate claim: 100 × 45p.
     expect(out.mileagePence).toBe(4500);
@@ -287,7 +373,7 @@ describe("computeExpenseComponents", () => {
         privateUsePercent: 0,
       },
     ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    const out = computeExpenseComponents(applied([]), answers, "2025/26");
     expect(out.missingVehiclePence).toBe(10_000);
   });
 
@@ -315,7 +401,7 @@ describe("computeExpenseComponents", () => {
         businessMiles: 6_000,
       },
     ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    const out = computeExpenseComponents(applied([]), answers, "2025/26");
     expect(out.mileagePence).toBe(500_000);
   });
 
@@ -339,65 +425,8 @@ describe("computeExpenseComponents", () => {
         businessMiles: 9_000,
       },
     ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
+    const out = computeExpenseComponents(applied([]), answers, "2025/26");
     expect(out.mileagePence).toBe(4500);
-  });
-
-  it("claims use of home per month at the banded rate", () => {
-    const answers: Answer[] = [
-      {
-        questionId: "use_of_home_hours",
-        kind: "use_of_home_hours",
-        hoursPerMonth: 60,
-      },
-    ];
-    // 51–100 hours ⇒ £18/month. 12 months ⇒ £216.
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
-    expect(out.useOfHomePence).toBe(21_600);
-  });
-
-  it("scales use of home by the month count rather than assuming a full year", () => {
-    const answers: Answer[] = [
-      {
-        questionId: "use_of_home_hours",
-        kind: "use_of_home_hours",
-        hoursPerMonth: 60,
-      },
-    ];
-    // 3 months ⇒ £54. Defaulting to 12 here would OVER-claim by £162.
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 3);
-    expect(out.useOfHomePence).toBe(5_400);
-  });
-
-  it("WITHHOLDS use of home when the hours qualify but months is unanswered", () => {
-    // Distinct from the below-minimum case: this one means we are waiting on
-    // them, not that the method doesn't apply. Computing it at zero months
-    // would render a £0 line that reads as a decided nil claim.
-    const answers: Answer[] = [
-      {
-        questionId: "use_of_home_hours",
-        kind: "use_of_home_hours",
-        hoursPerMonth: 60,
-      },
-    ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", null);
-    expect(out.useOfHomePence).toBeNull();
-    expect(out.withheld).toContain("use_of_home_months_not_answered");
-    expect(out.totalPence).toBe(0);
-  });
-
-  it("WITHHOLDS use of home below the 25-hour floor", () => {
-    const answers: Answer[] = [
-      {
-        questionId: "use_of_home_hours",
-        kind: "use_of_home_hours",
-        hoursPerMonth: 10,
-      },
-    ];
-    const out = computeExpenseComponents(applied([]), answers, "2025/26", 12);
-    expect(out.useOfHomePence).toBeNull();
-    expect(out.withheld).toContain("use_of_home_below_minimum");
-    expect(out.totalPence).toBe(0);
   });
 });
 
@@ -435,7 +464,6 @@ describe("motorcycle mileage", () => {
       applied([]),
       [roster(BIKE), mileage(BIKE.id, 1_000)],
       "2025/26",
-      12,
     );
 
     // null, not 0 and NOT 1,000 × 45p = £450. Withheld, never a nil claim.
@@ -452,7 +480,6 @@ describe("motorcycle mileage", () => {
       applied([]),
       [roster(VAN, BIKE), mileage(VAN.id, 100), mileage(BIKE.id, 500)],
       "2025/26",
-      12,
     );
 
     // 100 van miles × 45p = £45.00. The 500 bike miles contribute NOTHING —
@@ -467,7 +494,6 @@ describe("motorcycle mileage", () => {
       applied([]),
       [roster(VAN), mileage(VAN.id, 100)],
       "2025/26",
-      12,
     );
 
     expect(out.mileagePence).toBe(4500);
@@ -503,7 +529,6 @@ describe("motorcycle mileage", () => {
         },
       ],
       "2025/26",
-      12,
     );
 
     expect(out.missingVehiclePence).toBe(12_000);
@@ -518,7 +543,6 @@ describe("motorcycle mileage", () => {
       applied([]),
       [mileage("veh-unknown", 100)],
       "2025/26",
-      12,
     );
 
     expect(out.mileagePence).toBe(4500);
@@ -537,7 +561,6 @@ describe("missing vehicle costs are apportioned for private use", () => {
         privateUseAnswer("v1", 20),
       ],
       "2025/26",
-      null,
     );
     expect(out.missingVehiclePence).toBe(80_000);
   });
@@ -553,7 +576,6 @@ describe("missing vehicle costs are apportioned for private use", () => {
         missingCostsAnswer("v1", 100_000),
       ],
       "2025/26",
-      null,
     );
     expect(out.missingVehiclePence).toBe(0);
     expect(out.withheld).toContain("vehicle_private_use_not_answered");
@@ -600,12 +622,14 @@ describe("a card-bought expense is counted once, across both statements", () => 
             category: "other",
             confidence: "high",
             reason: "Card account payment.",
+            personalReason: null,
           },
           {
             merchantKey: cardKey,
             category: "materials",
             confidence: "high",
             reason: "Builders' merchant.",
+            personalReason: null,
           },
         ],
       }),
@@ -639,7 +663,7 @@ describe("a card-bought expense is counted once, across both statements", () => 
       "Never allowable (barclaycard repayment).",
     );
 
-    const out = computeExpenseComponents(applied, [], "2025/26", 12);
+    const out = computeExpenseComponents(applied, [], "2025/26");
 
     // Total spend is £500, not £1,000 — the bank repayment never reaches
     // confirmedClaimsPence, and the card purchase reaches it exactly once.

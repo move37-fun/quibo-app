@@ -16,8 +16,6 @@ const state = vi.hoisted(() => ({
       {
         id: "batch-1",
         account_label: "Barclays current",
-        period_start: "2025-10-01",
-        period_end: "2025-11-30",
         uploaded_at: "2026-08-20T09:00:00Z",
         files: [
           { name: "oct.pdf", size: 2048, path: "lead-1/batch-1/oct.pdf" },
@@ -32,8 +30,7 @@ const state = vi.hoisted(() => ({
       {
         id: "cis-1",
         upload_token: "tok-secret",
-        submitted_at: "2026-08-19T09:00:00Z",
-        statements_received_at: null,
+        statements_received_at: "2026-08-19T09:00:00Z",
       },
     ] as unknown[] | null,
     error: null as { message: string } | null,
@@ -77,6 +74,10 @@ vi.mock("@/lib/supabase/server", () => ({
             record("eq", args);
             return chain;
           },
+          is: (...args: unknown[]) => {
+            record("is", args);
+            return chain;
+          },
           not: (...args: unknown[]) => {
             record("not", args);
             return chain;
@@ -106,8 +107,7 @@ beforeEach(() => {
     {
       id: "cis-1",
       upload_token: "tok-secret",
-      submitted_at: "2026-08-19T09:00:00Z",
-      statements_received_at: null,
+      statements_received_at: "2026-08-19T09:00:00Z",
     },
   ];
   state.cisCalls = [];
@@ -123,13 +123,22 @@ describe("loadCaseDocuments", () => {
     expect(docs.statements[0]).toMatchObject({
       id: "batch-1",
       accountLabel: "Barclays current",
-      periodStart: "2025-10-01",
-      periodEnd: "2025-11-30",
     });
     expect(docs.statements[0]?.files).toEqual([
-      { name: "oct.pdf", sizeBytes: 2048, index: 0 },
-      { name: "nov.pdf", sizeBytes: 4096, index: 1 },
+      {
+        name: "oct.pdf",
+        sizeBytes: 2048,
+        index: 0,
+        removeRef: expect.any(String),
+      },
+      {
+        name: "nov.pdf",
+        sizeBytes: 4096,
+        index: 1,
+        removeRef: expect.any(String),
+      },
     ]);
+    expect(docs.cis[0]?.files[0]?.removeRef).toEqual(expect.any(String));
   });
 
   it("never returns a storage path or a CIS upload token", async () => {
@@ -151,7 +160,6 @@ describe("loadCaseDocuments", () => {
       {
         id: "cis-1",
         upload_token: "tok-secret",
-        submitted_at: null,
         statements_received_at: "2026-09-07T08:00:00Z",
       },
     ];
@@ -170,7 +178,6 @@ describe("loadCaseDocuments", () => {
       {
         id: "cis-1",
         upload_token: "tok-secret",
-        submitted_at: "2026-09-20T09:00:00Z",
         statements_received_at: "2026-09-07T08:00:00Z",
       },
     ];
@@ -180,15 +187,13 @@ describe("loadCaseDocuments", () => {
     expect(docs.cis[0]?.receivedAt).toBe("2026-09-07T08:00:00Z");
   });
 
-  it("accepts EITHER arrival marker and orders on created_at", async () => {
+  it("requires a document receipt and orders on created_at", async () => {
     await loadCaseDocuments("lead-1");
 
     // Hand-written PostgREST strings, invisible to tsc — and the whole behavioural
     // difference between "we have your statements" and "send us your statements".
-    const or = state.cisCalls.find((c) => c.name === "or");
-    expect(or?.args[0]).toBe(
-      "submitted_at.not.is.null,statements_received_at.not.is.null",
-    );
+    const or = state.cisCalls.find((c) => c.name === "not");
+    expect(or?.args).toEqual(["statements_received_at", "is", null]);
     // NOT ordered on a marker: both are nullable, so ordering on one leaves every
     // row of the other kind in an undefined position.
     const order = state.cisCalls.find((c) => c.name === "order");

@@ -139,15 +139,15 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
   },
   {
     name: "Cloudflare, Inc.",
-    purpose: "Website hosting and request routing",
-    location: "Global edge network",
+    purpose: "Website hosting, request routing and PDF rendering",
+    location: "Global edge network; PDF containers restricted to EU compute",
     jurisdiction: "third-country",
     transferMechanism: SCCS_PLUS_UK_ADDENDUM,
     status: "active",
     registrationNumber: null,
     confirmed: true,
     verifiedAgainst:
-      "Global edge execution is a documented Workers product property, not an inference.",
+      "Workers global edge execution and Containers EU placement are documented product properties. Cloudflare DPA v6.4 (3 Apr 2026) covers processing and restricted transfers; EU compute does not imply EEA-only vendor access.",
   },
   {
     name: "Mailgun Technologies, Inc.",

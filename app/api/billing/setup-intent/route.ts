@@ -4,7 +4,7 @@
  * Runs on the Cloudflare Worker (server). Creates a Stripe Customer + SetupIntent
  * via createMandate() and returns the client secret the browser needs to save the
  * card with Stripe.js. Double-gated inside createMandate (BILLING_ENABLED AND a
- * chargeable cohort — the launch cohort at £10 or the paid cohort at its band); an
+ * chargeable cohort); new purchases cost £99. An
  * absent or unrecognised cohort can never reach a mandate. Mirrors
  * app/api/leads/route.ts.
  *
@@ -18,7 +18,7 @@
  *
  * ⛔ THE FEE BASIS IS SERVER-DERIVED (16 Sep 2026). The body's `claimPence` is
  * still accepted and still validated, and it no longer decides anything: the
- * price is banded from the case's own computed figure. See the note above the
+ * refund comes from the live case or its frozen purchase snapshot. See the note above the
  * validation for the defect that change closes.
  */
 
@@ -26,8 +26,12 @@ import { NextResponse } from "next/server";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { getCurrentProfile } from "@/lib/admin/session";
 import { createMandate } from "@/lib/billing/mandate";
+import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDeclarationStore } from "@/lib/declarations/store";
+import { authorizedRefundPence } from "@/lib/filing/paid-return";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import {
   type CaseFigureSubject,
   loadCaseFigure,
@@ -253,28 +257,38 @@ export async function POST(request: Request) {
     }
   }
 
-  // ── THE FEE BASIS, DERIVED FROM THE CASE ───────────────────────────────────
-  // ⛔ NOT `body.claimPence`. See the note on the validation above: the band is
-  // chosen from this number, so the number has to come out of our own data.
-  // `loadCaseFigure` runs the same assembly `POST /api/dashboard/authorize` runs
-  // — the scope filter, the outstanding rule, `caseFigureFrom` — so the figure
-  // this mandate is priced against is the figure that will later be authorised
-  // and charged. The subject carries the artefact owner and tax context each
-  // proof resolved above, so the two branches read the same artefacts their own
-  // authorisation will.
-  const loaded = await loadCaseFigure(figureSubject);
-  if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
-    // ⛔ REFUSE, NEVER FALL BACK. Neither to the body value (the hole itself)
-    // nor to a default band (a price invented for a figure we cannot compute).
-    // A card saved against a figure we cannot compute is a card saved against
-    // nothing, and the amount persisted here is the amount `chargeFilingFee`
-    // later bills without re-deriving it.
-    //
-    // 409 rather than 400: nothing about the request is malformed, and this is
-    // a "not yet" that clears on its own as soon as the case is finished. The
-    // message is client-safe and true in every state that produces it —
-    // outstanding questions, an undeclared turnover, an unsupported year or
-    // region, and a read we could not complete.
+  // Ownership is resolved first; direct requests cannot bypass the Form gate.
+  if (!(await getDeclarationStore().hasCurrentForLead(leadId))) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Please confirm all four declarations before continuing to payment.",
+      },
+      { status: 409 },
+    );
+  }
+  const payments = getPaymentStore();
+  if (await payments.successfulPaymentForLead(leadId)) {
+    return NextResponse.json(
+      { ok: false, error: "already_paid" },
+      { status: 409 },
+    );
+  }
+  if (await payments.pendingPaymentForLead(leadId)) {
+    return NextResponse.json(
+      { ok: false, error: "payment_pending" },
+      { status: 409 },
+    );
+  }
+  // Replacement cards belong to the frozen purchase, even if new documents
+  // have since made the live case incomplete.
+  const authorization = await getAuthorizationStore().latestForLead(leadId);
+  const loaded = authorization ? null : await loadCaseFigure(figureSubject);
+  if (
+    !authorization &&
+    (loaded?.kind !== "figure" || loaded.figure.kind !== "ready")
+  ) {
     return NextResponse.json(
       {
         ok: false,
@@ -284,6 +298,11 @@ export async function POST(request: Request) {
       { status: 409 },
     );
   }
+  const claimPence = authorization
+    ? authorizedRefundPence(authorization)
+    : loaded?.kind === "figure" && loaded.figure.kind === "ready"
+      ? loaded.figure.result.overpaidPence
+      : 0;
 
   // Shared from here on, both proofs alike. The eligibility gate stays where it
   // has always been — inside `createMandate`, on the cohort resolved from the
@@ -296,7 +315,7 @@ export async function POST(request: Request) {
     // The refund this case actually computes to. A negative one (a subbie who
     // owes tax rather than being owed) is refused downstream by
     // `bandedFeePence`, which throws rather than pricing nonsense.
-    claimPence: loaded.figure.result.overpaidPence,
+    claimPence,
   });
 
   if (!result.ok) {

@@ -9,6 +9,7 @@ import {
   INTRODUCTORY_FEE_AMOUNT,
   INTRODUCTORY_PRICING_ACTIVE,
   isBillingEligible,
+  isFreeFilingCohort,
   LAUNCH_COHORT,
   LAUNCH_COHORT_ALLOWANCE,
   LEGACY_FREE_COHORT,
@@ -20,6 +21,16 @@ import {
 } from "./billing";
 
 describe("billing eligibility gate", () => {
+  it("grants uncharged delivery only to explicitly free cohorts", () => {
+    expect(isFreeFilingCohort(LEGACY_FREE_COHORT)).toBe(true);
+    expect(isFreeFilingCohort(INTERNAL_COHORT)).toBe(true);
+    expect(isFreeFilingCohort(null)).toBe(false);
+    expect(isFreeFilingCohort("unknown")).toBe(false);
+    expect(isFreeFilingCohort(PAID_COHORT)).toBe(!BILLING_ENABLED);
+    expect(isFreeFilingCohort(LAUNCH_COHORT)).toBe(
+      !BILLING_ENABLED || !INTRODUCTORY_PRICING_ACTIVE,
+    );
+  });
   it("refuses an absent or unrecognised cohort, always", () => {
     // Default-closed on anything we do not recognise. The chargeable cohorts are
     // enumerated below, and `internal` is deliberately NOT one of them — our own

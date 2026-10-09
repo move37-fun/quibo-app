@@ -57,6 +57,7 @@ export function claimsFromResolvedLines(
       category: ExpenseCategoryId;
       workUsePercent: number;
       grossPence: number;
+      lineKeys: string[];
     }
   >();
 
@@ -70,6 +71,7 @@ export function claimsFromResolvedLines(
       category: resolved.category,
       workUsePercent: resolved.workUsePercent,
       grossPence,
+      lineKeys: [...(existing?.lineKeys ?? []), resolved.lineKey],
     });
   }
 
@@ -87,6 +89,9 @@ export function claimsFromResolvedLines(
       proposal: confirmed,
       category: cluster.category,
       claimablePence: afterPrivateUse(cluster.grossPence, privateUsePercent),
+      ...(proposal.outcome.kind !== "proposed"
+        ? { sourceLineKeys: cluster.lineKeys }
+        : {}),
       // "document" when the cluster's category is what we read off the
       // merchant: the statement evidences the spend and the customer merely
       // confirmed our reading (matches lib/live-questions/apply.ts:520).

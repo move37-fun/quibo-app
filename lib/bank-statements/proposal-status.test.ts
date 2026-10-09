@@ -235,6 +235,38 @@ describe("summarizeProposals", () => {
     });
   });
 
+  it("keeps a stored clothing reason and treats legacy reasons as other personal spending", () => {
+    const current = summarizeProposals(
+      [group("clothes")],
+      [
+        row("clothes", {
+          outcome: "personal",
+          category: null,
+          confidence: "high",
+          reason: "Ordinary clothing shop.",
+          personalReason: "ordinary_clothing",
+        }),
+      ],
+    );
+    expect(current.proposals[0].outcome).toMatchObject({
+      kind: "personal",
+      personalReason: "ordinary_clothing",
+    });
+    const legacy = summarizeProposals(
+      [group("clothes")],
+      [
+        row("clothes", {
+          outcome: "personal",
+          category: null,
+          confidence: "high",
+          reason: "Clothes.",
+          personalReason: null,
+        }),
+      ],
+    );
+    expect(legacy.proposals[0].outcome).not.toHaveProperty("personalReason");
+  });
+
   // Symmetric with the `proposed` branch: a row that cannot form a valid outcome
   // is DROPPED into missingMerchantKeys, never coerced. A personal row with no
   // reason would otherwise put an unexplained merchant on the exclusion screen.
@@ -287,5 +319,37 @@ describe("proposalsAttempted", () => {
     expect(proposalsAttempted(rows)).toBe(
       summarizeProposals([group("a")], rows).attempted,
     );
+  });
+});
+
+describe("reused proposals", () => {
+  it("keeps a partially reused batch eligible for categorisation", () => {
+    const rows = [row("screwfix", { reusedFromProposalId: "original" })];
+    expect(proposalsAttempted(rows)).toBe(false);
+    expect(
+      summarizeProposals([group("screwfix"), group("shell")], rows).attempted,
+    ).toBe(false);
+    expect(
+      summarizeProposals([group("screwfix"), group("shell")], rows)
+        .missingMerchantKeys,
+    ).toEqual(["shell"]);
+  });
+
+  it("completes a batch when every live merchant has a valid reused proposal", () => {
+    expect(
+      summarizeProposals(
+        [group("screwfix")],
+        [row("screwfix", { reusedFromProposalId: "original" })],
+      ).attempted,
+    ).toBe(true);
+  });
+
+  it("does not mistake an invalid reused proposal for a completed batch", () => {
+    expect(
+      summarizeProposals(
+        [group("screwfix")],
+        [row("screwfix", { category: null, reusedFromProposalId: "original" })],
+      ).attempted,
+    ).toBe(false);
   });
 });

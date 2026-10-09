@@ -1,5 +1,8 @@
 "use client";
 
+import { InfoIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 /**
  * One of Rich's cards: title, the amount found, per-field questions, and the
  * status line that says what (if anything) is currently claimed.
@@ -13,11 +16,17 @@
  * one place that POSTs and calls `router.refresh()`.
  *
  * Base UI polymorphism uses the `render` prop, not `asChild` (design-system
- * rule); nothing here needs it directly since every control below is a plain
- * shadcn primitive.
+ * rule); the payment disclosure uses it to render a shadcn Button.
  */
-import type { ReactNode } from "react";
-import { useState } from "react";
+import {
+  RevisionFields,
+  useRevisionContext,
+} from "@/components/return-revisions/RevisionContext";
+import {
+  ExpenseTable,
+  ExpenseTableRow,
+} from "@/components/shadcn-studio/table/table-01";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -40,16 +49,18 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Item, ItemContent, ItemDescription } from "@/components/ui/item";
-import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import {
-  SegmentedRadio,
-  SegmentedRadioItem,
-} from "@/components/ui/segmented-radio";
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { VehicleFinanceType } from "@/config/capital-allowances";
 import type { ExpenseCategoryId } from "@/config/expense-categories";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
+import type { DispositionEdit } from "@/lib/dispositions/store";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
 import {
   isChoiceAllValue,
@@ -58,28 +69,66 @@ import {
 } from "@/lib/expense-form/build";
 import { FORM_COPY, formatPence, statusLine } from "@/lib/expense-form/copy";
 import { visibleCardFields } from "@/lib/expense-form/fields";
+import type { ReviewCostGroupId } from "@/lib/expense-form/manual-costs";
+import { categoryForReviewGroup } from "@/lib/expense-form/manual-costs";
+import {
+  excludablePaymentCategory,
+  requiresPaymentSelection,
+} from "@/lib/expense-form/payment-selection";
 import {
   applyWorkUse,
   asWorkUsePercent,
   type WorkUsePercent,
   workUseFromPence,
 } from "@/lib/expense-form/percent";
+import {
+  REVIEW_CATEGORY_OPTIONS,
+  reviewGroupForCard,
+} from "@/lib/expense-form/review-groups";
 import { NOT_BUSINESS } from "@/lib/expense-form/transaction-categories";
 import {
   ALWAYS_OPEN_CARD_ID,
   type CardAnswerValue,
   type CardField,
+  type ChoiceOption,
   type ExpenseCard,
 } from "@/lib/expense-form/types";
 import { type AnswerDraft, questionId } from "@/lib/live-questions/types";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
-import { CategoryOptions } from "./CategoryOptions";
-import { TransactionLedger } from "./TransactionLedger";
+import { CategoryOptions, categorySelectItems } from "./CategoryOptions";
+import { CurrencyInput } from "./CurrencyInput";
+import { MerchantAmountSummary } from "./MerchantAmountSummary";
+import {
+  MerchantPaymentButton,
+  VehicleMerchantPayments,
+} from "./MerchantPaymentDisclosure";
+import { PaymentInclusion } from "./PaymentInclusion";
+import { PaymentSelection } from "./PaymentSelection";
+import {
+  FormValidationField,
+  useFormValidation,
+} from "./QuestionsFormNavigation";
+import { StatementCell, TransactionLedger } from "./TransactionLedger";
+
+/** Food and travel share a visible category while retaining their tax context. */
+function reviewGroupOnAnswer(group: ReviewCostGroupId) {
+  return group === "food" || group === "travel_and_accommodation"
+    ? group
+    : undefined;
+}
+
+function fixedWorkCategory(category: ExpenseCategoryId): boolean {
+  return (
+    !requiresPaymentSelection(category) && category !== "phone_and_internet"
+  );
+}
 
 export interface ExpenseCardViewProps {
   card: ExpenseCard;
+  /** Extra classes on the outer shadcn Card surface. */
+  className?: string;
   /**
    * This card's LOCAL draft, by field id — seeded from each field's saved
    * `answer` and updated as the subbie interacts, so `visibleCardFields` can
@@ -89,7 +138,7 @@ export interface ExpenseCardViewProps {
   /** Record a field's value locally (or clear it, on `null`). Never saves. */
   onChange: (fieldId: string, value: CardAnswerValue | null) => void;
   /** Persist one field's answer. The caller owns the POST and the refresh. */
-  onSave: (draft: AnswerDraft) => void;
+  onSave: (draft: AnswerDraft) => void | Promise<boolean>;
   /**
    * Persist a group's confirmation AND its work amount as ONE request — the
    * only pair `POST /api/dashboard/answers` accepts.
@@ -101,6 +150,10 @@ export interface ExpenseCardViewProps {
    * of it — the route's `parseAnswerPair` doc spells out both orders.
    */
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  /** Open this merchant's payment disclosure after choosing Some work. */
+  onRequestOpenPayments?: () => void;
+  /** Merchant identity, provenance, and totals for the compact review header. */
+  merchantHeading?: ReactNode;
   /**
    * Every payment in this CASE, across every merchant group — Task 13's mount
    * of the editable ledger behind a card's payment disclosure.
@@ -118,6 +171,8 @@ export interface ExpenseCardViewProps {
    * matching rows here simply discloses nothing behind its trigger.
    */
   ledgerRows?: readonly LedgerRow[];
+  /** Development preview can save payment corrections without a case token. */
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
   /**
    * How this caller may act on the case, passed straight through to
    * `TransactionLedger`. Absent means READ-ONLY — that component's own
@@ -139,6 +194,16 @@ export interface ExpenseCardViewProps {
    * difference is information, not noise.
    */
   hideTitle?: boolean;
+  paymentSelection?: boolean;
+  showSelectionInstruction?: boolean;
+  showQuestionBelowHint?: boolean;
+  financeProvider?: string | null;
+  /** Review layout replaces the legacy item rows. */
+  manualCostsControl?: ReactNode;
+  /** Use the merchant row above as the header in the reference review. */
+  compact?: boolean;
+  /** Controlled by the merchant section's shadcn Collapsible. */
+  paymentDisclosureOpen?: boolean;
 }
 
 /**
@@ -161,11 +226,27 @@ function GroupLedgerDisclosure({
   group,
   rows,
   ownership,
+  onSaveDispositions,
+  onDeclineMerchant,
   ownerCardId,
+  paymentCategory,
+  excludableCategory,
+  readOnlyPayments = false,
+  selectedLineKeys,
+  onSelectionChange,
+  selectionLocked = false,
+  financeProvider,
+  counted,
+  confirmationAnswered,
+  onConfirm,
+  inline = false,
+  showSelectionInstruction = true,
 }: {
   group: MerchantGroup;
   rows: readonly LedgerRow[];
   ownership: CaseOwnership | undefined;
+  onSaveDispositions?: (edits: readonly DispositionEdit[]) => Promise<boolean>;
+  onDeclineMerchant?: () => Promise<boolean>;
   // The enclosing `ExpenseCard`'s own id — see `TransactionLedger`'s
   // `ownerCardId` doc comment. Always the card this group lives on, even for
   // a vehicle-aggregated card whose id is the vehicle's, not this group's
@@ -176,6 +257,27 @@ function GroupLedgerDisclosure({
   // comment for why those two are not the same set) has no control for a
   // pointer aimed here to land on.
   ownerCardId: string | undefined;
+  paymentCategory?: ExpenseCategoryId;
+  /**
+   * Set instead of `paymentCategory` for `excludablePaymentCategory`
+   * categories (materials, tools & equipment, clothing, phone, professional
+   * fees, "other") — mounts `PaymentInclusion`, the default-CHECKED sibling of
+   * `PaymentSelection`. The two are mutually exclusive by construction (see
+   * `excludablePaymentCategory`'s own doc): a category is never in both
+   * lists, so never more than one of these two props is set at once.
+   */
+  excludableCategory?: ExpenseCategoryId;
+  readOnlyPayments?: boolean;
+  selectedLineKeys?: ReadonlySet<string>;
+  onSelectionChange?: (keys: readonly string[]) => Promise<boolean>;
+  selectionLocked?: boolean;
+  financeProvider?: string | null;
+  counted: boolean;
+  confirmationAnswered?: boolean;
+  onConfirm?: () => Promise<boolean>;
+  /** The merchant row itself owns the payment disclosure in review mode. */
+  inline?: boolean;
+  showSelectionInstruction?: boolean;
 }) {
   // Same invariant `GroupLines` relies on: a production group always has at
   // least one line, so an empty one is a fixture or a bug, and a disclosure
@@ -183,6 +285,86 @@ function GroupLedgerDisclosure({
   if (group.lines.length === 0) return null;
 
   const count = group.lines.length;
+  if (paymentCategory && ownership) {
+    return (
+      <PaymentSelection
+        rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
+        category={paymentCategory}
+        merchantName={group.exampleDescription}
+        claimConfirmed={counted}
+        confirmationAnswered={confirmationAnswered}
+        onConfirm={onConfirm}
+        financeProvider={financeProvider}
+        ownership={ownership}
+        onSave={onSaveDispositions}
+        showInstruction={showSelectionInstruction}
+        selectedLineKeys={selectedLineKeys}
+        onSelectionChange={onSelectionChange}
+      />
+    );
+  }
+  if (excludableCategory && ownership) {
+    return (
+      <PaymentInclusion
+        rows={rows.filter((row) => row.merchantKey === group.merchantKey)}
+        category={excludableCategory}
+        merchantName={group.exampleDescription}
+        claimConfirmed={counted}
+        ownership={ownership}
+        onSave={onSaveDispositions}
+        onDeclineMerchant={onDeclineMerchant}
+        selectedLineKeys={selectedLineKeys}
+        onSelectionChange={onSelectionChange}
+        selectionLocked={selectionLocked}
+        showInstruction={!inline}
+      />
+    );
+  }
+  if (readOnlyPayments) {
+    return (
+      <ExpenseTable
+        caption={`Payments from ${group.exampleDescription}`}
+        showSelectionColumn={false}
+      >
+        {rows
+          .filter((row) => row.merchantKey === group.merchantKey)
+          .map((row) => (
+            <ExpenseTableRow
+              key={row.lineKey}
+              showSelectionColumn={false}
+              date={row.date}
+              description={row.description}
+              source={
+                <StatementCell
+                  fileIndex={row.sourceFileIndex}
+                  sourceBatchId={row.sourceBatchId}
+                />
+              }
+              amountPence={row.amountPence}
+              countedPence={
+                counted
+                  ? Math.round((row.amountPence * row.workUsePercent) / 100)
+                  : 0
+              }
+            />
+          ))}
+      </ExpenseTable>
+    );
+  }
+
+  const ledger = (
+    <TransactionLedger
+      rows={rows}
+      initialFilter={{ merchantKey: group.merchantKey }}
+      ownership={ownership}
+      onSave={onSaveDispositions}
+      ownerCardId={ownerCardId}
+      merchantTable={
+        inline ? { name: group.exampleDescription, counted } : undefined
+      }
+    />
+  );
+  if (inline) return ledger;
 
   return (
     <Collapsible data-slot="group-lines">
@@ -195,14 +377,7 @@ function GroupLedgerDisclosure({
       >
         See the {count} payment{count === 1 ? "" : "s"}
       </CollapsibleTrigger>
-      <CollapsibleContent>
-        <TransactionLedger
-          rows={rows}
-          initialFilter={{ merchantKey: group.merchantKey }}
-          ownership={ownership}
-          ownerCardId={ownerCardId}
-        />
-      </CollapsibleContent>
+      <CollapsibleContent>{ledger}</CollapsibleContent>
     </Collapsible>
   );
 }
@@ -244,7 +419,7 @@ const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
  * otherwise — so the saved `Answer.kind` must match the id it is stored under,
  * the same discipline `QuestionRunner`'s `ConfirmQuestion` follows. Sending
  * the wrong kind under the right id would make the append-only
- * `live_question_answers` row lie about which question it answers.
+ * `question_submissions` entry lie about which question it answers.
  *
  * ⚠️ `accepted` IS DECIDED BY `isChoiceNoneValue`, NEVER a hardcoded
  * `"none"`/`"no"` literal (Task 19). Every presentation's decline value is
@@ -255,17 +430,20 @@ const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
  * function's doc (build.ts) for why this must stay a lookup, not a second
  * hand-copied literal.
  */
-function confirmAnswerDraft(
+export function confirmAnswerDraft(
   card: ExpenseCard,
   confirmQuestionId: string,
   rawValue: string,
-): AnswerDraft {
+): Extract<AnswerDraft, { kind: "confirm_batch" | "confirm_group" }> {
   return {
     questionId: confirmQuestionId,
     kind: confirmQuestionId.startsWith("confirm_batch:")
       ? "confirm_batch"
       : "confirm_group",
-    accepted: !isChoiceNoneValue(card.presentationCategory, rawValue),
+    accepted:
+      card.presentationCategory === "vehicle" && rawValue === "no"
+        ? false
+        : !isChoiceNoneValue(card.presentationCategory, rawValue),
     category: card.claimCategory,
   };
 }
@@ -299,11 +477,6 @@ interface AnswerDraftPair {
  * stored `confirm_group`, so there is no fourth stored state a "not sure"
  * answer could round-trip through.
  *
- * ⚠️ `works_from_home` USED TO BE THIS DOC'S EXAMPLE of the first case and is
- * now the exception to it, handled below BEFORE the generic
- * `questionId === null` guard — it is the one such field that must still
- * write, because its "No" is a withdrawal. Treating it as "saves nothing"
- * is what made that retraction a no-op.
  */
 function choiceAnswerDraft(
   card: ExpenseCard,
@@ -311,45 +484,35 @@ function choiceAnswerDraft(
   rawValue: string,
   values: ReadonlyMap<string, CardAnswerValue>,
 ): AnswerDraft | AnswerDraftPair | null {
-  // ⚠️ THE ONE `questionId: null` FIELD THAT STILL HAS TO WRITE — checked
-  // BEFORE the generic guard below, which is what made "No" a no-op. The
-  // toggle is a reveal, not a stored fact, but "No" is a WITHDRAWAL of the
-  // home-working claim and there was nowhere for it to go: the hours field
-  // hid, nothing saved, and `buildExpenseForm` re-derived the toggle from the
-  // surviving `use_of_home_hours` answer, so it snapped back to "Yes" with the
-  // old figure still in the total. The only working retraction was typing a
-  // sub-threshold number into the field the click had just hidden.
-  //
-  // Zero hours IS the retraction, and needs no new answer kind:
-  // `useOfHomeMonthlyRate` (config/expense-categories.ts) returns null below
-  // USE_OF_HOME_MIN_HOURS_PER_MONTH, so recompute withholds the allowance
-  // under `use_of_home_below_minimum` — which already carries its own customer
-  // wording ("You told us you work fewer than 25 hours a month at home…") on
-  // the authorisation summary. "Yes" saves nothing: it only reveals the hours
-  // field, and the figure itself is what the subbie then answers.
-  if (field.id === "works_from_home") {
-    return rawValue === "no"
-      ? {
-          questionId: questionId("use_of_home_hours"),
-          kind: "use_of_home_hours",
-          hoursPerMonth: 0,
-        }
-      : null;
-  }
-
   if (field.questionId === null) return null;
   // No choice list offers an empty value any more (see CHOICE_OPTIONS), so the
   // `""` half is now only Base UI handing back a cleared selection — kept
   // because clearing must stay a no-op, not because a blank option exists.
   if (rawValue === "" || rawValue === "not_sure") return null;
 
+  if (card.presentationCategory === "phone" && rawValue === "all") {
+    const shareField = card.fields.find(
+      (candidate) => candidate.id === "work_use_percent",
+    );
+    const fullWork = asWorkUsePercent(100);
+    if (!shareField?.questionId || fullWork === null) return null;
+    return {
+      confirm: confirmAnswerDraft(card, field.questionId, rawValue),
+      amount: workUsePercentAnswerDraft(shareField.questionId, fullWork),
+    };
+  }
+
   if (field.id === "vehicle_kind") {
-    // Simplified deliberately: this control only ever reaches a vehicle card
-    // once vehicle evidence exists, and naming a NEW vehicle really needs a
-    // customer-typed label (see QuestionRunner's `VehicleRosterQuestion`) —
-    // out of scope for a single select. "Van"/"Car" is a neutral, truthful
-    // placeholder rather than an invented customer word; labels are a
-    // correctable human handle, never append-only (method-lock.ts).
+    if (rawValue === "none") {
+      return {
+        questionId: field.questionId,
+        kind: "vehicle_roster",
+        vehicles: [],
+      };
+    }
+    // A new vehicle gets a correctable generic label until the user supplies
+    // its details. The no-van choice above records an empty roster so motor
+    // spending cannot be claimed as work vehicle costs by accident.
     const kind = rawValue as "car" | "van";
     return {
       questionId: field.questionId,
@@ -523,13 +686,13 @@ function describeSuggestion(field: CardField, value: CardAnswerValue): string {
 
 /**
  * ⚠️ RADIO, NOT SELECT — and the reason the rest of this file hand-rolls a
- * native `<select>` does not apply. `SegmentedRadio` is built on Base UI
+ * native `<select>` does not apply. `RadioGroup` is built on Base UI
  * **Radio**; only Base UI's **Select** positions through Floating UI, which
  * needs the layout measurements jsdom does not provide. A radio group also
  * cannot be dismissed, so there is no dismiss path that can lose a half-made
  * choice.
  *
- * ⚠️ This is NOT what fixed "Some for work" resetting to "All for work". That
+ * ⚠️ This is NOT what fixed "Some work" resetting to "All work". That
  * was the server read-back (spec §1.1): the fix is `choiceAnswerDraft`
  * declining to save a bare "some", `pendingConfirmDraft` carrying it to the
  * money box instead, and `ExpenseFormPage`'s reseed MERGING rather than
@@ -547,8 +710,11 @@ function ChoiceControl({
   value,
   values,
   onChange,
+  onChangeWorkShare,
   onSave,
   onSavePair,
+  onSelectSomeWork,
+  disabled = false,
 }: {
   id: string;
   card: ExpenseCard;
@@ -561,23 +727,32 @@ function ChoiceControl({
    */
   values: ReadonlyMap<string, CardAnswerValue>;
   onChange: (value: CardAnswerValue | null) => void;
+  onChangeWorkShare?: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  onSelectSomeWork?: (rawValue: string) => void;
+  disabled?: boolean;
 }) {
   const current = value?.kind === "choice" ? value.value : "";
   const options = field.options ?? [];
-  // A list of 4+ reads as a vertical list rather than a segmented track: four
-  // segments of "All for work" / "Some for work" / "None for work" / "Not
-  // sure" don't fit a 400px-wide track, and the labels are Rich's regulated
-  // copy, not ours to shorten. This used to also force the vertical list for
-  // any list leading with a blank placeholder; no list carries one any more
-  // (see CHOICE_OPTIONS), so `vehicleKind`'s two short labels now get the
-  // track, which is what every other binary choice on this page reads as.
+  // Generic all/some/none choices now use Rich's three short labels and fit
+  // on a wrapping row. Longer category-specific lists of 4+ stay vertical;
+  // no list has a blank placeholder (see CHOICE_OPTIONS).
   const asVerticalList = options.length >= 4;
 
   function handleSelect(raw: string | null) {
+    if (disabled) return;
     const next = raw ?? "";
     onChange(next === "" ? null : { kind: "choice", value: next });
+    if (
+      onSelectSomeWork &&
+      isChoiceSomeValue(card.presentationCategory, next)
+    ) {
+      onSelectSomeWork(next);
+      return;
+    }
+    if (card.presentationCategory === "phone" && next === "some")
+      onChangeWorkShare?.(null);
     const draft = choiceAnswerDraft(card, field, next, values);
     if (draft === null) return;
     // A correction to "All for work" (Task 20) returns the confirm+amount
@@ -589,6 +764,31 @@ function ChoiceControl({
     }
     onSave(draft);
   }
+
+  const renderOption = (option: ChoiceOption) => {
+    const optionId = `${id}-${option.value}`;
+    return (
+      <Field
+        key={option.value}
+        orientation="horizontal"
+        data-disabled={disabled || undefined}
+        className="w-auto"
+      >
+        <RadioGroupItem
+          id={optionId}
+          value={option.value}
+          aria-label={option.label}
+          disabled={disabled}
+        />
+        <FieldLabel
+          htmlFor={optionId}
+          className={disabled ? "font-normal" : "leading-none"}
+        >
+          {option.label}
+        </FieldLabel>
+      </Field>
+    );
+  };
 
   // A `<div role="radiogroup">` isn't a labelable element the way a
   // `<select>` was, so `FieldRow`'s `<label htmlFor>` can't reach it —
@@ -604,50 +804,28 @@ function ChoiceControl({
         value={current === "" ? null : current}
         onValueChange={handleSelect}
       >
-        {options.map((o) => {
-          const optionId = `${id}-${o.value}`;
-          return (
-            <div key={o.value} className="flex items-center gap-2">
-              <RadioGroupItem id={optionId} value={o.value} />
-              <Label htmlFor={optionId}>{o.label}</Label>
-            </div>
-          );
-        })}
+        {options.map(renderOption)}
       </RadioGroup>
     );
   }
 
   return (
-    <SegmentedRadio
+    <RadioGroup
       id={id}
       aria-label={field.label}
       value={current === "" ? null : current}
       onValueChange={handleSelect}
+      className="flex flex-wrap items-center gap-x-4 gap-y-2"
     >
-      {options.map((o) => (
-        <SegmentedRadioItem key={o.value} value={o.value}>
-          {o.label}
-        </SegmentedRadioItem>
-      ))}
-    </SegmentedRadio>
+      {options.map(renderOption)}
+    </RadioGroup>
   );
 }
 
 /**
- * ⚠️ THE ONE CONTROL ON THIS PAGE THAT STAYS A NATIVE `<select>`, and
- * deliberately. Nine categories plus a "not for the business" escape hatch is
- * a list, not a segmented choice, and shadcn's `Select` IS the Base UI Select
- * that positions its popup through Floating UI — which needs real layout
- * measurements jsdom does not provide, making it the flakiest thing to test on
- * this whole page. The all/some/none/not_sure controls above moved to radios
- * (Task 11) precisely because `SegmentedRadio` is Radio-based and has no such
- * dependency; this control does, so it stays native. Same class QuestionRunner
- * already uses for its own category pickers (place_unknown/cash_withdrawal).
+ * Excluded merchants default to "Not for the business" and remain editable.
+ * The category list is shared with QuestionRunner and the transaction ledger.
  */
-const nativeSelectClass = cn(
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm",
-);
-
 /**
  * The `Answer` kind a `category` control's field saves under — read off the
  * field's OWN `questionId` prefix, exactly like `confirmAnswerDraft` reads the
@@ -656,7 +834,7 @@ const nativeSelectClass = cn(
  * `place_unknown_category` (fields.ts) are the only fields this control ever
  * renders for, and each carries a `questionId` of the matching shape.
  */
-function categoryAnswerDraft(
+export function categoryAnswerDraft(
   fieldQuestionId: string,
   category: ExpenseCategoryId | null,
 ): AnswerDraft {
@@ -676,7 +854,7 @@ function categoryAnswerDraft(
       // Unreachable for any field `fieldsFor` actually builds — see the doc
       // above. Throwing rather than silently coercing to one of the three
       // means a future fourth `category` field is caught here, not by a wrong
-      // row landing on `live_question_answers`.
+      // entry landing in `question_submissions`.
       throw new Error(
         `unexpected category-control questionId: ${fieldQuestionId}`,
       );
@@ -696,20 +874,20 @@ function CategoryControl({
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
 }) {
-  // `NOT_BUSINESS` displays as its own option; a real category shows as
-  // itself; nothing chosen yet shows the disabled "Choose one" placeholder.
+  // Missing exclusion answers display the same safe default that Questions
+  // saves automatically; a customer's correction always takes precedence.
   const current =
-    value?.kind === "category" ? (value.category ?? NOT_BUSINESS) : "";
+    value?.kind === "category"
+      ? (value.category ?? NOT_BUSINESS)
+      : NOT_BUSINESS;
 
   return (
-    <select
-      id={id}
-      className={nativeSelectClass}
-      value={current}
-      onChange={(e) => {
-        const raw = e.target.value;
+    <Select
+      value={current || null}
+      items={categorySelectItems("Not for the business")}
+      onValueChange={(raw) => {
         // Nothing chosen: clear the local draft, save nothing.
-        if (raw === "") {
+        if (raw === null) {
           onChange(null);
           return;
         }
@@ -723,8 +901,99 @@ function CategoryControl({
         onSave(categoryAnswerDraft(field.questionId, category));
       }}
     >
-      <CategoryOptions notBusinessLabel="Not for the business" />
-    </select>
+      <SelectTrigger id={id} aria-label={field.label} className="w-full">
+        <SelectValue placeholder="Choose one" />
+      </SelectTrigger>
+      <SelectContent>
+        <CategoryOptions notBusinessLabel="Not for the business" />
+      </SelectContent>
+    </Select>
+  );
+}
+
+function CashWithdrawalControl({
+  id,
+  field,
+  value,
+  onChange,
+  onSave,
+}: {
+  id: string;
+  field: CardField;
+  value: CardAnswerValue | null;
+  onChange: (value: CardAnswerValue | null) => void;
+  onSave: (draft: AnswerDraft) => void;
+}) {
+  const saved = value?.kind === "cash_withdrawal" ? value : null;
+  const savedCategory = saved ? (saved.category ?? NOT_BUSINESS) : NOT_BUSINESS;
+  const savedAmount = saved?.category
+    ? (saved.spentPence / 100).toFixed(2)
+    : "";
+  const [category, setCategory] = useState<
+    ExpenseCategoryId | typeof NOT_BUSINESS | ""
+  >(savedCategory);
+  const [amount, setAmount] = useState(savedAmount);
+  useEffect(() => {
+    setCategory(savedCategory);
+    setAmount(savedAmount);
+  }, [savedCategory, savedAmount]);
+
+  const forWork = category !== "" && category !== NOT_BUSINESS;
+  const spentPence = amount.trim() === "" ? null : parseAmountToPence(amount);
+  const valid =
+    category === NOT_BUSINESS ||
+    (forWork && spentPence !== null && spentPence >= 0);
+
+  function save() {
+    if (field.questionId === null) return;
+    const answer =
+      category === NOT_BUSINESS
+        ? { kind: "cash_withdrawal" as const, category: null, spentPence: 0 }
+        : category !== "" && spentPence !== null && spentPence >= 0
+          ? { kind: "cash_withdrawal" as const, category, spentPence }
+          : null;
+    if (answer === null) return;
+    onChange(answer);
+    onSave({ questionId: field.questionId, ...answer });
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-3">
+      <Select
+        value={category || null}
+        items={categorySelectItems("Not for the business")}
+        onValueChange={(raw) =>
+          setCategory(
+            (raw ?? "") as ExpenseCategoryId | typeof NOT_BUSINESS | "",
+          )
+        }
+      >
+        <SelectTrigger id={id} aria-label={field.label} className="w-full">
+          <SelectValue placeholder="Choose one" />
+        </SelectTrigger>
+        <SelectContent>
+          <CategoryOptions notBusinessLabel="Not for the business" />
+        </SelectContent>
+      </Select>
+      {forWork ? (
+        <CurrencyInput
+          aria-label="Business amount of this cash withdrawal"
+          inputMode="decimal"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+          placeholder="0.00"
+        />
+      ) : null}
+      <Button
+        type="button"
+        size="sm"
+        className="self-start"
+        disabled={!valid}
+        onClick={save}
+      >
+        Save cash withdrawal
+      </Button>
+    </div>
   );
 }
 
@@ -732,6 +1001,9 @@ function MoneyControl({
   id,
   field,
   value,
+  percentageOnly,
+  selectedTotalPence,
+  selectedPaymentAmountsPence,
   pendingConfirm,
   onChange,
   onSave,
@@ -740,6 +1012,9 @@ function MoneyControl({
   id: string;
   field: CardField;
   value: CardAnswerValue | null;
+  percentageOnly?: boolean;
+  selectedTotalPence?: number;
+  selectedPaymentAmountsPence?: readonly number[];
   /**
    * The card's unsaved "Some for work" confirmation, or null when the share
    * needs no companion save (`pendingConfirmDraft`).
@@ -751,14 +1026,29 @@ function MoneyControl({
 }) {
   // Local text, decoupled from the parsed value, so a mid-typing state like
   // "12." doesn't get clobbered by round-tripping through a number.
+  const total = field.linkedShareTotalPence;
+  const selectedTotal = selectedTotalPence ?? total;
+  const selectedDiffers = total !== undefined && selectedTotal !== total;
+  const selectedAmountsKey = selectedPaymentAmountsPence?.join(",") ?? "";
+  const displayPence = (storedPence: number): number => {
+    if (!selectedDiffers || total === undefined || selectedTotal === undefined)
+      return storedPence;
+    const share = workUseFromPence(storedPence, total);
+    return share === null
+      ? storedPence
+      : linkedAmountForShare(selectedTotal, share, selectedPaymentAmountsPence);
+  };
   const [text, setText] = useState(() =>
-    value?.kind === "money" ? String(value.pence / 100) : "",
+    value?.kind === "money"
+      ? selectedDiffers
+        ? amountTextFromPence(displayPence(value.pence))
+        : String(value.pence / 100)
+      : "",
   );
   // The linked share box (`linkedShareTotalPence`), which on THIS control is
   // the derived one: pence is what gets stored, so the share is only ever a
   // second way to reach it. Held as its own text so a half-typed "12." here
   // survives too, and seeded from whatever amount is already on record.
-  const total = field.linkedShareTotalPence;
   const [shareText, setShareText] = useState(() =>
     value?.kind === "money" && total !== undefined
       ? shareTextFromPence(value.pence, total)
@@ -774,15 +1064,23 @@ function MoneyControl({
     null,
   );
   const [shareProblem, setShareProblem] = useState<ShareProblem | null>(null);
+  useLinkedInputValidation(
+    id,
+    amountProblem,
+    shareProblem,
+    selectedTotal ?? field.maxMinor ?? 0,
+  );
   // Narrowed once so the handlers below can close over a non-null total rather
   // than re-proving it inside every callback.
   const linkedTotal = total !== undefined && total > 0 ? total : null;
+  const selectedLinkedTotal =
+    selectedTotal !== undefined && selectedTotal > 0 ? selectedTotal : null;
   const parsedPence = text.trim() === "" ? null : parseAmountToPence(text);
   // The ceiling this box is judged against, whichever path it is on: the
   // linked group total, or `maxMinor` alone on the unlinked accountancy box.
   const overBound = (pence: number) =>
     linkedTotal !== null
-      ? pence > linkedTotal
+      ? pence > (selectedTotal ?? linkedTotal)
       : field.maxMinor !== undefined && pence > field.maxMinor;
 
   // ⚠️ THE DERIVED BOX FOLLOWS THE TOTAL. Both texts are seeded once, so a
@@ -790,19 +1088,44 @@ function MoneyControl({
   // out against the OLD total. Adjusting state during render (React's
   // documented "props changed" idiom) rather than keying `FieldRow` on the
   // total, because a remount would destroy in-progress typing on every
-  // `router.refresh()`. Only the DERIVED box is rewritten: the amount is what
-  // gets stored here, so whatever the subbie is part-way through typing
-  // survives.
-  const [totalSeen, setTotalSeen] = useState(total);
-  if (total !== totalSeen) {
-    setTotalSeen(total);
-    if (linkedTotal !== null && parsedPence !== null) {
-      const share = shareTextFromPence(parsedPence, linkedTotal);
+  // `router.refresh()`. A changed payment selection also re-derives the
+  // displayed amount from the stored merchant share. Other refreshes leave
+  // an in-progress amount edit alone.
+  const [totalsSeen, setTotalsSeen] = useState({
+    total,
+    selectedTotal,
+    selectedAmountsKey,
+  });
+  if (
+    total !== totalsSeen.total ||
+    selectedTotal !== totalsSeen.selectedTotal ||
+    selectedAmountsKey !== totalsSeen.selectedAmountsKey
+  ) {
+    setTotalsSeen({ total, selectedTotal, selectedAmountsKey });
+    if (total !== totalsSeen.total && linkedTotal !== null) {
+      const storedPence =
+        selectedDiffers && value?.kind === "money" ? value.pence : parsedPence;
+      const share =
+        storedPence === null
+          ? ""
+          : shareTextFromPence(storedPence, linkedTotal);
       // An amount still above the NEW total has no share to express it as, and
       // `shareTextFromPence` says so with "". Blanking the box on that would
       // withdraw an entry over a refresh the subbie did not ask for, which is
       // the one thing an unusable figure must never do.
       if (share !== "") setShareText(share);
+    }
+    const previouslyExcluded =
+      totalsSeen.total !== undefined &&
+      totalsSeen.selectedTotal !== totalsSeen.total;
+    if (
+      value?.kind === "money" &&
+      (selectedAmountsKey !== totalsSeen.selectedAmountsKey ||
+        ((selectedDiffers || previouslyExcluded) &&
+          selectedTotal !== totalsSeen.selectedTotal))
+    ) {
+      setText(amountTextFromPence(displayPence(value.pence)));
+      setAmountProblem(null);
     }
     // A figure rejected against the old total can be perfectly good against
     // the new one, so the fault must not outlive the bound that produced it.
@@ -820,11 +1143,11 @@ function MoneyControl({
   const valid =
     parsedPence !== null &&
     parsedPence >= 0 &&
-    (field.maxMinor === undefined || parsedPence <= field.maxMinor);
+    (field.maxMinor === undefined || parsedPence <= field.maxMinor) &&
+    (selectedTotal === undefined || parsedPence <= selectedTotal);
 
-  // Shared by both boxes: whichever one was last edited, the amount is what
-  // goes in. Extracted so the share box cannot drift into saving something of
-  // its own — there is one answer here, and this is the only writer.
+  // Both boxes save one merchant-level amount. When payments are excluded,
+  // convert the selected-payment amount back to the original merchant base.
   const commit = () => {
     // ⚠️ AN UNRESOLVED BOX BLOCKS THE SAVE, and the alternative is worse than
     // it looks. Leaving an out-of-range entry alone (rather than blanking its
@@ -835,11 +1158,24 @@ function MoneyControl({
     // entry, blur again, and it saves.
     if (amountProblem !== null || shareProblem !== null) return;
     if (!valid || field.questionId === null || parsedPence === null) return;
+    const selectedShare =
+      selectedDiffers && selectedLinkedTotal !== null
+        ? workUseFromPence(parsedPence, selectedLinkedTotal)
+        : null;
+    // When bills are excluded, the displayed amount is derived. The draft
+    // still holds the original-group figure, including a share that rounds
+    // to £0.00 across a tiny or empty selection.
+    const storedPence =
+      selectedDiffers && value?.kind === "money"
+        ? value.pence
+        : selectedShare !== null && linkedTotal !== null
+          ? applyWorkUse(linkedTotal, selectedShare)
+          : parsedPence;
     const amount: AnswerDraft = {
       questionId: field.questionId,
       kind: "group_work_amount",
       merchantKey: keyFromQuestionId(field.questionId),
-      workPence: parsedPence,
+      workPence: storedPence,
     };
     // THE MOMENT THE PAIR BECOMES STORABLE. The share ("Some for work")
     // saved nothing on selection, because stored alone it reads back as
@@ -862,11 +1198,12 @@ function MoneyControl({
   const shareErrorId = `${id}-share-error`;
 
   const amountInput = (
-    <Input
+    <CurrencyInput
       id={id}
       inputMode="decimal"
-      placeholder="£"
+      placeholder="0.00"
       value={text}
+      disabled={linkedTotal !== null && selectedLinkedTotal === null}
       aria-invalid={amountProblem !== null ? true : undefined}
       aria-describedby={amountProblem !== null ? amountErrorId : undefined}
       onChange={(e) => {
@@ -916,7 +1253,10 @@ function MoneyControl({
           setAmountProblem("amount_unreadable");
           return;
         }
-        const share = workUseFromPence(pence, linkedTotal);
+        const share =
+          selectedLinkedTotal === null
+            ? null
+            : workUseFromPence(pence, selectedLinkedTotal);
         if (share === null) {
           setAmountProblem("amount_over_total");
           return;
@@ -927,7 +1267,10 @@ function MoneyControl({
         setAmountProblem(null);
         setShareProblem(null);
         setShareText(String(share));
-        onChange({ kind: "money", pence });
+        onChange({
+          kind: "money",
+          pence: selectedDiffers ? applyWorkUse(linkedTotal, share) : pence,
+        });
       }}
       onBlur={commit}
     />
@@ -950,63 +1293,114 @@ function MoneyControl({
     );
   }
 
+  const shareInput = (
+    <Input
+      id={percentageOnly ? id : `${id}-share`}
+      aria-label={LINKED_SHARE_LABEL}
+      type="number"
+      inputMode="decimal"
+      min={0}
+      max={100}
+      value={shareText}
+      aria-invalid={shareProblem !== null ? true : undefined}
+      aria-describedby={shareProblem !== null ? shareErrorId : undefined}
+      onChange={(e) => {
+        const next = e.target.value;
+        setShareText(next);
+        if (next.trim() === "") {
+          // Withdrawn, so the amount goes with it, and both faults go
+          // with the figures that caused them.
+          setText("");
+          setAmountProblem(null);
+          setShareProblem(null);
+          onChange(null);
+          return;
+        }
+        const share = asWorkUsePercent(Number(next));
+        if (share === null) {
+          // Out of range rewrites nothing, so the AMOUNT's fault stands:
+          // that box still holds whatever it was flagged for.
+          setShareProblem("share_out_of_range");
+          return;
+        }
+        // Usable, so the amount box is rewritten from it and its fault
+        // clears with the figure it was about.
+        setShareProblem(null);
+        setAmountProblem(null);
+        // The share is not stored; it is turned into the amount that IS.
+        const pence = applyWorkUse(linkedTotal, share);
+        setText(
+          amountTextFromPence(
+            linkedAmountForShare(
+              selectedTotal ?? linkedTotal,
+              share,
+              selectedPaymentAmountsPence,
+            ),
+          ),
+        );
+        onChange({ kind: "money", pence });
+      }}
+      onBlur={commit}
+    />
+  );
+  const shareProblemMessage = (
+    <LinkedShareError
+      id={shareErrorId}
+      problem={shareProblem}
+      total={selectedTotal ?? linkedTotal}
+    />
+  );
+  if (percentageOnly) {
+    const share =
+      shareText.trim() === "" ? null : asWorkUsePercent(Number(shareText));
+    const selectedPence = selectedTotal ?? linkedTotal;
+    const isAccountancyFee = field.id === "business_fee_minor";
+    // A stored fee such as £200 of £600 reads back as 33.33%. Reapplying that
+    // rounded display percentage gives £199.98, although the saved claim is
+    // still £200. Keep the saved pennies in the summary until the share edits.
+    const countedPence =
+      isAccountancyFee &&
+      value?.kind === "money" &&
+      selectedPence === linkedTotal &&
+      share === workUseFromPence(value.pence, linkedTotal)
+        ? value.pence
+        : share === null
+          ? null
+          : linkedAmountForShare(
+              selectedPence,
+              share,
+              selectedPaymentAmountsPence,
+            );
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1">
+            <div className="w-20">{shareInput}</div>
+            <span className="text-sm text-muted-foreground">%</span>
+          </div>
+        </div>
+        {share !== null && (
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {share}%{" "}
+            {isAccountancyFee ? "of this fee" : "of every ticked payment"}{" "}
+            counts: {formatPence(countedPence ?? 0)} of{" "}
+            {formatPence(linkedTotal)} found.
+          </p>
+        )}
+        {shareProblemMessage}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-1">
-      <LinkedShareRow
-        primary={amountInput}
-        secondary={
-          <Input
-            id={`${id}-share`}
-            aria-label={LINKED_SHARE_LABEL}
-            type="number"
-            inputMode="decimal"
-            min={0}
-            max={100}
-            value={shareText}
-            aria-invalid={shareProblem !== null ? true : undefined}
-            aria-describedby={shareProblem !== null ? shareErrorId : undefined}
-            onChange={(e) => {
-              const next = e.target.value;
-              setShareText(next);
-              if (next.trim() === "") {
-                // Withdrawn, so the amount goes with it, and both faults go
-                // with the figures that caused them.
-                setText("");
-                setAmountProblem(null);
-                setShareProblem(null);
-                onChange(null);
-                return;
-              }
-              const share = asWorkUsePercent(Number(next));
-              if (share === null) {
-                // Out of range rewrites nothing, so the AMOUNT's fault stands:
-                // that box still holds whatever it was flagged for.
-                setShareProblem("share_out_of_range");
-                return;
-              }
-              // Usable, so the amount box is rewritten from it and its fault
-              // clears with the figure it was about.
-              setShareProblem(null);
-              setAmountProblem(null);
-              // The share is not stored; it is turned into the amount that IS.
-              const pence = applyWorkUse(linkedTotal, share);
-              setText(amountTextFromPence(pence));
-              onChange({ kind: "money", pence });
-            }}
-            onBlur={commit}
-          />
-        }
-      />
+      <LinkedShareRow primary={amountInput} secondary={shareInput} />
       <LinkedShareError
         id={amountErrorId}
         problem={amountProblem}
-        total={linkedTotal}
+        total={selectedTotal ?? linkedTotal}
       />
-      <LinkedShareError
-        id={shareErrorId}
-        problem={shareProblem}
-        total={linkedTotal}
-      />
+      {shareProblemMessage}
     </div>
   );
 }
@@ -1094,9 +1488,51 @@ function LinkedShareError({
   );
 }
 
+function useLinkedInputValidation(
+  id: string,
+  amountProblem: AmountProblem | null,
+  shareProblem: ShareProblem | null,
+  total: number,
+) {
+  useFormValidation(() =>
+    [amountProblem, shareProblem].flatMap((problem) =>
+      problem
+        ? [
+            {
+              target: `validation-${id}`,
+              message:
+                problem === "amount_over_total"
+                  ? FORM_COPY.workAmountOutOfRange.replace(
+                      "{max}",
+                      formatPence(total),
+                    )
+                  : problem === "amount_unreadable"
+                    ? FORM_COPY.workAmountUnreadable
+                    : FORM_COPY.workShareOutOfRange,
+            },
+          ]
+        : [],
+    ),
+  );
+}
+
 /** A derived amount, as input text. Two decimals, because it is money. */
 function amountTextFromPence(pence: number): string {
   return (pence / 100).toFixed(2);
+}
+
+/** Match the claim path's rounding once per included payment. */
+function linkedAmountForShare(
+  totalPence: number,
+  share: WorkUsePercent,
+  paymentAmountsPence?: readonly number[],
+): number {
+  return paymentAmountsPence
+    ? paymentAmountsPence.reduce(
+        (sum, amountPence) => sum + applyWorkUse(amountPence, share),
+        0,
+      )
+    : applyWorkUse(totalPence, share);
 }
 
 /** A derived share, as input text. Empty when no share is defined. */
@@ -1110,25 +1546,52 @@ function WorkUsePercentControl({
   id,
   field,
   value,
+  percentageOnly,
+  defaultPercent,
+  showCountedSummary = true,
+  selectedTotalPence,
+  selectedPaymentAmountsPence,
+  pendingConfirm,
   onChange,
   onSave,
+  onSavePair,
 }: {
   id: string;
   field: CardField;
   value: CardAnswerValue | null;
+  percentageOnly?: boolean;
+  defaultPercent?: number;
+  showCountedSummary?: boolean;
+  selectedTotalPence?: number;
+  selectedPaymentAmountsPence?: readonly number[];
+  pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
+  onSavePair: (confirm: AnswerDraft, share: AnswerDraft) => void;
 }) {
+  // Seed an editable starting point only when no saved or draft share exists.
+  const initialPercent =
+    value?.kind === "work_use_percent"
+      ? value.percent
+      : defaultPercent === undefined
+        ? null
+        : asWorkUsePercent(defaultPercent);
   const [text, setText] = useState(() =>
-    value?.kind === "work_use_percent" ? String(value.percent) : "",
+    initialPercent === null ? "" : String(initialPercent),
   );
   // The linked amount box. Here it is the DERIVED one: this card's claim is a
   // share of a total that grows as more statements land, so the share is what
   // gets stored and the amount is only a second way to reach it.
-  const total = field.linkedShareTotalPence;
+  const total = selectedTotalPence ?? field.linkedShareTotalPence;
   const [amountText, setAmountText] = useState(() =>
-    value?.kind === "work_use_percent" && total !== undefined
-      ? amountTextFromPence(applyWorkUse(total, value.percent))
+    initialPercent !== null && total !== undefined
+      ? amountTextFromPence(
+          linkedAmountForShare(
+            total,
+            initialPercent,
+            selectedPaymentAmountsPence,
+          ),
+        )
       : "",
   );
   // One slot per box, never one between them — see `MoneyControl`'s own note
@@ -1139,6 +1602,7 @@ function WorkUsePercentControl({
   const [shareProblem, setShareProblem] = useState<ShareProblem | null>(null);
   const linkedTotal = total !== undefined && total > 0 ? total : null;
   const percent = text.trim() === "" ? null : asWorkUsePercent(Number(text));
+  useLinkedInputValidation(id, amountProblem, shareProblem, total ?? 0);
   const amountErrorId = `${id}-amount-error`;
   const shareErrorId = `${id}-share-error`;
 
@@ -1149,13 +1613,32 @@ function WorkUsePercentControl({
   // the two boxes always agree, and only the derived box is written: whatever
   // the subbie is part-way through typing in the percentage survives.
   // See `MoneyControl` for why this is not a remount key.
-  const [totalSeen, setTotalSeen] = useState(total);
-  if (total !== totalSeen) {
-    setTotalSeen(total);
+  const selectedAmountsKey = selectedPaymentAmountsPence?.join(",") ?? "";
+  const [basisSeen, setBasisSeen] = useState({ total, selectedAmountsKey });
+  if (
+    total !== basisSeen.total ||
+    selectedAmountsKey !== basisSeen.selectedAmountsKey
+  ) {
+    setBasisSeen({ total, selectedAmountsKey });
     if (linkedTotal !== null && percent !== null) {
-      setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, percent)));
+      setAmountText(
+        amountTextFromPence(
+          linkedAmountForShare(
+            linkedTotal,
+            percent,
+            selectedPaymentAmountsPence,
+          ),
+        ),
+      );
       // The amount box was just rewritten with a figure derived from a share
       // in range, so any fault it held is about a figure it no longer shows.
+      setAmountProblem(null);
+    } else if (
+      total === 0 &&
+      (field.linkedShareTotalPence ?? 0) > 0 &&
+      percent !== null
+    ) {
+      setAmountText("0.00");
       setAmountProblem(null);
     }
   }
@@ -1175,9 +1658,25 @@ function WorkUsePercentControl({
     if (amountProblem !== null || shareProblem !== null) return;
     if (disabled || percent === null || field.questionId === null) return;
     if (linkedTotal !== null) {
-      setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, percent)));
+      setAmountText(
+        amountTextFromPence(
+          linkedAmountForShare(
+            linkedTotal,
+            percent,
+            selectedPaymentAmountsPence,
+          ),
+        ),
+      );
     }
-    onSave(workUsePercentAnswerDraft(field.questionId, percent));
+    const share = workUsePercentAnswerDraft(field.questionId, percent);
+    if (
+      (pendingConfirm?.kind === "confirm_batch" ||
+        pendingConfirm?.kind === "confirm_group") &&
+      !pendingConfirm.accepted
+    ) {
+      onSave(pendingConfirm);
+    } else if (pendingConfirm !== null) onSavePair(pendingConfirm, share);
+    else onSave(share);
   };
 
   const percentInput = (
@@ -1215,7 +1714,15 @@ function WorkUsePercentControl({
         setShareProblem(null);
         setAmountProblem(null);
         if (linkedTotal !== null) {
-          setAmountText(amountTextFromPence(applyWorkUse(linkedTotal, parsed)));
+          setAmountText(
+            amountTextFromPence(
+              linkedAmountForShare(
+                linkedTotal,
+                parsed,
+                selectedPaymentAmountsPence,
+              ),
+            ),
+          );
         }
         onChange({ kind: "work_use_percent", percent: parsed });
       }}
@@ -1233,11 +1740,55 @@ function WorkUsePercentControl({
       </span>
     ) : null;
 
+  if (percentageOnly) {
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-1">
+            <div className="w-20">{percentInput}</div>
+            <span className="text-sm text-muted-foreground">%</span>
+          </div>
+        </div>
+        {showCountedSummary && percent !== null && total !== undefined && (
+          <p aria-live="polite" className="text-sm text-muted-foreground">
+            {percent}% of the included payments counts:{" "}
+            {formatPence(
+              linkedAmountForShare(total, percent, selectedPaymentAmountsPence),
+            )}{" "}
+            of {formatPence(field.linkedShareTotalPence ?? total)} found.
+          </p>
+        )}
+        {!showCountedSummary && privateRemainder}
+        <LinkedShareError id={shareErrorId} problem={shareProblem} total={0} />
+      </div>
+    );
+  }
+
   // A group total of zero has no amount to express a share as, so the second
   // box is withheld rather than rendered as a permanently dead £0.00. The
   // percentage can still be out of range here, so the message comes too: the
   // two boxes share one handler, and suppressing it would be extra code to
   // make this path worse.
+  if (linkedTotal === null && (field.linkedShareTotalPence ?? 0) > 0) {
+    return (
+      <div className="space-y-1">
+        <LinkedShareRow
+          primary={
+            <CurrencyInput
+              id={`${id}-amount`}
+              aria-label={LINKED_AMOUNT_LABEL}
+              inputMode="decimal"
+              value={amountText}
+              disabled
+            />
+          }
+          secondary={percentInput}
+        />
+        {privateRemainder}
+      </div>
+    );
+  }
+
   if (linkedTotal === null) {
     return (
       <div className="space-y-1">
@@ -1254,11 +1805,11 @@ function WorkUsePercentControl({
     <div className="space-y-1">
       <LinkedShareRow
         primary={
-          <Input
+          <CurrencyInput
             id={`${id}-amount`}
             aria-label={LINKED_AMOUNT_LABEL}
             inputMode="decimal"
-            placeholder="£"
+            placeholder="0.00"
             disabled={disabled}
             value={amountText}
             aria-invalid={amountProblem !== null ? true : undefined}
@@ -1319,58 +1870,6 @@ function WorkUsePercentControl({
   );
 }
 
-/** A plain bounded count — currently only `use_of_home_hours`. Never a "% private" display. */
-function BoundedNumberControl({
-  id,
-  field,
-  value,
-  onSave,
-}: {
-  id: string;
-  field: CardField;
-  value: CardAnswerValue | null;
-  onSave: (draft: AnswerDraft) => void;
-}) {
-  // Seeded from the stored answer, like every other control here. It used to
-  // start empty regardless, so a subbie revisiting the page saw a blank box
-  // over a figure that WAS recorded — and typing anything overwrote it blind.
-  const [text, setText] = useState(() =>
-    value?.kind === "count" ? String(value.value) : "",
-  );
-  const parsed = text.trim() === "" ? null : Number(text);
-  const min = field.min ?? 0;
-  const max = field.max;
-  const valid =
-    parsed !== null &&
-    Number.isFinite(parsed) &&
-    parsed >= min &&
-    (max === undefined || parsed <= max);
-
-  return (
-    <Input
-      id={id}
-      type="number"
-      inputMode="numeric"
-      min={min}
-      max={max}
-      value={text}
-      onChange={(e) => setText(e.target.value)}
-      onBlur={() => {
-        if (!valid || field.questionId === null || parsed === null) return;
-        // The only field this control renders today. A future bounded-number
-        // field would need its own branch here rather than assuming hours.
-        onSave({
-          questionId: field.questionId,
-          kind: "use_of_home_hours",
-          hoursPerMonth: parsed,
-        });
-      }}
-    />
-  );
-}
-
-let nextRowId = 0;
-
 /**
  * Rich's "Anything else?" rows — item + work cost, appended freely.
  *
@@ -1394,22 +1893,42 @@ function ItemAmountRowsControl({
   value: CardAnswerValue | null;
   onSave: (draft: AnswerDraft) => void;
 }) {
+  const defaultMonth = field.taxYear
+    ? `${Number(field.taxYear.slice(0, 4)) + 1}-03`
+    : new Date().toISOString().slice(0, 7);
   const [rows, setRows] = useState<
-    { id: number; label: string; amount: string }[]
+    {
+      id: string;
+      label: string;
+      amount: string;
+      month: string;
+      group: ReviewCostGroupId;
+    }[]
   >(() => {
     const stored =
       value?.kind === "items"
         ? value.items.map((i) => ({
-            id: nextRowId++,
+            id: i.id,
             label: i.label,
             // Pence back to the pounds text the inputs carry — the same
             // conversion MoneyControl seeds itself with.
-            amount: String(i.pence / 100),
+            amount: String(i.workPence / 100),
+            month: i.month,
+            group: i.group,
           }))
         : [];
     // Always one empty row at the end to type the NEXT item into, so an
     // existing list is extended rather than edited over.
-    return [...stored, { id: nextRowId++, label: "", amount: "" }];
+    return [
+      ...stored,
+      {
+        id: crypto.randomUUID(),
+        label: "",
+        amount: "",
+        month: defaultMonth,
+        group: "other",
+      },
+    ];
   });
 
   function commit(next: typeof rows) {
@@ -1420,7 +1939,11 @@ function ItemAmountRowsControl({
       items: next
         .filter((r) => r.label.trim().length > 0)
         .map((r) => ({
+          id: r.id,
           label: r.label.trim(),
+          group: r.group,
+          category: categoryForReviewGroup(r.group),
+          month: r.month,
           workPence: parseAmountToPence(r.amount) ?? 0,
         })),
     });
@@ -1443,10 +1966,10 @@ function ItemAmountRowsControl({
             }
             onBlur={() => commit(rows)}
           />
-          <Input
+          <CurrencyInput
             aria-label="Work cost"
             inputMode="decimal"
-            placeholder="£"
+            placeholder="0.00"
             value={row.amount}
             onChange={(e) =>
               setRows((prev) =>
@@ -1466,7 +1989,13 @@ function ItemAmountRowsControl({
         onClick={() =>
           setRows((prev) => [
             ...prev,
-            { id: nextRowId++, label: "", amount: "" },
+            {
+              id: crypto.randomUUID(),
+              label: "",
+              amount: "",
+              month: defaultMonth,
+              group: "other",
+            },
           ])
         }
       >
@@ -1481,10 +2010,16 @@ function FieldRow({
   field,
   value,
   values,
+  percentageOnly,
+  selectedTotalPence,
+  selectedPaymentAmountsPence,
   pendingConfirm,
   onChange,
+  onChangeWorkShare,
   onSave,
   onSavePair,
+  onSelectSomeWork,
+  disabled = false,
 }: {
   card: ExpenseCard;
   field: CardField;
@@ -1495,11 +2030,17 @@ function FieldRow({
    * key from `value` above.
    */
   values: ReadonlyMap<string, CardAnswerValue>;
+  percentageOnly?: boolean;
+  selectedTotalPence?: number;
+  selectedPaymentAmountsPence?: readonly number[];
   /** The card's unsaved "some" confirmation — only the money control uses it. */
   pendingConfirm: AnswerDraft | null;
   onChange: (value: CardAnswerValue | null) => void;
+  onChangeWorkShare?: (value: CardAnswerValue | null) => void;
   onSave: (draft: AnswerDraft) => void;
   onSavePair: (confirm: AnswerDraft, amount: AnswerDraft) => void;
+  onSelectSomeWork?: (rawValue: string) => void;
+  disabled?: boolean;
 }) {
   const id = `${card.id}-${field.id}`;
 
@@ -1514,8 +2055,11 @@ function FieldRow({
           value={value}
           values={values}
           onChange={onChange}
+          onChangeWorkShare={onChangeWorkShare}
           onSave={onSave}
           onSavePair={onSavePair}
+          onSelectSomeWork={onSelectSomeWork}
+          disabled={disabled}
         />
       );
       break;
@@ -1525,6 +2069,9 @@ function FieldRow({
           id={id}
           field={field}
           value={value}
+          percentageOnly={percentageOnly}
+          selectedTotalPence={selectedTotalPence}
+          selectedPaymentAmountsPence={selectedPaymentAmountsPence}
           pendingConfirm={pendingConfirm}
           onChange={onChange}
           onSave={onSave}
@@ -1533,27 +2080,27 @@ function FieldRow({
       );
       break;
     case "percentage":
-      // Two fields share this control (fields.ts): the work-use share, and
-      // `use_of_home_hours` — reused from Rich's reference rather than a
-      // dedicated "bounded number" control. Only the former shows a "%
-      // private" remainder.
-      control =
-        field.id === "work_use_percent" ? (
-          <WorkUsePercentControl
-            id={id}
-            field={field}
-            value={value}
-            onChange={onChange}
-            onSave={onSave}
-          />
-        ) : (
-          <BoundedNumberControl
-            id={id}
-            field={field}
-            value={value}
-            onSave={onSave}
-          />
-        );
+      // Work-use percentages remain separate from monetary amounts.
+      control = (
+        <WorkUsePercentControl
+          id={id}
+          field={field}
+          value={value}
+          percentageOnly={percentageOnly}
+          defaultPercent={
+            percentageOnly && card.presentationCategory === "phone"
+              ? 50
+              : undefined
+          }
+          showCountedSummary={card.presentationCategory !== "vehicle"}
+          selectedTotalPence={selectedTotalPence}
+          selectedPaymentAmountsPence={selectedPaymentAmountsPence}
+          pendingConfirm={pendingConfirm}
+          onChange={onChange}
+          onSave={onSave}
+          onSavePair={onSavePair}
+        />
+      );
       break;
     case "item_amount_rows":
       control = (
@@ -1588,6 +2135,17 @@ function FieldRow({
         />
       );
       break;
+    case "cash_withdrawal":
+      control = (
+        <CashWithdrawalControl
+          id={id}
+          field={field}
+          value={value}
+          onChange={onChange}
+          onSave={onSave}
+        />
+      );
+      break;
   }
 
   // The deny-list card's ONE field carries a warning, not plain help text —
@@ -1600,6 +2158,26 @@ function FieldRow({
   // to "payment on account" can tell us it was their builders' merchant.
   const isDenyListWarning =
     field.control === "category" && card.exclusionReason === "never_allowable";
+  const percentageQuestion =
+    percentageOnly &&
+    card.presentationCategory !== "vehicle" &&
+    ((field.control === "money" && field.linkedShareTotalPence !== undefined) ||
+      field.id === "work_use_percent");
+  // Other views still use the field guidance; the compact merchant review
+  // omits these repeated sentences beside the same merchant summary.
+  const hideMerchantHelp =
+    percentageOnly &&
+    (isDenyListWarning ||
+      (card.presentationCategory === "vehicle" &&
+        field.id.startsWith("motor_confirm:")) ||
+      (card.presentationCategory === "tools_materials" &&
+        field.id === "business_use") ||
+      (card.presentationCategory === "phone" &&
+        field.id === "phone_business_use") ||
+      (card.presentationCategory === "clothing" &&
+        field.id === "qualifying_clothing") ||
+      (card.presentationCategory === "accountancy" && field.id === "service") ||
+      percentageQuestion);
 
   return (
     // `Field` gives us the same vertical wrapper `FieldRow` hand-rolled
@@ -1608,36 +2186,63 @@ function FieldRow({
     // unchanged. The `suggestion` banner is NOT a `FieldDescription` — it is
     // a "you previously said…" prompt, not this field's help text — so it
     // stays a plain paragraph between the description and the control.
-    <Field>
-      <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
-      {isDenyListWarning ? (
-        <Item variant="outline">
-          <ItemContent>
-            <ItemDescription data-testid="field-help">
+    <FormValidationField id={`validation-${card.id}-${field.id}`}>
+      <Field>
+        <FieldLabel htmlFor={id}>
+          {percentageQuestion
+            ? card.presentationCategory === "accountancy"
+              ? "What percentage of this accountant's fee was for work?"
+              : "How much of each bill is for work?"
+            : field.label}
+        </FieldLabel>
+        {hideMerchantHelp ? null : isDenyListWarning ? (
+          <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+            <InfoIcon
+              aria-hidden="true"
+              className="size-4 text-muted-foreground"
+            />
+            <AlertTitle>Why we left this out</AlertTitle>
+            <AlertDescription data-testid="field-help">
               {FORM_COPY.denyListWarning.replace(
                 "{matched}",
                 card.matchedPhrase ?? "",
               )}
-            </ItemDescription>
-          </ItemContent>
-        </Item>
-      ) : (
-        <FieldDescription data-testid="field-help">
-          {field.help}
-        </FieldDescription>
-      )}
-      {field.suggestion !== null ? (
-        <p className="rounded-lg border border-primary/40 bg-primary/5 p-2 text-sm">
-          You previously said{" "}
-          <span className="text-foreground">
-            {describeSuggestion(field, field.suggestion)}
-          </span>
-          {": "}
-          this group has changed since then, so please check it again.
-        </p>
-      ) : null}
-      {control}
-    </Field>
+            </AlertDescription>
+          </Alert>
+        ) : (
+          <FieldDescription data-testid="field-help">
+            {percentageQuestion
+              ? card.presentationCategory === "accountancy"
+                ? "Enter the share for business accounts or bookkeeping."
+                : card.presentationCategory === "phone"
+                  ? "Use one percentage for this merchant's phone and internet bills."
+                  : "Use one percentage for this merchant. Untick any payment that should not count."
+              : field.help}
+          </FieldDescription>
+        )}
+        {field.suggestion !== null ? (
+          <Alert
+            role="note"
+            className="border-primary/40 bg-primary/5 px-3 py-2.5"
+          >
+            <InfoIcon
+              aria-hidden="true"
+              className="size-4 text-muted-foreground"
+            />
+            <AlertTitle>Previous answer</AlertTitle>
+            <AlertDescription>
+              You previously said{" "}
+              <span className="text-foreground">
+                {describeSuggestion(field, field.suggestion)}
+              </span>
+              {": "}
+              this group has changed since then, so please check it again.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        <RevisionFields>{control}</RevisionFields>
+      </Field>
+    </FormValidationField>
   );
 }
 
@@ -1683,7 +2288,7 @@ function primaryChoiceValue(card: ExpenseCard): string | null {
  * A share ALREADY stored as this presentation's some-equivalent (confirmation
  * and amount both on record) still matches, so re-editing the amount re-posts
  * the identical confirmation. That is harmless rather than intended:
- * `live_question_answers` is append-only and latest-wins per question id, so
+ * `question_submissions` is append-only and latest-wins per question id, so
  * an unchanged value cannot change anything, and MoneyControl's blur already
  * re-saves an unchanged amount the same way.
  */
@@ -1738,31 +2343,26 @@ function cardStatusLine(card: ExpenseCard): string {
 }
 
 /**
- * The explanation for the two exclusion reasons `fieldsFor` gives NO field at
- * all — `cash_withdrawal` (answered instead through the still-mounted
- * question runner, which is where the cash's category is actually named) and
- * `claimed_elsewhere` (nothing to correct: the mileage rate or the
- * working-from-home flat rate already covers this spend, so a picker would
- * invite claiming it twice). Every other reason explains itself through a
+ * The explanation for `claimed_elsewhere`, the exclusion reason `fieldsFor`
+ * gives no field at all when the mileage method already covers this spend. Every other reason explains itself through a
  * field's own help text (`personal`, `never_allowable`, `place_unknown`) or
  * needs no explanation at all (`declined` — the customer's own reversible
  * choice control is still right there). `null` for every other reason,
  * including a claimable card, so this renders nothing by default.
  */
-function exclusionOnlyCopy(card: ExpenseCard): string | null {
-  if (card.exclusionReason === "cash_withdrawal") {
-    return FORM_COPY.cashWithdrawalPointer;
-  }
+function exclusionOnlyCopy(
+  card: ExpenseCard,
+  showQuestionBelowHint: boolean,
+): string | null {
   if (card.exclusionReason === "claimed_elsewhere") {
+    // Existing household proposals are excluded without claiming an allowance.
+    if (card.claimCategory === "use_of_home")
+      return "Household costs are not included as expenses.";
     return FORM_COPY.claimedElsewhere;
   }
-  // ⚠️ THE GENERAL CASE, CHECKED LAST so the two reasons above keep their own
-  // sharper wording. `askedBelow` is true whenever a question holding this card
-  // open has no field here — a rescued group's `apportionment`, the vehicle
-  // card's `motor_method`/`vehicle_attribution` — which the card must say, or
-  // the "Needs your answer" badge and the outstanding count both point at
-  // controls that are not on it. See `ExpenseCard.askedBelow`.
-  if (card.askedBelow) return FORM_COPY.askedBelow;
+  // `askedBelow` also covers a case-wide gate that temporarily withholds this
+  // merchant's own question. Only a concrete runner question warrants this copy.
+  if (showQuestionBelowHint && card.questionBelow) return FORM_COPY.askedBelow;
   return null;
 }
 
@@ -1785,22 +2385,678 @@ function needsAnswer(card: ExpenseCard): boolean {
   return card.status === "needs_answer" && card.id !== ALWAYS_OPEN_CARD_ID;
 }
 
+/** An individually unticked bill is outside the base for the merchant's share. */
+function selectedPaymentBasis(
+  field: CardField,
+  rows: readonly LedgerRow[],
+): { totalPence: number; amountsPence?: readonly number[] } | undefined {
+  const total = field.linkedShareTotalPence;
+  if (total === undefined || field.questionId === null) return undefined;
+  const merchantKey = keyFromQuestionId(field.questionId);
+  const matching = rows.filter((row) => row.merchantKey === merchantKey);
+  const isLeftOut = (row: LedgerRow) =>
+    row.category === null &&
+    row.source === "line" &&
+    row.notEditableReason === null;
+  const leftOut = matching.filter(isLeftOut);
+  const leftOutPence = leftOut.reduce((sum, row) => sum + row.amountPence, 0);
+  const totalPence = Math.max(0, total - leftOutPence);
+  const includedAmounts = matching
+    .filter((row) => !isLeftOut(row))
+    .map((row) => row.amountPence);
+  return {
+    totalPence,
+    ...(leftOut.length > 0 &&
+    includedAmounts.reduce((sum, amount) => sum + amount, 0) === totalPence
+      ? { amountsPence: includedAmounts }
+      : {}),
+  };
+}
+
 export function ExpenseCardView({
   card,
+  className,
   values,
   onChange,
   onSave,
   onSavePair,
+  onRequestOpenPayments,
+  merchantHeading,
   ledgerRows = [],
+  onSaveDispositions,
   ownership,
   hideTitle = false,
+  paymentSelection = false,
+  showSelectionInstruction = true,
+  showQuestionBelowHint = true,
+  financeProvider = null,
+  manualCostsControl,
+  compact = false,
+  paymentDisclosureOpen = false,
 }: ExpenseCardViewProps) {
-  const visible = visibleCardFields(card.fields, values);
+  const { editable } = useRevisionContext();
+  const usePaymentDecision =
+    compact &&
+    paymentSelection &&
+    ownership !== undefined &&
+    (card.presentationCategory === "travel" ||
+      card.presentationCategory === "subsistence" ||
+      card.presentationCategory === "accommodation") &&
+    // Rescued merchants keep their category-correction question and save
+    // payment choices as dispositions, without a merchant confirmation.
+    card.fields.some(
+      (field) =>
+        field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:"),
+    ) &&
+    card.groups.length === 1 &&
+    card.groups[0].lines.length > 0 &&
+    ledgerRows.some((row) => row.merchantKey === card.groups[0].merchantKey);
+  const cardReviewGroup = reviewGroupForCard(card);
+  const displayReviewGroup =
+    cardReviewGroup === "food" ? "travel_and_accommodation" : cardReviewGroup;
+  const [selectedCategory, setSelectedCategory] =
+    useState<ReviewCostGroupId>(displayReviewGroup);
+  const phonePercentageMode =
+    compact &&
+    card.presentationCategory === "phone" &&
+    categoryForReviewGroup(selectedCategory) === "phone_and_internet";
+  const visible = visibleCardFields(card.fields, values).filter((field) => {
+    if (compact && card.presentationCategory === "phone") {
+      if (field.id === "phone_business_use" && phonePercentageMode)
+        return false;
+      if (field.id === "work_use_percent") return phonePercentageMode;
+    }
+    if (manualCostsControl && field.control === "item_amount_rows")
+      return false;
+    if (
+      compact &&
+      card.stayAwayExcluded &&
+      (field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:"))
+    )
+      return false;
+    if (
+      compact &&
+      card.presentationCategory === "vehicle" &&
+      (field.id === "vehicle_kind" || field.id === "work_use_percent")
+    )
+      return false;
+    if (
+      compact &&
+      paymentSelection &&
+      card.groups.some((group) =>
+        ledgerRows.some((row) => row.merchantKey === group.merchantKey),
+      ) &&
+      card.presentationCategory !== "vehicle" &&
+      card.presentationCategory !== "phone" &&
+      field.control === "money"
+    )
+      return false;
+    if (
+      usePaymentDecision &&
+      field.control === "choice" &&
+      (field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:"))
+    )
+      return false;
+    // A corrected full-work answer retains its amount for save validation,
+    // but the compact review has no percentage left to ask the customer for.
+    const gate = field.when && values.get(field.when.field);
+    if (
+      compact &&
+      field.control === "money" &&
+      gate?.kind === "choice" &&
+      gate.value === field.when?.equalsIfAnswered
+    ) {
+      return false;
+    }
+    return true;
+  });
   // Computed once for the card, from the SAME draft map `visibleCardFields`
   // reads — so the box the "some" draft reveals is the box that carries that
   // draft's confirmation to the server.
-  const pendingConfirm = pendingConfirmDraft(card, values);
+  const confirmField = card.fields.find(
+    (field) =>
+      field.control === "choice" &&
+      field.when === null &&
+      (field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:")),
+  );
+  const phoneShare = values.get("work_use_percent");
+  const pendingConfirm =
+    phonePercentageMode &&
+    confirmField?.questionId &&
+    phoneShare?.kind === "work_use_percent"
+      ? confirmAnswerDraft(
+          card,
+          confirmField.questionId,
+          phoneShare.percent === 0
+            ? "none"
+            : phoneShare.percent === 100
+              ? "all"
+              : "some",
+        )
+      : pendingConfirmDraft(card, values);
   const outstanding = needsAnswer(card);
+  const paymentConfirmQuestionId = confirmField?.questionId;
+  // Van costs already expose a category control inside each merchant section.
+  const canChangeMerchantCategory =
+    compact &&
+    card.presentationCategory !== "vehicle" &&
+    confirmField !== undefined &&
+    card.groups.length === 1 &&
+    card.merchants.length === 1;
+  const vehicleMerchantReview =
+    compact &&
+    card.presentationCategory === "vehicle" &&
+    card.groups.length > 0;
+  const vehicleMerchantBlocked =
+    vehicleMerchantReview && card.exclusionReason === "claimed_elsewhere";
+  const [vanCategories, setVanCategories] = useState<
+    ReadonlyMap<string, ReviewCostGroupId>
+  >(() => new Map());
+  const merchantRows =
+    card.groups.length === 1
+      ? ledgerRows.filter(
+          (row) => row.merchantKey === card.groups[0].merchantKey,
+        )
+      : [];
+  const [selectedMerchantLines, setSelectedMerchantLines] = useState<
+    ReadonlySet<string>
+  >(
+    () =>
+      new Set(
+        confirmField?.answer === null
+          ? []
+          : merchantRows
+              .filter((row) => row.category !== null)
+              .map((row) => row.lineKey),
+      ),
+  );
+  const [merchantMode, setMerchantMode] = useState<
+    "all" | "some" | "none" | null
+  >(() => {
+    const answer = confirmField?.answer;
+    if (answer?.kind !== "choice") return null;
+    if (isChoiceNoneValue(card.presentationCategory, answer.value))
+      return "none";
+    if (isChoiceSomeValue(card.presentationCategory, answer.value))
+      return "some";
+    return "all";
+  });
+  const selectionSaveInFlight = useRef(false);
+  const [selectionSaving, setSelectionSaving] = useState(false);
+  const ordinaryMerchantSelection =
+    compact &&
+    canChangeMerchantCategory &&
+    fixedWorkCategory(categoryForReviewGroup(selectedCategory)) &&
+    card.presentationCategory !== "vehicle" &&
+    merchantRows.length > 0;
+  async function saveMerchantSelection(
+    keys: readonly string[],
+    pendingSome = false,
+  ): Promise<boolean> {
+    if (!confirmField?.questionId) return false;
+    if (selectionSaveInFlight.current) return false;
+    selectionSaveInFlight.current = true;
+    setSelectionSaving(true);
+    const previousSelection = selectedMerchantLines;
+    const previousMode = merchantMode;
+    let committed = false;
+    try {
+      const allKeys = merchantRows.map((row) => row.lineKey);
+      const selected = new Set(keys);
+      const mode = pendingSome
+        ? "some"
+        : selected.size === 0
+          ? "none"
+          : selected.size === allKeys.length
+            ? "all"
+            : "some";
+      const option = confirmField.options?.find((candidate) =>
+        mode === "none"
+          ? candidate.label === "All personal"
+          : mode === "all"
+            ? candidate.label === "All work"
+            : candidate.label === "Some work",
+      );
+      const answer = confirmAnswerDraft(
+        card,
+        confirmField.questionId,
+        option?.value ?? (mode === "none" ? "none" : "all"),
+      );
+      if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
+        return false;
+      // Reflect the click before the network request so the controlled radio
+      // and the opened payments agree immediately, even on a slow connection.
+      setSelectedMerchantLines(selected);
+      setMerchantMode(mode);
+      const saved = await Promise.resolve(
+        saveWithCategory({
+          ...answer,
+          accepted: mode !== "none",
+          selectedLineKeys: keys,
+          ...(card.claimCategory === "travel_and_subsistence"
+            ? { paymentsConfirmed: true }
+            : {}),
+        }),
+      );
+      if (saved === false) return false;
+      committed = true;
+      return true;
+    } finally {
+      if (!committed) {
+        setSelectedMerchantLines(previousSelection);
+        setMerchantMode(previousMode);
+      }
+      selectionSaveInFlight.current = false;
+      setSelectionSaving(false);
+    }
+  }
+  useEffect(
+    () => setSelectedCategory(displayReviewGroup),
+    [displayReviewGroup],
+  );
+  const saveVanMerchantCategory = (
+    draft: AnswerDraft,
+    selected: ReviewCostGroupId,
+  ) => {
+    if (vehicleMerchantBlocked && selected === "van") return;
+    if (draft.kind !== "confirm_batch" && draft.kind !== "confirm_group")
+      return onSave(draft);
+    const merchantKey = keyFromQuestionId(draft.questionId);
+    const targetCategory = categoryForReviewGroup(selected);
+    const answer = {
+      ...draft,
+      accepted: selected === "van" ? draft.accepted : false,
+      category: targetCategory,
+      reviewGroup: reviewGroupOnAnswer(selected),
+      ...(selected !== "van" && fixedWorkCategory(targetCategory)
+        ? { selectedLineKeys: [] }
+        : {}),
+      paymentsConfirmed:
+        targetCategory === "travel_and_subsistence" ? false : undefined,
+    };
+    // Moving a confirmed van merchant to phone needs the same full-work
+    // apportionment the ordinary merchant category control writes atomically.
+    if (targetCategory === "phone_and_internet" && answer.accepted) {
+      onSavePair(answer, {
+        questionId: questionId("apportionment", merchantKey),
+        kind: "apportionment_work_use",
+        merchantKey,
+        workUsePercent: 100,
+      });
+      return;
+    }
+    return onSave(answer);
+  };
+  const saveWithCategory = (draft: AnswerDraft) => {
+    if (
+      !canChangeMerchantCategory ||
+      (draft.kind !== "confirm_batch" && draft.kind !== "confirm_group")
+    )
+      return onSave(draft);
+    const targetCategory = categoryForReviewGroup(selectedCategory);
+    const answer = {
+      ...draft,
+      category: targetCategory,
+      reviewGroup: reviewGroupOnAnswer(selectedCategory),
+      paymentsConfirmed:
+        draft.paymentsConfirmed ??
+        (targetCategory === "travel_and_subsistence" &&
+        (card.claimCategory !== "travel_and_subsistence" ||
+          card.paymentSelectionConfirmed === false)
+          ? false
+          : undefined),
+    };
+    if (
+      targetCategory === "phone_and_internet" &&
+      card.presentationCategory !== "phone" &&
+      draft.accepted
+    ) {
+      onSavePair(answer, {
+        questionId: questionId("apportionment", card.groups[0].merchantKey),
+        kind: "apportionment_work_use",
+        merchantKey: card.groups[0].merchantKey,
+        workUsePercent: 100,
+      });
+      return;
+    }
+    return onSave(answer);
+  };
+  const savePairWithCategory = (confirm: AnswerDraft, amount: AnswerDraft) => {
+    const targetCategory = categoryForReviewGroup(selectedCategory);
+    let storedAmount: AnswerDraft =
+      canChangeMerchantCategory &&
+      card.presentationCategory === "phone" &&
+      fixedWorkCategory(targetCategory) &&
+      amount.kind === "apportionment_work_use"
+        ? {
+            questionId: questionId(
+              "group_work_amount",
+              card.groups[0].merchantKey,
+            ),
+            kind: "group_work_amount" as const,
+            merchantKey: card.groups[0].merchantKey,
+            workPence: Math.round(
+              (card.statementTotalPence * amount.workUsePercent) / 100,
+            ),
+          }
+        : amount;
+    if (
+      canChangeMerchantCategory &&
+      targetCategory === "phone_and_internet" &&
+      card.presentationCategory !== "phone" &&
+      amount.kind === "group_work_amount"
+    ) {
+      const share = workUseFromPence(
+        amount.workPence,
+        card.statementTotalPence,
+      );
+      storedAmount = {
+        questionId: questionId("apportionment", card.groups[0].merchantKey),
+        kind: "apportionment_work_use",
+        merchantKey: card.groups[0].merchantKey,
+        workUsePercent: share ?? 0,
+      };
+    }
+    onSavePair(
+      canChangeMerchantCategory &&
+        (confirm.kind === "confirm_batch" || confirm.kind === "confirm_group")
+        ? {
+            ...confirm,
+            category: targetCategory,
+            reviewGroup: reviewGroupOnAnswer(selectedCategory),
+            paymentsConfirmed:
+              targetCategory === "travel_and_subsistence" &&
+              (card.claimCategory !== "travel_and_subsistence" ||
+                card.paymentSelectionConfirmed === false)
+                ? false
+                : undefined,
+          }
+        : confirm,
+      storedAmount,
+    );
+  };
+  const answerFields = visible.map((field) => {
+    if (ordinaryMerchantSelection && field.id === confirmField?.id) {
+      return (
+        <FormValidationField
+          key={field.id}
+          id={`validation-${card.id}-${field.id}`}
+        >
+          <Field>
+            <FieldLabel>Were these payments for work?</FieldLabel>
+            <RadioGroup
+              aria-label={`Work payments from ${card.merchants[0]}`}
+              value={merchantMode}
+              disabled={selectionSaving}
+              onValueChange={(mode) => {
+                if (mode === "some") {
+                  onRequestOpenPayments?.();
+                  void saveMerchantSelection([], true);
+                } else {
+                  void saveMerchantSelection(
+                    mode === "all"
+                      ? merchantRows.map((row) => row.lineKey)
+                      : [],
+                  );
+                }
+              }}
+              className="flex flex-wrap items-center gap-x-4 gap-y-2"
+            >
+              {(
+                [
+                  ["all", "All work"],
+                  ["some", "Some work"],
+                  ["none", "All personal"],
+                ] as const
+              ).map(([value, label]) => (
+                <Field key={value} orientation="horizontal" className="w-auto">
+                  <RadioGroupItem
+                    id={`${card.id}-merchant-${value}`}
+                    value={value}
+                  />
+                  <FieldLabel htmlFor={`${card.id}-merchant-${value}`}>
+                    {label}
+                  </FieldLabel>
+                </Field>
+              ))}
+            </RadioGroup>
+          </Field>
+        </FormValidationField>
+      );
+    }
+    // Accountancy saves a group_work_amount, but the one-page review asks for
+    // a merchant percentage like the other partial-work cards. Link its
+    // existing amount answer to the statement total for this view only.
+    const reviewField =
+      compact &&
+      card.presentationCategory === "accountancy" &&
+      field.id === "business_fee_minor"
+        ? { ...field, linkedShareTotalPence: card.statementTotalPence }
+        : field;
+    const selected = selectedPaymentBasis(reviewField, ledgerRows);
+    return (
+      <FieldRow
+        key={field.id}
+        card={card}
+        field={reviewField}
+        value={values.get(field.id) ?? null}
+        values={values}
+        percentageOnly={compact}
+        selectedTotalPence={selected?.totalPence}
+        selectedPaymentAmountsPence={selected?.amountsPence}
+        pendingConfirm={pendingConfirm}
+        onChange={(value) => onChange(field.id, value)}
+        onChangeWorkShare={
+          card.presentationCategory === "phone" &&
+          field.id === "phone_business_use"
+            ? (value) => onChange("work_use_percent", value)
+            : undefined
+        }
+        onSave={
+          vehicleMerchantReview && field.id.startsWith("motor_confirm:")
+            ? (draft) =>
+                saveVanMerchantCategory(
+                  draft,
+                  vanCategories.get(keyFromQuestionId(draft.questionId)) ??
+                    "van",
+                )
+            : saveWithCategory
+        }
+        onSavePair={savePairWithCategory}
+        disabled={
+          vehicleMerchantBlocked && field.id.startsWith("motor_confirm:")
+        }
+        onSelectSomeWork={
+          compact && canChangeMerchantCategory && field.control === "choice"
+            ? (rawValue) => {
+                onRequestOpenPayments?.();
+                if (!field.questionId) return;
+                const amountField = card.fields.find(
+                  (candidate) =>
+                    candidate.control === "money" &&
+                    candidate.linkedShareTotalPence !== undefined,
+                );
+                const shareField = card.fields.find(
+                  (candidate) => candidate.id === "work_use_percent",
+                );
+                const priorAmount = amountField
+                  ? values.get(amountField.id)
+                  : null;
+                const priorShare = shareField
+                  ? values.get(shareField.id)
+                  : null;
+                const total = amountField?.linkedShareTotalPence ?? 0;
+                const savedShare =
+                  priorShare?.kind === "work_use_percent"
+                    ? priorShare.percent
+                    : priorAmount?.kind === "money" && total > 0
+                      ? workUseFromPence(priorAmount.pence, total)
+                      : null;
+                const share = asWorkUsePercent(
+                  savedShare !== null && savedShare > 0 && savedShare < 100
+                    ? savedShare
+                    : 50,
+                );
+                if (share === null) return;
+                const confirm = confirmAnswerDraft(
+                  card,
+                  field.questionId,
+                  rawValue,
+                );
+                if (shareField?.questionId) {
+                  onChange(shareField.id, {
+                    kind: "work_use_percent",
+                    percent: share,
+                  });
+                  savePairWithCategory(
+                    confirm,
+                    workUsePercentAnswerDraft(shareField.questionId, share),
+                  );
+                } else if (amountField?.questionId && total > 0) {
+                  const workPence = applyWorkUse(total, share);
+                  onChange(amountField.id, { kind: "money", pence: workPence });
+                  savePairWithCategory(confirm, {
+                    questionId: amountField.questionId,
+                    kind: "group_work_amount",
+                    merchantKey: keyFromQuestionId(amountField.questionId),
+                    workPence,
+                  });
+                }
+              }
+            : undefined
+        }
+      />
+    );
+  });
+  const paymentDetails = card.groups.map((group) => (
+    <GroupLedgerDisclosure
+      key={group.merchantKey}
+      group={group}
+      rows={ledgerRows}
+      ownership={ownership}
+      onSaveDispositions={onSaveDispositions}
+      onDeclineMerchant={
+        group.merchantKey === card.groups[0]?.merchantKey &&
+        canChangeMerchantCategory &&
+        confirmField?.questionId
+          ? async () => {
+              const personal = confirmField.options?.find(
+                (option) => option.label === "All personal",
+              );
+              if (!personal) return false;
+              onChange(confirmField.id, {
+                kind: "choice",
+                value: personal.value,
+              });
+              const answer = choiceAnswerDraft(
+                card,
+                confirmField,
+                personal.value,
+                values,
+              );
+              if (!answer || "confirm" in answer) return false;
+              return (await saveWithCategory(answer)) !== false;
+            }
+          : undefined
+      }
+      financeProvider={financeProvider}
+      counted={card.status === "ready_for_draft"}
+      confirmationAnswered={
+        vehicleMerchantReview
+          ? card.paymentSelectionConfirmedByMerchantKey?.[group.merchantKey] ===
+            true
+          : card.paymentSelectionConfirmed === true
+      }
+      onConfirm={
+        (usePaymentDecision || vehicleMerchantReview) &&
+        (vehicleMerchantReview
+          ? card.fields.find(
+              (field) => field.id === `motor_confirm:${group.merchantKey}`,
+            )?.questionId
+          : paymentConfirmQuestionId)
+          ? async () =>
+              (await Promise.resolve(
+                saveWithCategory({
+                  ...confirmAnswerDraft(
+                    card,
+                    vehicleMerchantReview
+                      ? (card.fields.find(
+                          (field) =>
+                            field.id === `motor_confirm:${group.merchantKey}`,
+                        )?.questionId ?? "")
+                      : (paymentConfirmQuestionId ?? ""),
+                    "yes",
+                  ),
+                  ...(vehicleMerchantReview ? {} : { paymentsConfirmed: true }),
+                }),
+              )) !== false
+          : undefined
+      }
+      inline={compact}
+      showSelectionInstruction={
+        showSelectionInstruction && !vehicleMerchantReview
+      }
+      paymentCategory={
+        paymentSelection &&
+        requiresPaymentSelection(card.claimCategory) &&
+        (usePaymentDecision ||
+          ledgerRows.some(
+            (row) =>
+              row.merchantKey === group.merchantKey &&
+              row.notEditableReason === null,
+          ))
+          ? card.claimCategory
+          : undefined
+      }
+      excludableCategory={
+        paymentSelection &&
+        excludablePaymentCategory(card.claimCategory) &&
+        (ordinaryMerchantSelection ||
+          ledgerRows.some(
+            (row) =>
+              row.merchantKey === group.merchantKey &&
+              row.notEditableReason === null,
+          ))
+          ? card.claimCategory
+          : undefined
+      }
+      readOnlyPayments={card.claimCategory === "phone_and_internet"}
+      selectedLineKeys={
+        ordinaryMerchantSelection || usePaymentDecision
+          ? selectedMerchantLines
+          : undefined
+      }
+      onSelectionChange={
+        ordinaryMerchantSelection || usePaymentDecision
+          ? saveMerchantSelection
+          : undefined
+      }
+      selectionLocked={ordinaryMerchantSelection && selectionSaving}
+      // A pointer is useful only where this card has a focusable question.
+      ownerCardId={visible.length === 0 ? undefined : card.id}
+    />
+  ));
+  const paymentCount = card.groups.reduce(
+    (sum, group) => sum + group.lines.length,
+    0,
+  );
+  // A vehicle card combines several merchant groups, so pair each group's
+  // own confirmation field with its payment table inside one review surface.
+  const sharedAnswerFields =
+    vehicleMerchantReview ||
+    (!compact &&
+      card.presentationCategory === "vehicle" &&
+      card.exclusionReason === "claimed_elsewhere")
+      ? answerFields.filter(
+          (_, index) => !visible[index].id.startsWith("motor_confirm:"),
+        )
+      : answerFields;
+  const merchantName =
+    card.merchants.length === 1 ? card.merchants[0] : card.title;
 
   return (
     <Card
@@ -1812,78 +3068,437 @@ export function ExpenseCardView({
       // own id) fragment-navigate here when the card happens to already be
       // mounted.
       id={card.id}
-      className={cn(outstanding && "border-primary/60 bg-primary/[0.03]")}
+      className={cn(
+        outstanding && "border-primary/60 bg-primary/[0.03]",
+        compact &&
+          "overflow-visible rounded-none bg-transparent py-0 ring-0 shadow-none [--card-spacing:0]",
+        className,
+      )}
     >
-      <CardHeader>
-        <div className="flex items-baseline justify-between gap-4">
-          <div className="flex items-center gap-2">
-            {/* Default is unchanged: every caller that passes nothing still
+      {compact ? null : (
+        <CardHeader>
+          <div className="flex items-baseline justify-between gap-4">
+            <div className="flex items-center gap-2">
+              {/* Default is unchanged: every caller that passes nothing still
                 gets the title. Only a grouped mount suppresses it, and only
                 when the group heading already says the same words. */}
-            {hideTitle ? null : <CardTitle>{card.title}</CardTitle>}
-            {outstanding ? (
-              <Badge variant="secondary">{FORM_COPY.needsAnswerBadge}</Badge>
-            ) : null}
+              {hideTitle ? null : <CardTitle>{card.title}</CardTitle>}
+              {outstanding ? (
+                <Badge variant="secondary">{FORM_COPY.needsAnswerBadge}</Badge>
+              ) : null}
+            </div>
+            {/* The amount found — ALWAYS shown, whatever the status. */}
+            <span className="shrink-0 font-semibold text-lg tabular-nums">
+              {formatPence(card.statementTotalPence)}
+            </span>
           </div>
-          {/* The amount found — ALWAYS shown, whatever the status. */}
-          <span className="shrink-0 font-semibold text-lg tabular-nums">
-            {formatPence(card.statementTotalPence)}
-          </span>
-        </div>
-        <CardDescription>{card.amountMeaning}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {/* Above the questions: Aaron's condition is that the subbie can
-            inspect the individual payments BEFORE answering (7 Aug 2026). */}
-        {card.groups.map((group) => (
-          <GroupLedgerDisclosure
-            key={group.merchantKey}
-            group={group}
-            rows={ledgerRows}
-            ownership={ownership}
-            // ⛔ SUPPRESSED WHEN THE CARD HAS NO FOCUSABLE FIELD, NOT WHENEVER
-            // `askedBelow` IS TRUE. The two sets overlap but are not equal:
-            // `askedBelow` is `.some()` over the card's outstanding question
-            // ids (lib/expense-form/build.ts `askedBelowFrom`) and goes true
-            // the moment ANY one of them has no field here, even when the
-            // card also carries an answerable field for a DIFFERENT question:
-            // a rescued personal-spend card is the concrete counter-example
-            // (`askedBelow: true` with one visible `personal_category` field,
-            // confirmed by direct execution, not just reading). Gating on
-            // `askedBelow` there suppressed a working "go to that question"
-            // pointer for a field that was right there on the card. `visible`
-            // (computed above, from the same draft map `visibleCardFields`
-            // reads) is the faithful proxy for "no `[data-slot="field"]`
-            // element will render on this card", which is exactly what the
-            // focus walk below queries for, so zero visible fields, not the
-            // broader `askedBelow`, is the real "nothing to focus" condition.
-            ownerCardId={visible.length === 0 ? undefined : card.id}
-          />
-        ))}
+          <CardDescription>{card.amountMeaning}</CardDescription>
+        </CardHeader>
+      )}
+      <CardContent className={cn("flex flex-col gap-4", compact && "px-0")}>
+        <RevisionFields>{manualCostsControl}</RevisionFields>
+        {compact ? null : paymentDetails}
         {/* The two exclusion reasons with no field at all (see the function's
             own doc) still owe the customer a truthful sentence. */}
-        {exclusionOnlyCopy(card) !== null ? (
+        {card.stayAwayExcluded ? (
+          <Alert role="note" className="bg-muted/30 px-3 py-2.5">
+            <InfoIcon />
+            <AlertTitle>These payments are not counted</AlertTitle>
+            <AlertDescription>
+              You told us you do not stay away for work. You can inspect these
+              payments and move a merchant to another category if we classified
+              it incorrectly.
+            </AlertDescription>
+          </Alert>
+        ) : exclusionOnlyCopy(card, showQuestionBelowHint) !== null ? (
           <p className="text-sm text-muted-foreground">
-            {exclusionOnlyCopy(card)}
+            {exclusionOnlyCopy(card, showQuestionBelowHint)}
           </p>
         ) : null}
-        {visible.map((field) => (
-          <FieldRow
-            key={field.id}
-            card={card}
-            field={field}
-            value={values.get(field.id) ?? null}
-            values={values}
-            pendingConfirm={pendingConfirm}
-            onChange={(value) => onChange(field.id, value)}
-            onSave={onSave}
-            onSavePair={onSavePair}
-          />
-        ))}
+        <div
+          data-slot={merchantHeading ? "merchant-review-header" : undefined}
+          className={cn("min-w-0", merchantHeading && "flex flex-col gap-4")}
+        >
+          {merchantHeading}
+          {sharedAnswerFields.length > 0 ? (
+            <div className="flex min-w-0 flex-col gap-4">
+              {sharedAnswerFields}
+            </div>
+          ) : null}
+          {compact && paymentCount > 0 && !vehicleMerchantReview ? (
+            <>
+              <MerchantPaymentButton
+                open={paymentDisclosureOpen}
+                count={paymentCount}
+                merchantName={merchantName}
+                id={card.id}
+              />
+              <CollapsibleContent className="border-border border-t pt-4">
+                <div className="flex flex-col gap-4">
+                  {paymentDisclosureOpen &&
+                  paymentSelection &&
+                  ownership &&
+                  (excludablePaymentCategory(card.claimCategory) ||
+                    card.presentationCategory === "subsistence") &&
+                  (ordinaryMerchantSelection ||
+                    usePaymentDecision ||
+                    merchantRows.some(
+                      (row) => row.notEditableReason === null,
+                    )) ? (
+                    <p className="text-muted-foreground text-sm">
+                      {/* Food guidance belongs to each merchant's payment list. */}
+                      {card.presentationCategory === "subsistence"
+                        ? "Tick only food expenses that happened while you stayed overnight."
+                        : ordinaryMerchantSelection || usePaymentDecision
+                          ? "Tick each payment that was wholly for work."
+                          : "Untick anything here that was not for work."}
+                    </p>
+                  ) : null}
+                  {paymentDetails}
+                </div>
+              </CollapsibleContent>
+            </>
+          ) : null}
+          <div className="flex min-w-0 flex-col gap-4">
+            {canChangeMerchantCategory && confirmField ? (
+              <div className="flex min-w-0 flex-col gap-4">
+                <Field>
+                  <FieldLabel htmlFor={`${card.id}-merchant-category`}>
+                    Category
+                  </FieldLabel>
+                  <Select
+                    disabled={!editable}
+                    value={selectedCategory}
+                    items={REVIEW_CATEGORY_OPTIONS.map((category) => ({
+                      value: category.id,
+                      label: category.label,
+                    }))}
+                    onValueChange={(raw) => {
+                      if (raw === null) return;
+                      const category = raw as ReviewCostGroupId;
+                      setSelectedCategory(category);
+                      if (card.stayAwayExcluded) return;
+                      if (category === displayReviewGroup) return;
+                      const saved = confirmField.answer;
+                      const local = values.get(confirmField.id);
+                      if (
+                        confirmField.questionId === null ||
+                        saved?.kind !== "choice" ||
+                        (local?.kind === "choice" &&
+                          local.value !== saved.value)
+                      ) {
+                        return;
+                      }
+                      const targetCategory = categoryForReviewGroup(category);
+                      const answer = {
+                        ...confirmAnswerDraft(
+                          card,
+                          confirmField.questionId,
+                          saved.value,
+                        ),
+                        category: targetCategory,
+                        reviewGroup: reviewGroupOnAnswer(category),
+                        paymentsConfirmed:
+                          targetCategory === "travel_and_subsistence" &&
+                          (card.claimCategory !== "travel_and_subsistence" ||
+                            card.paymentSelectionConfirmed === false)
+                            ? false
+                            : undefined,
+                      };
+                      if (
+                        fixedWorkCategory(targetCategory) &&
+                        paymentSelection &&
+                        merchantRows.length > 0
+                      ) {
+                        const needsFreshSelection =
+                          !fixedWorkCategory(card.claimCategory) ||
+                          card.fields.some(
+                            (field) =>
+                              field.control === "money" &&
+                              field.answer !== null,
+                          );
+                        void onSave({
+                          ...answer,
+                          accepted: needsFreshSelection
+                            ? false
+                            : answer.accepted,
+                          selectedLineKeys: needsFreshSelection
+                            ? []
+                            : [...selectedMerchantLines],
+                        });
+                        return;
+                      }
+                      if (
+                        targetCategory === "phone_and_internet" &&
+                        card.presentationCategory !== "phone" &&
+                        saved.value !== "none"
+                      ) {
+                        const currentAmount = card.fields.find(
+                          (field) => field.control === "money",
+                        );
+                        const storedAmount = currentAmount
+                          ? values.get(currentAmount.id)
+                          : null;
+                        const share = isChoiceAllValue(
+                          card.presentationCategory,
+                          saved.value,
+                        )
+                          ? 100
+                          : storedAmount?.kind === "money"
+                            ? workUseFromPence(
+                                storedAmount.pence,
+                                card.statementTotalPence,
+                              )
+                            : null;
+                        if (share === null) return;
+                        onSavePair(answer, {
+                          questionId: questionId(
+                            "apportionment",
+                            card.groups[0].merchantKey,
+                          ),
+                          kind: "apportionment_work_use",
+                          merchantKey: card.groups[0].merchantKey,
+                          workUsePercent: share,
+                        });
+                        return;
+                      }
+                      if (
+                        card.presentationCategory === "phone" &&
+                        fixedWorkCategory(targetCategory) &&
+                        saved.value !== "none"
+                      ) {
+                        const share = values.get("work_use_percent");
+                        if (share?.kind !== "work_use_percent") return;
+                        onSavePair(answer, {
+                          questionId: questionId(
+                            "group_work_amount",
+                            card.groups[0].merchantKey,
+                          ),
+                          kind: "group_work_amount",
+                          merchantKey: card.groups[0].merchantKey,
+                          workPence: Math.round(
+                            (card.statementTotalPence * share.percent) / 100,
+                          ),
+                        });
+                        return;
+                      }
+                      onSave({
+                        ...answer,
+                      });
+                    }}
+                  >
+                    <SelectTrigger
+                      id={`${card.id}-merchant-category`}
+                      aria-label={`Category for ${card.merchants[0]}`}
+                      className="w-full"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {REVIEW_CATEGORY_OPTIONS.map((category) => (
+                        <SelectItem key={category.id} value={category.id}>
+                          {category.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {selectedCategory !== displayReviewGroup &&
+                  (confirmField.answer === null ||
+                    (card.presentationCategory === "phone" &&
+                      fixedWorkCategory(
+                        categoryForReviewGroup(selectedCategory),
+                      ) &&
+                      values.get("work_use_percent")?.kind !==
+                        "work_use_percent")) ? (
+                    <p className="text-muted-foreground text-xs" role="status">
+                      Choose a work option to save this category.
+                    </p>
+                  ) : null}
+                  {card.stayAwayExcluded &&
+                  selectedCategory !== displayReviewGroup &&
+                  confirmField.questionId ? (
+                    <Button
+                      disabled={!editable}
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="self-start"
+                      onClick={() => {
+                        const target = categoryForReviewGroup(selectedCategory);
+                        void onSave({
+                          ...confirmAnswerDraft(
+                            card,
+                            confirmField.questionId ?? "",
+                            "no",
+                          ),
+                          accepted: false,
+                          category: target,
+                          reviewGroup: reviewGroupOnAnswer(selectedCategory),
+                          ...(fixedWorkCategory(target)
+                            ? { selectedLineKeys: [] }
+                            : {}),
+                        });
+                      }}
+                    >
+                      Move to{" "}
+                      {
+                        REVIEW_CATEGORY_OPTIONS.find(
+                          (group) => group.id === selectedCategory,
+                        )?.label
+                      }
+                    </Button>
+                  ) : null}
+                </Field>
+              </div>
+            ) : null}
+          </div>
+        </div>
+        {vehicleMerchantReview ? (
+          <div className="flex min-w-0 flex-col gap-4">
+            {card.groups.map((group, index) => {
+              const fieldIndex = visible.findIndex(
+                (field) => field.id === `motor_confirm:${group.merchantKey}`,
+              );
+              const chosenCategory = vanCategories.get(group.merchantKey);
+              return (
+                <section
+                  key={group.merchantKey}
+                  data-slot="vehicle-merchant-section"
+                  data-merchant-key={group.merchantKey}
+                  aria-label={`${group.exampleDescription} vehicle costs`}
+                  className="border-border bg-card flex min-w-0 flex-col gap-4 rounded-lg border p-4"
+                >
+                  <div className="flex min-w-0 flex-col gap-2 text-sm sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      <span className="min-w-0 text-base font-semibold leading-snug break-words">
+                        {group.exampleDescription}
+                      </span>
+                      <span className="text-muted-foreground text-xs">
+                        {group.lines.length}{" "}
+                        {group.lines.length === 1 ? "payment" : "payments"}
+                      </span>
+                    </div>
+                    <MerchantAmountSummary
+                      foundPence={group.totalPence}
+                      countedPence={
+                        card.countedPenceByMerchantKey?.[group.merchantKey] ?? 0
+                      }
+                    />
+                  </div>
+                  <FormValidationField
+                    id={`validation-${card.id}-motor_confirm:${group.merchantKey}`}
+                  >
+                    <VehicleMerchantPayments
+                      merchantKey={group.merchantKey}
+                      merchantName={group.exampleDescription}
+                      count={group.lines.length}
+                    >
+                      {paymentDetails[index]}
+                    </VehicleMerchantPayments>
+                  </FormValidationField>
+                  {fieldIndex >= 0 ? (
+                    <Field>
+                      <FieldLabel
+                        htmlFor={`${card.id}-${group.merchantKey}-merchant-category`}
+                      >
+                        Category
+                      </FieldLabel>
+                      <Select
+                        disabled={!editable}
+                        value={chosenCategory ?? "van"}
+                        items={REVIEW_CATEGORY_OPTIONS.map((category) => ({
+                          value: category.id,
+                          label: category.label,
+                        }))}
+                        onValueChange={(raw) => {
+                          if (raw === null) return;
+                          const category = raw as ReviewCostGroupId;
+                          setVanCategories((previous) =>
+                            new Map(previous).set(group.merchantKey, category),
+                          );
+                          if (vehicleMerchantBlocked) return;
+                          const field = visible[fieldIndex];
+                          const saved = field.answer;
+                          const local = values.get(field.id);
+                          if (
+                            field.questionId === null ||
+                            saved?.kind !== "choice" ||
+                            (local?.kind === "choice" &&
+                              local.value !== saved.value)
+                          )
+                            return;
+                          saveVanMerchantCategory(
+                            confirmAnswerDraft(
+                              card,
+                              field.questionId,
+                              saved.value,
+                            ),
+                            category,
+                          );
+                        }}
+                      >
+                        <SelectTrigger
+                          id={`${card.id}-${group.merchantKey}-merchant-category`}
+                          aria-label={`Category for ${group.exampleDescription}`}
+                          className="w-full"
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {REVIEW_CATEGORY_OPTIONS.map((category) => (
+                            <SelectItem key={category.id} value={category.id}>
+                              {category.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {chosenCategory !== undefined &&
+                      chosenCategory !== "van" &&
+                      visible[fieldIndex].questionId &&
+                      (vehicleMerchantBlocked ||
+                        visible[fieldIndex].answer === null) ? (
+                        <Button
+                          disabled={!editable}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="self-start"
+                          onClick={() => {
+                            const questionId = visible[fieldIndex].questionId;
+                            if (!questionId) return;
+                            saveVanMerchantCategory(
+                              confirmAnswerDraft(card, questionId, "yes"),
+                              chosenCategory,
+                            );
+                          }}
+                        >
+                          Move {group.exampleDescription} to{" "}
+                          {
+                            REVIEW_CATEGORY_OPTIONS.find(
+                              (category) => category.id === chosenCategory,
+                            )?.label
+                          }
+                        </Button>
+                      ) : null}
+                    </Field>
+                  ) : null}
+                </section>
+              );
+            })}
+          </div>
+        ) : null}
       </CardContent>
-      <CardFooter>
-        <p className="text-sm text-muted-foreground">{cardStatusLine(card)}</p>
-      </CardFooter>
+      {compact ? null : (
+        <CardFooter>
+          <p
+            className="text-sm text-muted-foreground"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            {cardStatusLine(card)}
+          </p>
+        </CardFooter>
+      )}
     </Card>
   );
 }

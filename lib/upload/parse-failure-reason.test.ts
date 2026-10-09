@@ -6,7 +6,7 @@ describe("failureReasonFor", () => {
     ["missing_balances", "figures_missing"],
     ["balance_mismatch", "does_not_add_up"],
     ["declared_unreadable", "unreadable_pages"],
-    ["invalid_response", "wrong_document"],
+    ["invalid_response", "ai_response"],
     ["file_unavailable", "generic"],
     ["transport_failed", "generic"],
   ])("maps %s to %s", (code, expected) => {

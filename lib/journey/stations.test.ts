@@ -21,6 +21,8 @@ function artifacts(over: Partial<JourneyArtifacts> = {}): JourneyArtifacts {
     proposalCount: 0,
     answerCount: 0,
     declarationCount: 0,
+    aiReviewComplete:
+      (over.proposalCount ?? 0) > 0 || over.statementReviewCompleted === true,
     ...over,
   };
 }
@@ -59,7 +61,7 @@ describe("journeyStationsFrom", () => {
     expect(journeyStationsFrom(known(), null, OPEN)).toBe(null);
   });
 
-  it("returns the same five linear stations everywhere", () => {
+  it("returns four stations with Documents owning AI review", () => {
     const rail = journeyStationsFrom(known(), "documents", {
       formReachable: false,
       stepped: true,
@@ -69,14 +71,12 @@ describe("journeyStationsFrom", () => {
     expect(rail?.map((entry) => entry.station)).toEqual([
       "estimate",
       "documents",
-      "ai_review",
       "questions",
       "form",
     ]);
     expect(rail?.map((entry) => entry.state)).toEqual([
       "done",
       "current",
-      "upcoming",
       "upcoming",
       "upcoming",
     ]);
@@ -101,7 +101,7 @@ describe("journeyStationsFrom", () => {
     );
 
     expect(stateOf(cisOnly, "documents")).toBe("current");
-    expect(stateOf(bankReceived, "documents")).toBe("done");
+    expect(stateOf(bankReceived, "documents")).toBe("current");
   });
 
   it("keeps Form visible but upcoming when the form flow is closed", () => {
@@ -110,7 +110,7 @@ describe("journeyStationsFrom", () => {
       stepped: true,
     });
 
-    expect(rail).toHaveLength(5);
+    expect(rail).toHaveLength(4);
     expect(stateOf(rail, "questions")).toBe("current");
     expect(stateOf(rail, "form")).toBe("upcoming");
     expect(
@@ -132,7 +132,6 @@ describe("journeyStationsFrom", () => {
     expect(rail?.map((entry) => entry.state)).toEqual([
       "done",
       "current",
-      "upcoming",
       "upcoming",
       "upcoming",
     ]);
@@ -265,7 +264,7 @@ describe("stepPathFor", () => {
         stepped: true,
         formReachable: true,
       }),
-    ).toBe("/upload/tok/cis");
+    ).toBe("/upload/tok/documents");
   });
 
   it("gates AI review and Form without hiding their stations", () => {
@@ -274,13 +273,13 @@ describe("stepPathFor", () => {
         stepped: false,
         formReachable: true,
       }),
-    ).toBeNull();
+    ).toBe("/upload/tok#ai-review");
     expect(
       stepPathFor("ai_review", "tok", {
         stepped: true,
         formReachable: true,
       }),
-    ).toBe("/upload/tok/review");
+    ).toBe("/upload/tok/documents#ai-review");
     expect(
       stepPathFor("form", "tok", {
         stepped: true,
@@ -301,11 +300,50 @@ describe("stepPathFor", () => {
         stepped: true,
         formReachable: true,
       }),
-    ).toBe("/upload/a%2Fb/cis");
+    ).toBe("/upload/a%2Fb/documents");
   });
 });
 
 describe("journey navigation", () => {
+  it("uses dashboard URLs for a signed-in case without exposing an upload token", () => {
+    const rail = journeyStationsFrom(
+      known({ statementBatchCount: 1, proposalCount: 1, answerCount: 1 }),
+      "form",
+      {
+        formReachable: true,
+        formReady: true,
+        stepped: true,
+        here: "questions",
+        nav: { kind: "session", leadId: "case/1", here: "questions" },
+      },
+    );
+    expect(rail?.find((item) => item.station === "documents")?.nav?.href).toBe(
+      "/dashboard/documents?case=case%2F1",
+    );
+    expect(
+      rail?.find((item) => item.station === "questions")?.nav,
+    ).toBeUndefined();
+    expect(rail?.find((item) => item.station === "form")?.nav?.href).toBe(
+      "/dashboard/return?case=case%2F1",
+    );
+  });
+  it("withholds Form while answers remain even if one saved answer moved the position to Form", () => {
+    const rail = journeyStationsFrom(
+      known({ statementBatchCount: 1, proposalCount: 1, answerCount: 1 }),
+      "form",
+      {
+        formReachable: true,
+        formReady: false,
+        stepped: true,
+        here: "questions",
+        nav: { kind: "token", token: "tok", here: "questions" },
+      },
+    );
+    expect(
+      rail?.find((entry) => entry.station === "form")?.nav,
+    ).toBeUndefined();
+  });
+
   it("links reachable stations but never the current page", () => {
     const rail = journeyStationsFrom(
       known({ statementBatchCount: 1, proposalCount: 1 }),
@@ -323,7 +361,7 @@ describe("journey navigation", () => {
 
     expect(byId.documents.nav).toEqual({
       kind: "href",
-      href: "/upload/tok%201/cis",
+      href: "/upload/tok%201/documents",
     });
     expect(byId.questions.nav).toBeUndefined();
     expect(byId.form.nav).toBeUndefined();
@@ -357,4 +395,25 @@ describe("JOURNEY_STATIONS", () => {
       expect(JOURNEY_STATION_COPY[station].caption.length).toBeGreaterThan(0);
     }
   });
+});
+
+it("blocks stepper Questions and Form links while a new upload is still under review", () => {
+  const a = artifacts({
+    statementBatchCount: 2,
+    proposalCount: 20,
+    answerCount: 30,
+    declarationCount: 1,
+    aiReviewComplete: false,
+  });
+  expect(positionFromArtifacts(a)).toBe("ai_review");
+  const rail = journeyStationsFrom({ kind: "known", artifacts: a }, "form", {
+    stepped: true,
+    formReachable: true,
+    formReady: true,
+    nav: { kind: "token", token: "tok", here: "ai_review" },
+  });
+  expect(
+    rail?.find((entry) => entry.station === "questions")?.nav,
+  ).toBeUndefined();
+  expect(rail?.find((entry) => entry.station === "form")?.nav).toBeUndefined();
 });

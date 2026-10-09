@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * One account on the statement upload form: its name, its period, and its two drop
+ * One account on the statement upload form: its name and its two drop
  * zones (Rich, 2026-09-11: an add button on the form rather than a page after it).
  *
  * Presentational. It owns NO state: the whole draft comes in as a prop and every edit
@@ -21,7 +21,6 @@ import { Check, X } from "lucide-react";
 import { BankStatementZone } from "@/components/bank-statements/BankStatementZone";
 import { CardStatementZone } from "@/components/bank-statements/CardStatementZone";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
 import { FieldError } from "@/components/ui/field";
 import { FormControl, FormItem, FormLabel } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
@@ -46,8 +45,6 @@ import {
 export interface AccountDraft {
   readonly id: string;
   readonly label: string;
-  readonly periodStart: string;
-  readonly periodEnd: string;
   readonly bank: FileSelection;
   readonly card: FileSelection;
   readonly status: "pending" | "sent";
@@ -62,8 +59,6 @@ export function emptyAccount(id: string): AccountDraft {
   return {
     id,
     label: "",
-    periodStart: "",
-    periodEnd: "",
     bank: EMPTY_SELECTION,
     card: EMPTY_SELECTION,
     status: "pending",
@@ -161,39 +156,6 @@ export function AccountBlock({
             />
           </FormControl>
         </FormItem>
-
-        <div className="grid grid-cols-2 gap-3">
-          <FormItem>
-            <FormLabel>
-              Period from{" "}
-              <span className="text-muted-foreground font-normal">
-                (optional)
-              </span>
-            </FormLabel>
-            <FormControl>
-              <DatePicker
-                value={account.periodStart}
-                onChange={(v) => patch({ periodStart: v })}
-                aria-label={`Period from for account ${position}`}
-              />
-            </FormControl>
-          </FormItem>
-          <FormItem>
-            <FormLabel>
-              to{" "}
-              <span className="text-muted-foreground font-normal">
-                (optional)
-              </span>
-            </FormLabel>
-            <FormControl>
-              <DatePicker
-                value={account.periodEnd}
-                onChange={(v) => patch({ periodEnd: v })}
-                aria-label={`Period to for account ${position}`}
-              />
-            </FormControl>
-          </FormItem>
-        </div>
 
         <BankStatementZone
           selected={zoneFor(account.bank, MAX_BANK_STATEMENT_FILES, (bank) =>

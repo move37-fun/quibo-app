@@ -331,6 +331,25 @@ describe("POST /api/leads — the monthly figure", () => {
     expect(saved.leads[0].declaredMonthlyPay).toBe(3000);
   });
 
+  it("keeps optional advanced answers for the capture snapshot", async () => {
+    const res = await POST(
+      post(
+        body({
+          cisDeducted: 0,
+          materials: 120,
+          expenses: 500,
+        }),
+      ),
+    );
+
+    expect(res.status).toBe(201);
+    expect(saved.leads[0]).toMatchObject({
+      cisDeducted: 0,
+      materials: 120,
+      expenses: 500,
+    });
+  });
+
   it("stays undefined (NULL on save) when the field is absent", async () => {
     const res = await POST(post(body()));
     expect(res.status).toBe(201);

@@ -1,3 +1,4 @@
+import { queuedRecoveryCandidates } from "./pipeline-queue";
 /**
  * The lease that serialises automatic pipeline steps.
  *
@@ -70,6 +71,8 @@ export interface ClaimInput {
 export type ClaimResult =
   | { kind: "claimed"; id: string }
   | { kind: "already_claimed" }
+  | { kind: "paused"; retryAt: string }
+  | { kind: "blocked" }
   | { kind: "unavailable" };
 
 /**
@@ -88,18 +91,12 @@ export async function claimPipelineStep(
     const svc = getServiceSupabase();
     if (!svc) return { kind: "unavailable" };
 
-    const { data, error } = await svc
-      .from(TABLE)
-      .insert({
-        batch_id: input.batchId,
-        lead_id: input.leadId,
-        step: input.step,
-        file_index: input.fileIndex,
-        hop: input.hop,
-        outcome: "claimed",
-      })
-      .select("id")
-      .single();
+    const { data, error } = await svc.rpc("claim_bank_pipeline_step", {
+      p_batch_id: input.batchId,
+      p_step: input.step,
+      p_file_index: input.fileIndex,
+      p_hop: input.hop,
+    });
 
     if (error) {
       if (error.code === UNIQUE_VIOLATION) return { kind: "already_claimed" };
@@ -111,7 +108,13 @@ export async function claimPipelineStep(
       });
       return { kind: "unavailable" };
     }
-    return { kind: "claimed", id: String(data.id) };
+    if (data?.kind === "claimed")
+      return { kind: "claimed", id: String(data.id) };
+    if (data?.kind === "paused")
+      return { kind: "paused", retryAt: data.retryAt };
+    if (data?.kind === "blocked") return { kind: "blocked" };
+    if (data?.kind === "already_claimed") return { kind: "already_claimed" };
+    return { kind: "unavailable" };
   } catch (err) {
     console.error("[pipeline] claim threw", {
       batchId: input.batchId,
@@ -211,125 +214,47 @@ export async function expireStalePipelineClaims(
   }
 }
 
-/**
- * Read the counts `isWithinPipelineCaps` needs, or null when any read fails.
- *
- * FAIL-CLOSED: null must stop the pipeline. Treating a failed read as zero would
- * disable every ceiling exactly when the database is unhealthy — the moment a
- * runaway loop is most likely to be happening.
- *
- * `batchesForLeadToday` counts the lead's OTHER batches — `batchId` itself is filtered
- * out, so the ceiling reads as "batches this lead has already put through today" and
- * a batch is never refused part-way through on account of its own claims.
- *
- * It needs a DISTINCT count of batch_id, which PostgREST's
- * `count: "exact", head: true` cannot express (it counts matching rows, not
- * distinct values of a column). Rather than approximate it with a raw row count —
- * which would over-count a single multi-file batch as several "batches" and wrongly
- * trip MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY after a few steps of ONE upload — this
- * fetches the (small, PII-free) batch_id column for the lead's claims in the last
- * 24h and de-duplicates in memory. The other two counts stay `head: true`, fetching
- * no rows at all.
- */
+/** Read-only processing counts. Atomic admission is enforced by the claim RPC. */
 export async function countPipelineClaims(
   batchId: string,
   leadId: string | null,
 ): Promise<PipelineCapCounts | null> {
+  const svc = getServiceSupabase();
+  if (!svc) return null;
   try {
-    const svc = getServiceSupabase();
-    if (!svc) return null;
-
-    const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-
-    const [batchRes, leadRes, todayRes] = await Promise.all([
+    const since = new Date(Date.now() - 86_400_000).toISOString();
+    const [batch, lead, global] = await Promise.all([
       svc
         .from(TABLE)
         .select("id", { count: "exact", head: true })
         .eq("batch_id", batchId),
-      // `.limit(200)` is a TRIPWIRE, not a real constraint. Every row here comes
-      // through `claimPipelineStep`, which `advancePipeline` calls only AFTER the
-      // cap check, so rows per lead per 24h are bounded by the caps themselves:
-      // MAX_PIPELINE_STEPS_PER_BATCH (15) × MAX_PIPELINE_BATCHES_PER_LEAD_PER_DAY
-      // (3) = 45 rows, ~4.5% of PostgREST's default 1000-row page ceiling. A
-      // silent truncation there would UNDER-count distinct batches and so RELAX
-      // the per-lead ceiling — fail-open, the same class of bug as the null-count
-      // check above — and it carries `error: null`, so nothing else here would
-      // ever notice. 200 is comfortable headroom (needs the caps raised ~20× or a
-      // second writer to bite); the console.error below turns a silent truncation
-      // into a visible one if that ever changes.
       leadId
         ? svc
             .from(TABLE)
-            .select("batch_id")
+            .select("id", { count: "exact", head: true })
             .eq("lead_id", leadId)
             .gte("created_at", since)
-            .limit(200)
-        : Promise.resolve({
-            data: [] as Array<{ batch_id: string }>,
-            error: null,
-          }),
+        : Promise.resolve({ count: 0, error: null }),
       svc
         .from(TABLE)
         .select("id", { count: "exact", head: true })
         .gte("created_at", since),
     ]);
-
-    if (batchRes.error || leadRes.error || todayRes.error) {
-      // Message only — never a row.
-      console.error("[pipeline] count failed", {
-        batchId,
-        error: (batchRes.error ?? leadRes.error ?? todayRes.error)?.message,
-      });
+    if (
+      batch.error ||
+      lead.error ||
+      global.error ||
+      typeof batch.count !== "number" ||
+      typeof lead.count !== "number" ||
+      typeof global.count !== "number"
+    )
       return null;
-    }
-
-    // FAIL-CLOSED, same as the error branch above: `count: "exact"` should never
-    // return a null count alongside a falsy error, but IF it does, treating that as
-    // zero would zero-fill a spend ceiling — exactly the failure mode this module's
-    // header forbids. A defensive `?? 0` here would fail OPEN on the two count-based
-    // caps, which is the one direction this module exists to rule out.
-    if (batchRes.count === null || todayRes.count === null) {
-      console.error("[pipeline] count returned null with no error; stopping", {
-        batchId,
-      });
-      return null;
-    }
-
-    // EXCLUDES the batch being advanced right now. Counting it made the ceiling
-    // off by one in the direction that strands a customer: batch 3 of a day passed
-    // its first hop (2 other batches), its own claim then made 3, and its SECOND hop
-    // stopped with cap_exceeded — leaving a half-parsed batch that only an admin
-    // click could finish, on a re-upload the cap's own comment calls expected. With
-    // the running batch excluded, "3 per lead per day" means three batches that
-    // actually complete, and the fourth is refused at its first hop having claimed
-    // and transmitted nothing.
-    const leadRows = (leadRes.data ?? []) as Array<{ batch_id: string }>;
-    if (leadRows.length >= 200) {
-      // The tripwire: a silently truncated page under-counts distinct batches and
-      // so RELAXES the per-lead ceiling with no error to notice it by. Reaching
-      // the limit is a strong signal the caps have been raised well past what
-      // this query was sized for — see the comment on `.limit(200)` above.
-      console.error(
-        "[pipeline] lead claim rows hit the read limit; count may be truncated",
-        { batchId, leadId },
-      );
-    }
-    const batchesForLeadToday = leadId
-      ? new Set(
-          leadRows.map((row) => row.batch_id).filter((id) => id !== batchId),
-        ).size
-      : 0;
-
     return {
-      stepsForBatch: batchRes.count,
-      batchesForLeadToday,
-      stepsToday: todayRes.count,
+      stepsForBatch: batch.count,
+      stepsForLeadToday: lead.count,
+      stepsToday: global.count,
     };
-  } catch (err) {
-    console.error("[pipeline] count threw", {
-      batchId,
-      error: err instanceof Error ? err.message : String(err),
-    });
+  } catch {
     return null;
   }
 }
@@ -436,19 +361,9 @@ export async function readBatchClaimActivity(
  * Batches that look stalled: nothing in flight, and quiet for longer than
  * PIPELINE_STALL_AFTER_MS. Most recently stalled first.
  *
- * ⛔ THE CANDIDATE SET IS BATCHES WITH AT LEAST ONE CLAIM ROW, AND THAT IS A SAFETY
- * BOUNDARY. Scanning `bank_statement_uploads` instead would pick up every batch ever
- * uploaded — including every one from before automation existed — and drive each to a
- * third-party model. A batch the pipeline never started is not stalled; it is
- * untouched, and nobody decided to transmit it. Reading the claim table confines this
- * to batches automation has already legitimately begun, and so to post-enablement
- * uploads, for free.
- *
- * The consequence, stated rather than left to be discovered: a batch whose hop 0 was
- * never accepted has no claim row and is INVISIBLE HERE. That case alerts ops through
- * `kickOffStatementPipeline` (`kickoff_failed` / `kickoff_threw` /
- * `hop_not_scheduled`) and is picked up by the admin fallback — or by `resumeBatch`
- * called with that batch id directly, where the caller vouches for it.
+ * Explicitly queued uploads supplement legacy claim-based candidates. This includes
+ * paused and never-started uploads without enrolling unrelated historical files.
+ * Budget pauses persist until capacity returns; dispatch failures still give up.
  *
  * WHETHER THERE IS ACTUALLY WORK OUTSTANDING IS NOT DECIDED HERE. This is a cheap
  * pre-filter over one table; `resumeBatch` re-derives the real answer from
@@ -542,7 +457,7 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
       seen.stepCount += 1;
     }
 
-    return [...perBatch.entries()]
+    const legacy = [...perBatch.entries()]
       .filter(
         ([, s]) =>
           !s.live &&
@@ -559,6 +474,7 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
       )
       .sort((a, b) => b[1].lastAt.localeCompare(a[1].lastAt))
       .map(([batchId]) => batchId);
+    return await queuedRecoveryCandidates(legacy);
   } catch (err) {
     console.error("[pipeline] stalled batch scan threw", {
       error: err instanceof Error ? err.message : String(err),

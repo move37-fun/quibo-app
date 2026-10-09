@@ -24,6 +24,10 @@ live traps.
   one direction that matters: telling you a compliance gate Aaron **required** has no evidence
   behind it, and inviting "wiring it up" work that double-mounts it. **Do instead:** grep
   `import.*<Component>` before repeating any not-mounted claim.
+- **Sharing a Next dev preview on `127.0.0.1` while the server only allows `localhost`** —
+  the page renders, but Next blocks `/_next/hmr` and its shadcn/React controls never hydrate.
+  **Do instead:** keep `127.0.0.1` in `allowedDevOrigins` and verify a real click through the
+  shared URL, not just an HTTP 200.
 - **Running `next lint`** — removed in Next 16, silently runs nothing. **Do instead:**
   `npm run lint` (Biome — `biome check .`, which replaced ESLint in #105).
 - **Running `wrangler secret put` without an interactive terminal** — with no TTY it reads the
@@ -84,11 +88,11 @@ live traps.
 
 **TaxBack** (brand: **Quibo**) is a per-trade **CIS tax-refund calculator** for UK construction subcontractors. A subbie picks their trade, answers **one question — their average MONTHLY pay, NET of CIS** ("What actually lands in your bank, after CIS comes off") — and gets a **conservative estimated refund range** plus lead capture. One shared pure engine powers every trade; each trade is a thin skin.
 
-⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). Same trap as `leads.declared_monthly_pay` — one reading, two surfaces.
+⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). The saved `capture.monthly_pay_net_cis` answer has the same meaning — one reading, two surfaces.
 
-⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich/Gabriel, Sep 2026: *"just assume it's this year"*), and the **five optional figures** — CIS deducted, materials, yearly expenses, assets bought/sold — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. Leaving expenses blank sets `expensesWereDefaulted`, but the calculator's own filing branch is gone (Stage 1, 14 Sep 2026 removed its `declaration`/`prepare_return` steps entirely). The gate that matters now sits downstream: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
+⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich/Gabriel, Sep 2026: *"just assume it's this year"*), and the **four optional figures** — CIS deducted, materials, yearly expenses, assets bought — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. Leaving expenses blank sets `expensesWereDefaulted`, but the calculator's own filing branch is gone (Stage 1, 14 Sep 2026 removed its `declaration`/`prepare_return` steps entirely). The gate that matters now sits downstream: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
 
-**Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement and CIS upload behind the tokenised `/upload/[token]` link, or a signed-in customer's dashboard) and — **live in production** — **paper-post filing**, producing the real SA100 + SA103S to print, sign and post. ⚠️ **On staging it now runs off the token link ALL THE WAY THROUGH THE MONEY** (behind `TOKEN_JOURNEY_STEPPED`): `/upload/[token]/return` shows the watermarked return, saves a card, authorises, charges, takes the declaration and SA100 identity, hands over the clean return — with **no sign-in**. No automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
+**Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement and CIS upload behind the tokenised `/upload/[token]` link, or a signed-in customer's dashboard) and — **live in production** — **paper-post filing**, producing the real SA100 + SA103S to print, sign and post. ⚠️ **On staging it now runs off the token link ALL THE WAY THROUGH THE MONEY** (behind `TOKEN_JOURNEY_STEPPED`): `/upload/[token]/return` shows the calculated refund and £99 fee, saves a card, authorizes, charges and downloads the return with personal fields left blank — with **no sign-in**. No automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
 
 **Stack** (versions in [package.json](package.json)): Next.js 16 App Router + React 19 (Turbopack), TypeScript strict, Vitest, on **Cloudflare Workers** via OpenNext. Two non-obvious choices: **Tailwind v4 is CSS-first** (`@theme` in [app/globals.css](app/globals.css) — there is **no `tailwind.config.js`**), and shadcn/ui is the **`base-nova` style on Base UI**, so polymorphism uses a **`render` prop, not Radix's `asChild`**.
 
@@ -106,13 +110,12 @@ npm run deploy:staging / deploy:production · npm run cf-typegen
 
 Everything else is in `package.json`'s `scripts`. **Before a PR:** `npm test`, `npm run typecheck`, `npm run build` — plus `npm run preview` if you touched anything the Cloudflare runtime sees. **Node baseline:** [.nvmrc](.nvmrc) (≥22).
 
-⚠️ **Four ops scripts carry contracts you cannot infer from their names:**
+⚠️ **Three ops scripts carry contracts you cannot infer from their names:**
 - `probe:stripe` / `probe:plaid` / `probe:truelayer` prove a rail against its **SANDBOX** only. `probe:stripe` **REFUSES to run on a live key** and never touches `BILLING_ENABLED`.
 - `check:subprocessors` is READ-ONLY and exit-coded: **0** no change, **1** CHANGED (a 15-day DPA objection window may be running), **2** could not check. `-- --write` re-baselines only an **accepted** change.
 - `read:signup-batch` is READ-ONLY; its window defaults to the instrumentation deploy since `page_view`/`account_prompt_shown` are **not backfillable**.
-- `import:lead-cohort` **writes to the CONFIGURED project** (point env at quibo-test for dev) and **refuses to run without the provenance arguments** (`DRY_RUN=1` previews). ⚠️ Never paste `<angle brackets>` into zsh — `<file>` is read as input redirection.
 
-> Full invocations, backfill-vs-new-import distinction, `next-devtools` MCP setup → [.claude/rules/ops-scripts.md](.claude/rules/ops-scripts.md).
+> Full invocations and `next-devtools` MCP setup → [.claude/rules/ops-scripts.md](.claude/rules/ops-scripts.md).
 
 ## MCP Servers (`.mcp.json`)
 
@@ -178,7 +181,7 @@ All analytics go through one abstraction: [lib/analytics/track.ts](lib/analytics
 
 ## Lead Capture
 
-Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supabase when configured, in-memory stub otherwise). **Every lead requires `consent` AND a `taxYear`** — `leads.tax_year` is NOT NULL with **no default**, validated at `/api/leads` (400, not a failed insert). ⚠️ **`leads.consent_method` is server-determined and NEVER read from a request body** (UK GDPR Art. 7(1)), and cohort imports **refuse to run without the provenance arguments**.
+Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supabase when configured, in-memory stub otherwise). **Every lead requires `consent` AND a `taxYear`** — `leads.tax_year` is NOT NULL with **no default**, validated at `/api/leads` (400, not a failed insert). ⚠️ **`leads.consent_method` is server-determined and NEVER read from a request body** (UK GDPR Art. 7(1)), and trusted lead-form consent evidence is stored per lead. Future one-time imports use n8n; the retired cohort import command is unavailable.
 
 ⚠️ **Web capture creates the account, mints the upload token AND WhatsApps the link.** `POST /api/leads` calls `provisionCapturedLead` **after** a successful insert, then `sendIntakeLink` ([lib/whatsapp/intake-send.ts](lib/whatsapp/intake-send.ts)) — the **same** sender the Facebook lead-form path uses, so the three consent gates (a template exists, the wording named the channel, they have not withdrawn) cannot drift between the two doors. Link is `/estimate/<token>` with a declared figure, `/upload/<token>` without. **Still no session and STILL NO MAIL at capture** — the sign-in link is minted on demand via `/api/upload/sign-in-link` (auth email is capped at 30/hour project-wide, shared with `/login`). ⚠️ **The returning branch sends NOTHING over WhatsApp** — it returns earlier and is re-texted by SMS (`return-link.ts`), a deliberate channel choice.
 
@@ -189,7 +192,7 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supa
 
 ⚠️ **The returning branch is NOT a conversion** — fires no `lead_captured` and no Meta Pixel `Lead` (either would count one subbie as two, corrupting Meta's bid optimisation and `lead_captured.consentAnalytics`).
 
-⚠️ **`leads.declared_monthly_pay` is the ONE lead-form answer that drives a customer-facing estimate** — pay as received, net of CIS, for ONE month; `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8**.
+⚠️ **`capture.monthly_pay_net_cis` in `question_submissions` drives the customer-facing estimate** — pay as received, net of CIS, for ONE month; `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8**. All capture, tax, expense, transaction and vehicle choices are timestamped in append-only JSON submissions. `vehicles` holds only stable ids and ownership; person identity, contact and consent stay in dedicated fields. UTR and NI numbers are not collected or stored as app properties.
 
 ⚠️ **THE SMS NOTIFICATIONS WERE REMOVED IN Sep 2026, BUT THE RETURN LINK SURVIVED.** Three
 automatic SMS notifications went (ops alerts, the parse-ready text, the charge receipt). Three
@@ -236,17 +239,17 @@ Three upload doors hand documents over as **files + metadata only**: the tokenis
 
 ⚠️ **Count doors from routes, not mounted forms** — `POST /api/cis-documents/submit` (identity-bearing, claims the token) is fully functional; only its UI (`CisUploadForm`) has no production mounter. Files land in **private** Supabase Storage; tables have RLS on with **no policies** (service-role only).
 
-⚠️ **CIS documents are marked by TWO columns** — the files-only form stamps `cis_documents.statements_received_at`, the identity-bearing submission stamps `submitted_at` and spends the token. Any "did they send documents?" check must consider both.
+⚠️ **CIS document arrival uses `statements_received_at` on every upload door.** The internal `identity_claimed` boolean preserves single-use identity uploads independently of that receipt date. Files-only uploads remain repeatable. UTR/NI, legacy `submitted_at`, and manually entered statement periods are removed in a separate contract release after compatible readers deploy.
 
-The return-declaration gate **is mounted in TWO places**: the dashboard's `PreparedReturnFlow` and, since Stage 4, `ReturnCloseBody.tsx` on `/upload/[token]/return` (no sign-in). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Past it, the prepared return ends in **ONE page carrying both ways to file**: printed SA100 + SA103S **and** a box-by-box online handover, both reshaped from the **same** `prepareSa103sReturn` call.
+The payment and download close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes prepare an exact private PDF before taking payment and unlock it after the charge. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
 
 ⚠️ **THE QUESTIONS STEP HAS TWO DOORS, AND THE SECOND NEEDS NO SIGN-IN.** `/dashboard/questions` (session) and `/upload/[token]/questions` (token). Both render the SAME `ExpenseFormPage` from the SAME `deriveReviewSurface` call, so they cannot drift about what a subbie is asked. `POST /api/dashboard/answers` resolves the lead **server-side** on the token branch. ⛔ **The token page rides `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE, never `CUSTOMER_DASHBOARD_ENABLED`.** Per-token artefacts belong to the **lead** and are promoted onto the profile on first verified adoption.
 
-⚠️ **The questions step is one page of cards** (`ExpenseFormPage`/`buildExpenseForm`), but **the old runner is still mounted below it** — it asks what the cards cannot (turnover, CIS materials, disposal, vehicle-detail kinds), derived by walking the cards' own field ids, never a hand-kept list. Four statuses, two totals, deliberately no combined one — only `ready_for_draft` reaches `draftTotalPence`.
+⚠️ **The questions step is one page of cards** (`ExpenseFormPage`/`buildExpenseForm`), but **the old runner is still mounted below it** — it asks what the cards cannot (turnover, CIS materials, vehicle-detail kinds), derived by walking the cards' own field ids, never a hand-kept list. Four statuses, two totals, deliberately no combined one — only `ready_for_draft` reaches `draftTotalPence`.
 
-⛔ **BOX 10 IS HARD-CODED TO `0` IN BOTH PREPARE PATHS WHILE RECOMPUTE PRODUCES A REAL ONE — LIVE IN PRODUCTION, THE MOST SERIOUS OPEN DEFECT IN THE PRODUCT.** Any subbie with a disposal gets a printed SA103S that omits their proceeds (income understated, refund overstated). It reconciles perfectly, because every figure on the page agrees with the zero. Fixing it is implementing Aaron's own signed-off rule (`DISPOSAL_BOX_SIGNED_OFF`), not inventing a figure — it needs a migration adding `box10` plus both prepare paths in one change, and raising with Gabriel as a live issue, not a backlog item.
+**Equipment-sale questions and proceeds were removed from the journey (7 Oct 2026, Gabriel).** Retired sale answers are ignored by recompute; there is no compatibility flow or retained proceeds in the calculated return. Box 10 remains a generic financial-form field.
 
-> Upload doors, pipeline flag states, the remaining five live-defect traps (turnover is declared not derived, a car's capital allowance never hits box 20, disposal proceeds skip box 10 for cars, capital allowances sit outside second-check, card-statement field inversion) → [.claude/rules/document-intake.md](.claude/rules/document-intake.md) · categorise + ask → [.claude/rules/expense-pipeline.md](.claude/rules/expense-pipeline.md) · recompute, capital allowances, disposal, second-check → [.claude/rules/recompute.md](.claude/rules/recompute.md).
+> Upload doors, pipeline flag states, the remaining live-defect traps (turnover is declared not derived, a car's capital allowance never hits box 20, capital allowances sit outside second-check, card-statement field inversion) → [.claude/rules/document-intake.md](.claude/rules/document-intake.md) · categorise + ask → [.claude/rules/expense-pipeline.md](.claude/rules/expense-pipeline.md) · recompute, capital allowances, second-check → [.claude/rules/recompute.md](.claude/rules/recompute.md).
 
 **Pipeline flag states:**
 
@@ -259,7 +262,7 @@ The return-declaration gate **is mounted in TWO places**: the dashboard's `Prepa
 | Recompute | — | built, pure |
 | Auto second-check | `SECOND_CHECK_SIGNED_OFF` | open — 30% of turnover, £5,000 single claim |
 | Export to Aaron | — | **Not built.** |
-| Stepped tokenised journey + the close (preview, card, authorise, charge, declaration, identity, clean return) | `TOKEN_JOURNEY_STEPPED` (+ `PAPER_POST_FLOW_ENABLED` + `EXPENSE_TAXONOMY_SIGNED_OFF` for the close) | **staging only** — deliberately absent from production. ⛔ `CUSTOMER_DASHBOARD_ENABLED` is deliberately not one of the gates |
+| Stepped tokenised journey + the close (refund, card, authorize, charge, paid return) | `TOKEN_JOURNEY_STEPPED` (+ `PAPER_POST_FLOW_ENABLED` + `EXPENSE_TAXONOMY_SIGNED_OFF` for the close) | **staging only** — deliberately absent from production. ⛔ `CUSTOMER_DASHBOARD_ENABLED` is deliberately not one of the gates |
 
 Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTHROPIC_API_KEY` is proven **non-empty in both** environments, which proves length, not validity — quibo-live has run **zero** real parses.
 
@@ -271,9 +274,9 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 ## Paper-post filing (SA100 + SA103S) — LIVE in production
 
-`components/file-help/PrepareReturnForm.tsx` collects the SA100 details; `POST /api/prepared-return?format=pdf` returns the filled **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent, and **stateless** — nothing persisted.
+`components/upload/ReturnCloseBody.tsx` offers the refund, £99 fee and paid download with no tax or identity questionnaire; `POST /api/prepared-return?format=pdf` returns the financial figures on the **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent. Case-owned flows stage a private 30-day prepared PDF, leave personal fields blank for completion after download, and require successful payment. The independent anonymous printed-form path remains stateless and fully validated.
 
-⚠️ **TWO MOUNTERS SINCE STAGE 4**: `PreparedReturnFlow.tsx` (session, `/dashboard/return`) and `ReturnCloseBody.tsx` (token, `/upload/[token]/return`, no sign-in). Both take an `ownership` proof; every refusal below sits **below** the ownership switch, so it applies identically to both. ⚠️ The token branch of `/api/prepared-return` carries only `PAPER_POST_FLOW_ENABLED` — its figure comes from `return_authorizations`, not from the taxonomy at request time.
+⚠️ **TWO ROUTES, ONE FORM BODY**: `/dashboard/return` (session) and `/upload/[token]/return` (private link) both mount `ReturnCloseBody.tsx`. Every case route re-verifies its ownership proof. The token branch of `/api/prepared-return` also requires `TOKEN_JOURNEY_STEPPED`; the signed-in branch does not.
 
 `PAPER_POST_FLOW_ENABLED` ([config/paper-post.ts](config/paper-post.ts)) is default-closed but **`true` on BOTH staging and production** since Aaron's sign-off (24 Jul 2026) — **live, not pending**. Optional SA110 pages stay gated off (`SA110_BOXES_SIGNED_OFF` false), so output stays 11 pages.
 
@@ -291,9 +294,9 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 A **one-off fee** taken via a saved-card mandate. Live keys are wired on production and **`BILLING_ENABLED` is `true`**. The fee lives in config, **never in Supabase**.
 
-⚠️ **PAYMENT NO LONGER REQUIRES A SIGN-IN.** `CardMandateForm` is mounted on `/dashboard/questions` (session) and `ReturnCloseBody.tsx` (token, `/upload/[token]/return`). `POST /api/billing/setup-intent` and `POST /api/dashboard/authorize` both take the shared ownership discriminant. When `AUTHORIZE_CODE_REQUIRED` is set, the token branch requires a one-time code sent to the mobile on file before authorising or charging.
+⚠️ **PAYMENT NO LONGER REQUIRES A SIGN-IN.** `ReturnCloseBody.tsx` mounts the card and payment flow on both Form routes; `/dashboard/questions` stops before payment. `POST /api/billing/setup-intent` and `POST /api/dashboard/authorize` both take the shared ownership discriminant. When `AUTHORIZE_CODE_REQUIRED` is set, the token branch requires a one-time code sent to the mobile on file before authorising or charging.
 
-⛔ **THE CHARGE FIRES AT AUTHORISATION; THE MANDATE AND TERMS BOTH SAY HANDOVER — LIVE IN PRODUCTION, PRE-EXISTING, NOT OURS TO REWORD.** Either the charge moves to handover or the published trigger changes, and both are Rich's and Aaron's to decide. **Do instead:** raise it; never quietly reword the mandate, Terms or authorise copy to match the code.
+⚠️ **THE CHARGE FIRES ON THE FINAL PRICED CONFIRMATION.** On both Form routes, the return PDF is prepared and stored before payment is offered, then unlocked only after a successful charge. Saving a card takes no payment. Keep the exact stored fee visible on every charge-capable button, including phone-code and second-check confirmations, and keep the mandate, Terms and intake copy aligned with that trigger.
 
 ⚠️ **`chargeFilingFee` bills the STORED `payments.amount_pence`**, so the fee-band fix does **not** retro-correct any mandate already saved at the wrong band — a live `payments` re-count is owed on quibo-live for any row priced before the fix.
 

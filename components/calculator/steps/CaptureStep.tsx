@@ -137,8 +137,10 @@ function CaptureStep({
   taxYear,
   region,
   monthlyPay,
+  cisDeducted,
+  materials,
+  expenses,
   assetPurchases,
-  assetDisposals,
   onBack,
   onCaptured,
 }: {
@@ -162,9 +164,12 @@ function CaptureStep({
    * session with no submitted figures), which /api/leads treats as absent.
    */
   monthlyPay: string;
+  /** Optional advanced figures the customer entered; absent means not answered. */
+  cisDeducted?: number;
+  materials?: number;
+  expenses?: number;
   /** Capture-only capital items from the input step; sent with the lead if set. */
   assetPurchases?: number;
-  assetDisposals?: number;
   onBack: () => void;
   /**
    * Called with everything the capture produced: the lead id (to bind the follow-on
@@ -247,6 +252,9 @@ function CaptureStep({
           // estimate and upload links for a returning subbie. "" (no submitted
           // figures to restore from) is read there as absent, not as zero.
           monthlyPay,
+          cisDeducted,
+          materials,
+          expenses,
           // Capture-only: which tax year the subbie is claiming for. Never affects
           // the estimate (always computed on the signed-off 2025/26 rates).
           taxYear,
@@ -256,7 +264,6 @@ function CaptureStep({
           // Capture-only capital items; omitted from JSON when undefined. Never
           // used in the estimate — stored for the accountant's case-by-case call.
           assetPurchases,
-          assetDisposals,
         }),
       });
       result = await res.json();

@@ -1,10 +1,18 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
+import { CurrencyInput } from "@/components/dashboard/CurrencyInput";
+import {
+  type FormIssue,
+  FormValidationField,
+  useFormValidation,
+} from "@/components/dashboard/QuestionsFormNavigation";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { formatPence } from "@/lib/expense-form/copy";
+import { parseAmountToPence } from "@/lib/statement-parse/money";
 
 type Draft = {
   status: "not_required" | "waiting" | "ready" | "unavailable";
@@ -17,13 +25,22 @@ type Draft = {
   claimMaterials: boolean;
 };
 
+/** The pound sign is rendered beside the input by CurrencyInput. */
+const poundsText = (pence: number) => formatPence(pence).slice(1);
+
 export function CisTaxReview({ token }: { token: string }) {
+  const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [gross, setGross] = useState("");
   const [deducted, setDeducted] = useState("");
   const [materials, setMaterials] = useState("");
   const [claimMaterials, setClaimMaterials] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedFigures, setSavedFigures] = useState<Pick<
+    Draft,
+    "grossPence" | "deductedPence" | "materialsPence" | "claimMaterials"
+  > | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Declared with the other hooks, above this component's four early returns:
   // a `useId` below them would not run on the `not_required`/`waiting` paths.
@@ -31,6 +48,7 @@ export function CisTaxReview({ token }: { token: string }) {
 
   useEffect(() => {
     let aborted = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       let body: { draft?: Draft } | null = null;
       try {
@@ -43,15 +61,24 @@ export function CisTaxReview({ token }: { token: string }) {
           draft?: Draft;
         } | null;
       } catch {
+        if (!aborted) timer = setTimeout(load, 5_000);
         return;
       }
-      if (aborted || !body?.draft) return;
+      if (aborted) return;
+      if (!body?.draft) {
+        timer = setTimeout(load, 5_000);
+        return;
+      }
       setDraft(body.draft);
+      if (body.draft.status === "waiting") {
+        timer = setTimeout(load, 5_000);
+      }
       if (body.draft.status === "ready") {
-        setGross(String(body.draft.grossPence));
-        setDeducted(String(body.draft.deductedPence));
-        setMaterials(String(body.draft.materialsPence));
+        setGross(poundsText(body.draft.grossPence));
+        setDeducted(poundsText(body.draft.deductedPence));
+        setMaterials(poundsText(body.draft.materialsPence));
         setSaved(body.draft.confirmed);
+        setSavedFigures(body.draft);
         // ⛔ SEEDED FROM THE SERVER, not left false. Without this the lock
         // below would last until the page was reloaded and no longer: a
         // subbie who came back would find the claim they made silently
@@ -62,52 +89,101 @@ export function CisTaxReview({ token }: { token: string }) {
     void load();
     return () => {
       aborted = true;
+      if (timer) clearTimeout(timer);
     };
   }, [token]);
 
-  if (!draft || draft.status === "not_required") return null;
-  if (draft.status === "waiting") {
-    return (
-      <p
-        className="border-border bg-card rounded-xl border p-5 text-sm"
-        role="status"
-      >
-        We’re checking your CIS statements. Your tax figures will appear here
-        when every statement has been checked.
-      </p>
-    );
-  }
-  if (draft.status === "unavailable") {
-    return (
-      <p
-        className="border-border bg-card rounded-xl border p-5 text-sm"
-        role="status"
-      >
-        We can’t load the CIS figures right now. Please refresh in a moment.
-      </p>
-    );
-  }
+  const grossPence = parseAmountToPence(gross);
+  const deductedPence = parseAmountToPence(deducted);
+  const materialsPence = parseAmountToPence(materials);
+  const validFigures =
+    grossPence !== null &&
+    grossPence > 0 &&
+    deductedPence !== null &&
+    deductedPence >= 0 &&
+    deductedPence <= grossPence &&
+    materialsPence !== null &&
+    materialsPence >= 0;
+  const changed =
+    savedFigures !== null &&
+    (grossPence !== savedFigures.grossPence ||
+      deductedPence !== savedFigures.deductedPence ||
+      materialsPence !== savedFigures.materialsPence ||
+      claimMaterials !== savedFigures.claimMaterials);
+  const validation = useFormValidation(() => {
+    if (draft?.status !== "ready") return [];
+    const issues: FormIssue[] = [];
+    if (grossPence === null || grossPence <= 0)
+      issues.push({
+        target: "validation-cis-gross",
+        message: "Enter gross CIS income greater than £0.",
+      });
+    if (
+      deductedPence === null ||
+      deductedPence < 0 ||
+      (grossPence !== null && deductedPence > grossPence)
+    )
+      issues.push({
+        target: "validation-cis-deducted",
+        message: "Enter CIS deductions between £0 and your gross income.",
+      });
+    if (materialsPence === null || materialsPence < 0)
+      issues.push({
+        target: "validation-cis-materials",
+        message: "Enter materials of £0 or more.",
+      });
+    if (saving)
+      issues.push({
+        target: "validation-cis-confirm",
+        message:
+          "Your CIS figures are still saving. Wait before continuing to Form.",
+      });
+    else if (error)
+      issues.push({ target: "validation-cis-confirm", message: error });
+    else if (!saved || changed)
+      issues.push({
+        target: "validation-cis-confirm",
+        message: "Confirm your CIS figures before continuing to Form.",
+      });
+    return issues;
+  });
 
+  // CisFiguresSummary owns the waiting and unavailable notices on this page.
+  if (draft?.status !== "ready") return null;
   const submit = async () => {
+    if (!validFigures || saving) return;
     setError(null);
-    const response = await fetch("/api/upload/cis-review", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        token,
-        grossPence: Number(gross),
-        deductedPence: Number(deducted),
-        materialsPence: Number(materials),
+    setSaving(true);
+    try {
+      const response = await fetch("/api/upload/cis-review", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          token,
+          grossPence,
+          deductedPence,
+          materialsPence,
+          claimMaterials,
+        }),
+      });
+      if (!response.ok) {
+        setError("We couldn’t save your confirmation. Please try again.");
+        return;
+      }
+      setSaved(true);
+      setSavedFigures({
+        grossPence,
+        deductedPence,
+        materialsPence,
         claimMaterials,
-      }),
-    });
-    if (!response.ok) {
+      });
+      router.refresh();
+    } catch {
       setError("We couldn’t save your confirmation. Please try again.");
-      return;
+    } finally {
+      setSaving(false);
     }
-    setSaved(true);
   };
-
   return (
     <section
       className="border-border bg-card rounded-xl border p-5"
@@ -115,10 +191,9 @@ export function CisTaxReview({ token }: { token: string }) {
     >
       <h2 className="text-lg font-semibold">Review your CIS figures</h2>
       <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-        We found figures in {draft.reconciledFiles} checked CIS{" "}
-        {draft.reconciledFiles === 1 ? "statement" : "statements"}. Check and
-        correct them before they are used in your tax return. Add any other
-        business income not shown here to your turnover declaration.
+        {draft.reconciledFiles === 0
+          ? "We could not read figures from your CIS statements. Enter the totals from them below, then confirm them before they are used in your return."
+          : `We found figures in ${draft.reconciledFiles} checked CIS ${draft.reconciledFiles === 1 ? "statement" : "statements"}. Check and correct them before they are used in your tax return. Add any other business income not shown here to your turnover declaration.`}
       </p>
       {draft.failedFiles > 0 && (
         <p className="mt-2 text-sm">
@@ -128,33 +203,60 @@ export function CisTaxReview({ token }: { token: string }) {
         </p>
       )}
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <label className="text-sm">
-          Gross income (pence)
-          <input
-            className="border-input mt-1 w-full rounded-md border p-2"
-            inputMode="numeric"
-            value={gross}
-            onChange={(event) => setGross(event.target.value)}
-          />
-        </label>
-        <label className="text-sm">
-          CIS deducted (pence)
-          <input
-            className="border-input mt-1 w-full rounded-md border p-2"
-            inputMode="numeric"
-            value={deducted}
-            onChange={(event) => setDeducted(event.target.value)}
-          />
-        </label>
-        <label className="text-sm">
-          Materials shown (pence)
-          <input
-            className="border-input mt-1 w-full rounded-md border p-2"
-            inputMode="numeric"
-            value={materials}
-            onChange={(event) => setMaterials(event.target.value)}
-          />
-        </label>
+        <FormValidationField id="validation-cis-gross">
+          <div className="text-sm">
+            <label htmlFor="cis-gross-pence">Gross income</label>
+            <div className="mt-1">
+              <CurrencyInput
+                id="cis-gross-pence"
+                inputMode="decimal"
+                value={gross}
+                aria-invalid={
+                  validation?.issues.some(
+                    (issue) => issue.target === "validation-cis-gross",
+                  ) || undefined
+                }
+                onChange={(event) => setGross(event.target.value)}
+              />
+            </div>
+          </div>
+        </FormValidationField>
+        <FormValidationField id="validation-cis-deducted">
+          <div className="text-sm">
+            <label htmlFor="cis-deducted-pence">CIS deducted</label>
+            <div className="mt-1">
+              <CurrencyInput
+                id="cis-deducted-pence"
+                inputMode="decimal"
+                value={deducted}
+                aria-invalid={
+                  validation?.issues.some(
+                    (issue) => issue.target === "validation-cis-deducted",
+                  ) || undefined
+                }
+                onChange={(event) => setDeducted(event.target.value)}
+              />
+            </div>
+          </div>
+        </FormValidationField>
+        <FormValidationField id="validation-cis-materials">
+          <div className="text-sm">
+            <label htmlFor="cis-materials-pence">Materials shown</label>
+            <div className="mt-1">
+              <CurrencyInput
+                id="cis-materials-pence"
+                inputMode="decimal"
+                value={materials}
+                aria-invalid={
+                  validation?.issues.some(
+                    (issue) => issue.target === "validation-cis-materials",
+                  ) || undefined
+                }
+                onChange={(event) => setMaterials(event.target.value)}
+              />
+            </div>
+          </div>
+        </FormValidationField>
       </div>
       {/* htmlFor rather than a wrapping `<label>`: Base UI's Checkbox renders
           a `<button role="checkbox">`, which a wrapping label cannot forward a
@@ -180,7 +282,7 @@ export function CisTaxReview({ token }: { token: string }) {
         <Checkbox
           id={claimMaterialsId}
           checked={claimMaterials}
-          disabled={saved && claimMaterials}
+          disabled={saving || (saved && claimMaterials)}
           onCheckedChange={(v) => setClaimMaterials(v === true)}
         />
         <Label
@@ -212,16 +314,22 @@ export function CisTaxReview({ token }: { token: string }) {
           </p>
         )
       )}
-      {!saved ? (
-        <Button className="mt-4" onClick={() => void submit()}>
-          Confirm CIS figures
-        </Button>
-      ) : (
-        <p className="mt-4 text-sm font-medium" role="status">
-          CIS figures confirmed. You can still change your answers before
-          authorising.
-        </p>
-      )}
+      <FormValidationField id="validation-cis-confirm">
+        {!saved || changed || error ? (
+          <Button
+            className="mt-4"
+            disabled={!validFigures || saving}
+            onClick={() => void submit()}
+          >
+            Confirm CIS figures
+          </Button>
+        ) : (
+          <p className="mt-4 text-sm font-medium" role="status">
+            CIS figures confirmed. You can still change your answers before
+            authorising.
+          </p>
+        )}
+      </FormValidationField>
       {error && (
         <p className="text-destructive mt-2 text-sm" role="alert">
           {error}

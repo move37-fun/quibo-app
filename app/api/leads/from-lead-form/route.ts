@@ -21,6 +21,7 @@ import { NextResponse } from "next/server";
 import { normalizeE164 } from "@/lib/admin/phone";
 import { timingSafeEqual } from "@/lib/crypto/timing-safe";
 import { readEnv } from "@/lib/env";
+import { loadFormConsent } from "@/lib/lead-form/consent-config";
 import { loadImportBatch } from "@/lib/lead-form/import-batch";
 import { runLeadFormIntake } from "@/lib/lead-form/intake";
 import { looksLikeEmail } from "@/lib/leads/email";
@@ -82,7 +83,20 @@ export async function POST(request: Request) {
     );
   }
 
-  for (const field of ["leadgenId", "name", "mobile", "email", "batchId"]) {
+  const formRequest = body.formId !== undefined;
+  if (formRequest && body.batchId !== undefined) {
+    return NextResponse.json(
+      { ok: false, error: "Provide formId or batchId, not both." },
+      { status: 400 },
+    );
+  }
+  for (const field of [
+    "leadgenId",
+    "name",
+    "mobile",
+    "email",
+    formRequest ? "formId" : "batchId",
+  ]) {
     const value = body[field];
     if (!isNonEmpty(value)) {
       // DISTINGUISH ABSENT FROM WRONG-TYPE. Both are rejected, but "is required" sent
@@ -139,45 +153,36 @@ export async function POST(request: Request) {
     );
   }
 
-  // Whether WhatsApp may be used is decided by what the FACEBOOK FORM said, which is
-  // snapshotted on the batch row — never by the request body, and never hardcoded.
-  // Same rule as consentMethod on /api/leads: a caller must not be able to assert a
-  // permission it did not obtain.
-  const { batch, lookupFailed } = await loadImportBatch(
-    String(body.batchId).trim(),
-  );
-  if (lookupFailed) {
-    // "We don't know", not "no such batch" — a transient Supabase blip, reported as
-    // retryable. This runs BEFORE any insert, so retrying carries no double-send risk
-    // (unlike the refused/retryable split below, which is about a row that may already
-    // exist).
-    return NextResponse.json(
-      { ok: false, error: "batch_lookup_failed" },
-      { status: 503 },
+  // Compatibility window: existing workflows may still name a legacy batch.
+  // New form-based requests use only trusted configuration, never body permissions.
+  const consentProvenance = formRequest
+    ? loadFormConsent(String(body.formId).trim())
+    : undefined;
+  let whatsappNamedInConsent = false;
+  if (formRequest) {
+    if (!consentProvenance) {
+      return NextResponse.json(
+        { ok: false, error: "Form consent configuration is unavailable." },
+        { status: 503 },
+      );
+    }
+    whatsappNamedInConsent = consentProvenance.whatsappNamedInConsent === true;
+  } else {
+    const { batch, lookupFailed } = await loadImportBatch(
+      String(body.batchId).trim(),
     );
+    if (lookupFailed)
+      return NextResponse.json(
+        { ok: false, error: "batch_lookup_failed" },
+        { status: 503 },
+      );
+    if (!batch)
+      return NextResponse.json(
+        { ok: false, error: "Unknown batch." },
+        { status: 400 },
+      );
+    whatsappNamedInConsent = batch.whatsappNamedInConsent === true;
   }
-  if (!batch) {
-    // A genuinely unknown id — permanent, the sheet's batchId is wrong. Retrying
-    // changes nothing.
-    return NextResponse.json(
-      { ok: false, error: "Unknown batch." },
-      { status: 400 },
-    );
-  }
-  // READ, never derived. Two generations of regex tried to infer this from the
-  // snapshotted wording and both shipped defects in the unrecoverable direction — a
-  // substring test read "we will NOT contact you on WhatsApp" as permission, and the
-  // matcher that replaced it read "you can message US on WhatsApp" (an inbound channel)
-  // as permission while refusing Quibo's own live web consent wording. This is the send
-  // decision, so it is a human's declaration, made once per campaign when the batch was
-  // minted alongside the wording that evidences it.
-  //
-  // `=== true` rather than a truthy check, because the column is THREE-STATE and NULL
-  // is the common case: a batch minted before the column existed, or a CSV import,
-  // which is never asked. NULL means NEVER DECLARED, and never asked means DO NOT SEND
-  // — the lead and its upload link are still created, only the WhatsApp message is
-  // withheld, and a human can send by hand once they have read the form.
-  const whatsappNamedInConsent = batch.whatsappNamedInConsent === true;
 
   const result = await runLeadFormIntake({
     // Stored VERBATIM, `l:` tag included — it is the idempotency key, and stripping it
@@ -187,7 +192,9 @@ export async function POST(request: Request) {
     name: String(body.name).trim(),
     mobile,
     email: String(body.email).trim(),
-    batchId: String(body.batchId).trim(),
+    ...(formRequest
+      ? { consentProvenance: consentProvenance ?? undefined }
+      : { batchId: String(body.batchId).trim() }),
     campaign: isNonEmpty(body.campaign)
       ? String(body.campaign).trim()
       : undefined,

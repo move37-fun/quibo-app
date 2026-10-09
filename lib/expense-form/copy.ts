@@ -39,17 +39,16 @@ export const FORM_COPY = {
   // comment argues against elsewhere on this regulated screen. See that
   // component's doc for why this carries no digit.
   allAnswered: "All answered",
-  // ⚠️ "We'll review it with you" IS THE POINT, not padding. `additional_expenses`
-  // is RECORD-ONLY in this release: the items are stored on the case and read by
-  // a human, and nothing wires them into `lib/recompute` — a free-text,
-  // customer-declared cost with no evidence and no categorisation is an
-  // allowability question for the accountant, and we do not have his sign-off.
-  // So the wording must not imply the amount is included. A card that collects a
-  // claim and silently drops it is worse than no card; if this is ever wired into
-  // a figure, this sentence changes in the same commit.
+  // Gabriel's approved HTML includes a saved, categorised work amount in the
+  // figure immediately. The amount is the customer's declared work share.
   anythingElseHelp:
-    "Add a work cost missing from these statements and we'll review it with you. It isn't included in the total yet. Leave this blank if there's nothing else.",
+    "Add a work cost missing from these statements. Once saved, it counts in your work-cost total. Leave this blank if there's nothing else.",
+  manualVanCorrection:
+    "Your added Van costs no longer match your saved vehicle and method answers. In Anything else?, remove those costs together, then check your vehicle answers before continuing.",
   addAnother: "+ Add another cost",
+  /** Subsistence guidance shown in the Food group's info popover. */
+  foodQualifies:
+    "Meals while working away from your normal area may qualify. Regular lunches and household shopping do not.",
   /**
    * ⛔ ORPHANED, NOT DEAD. No reader since the questions screen began bucketing
    * cards by category rather than by status (`ExpenseFormPage`), which deleted
@@ -171,7 +170,7 @@ export const FORM_COPY = {
   // copy.test.ts scan over Object.values(FORM_COPY) still covers it.
   denyListWarning:
     "We left this out because the payment mentions “{matched}”, which usually means a fine, a tax payment or money you drew out, none of which can go on a tax return.",
-  denyListCorrect: "That's not what this was",
+  denyListCorrect: "Category",
   // ⚠️ THE HELP TEXT ON AN ALREADY-CORRECTED CARD, and it exists because the
   // three warnings below are written about a group we LEFT OUT. Once the
   // customer has put one into a real category it is no longer left out, so
@@ -184,8 +183,6 @@ export const FORM_COPY = {
     "You told us what this payment really was. If that's not right, change it here, including putting it back to “not for the business”.",
   personalWarning:
     "This looked like personal or household spending, so we left it out.",
-  cashWithdrawalPointer:
-    "We've asked about this below, where you can tell us what the cash was spent on.",
   // ⚠️ THE GENERAL CASE OF THE SENTENCE ABOVE, and it exists because
   // `needs_answer` never meant "there is a control here". A card can be badged
   // "Needs your answer" and counted in "{n} questions still to answer — they're
@@ -195,8 +192,8 @@ export const FORM_COPY = {
   // withdrawal's own category. Without a sentence saying so, such a card reads
   // as broken — the customer opens it, finds nothing to answer (or nothing that
   // clears the badge), and has no reason to scroll. Driven off
-  // `ExpenseCard.askedBelow`, which walks the card's OWN fields against the
-  // outstanding set, so it stops showing the moment a field can answer it.
+  // `ExpenseCard.questionBelow`, which requires a concrete unresolved question
+  // for this card in the runner, not a case-wide gate in another category.
   askedBelow:
     "One of the questions about this is further down the page, below these cards.",
   // ⚠️ For the sixth reason, `claimed_elsewhere` (see the `fieldsFor` dispatch).
@@ -204,19 +201,10 @@ export const FORM_COPY = {
   // a customer who reads "not counted" about a cost that IS counted will try to
   // add it again. Say where it went.
   claimedElsewhere:
-    "This is already included a different way (through the mileage rate or the working-from-home rate), so we've left it out here to avoid claiming it twice.",
-  // ⚠️ POINTS SOMEWHERE REAL, which is the whole reason the field it replaced
-  // was removed (task 17). `trip_costs` rendered "Any travel or meals for this
-  // trip?" with NO input — its `linked_costs` control has no `Answer` kind —
-  // so a subbie reading that question had nowhere to put an answer. Linking
-  // the trip's own parsed food and travel lines is a separate PR (spec §8);
-  // until then "Anything else?" is the honest route — named here via the
-  // SAME `ANYTHING_ELSE` constant `anythingElse` above is built from (not a
-  // `{placeholder}` substituted elsewhere: unlike `denyListWarning`'s
-  // `{matched}`, which defers to a per-card runtime value `fields.ts` cannot
-  // know, this value is fully known here, statically, so there is nothing to
-  // defer), so the two strings cannot drift apart.
-  accommodationTripCosts: `Travel or meals for the same trip go in “${ANYTHING_ELSE}” at the bottom of this page.`,
+    "This is already included a different way (through the mileage rate), so we've left it out here to avoid claiming it twice.",
+  // Travel and Food have their own payment lists. This copy also gives a route
+  // for a cost that did not appear on a statement at all.
+  accommodationTripCosts: `Check any matching travel and Food payments in their sections. For costs we missed, use “${ANYTHING_ELSE}” below.`,
   // ⚠️ THE TWO MESSAGES THAT MAKE A REJECTED ENTRY VISIBLE. Before these, a
   // figure we could not use blanked BOTH linked boxes on every keystroke past
   // the limit and said nothing, so a subbie who remembers a bigger real spend
@@ -252,9 +240,8 @@ export const CARD_TITLES: Record<PresentationCategory, string> = {
   vehicle: "Vehicle costs",
   accountancy: "Accountant",
   accommodation: "Overnight stay",
-  // Never rendered — a suppressed card produces no view. Present so the review
-  // record can name the group as not included.
-  subsistence: "Food & shopping",
+  travel: "Travel",
+  subsistence: "Food",
   other: "Other work costs",
 };
 
@@ -278,28 +265,25 @@ export function vehicleCardTitle(kind: VehicleKind | null): string {
 }
 
 /**
- * Option values are Rich's reference code's (`not_sure`); the labels are his
- * demo's. His demo used `unknown` where the code used `not_sure` — the code is
- * the machine contract, so `not_sure` wins.
+ * The generic all/some/none labels and count match Rich's approved HTML.
+ * Stored values stay the same; distinct category questions keep their own
+ * answer shapes. The vehicle-arrangement fallback still has its own wording.
  */
 export const CHOICE_OPTIONS = {
   toolsBusinessUse: [
-    { value: "all", label: "All for work" },
-    { value: "some", label: "Some for work" },
-    { value: "none", label: "None for work" },
-    { value: "not_sure", label: "Not sure" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
   qualifyingClothing: [
-    { value: "all", label: "All of them" },
-    { value: "some", label: "Some of them" },
-    { value: "none", label: "None of them" },
-    { value: "not_sure", label: "Not sure yet" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
   accountancyService: [
-    { value: "business_accounts", label: "Business accounts / bookkeeping" },
-    { value: "personal_tax_return", label: "Personal tax return" },
-    { value: "both", label: "Both" },
-    { value: "not_sure", label: "Not sure yet" },
+    { value: "business_accounts", label: "All work" },
+    { value: "both", label: "Some work" },
+    { value: "personal_tax_return", label: "All personal" },
   ],
   /**
    * ⚠️ NOTHING IS PRESELECTED, and that is still Rich's rule ("never
@@ -328,24 +312,21 @@ export const CHOICE_OPTIONS = {
     { value: "other_or_not_sure", label: "Another arrangement / not sure" },
   ],
   vehicleKind: [
-    { value: "van", label: "A van" },
-    { value: "car", label: "A car" },
+    { value: "van", label: "Yes, I used a van for work" },
+    { value: "none", label: "I don't use a van for work" },
   ],
   overnightWork: [
     { value: "yes", label: "Yes, I stayed away for work" },
     { value: "no", label: "No" },
-    { value: "not_sure", label: "Not sure yet" },
   ],
-  /**
-   * The phone card's confirmation. Two states only, plus "not sure": the work
-   * SHARE is asked by the percentage field beside it, so there is no "some"
-   * here to duplicate it — unlike tools or clothing, where "some" is what
-   * reveals a work-amount box.
-   */
+  paymentWorkUse: [
+    { value: "yes", label: "Yes, some were for work" },
+    { value: "no", label: "No, none were for work" },
+  ],
   phoneBusinessUse: [
-    { value: "yes", label: "Yes, I use this for work" },
-    { value: "no", label: "No, this is personal" },
-    { value: "not_sure", label: "Not sure yet" },
+    { value: "all", label: "All work" },
+    { value: "some", label: "Some work" },
+    { value: "none", label: "All personal" },
   ],
 } satisfies Record<string, readonly ChoiceOption[]>;
 

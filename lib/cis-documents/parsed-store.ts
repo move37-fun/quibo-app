@@ -14,6 +14,11 @@
  * caller-disciplined.
  */
 
+import { aiEvidenceFor } from "@/lib/ai/evidence";
+import {
+  missingAiReviewColumn,
+  withoutAiReviewColumns,
+} from "@/lib/ai/schema-compat";
 import type { ParsedCisStatement } from "@/lib/statement-parse/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
@@ -44,6 +49,7 @@ export interface ParsedCisStatementRow {
 export function buildParsedCisStatementInsert(
   row: ParsedCisStatementRow,
 ): Record<string, unknown> {
+  const evidence = aiEvidenceFor("cis_parse");
   return {
     document_id: row.documentId,
     lead_id: row.leadId,
@@ -54,6 +60,9 @@ export function buildParsedCisStatementInsert(
     parsed: row.parsed,
     model: row.model,
     usage: row.usage,
+    prompt_sha256: evidence.promptSha256,
+    schema_sha256: evidence.schemaSha256,
+    rule_version: evidence.ruleVersion,
   };
 }
 
@@ -74,9 +83,20 @@ export async function recordParsedCisStatement(
       return false;
     }
 
-    const { error } = await svc
-      .from("parsed_cis_statements")
-      .insert(buildParsedCisStatementInsert(row));
+    const insert = buildParsedCisStatementInsert(row);
+    const { error } = await svc.from("parsed_cis_statements").insert(insert);
+
+    if (missingAiReviewColumn(error)) {
+      const legacy = await svc
+        .from("parsed_cis_statements")
+        .insert(withoutAiReviewColumns(insert));
+      if (!legacy.error) return true;
+      console.error(
+        "[cis-parse] legacy parsed_cis_statements insert failed",
+        legacy.error.message,
+      );
+      return false;
+    }
 
     if (error) {
       // Message only — never the row, which holds transcribed figures.

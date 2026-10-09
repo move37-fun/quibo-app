@@ -11,6 +11,7 @@ import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim, Question } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import { chooseSelectOption } from "@/test/select-option";
 import { AuthorizationSummary } from "./AuthorizationSummary";
 
 // This repo's vitest config does not enable `globals`, so testing-library's
@@ -134,12 +135,13 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
   return {
     status: "final",
     outstandingCount: 0,
-    withheldDisposalReason: null,
     expenses: {
       confirmedClaimsPence: 500_000,
+      manualCostsPence: 0,
+      manualCosts: [],
       missingVehiclePence: 0,
       mileagePence: null,
-      useOfHomePence: null,
+
       totalPence: 500_000,
       withheld: [],
     },
@@ -156,7 +158,6 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
     },
     taxDuePence: 323_180,
     overpaidPence: 276_820,
-    withheldDisposalPence: null,
     declaredCisMaterialsPence: null,
     capitalAllowancePence: 0,
     capitalAllowances: [],
@@ -175,6 +176,37 @@ const applied: AppliedAnswers = {
 };
 
 describe("AuthorizationSummary", () => {
+  it("explains saved added costs inside the authorised box 20 itemisation", () => {
+    const current = result();
+    const item = {
+      id: "8144c76d-b41b-4494-8142-61891d95ef3f",
+      label: "Public liability insurance",
+      group: "professional_fees",
+      category: "professional_fees",
+      month: "2025-09",
+      workPence: 12_000,
+    } as const;
+    render(
+      <AuthorizationSummary
+        result={result({
+          expenses: {
+            ...current.expenses,
+            manualCostsPence: 12_000,
+            manualCosts: [item],
+            totalPence: 512_000,
+          },
+          boxes: { ...current.boxes, box20: 5_120 },
+        })}
+        applied={applied}
+        flags={[]}
+        onAuthorize={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Added by you/ }));
+    expect(screen.getByText("Public liability insurance")).toBeTruthy();
+    expect(screen.getByText(/September 2025/)).toBeTruthy();
+    expect(screen.getByText(/you told us/i)).toBeTruthy();
+  });
   it("shows the box 20 total", () => {
     const { container } = render(
       <AuthorizationSummary
@@ -306,6 +338,36 @@ describe("AuthorizationSummary", () => {
     ).toBe("£12.34");
   });
 
+  it("shows a read-only Form recap with an explicit pay-to-download action", () => {
+    render(
+      <AuthorizationSummary
+        result={result()}
+        applied={applied}
+        flags={[]}
+        onAuthorize={vi.fn()}
+        savedFeePence={4900}
+        payToDownload
+        ledgerRows={[ledgerRow({ amountPence: 500_000 })]}
+        reviewHref="/upload/token/questions#expense-review"
+      />,
+    );
+
+    expect(
+      screen.getByRole("button", {
+        name: "Pay £49.00 and download my return",
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /materials/i }));
+    expect(screen.getByText("SCREWFIX DIRECT")).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /set all/i })).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Edit answers and expenses in Questions" })
+        .getAttribute("href"),
+    ).toBe("/upload/token/questions#expense-review");
+  });
+
   it("drills from the total to each payment WITH its classification", () => {
     render(
       <AuthorizationSummary
@@ -421,7 +483,7 @@ describe("AuthorizationSummary", () => {
     expect(screen.queryByText("DECLINED MATERIALS")).toBeNull();
   });
 
-  it("shows what was excluded and why", () => {
+  it("shows what was excluded and links read-only review to Questions", () => {
     const withExcluded: AppliedAnswers = {
       ...applied,
       excluded: [
@@ -453,8 +515,11 @@ describe("AuthorizationSummary", () => {
       screen.getByText("The customer said this is not a business cost."),
     ).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: /change any/i }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: /edit answers and expenses in questions/i })
+        .getAttribute("href"),
     ).toBe("/upload/token/questions");
+    expect(screen.queryByRole("link", { name: /change any/i })).toBeNull();
   });
 
   it("counts a line-level exclusion without re-counting the claimed part of its merchant", () => {
@@ -528,9 +593,10 @@ describe("AuthorizationSummary", () => {
     // ⚠️ ONE GESTURE NOW, NOT THREE. The row's controls are always open
     // (22 Sep 2026), so changing the category IS the correction: there is no
     // "Change this" to reveal it and no "Save" to commit it.
-    fireEvent.change(screen.getByLabelText("What was this payment for?"), {
-      target: { value: "other" },
-    });
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: /^Select category for / }),
+      "Other",
+    );
 
     expect(screen.queryByRole("button", { name: /authorise/i })).toBeNull();
     expect(screen.getByText(/saving your changes/i)).toBeTruthy();
@@ -608,9 +674,11 @@ describe("AuthorizationSummary", () => {
         result={result({
           expenses: {
             confirmedClaimsPence: 500_000,
+            manualCostsPence: 0,
+            manualCosts: [],
             missingVehiclePence: 0,
             mileagePence: null,
-            useOfHomePence: null,
+
             totalPence: 500_000,
             withheld: ["mileage_rates_not_signed_off"],
           },
@@ -948,37 +1016,17 @@ describe("AuthorizationSummary", () => {
       groupWorkShareByMerchantKey: new Map(),
     };
 
-    it("names the use-of-home allowance when it is the whole figure", () => {
-      const { container } = render(
-        <AuthorizationSummary
-          result={result({
-            expenses: {
-              confirmedClaimsPence: 0,
-              missingVehiclePence: 0,
-              mileagePence: null,
-              useOfHomePence: 4_000,
-              totalPence: 4_000,
-              withheld: [],
-            },
-          })}
-          applied={empty}
-          flags={[]}
-        />,
-      );
-      const rows = container.querySelector('[data-slot="allowances"]');
-      expect(rows?.textContent).toContain("Working from home allowance");
-      expect(rows?.textContent).toContain("£40.00");
-    });
-
     it("names mileage and vehicle running costs too", () => {
       const { container } = render(
         <AuthorizationSummary
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
+              manualCostsPence: 0,
+              manualCosts: [],
               missingVehiclePence: 12_000,
               mileagePence: 30_000,
-              useOfHomePence: null,
+
               totalPence: 42_000,
               withheld: [],
             },
@@ -1000,9 +1048,10 @@ describe("AuthorizationSummary", () => {
           result={result({
             expenses: {
               confirmedClaimsPence: 500_000,
-              missingVehiclePence: 0,
+              manualCostsPence: 0,
+              manualCosts: [],
+              missingVehiclePence: 4_000,
               mileagePence: null,
-              useOfHomePence: 4_000,
               totalPence: 504_000,
               withheld: [],
             },
@@ -1020,9 +1069,6 @@ describe("AuthorizationSummary", () => {
         />,
       );
       expect(container.querySelectorAll('[data-slot="claim"]')).toHaveLength(1);
-      expect(
-        container.querySelector('[data-slot="allowances"]')?.textContent,
-      ).toContain("Working from home allowance");
     });
 
     it("shows NO heading at all when there is nothing to itemise", () => {
@@ -1033,9 +1079,11 @@ describe("AuthorizationSummary", () => {
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
+              manualCostsPence: 0,
+              manualCosts: [],
               missingVehiclePence: 0,
               mileagePence: null,
-              useOfHomePence: null,
+
               totalPence: 0,
               withheld: [],
             },
@@ -1056,9 +1104,10 @@ describe("AuthorizationSummary", () => {
           result={result({
             expenses: {
               confirmedClaimsPence: 0,
-              missingVehiclePence: 0,
+              manualCostsPence: 0,
+              manualCosts: [],
+              missingVehiclePence: 4_000,
               mileagePence: 0,
-              useOfHomePence: 4_000,
               totalPence: 4_000,
               withheld: [],
             },

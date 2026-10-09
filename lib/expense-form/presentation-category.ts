@@ -32,6 +32,7 @@ function looksLikeAccommodation(text: string): boolean {
 export function presentationCategoryFor(
   category: ExpenseCategoryId,
   group: MerchantGroup,
+  reviewGroup?: "food" | "travel_and_accommodation",
 ): PresentationCategory {
   switch (category) {
     case "materials":
@@ -49,6 +50,9 @@ export function presentationCategoryFor(
         ? "accountancy"
         : "other";
     case "travel_and_subsistence":
+      if (reviewGroup === "food") return "subsistence";
+      // The combined visible category must retain food and hotel guidance.
+      // An explicit legacy Food choice still identifies an ambiguous merchant.
       // Accommodation is checked BEFORE suppression: a hotel is a trigger for
       // the overnight-trip question, and suppressing it would lose the only
       // route by which travel meals can legitimately be claimed.
@@ -57,23 +61,10 @@ export function presentationCategoryFor(
       }
       return matchSubsistenceSuppression(group.exampleDescription) !== null
         ? "subsistence"
-        : "other";
-    // `use_of_home` has no merchant group of its own — a bank line for an energy
-    // bill is not a use-of-home claim, and the flat rate comes from declared
-    // hours. It is reached through "Anything else?" instead. See the spec's §10.
+        : "travel";
+    // Historical household proposals remain visible among excluded costs.
     case "use_of_home":
     case "other":
       return "other";
   }
-}
-
-/**
- * Whether this presentation category produces NO card.
- *
- * A suppressed group is still preserved in the review record as *not included* —
- * never as "legally disallowed", which is Rich's explicit wording. Removing a
- * question from the screen must never auto-approve or auto-reject the cost.
- */
-export function isSuppressed(presentation: PresentationCategory): boolean {
-  return presentation === "subsistence";
 }

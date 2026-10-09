@@ -28,12 +28,15 @@
  */
 
 import { expenseCategoryById } from "@/config/expense-categories";
+import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
+import { groupCandidates } from "@/lib/expense-categorize/merchant";
 import {
   asProposal,
   type ConfidenceBand,
   type MerchantGroup,
   type Proposal,
 } from "@/lib/expense-categorize/types";
+import { assessBatchForGrouping, type FileParseStatus } from "./parsed-status";
 import type { ProposalRecord } from "./proposal-store";
 
 /**
@@ -49,29 +52,17 @@ export interface BatchProposalSummary {
   proposals: readonly Proposal[];
   /** Merchants in the live batch with no usable row — never silently dropped. */
   missingMerchantKeys: readonly string[];
-  /**
-   * Whether ANY row exists for this batch. Distinct from `proposals.length > 0`:
-   * the route's re-send guard must not read a batch whose rows all failed to
-   * rebuild as a never-attempted one.
-   */
+  /** A fresh categorisation attempt, or valid reused coverage of all live groups. */
   attempted: boolean;
 }
 
-/**
- * Whether ANY row exists for this batch — exactly "has a proposal attempt
- * happened", independent of whether the rows rebuild into something usable.
- *
- * Extracted so there is ONE definition: the background runner (pipeline-runner.ts)
- * needs this same predicate but must not call `summarizeProposals`, which would
- * force it to rebuild the batch's `MerchantGroup[]` — regrouping every reconciled
- * statement — to answer a question that provably does not depend on them. A second,
- * inline copy of `rows.length > 0` would drift from this one silently; if `attempted`
- * ever narrowed (e.g. to "some row produced a usable outcome"), a stale inline copy
- * would read `true` where this reads `false`, and `nextStep` would report `done`
- * and stop the batch before categorising — the pipeline's one silent exit path.
+/** Whether this batch has a fresh attempt, including unusable stored outcomes.
+ * Copied categories are checked against live groups by summarizeProposals.
  */
 export function proposalsAttempted(rows: readonly ProposalRecord[]): boolean {
-  return rows.length > 0;
+  // Copied rows are saved work, not an attempt to classify this batch's
+  // changed groups. Fresh attempts retain the existing no-automatic-retry rule.
+  return rows.some((row) => !row.reusedFromProposalId);
 }
 
 /** Rebuild a stored row's outcome, or null when its fields cannot form one. */
@@ -113,6 +104,11 @@ function outcomeFor(row: ProposalRecord): Proposal["outcome"] | null {
       kind: "personal",
       confidence: row.confidence,
       reason: row.reason,
+      ...(row.personalReason === "food_shopping" ||
+      row.personalReason === "ordinary_clothing" ||
+      row.personalReason === "other"
+        ? { personalReason: row.personalReason }
+        : {}),
     };
   }
   if (row.outcome === "never_allowable") {
@@ -162,8 +158,9 @@ export function summarizeProposals(
   // silently revert to its OLDEST proposal (a stale category on a return) with
   // no test catching it.
   const latest = new Map<string, ProposalRecord>();
-  for (const row of [...rows].sort((a, b) =>
-    a.proposedAt.localeCompare(b.proposedAt),
+  for (const row of [...rows].sort(
+    (a, b) =>
+      a.proposedAt.localeCompare(b.proposedAt) || (a.seq ?? 0) - (b.seq ?? 0),
   ))
     latest.set(row.merchantKey, row);
 
@@ -183,6 +180,23 @@ export function summarizeProposals(
   return {
     proposals,
     missingMerchantKeys,
-    attempted: proposalsAttempted(rows),
+    attempted:
+      proposalsAttempted(rows) ||
+      (rows.length > 0 && missingMerchantKeys.length === 0),
   };
+}
+
+/** Reused rows finish processing only when every live merchant is covered. */
+export function batchCategorizationAttempted(
+  statuses: readonly FileParseStatus[],
+  rows: readonly ProposalRecord[],
+): boolean {
+  if (!rows.some((row) => row.reusedFromProposalId))
+    return proposalsAttempted(rows);
+  const verdict = assessBatchForGrouping(statuses);
+  if (verdict.kind !== "ready") return proposalsAttempted(rows);
+  return summarizeProposals(
+    groupCandidates(candidateLinesForVerdict(verdict)),
+    rows,
+  ).attempted;
 }

@@ -367,14 +367,14 @@ describe("buildParseProgress", () => {
       expect(progress.categorised).toBe("pending");
     });
 
-    it("is running once grouping is ready and no proposal exists yet", () => {
+    it("is queued once grouping is ready and no proposal exists yet", () => {
       const progress = buildParseProgress(
         named("april.pdf", "may.pdf"),
         [APRIL_WITH_SPEND, MAY_WITH_SPEND],
         false,
       );
 
-      expect(progress.categorised).toBe("running");
+      expect(progress.categorised).toBe("queued");
     });
 
     it("is done as soon as a proposal exists", () => {
@@ -387,17 +387,15 @@ describe("buildParseProgress", () => {
       expect(progress.categorised).toBe("done");
     });
 
-    it("lets a stored proposal outrank the grouping verdict", () => {
-      // The evidence wins. A batch that grouped, categorised and then had its chain
-      // re-assessed must not report itself as still waiting to start — the rows are
-      // a fact about work that happened.
+    it("keeps incomplete documents pending even when proposals already exist", () => {
+      // Existing proposals do not imply that newly added documents are processed.
       const progress = buildParseProgress(
         named("a.pdf", "b.pdf"),
         [APRIL_WITH_SPEND, { kind: "unparsed" }] as FileParseStatus[],
         true,
       );
 
-      expect(progress.categorised).toBe("done");
+      expect(progress.categorised).toBe("pending");
     });
 
     it("is unknown when the proposal table could not be read", () => {
@@ -699,7 +697,7 @@ describe("buildMergedParseProgress across several batches", () => {
     ]);
   });
 
-  it("puts missing or unplaceable merchants in Need your help", () => {
+  it("puts missing or unplaceable merchants in Not counting as expenses", () => {
     const progress = buildMergedParseProgress(
       [
         {
@@ -719,7 +717,7 @@ describe("buildMergedParseProgress across several batches", () => {
     );
 
     expect(progress.sorting).toEqual([
-      { key: "needs_help", label: "Need your help", payments: 1 },
+      { key: "not_claimed", label: "Not counting as expenses", payments: 1 },
     ]);
   });
   it("counts the spend from BOTH accounts", () => {
@@ -742,7 +740,7 @@ describe("buildMergedParseProgress across several batches", () => {
     expect(progress.merchants).toBe(2);
     // Grouping is ready, nothing categorised yet: the state that keeps the
     // screen polling.
-    expect(progress.categorised).toBe("running");
+    expect(progress.categorised).toBe("queued");
   });
 
   it("reports NOTHING if those same two accounts are flattened into one batch", () => {
@@ -762,7 +760,7 @@ describe("buildMergedParseProgress across several batches", () => {
 
     expect(flattened.spendLines).toBe(0);
     expect(flattened.merchants).toBe(0);
-    expect(flattened.categorised).toBe("pending");
+    expect(flattened.categorised).toBe("unchained");
   });
 
   it("does not count the same payment twice when a statement is sent again", () => {

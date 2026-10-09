@@ -3,7 +3,7 @@ import { TAX_YEAR } from "@/config/tax-rates";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { formatGBP } from "@/lib/format";
-import { IMPORTED_PRODUCT } from "@/lib/leads/cohort-import";
+import { LEAD_FORM_PRODUCT } from "@/lib/lead-form/source";
 
 /**
  * Every collaborator is mocked: this sequence talks to Supabase, Twilio and the audit
@@ -162,7 +162,7 @@ describe("runLeadFormIntake", () => {
       expect.objectContaining({
         // "other", the value the imported Meta rows already carry: these subbies never
         // chose a trade. Asserted because it is the one value that departs from the plan.
-        product: IMPORTED_PRODUCT,
+        product: LEAD_FORM_PRODUCT,
         source: "meta_lead_ads",
         consentMethod: "meta_lead_form",
         consentEvidenceRef: "l:1234567890",

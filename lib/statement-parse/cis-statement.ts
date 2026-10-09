@@ -89,8 +89,7 @@ const CIS_SHAPE = `{
  * The identity-field prohibition is deliberate and load-bearing. Every field
  * named in the shape above is a field transmitted to a third-party model, and a
  * tax identifier is a materially larger disclosure than a payment figure. We
- * already hold the subbie's UTR and NI from the upload form as pgcrypto
- * ciphertext, so re-deriving them from the document buys nothing (UK GDPR
+ * do not collect UTR/NI as app properties and do not derive them from documents (UK GDPR
  * Art. 5(1)(c) — collect only what is needed).
  */
 const CIS_RULES = `CIS statement rules:

@@ -162,8 +162,15 @@ export function Calculator({
   const assetPurchases = submitted
     ? (parseMoney(submitted.assetPurchases) ?? undefined)
     : undefined;
-  const assetDisposals = submitted
-    ? (parseMoney(submitted.assetDisposals) ?? undefined)
+  // Keep entered advanced figures distinct from the engine's defaulted figures.
+  const cisDeducted = submitted
+    ? (parseMoney(submitted.cis) ?? undefined)
+    : undefined;
+  const materials = submitted
+    ? (parseMoney(submitted.materials) ?? undefined)
+    : undefined;
+  const expenses = submitted
+    ? (parseMoney(submitted.expenses) ?? undefined)
     : undefined;
 
   // Step state lives in the URL (see use-step-url.ts) so a refresh resumes and Back
@@ -187,7 +194,6 @@ export function Calculator({
       materials: "",
       expenses: "",
       assetPurchases: "",
-      assetDisposals: "",
     },
   });
 
@@ -318,7 +324,6 @@ export function Calculator({
       materials: values.materials,
       expenses: values.expenses,
       assetPurchases: values.assetPurchases,
-      assetDisposals: values.assetDisposals,
     });
 
     // The same call the derived `outcome` memo makes on the next render. Pure and
@@ -446,14 +451,12 @@ export function Calculator({
           estimate={estimate}
           trade={trade}
           taxYear={taxYear}
-          assetsEntered={
-            assetPurchases !== undefined || assetDisposals !== undefined
-          }
+          assetsEntered={assetPurchases !== undefined}
           monthlyPay={submitted?.monthlyPay ?? ""}
           // "Edit my numbers" is now the ONLY door to the optional refinement
           // figures — the input step stopped offering a toggle of its own, so that
           // a subbie arriving from an ad meets one question. Opening them here is
-          // what makes the five fields reachable at all; drop the setShowAdvanced
+          // what makes the four fields reachable at all; drop the setShowAdvanced
           // and they become dead code.
           onEdit={() => {
             setShowAdvanced(true);
@@ -495,10 +498,12 @@ export function Calculator({
             // The same figure ResultStep displays — the estimate's own source of
             // truth (see the monthlyPay="" fallback below it, mirrored here).
             monthlyPay={submitted?.monthlyPay ?? ""}
+            cisDeducted={cisDeducted}
+            materials={materials}
+            expenses={expenses}
             // Capture-only capital items, remembered from the input step (undefined
             // if not entered) — sent with the lead, never used in the estimate.
             assetPurchases={assetPurchases}
-            assetDisposals={assetDisposals}
             onBack={() => setStep("result")}
             onCaptured={(outcome) => {
               // AN ADDRESS ALREADY ON FILE. No lead, no token, nowhere to navigate:

@@ -35,7 +35,7 @@ describe("transactionCategoriesFrom", () => {
     rule: "Fully allowable. Usually no adjustment.",
     hint: "Hand tools, power tools, equipment hire.",
     needsCustomerApportionment: false,
-    needsCustomerHours: false,
+
     weCalculate: true,
   };
   const firstHoursBased: ExpenseCategory = {
@@ -44,7 +44,7 @@ describe("transactionCategoriesFrom", () => {
     rule: "Allowable on HMRC's hours-banded simplified-expenses flat rate.",
     hint: "A share of household costs.",
     needsCustomerApportionment: false,
-    needsCustomerHours: true,
+
     weCalculate: true,
   };
   // A stand-in "tenth" hours-based category — a real id repurposed for this
@@ -57,7 +57,7 @@ describe("transactionCategoriesFrom", () => {
     rule: "Synthetic — stands in for a second hours-derived category.",
     hint: "Synthetic — stands in for a second hours-derived category.",
     needsCustomerApportionment: false,
-    needsCustomerHours: true,
+
     weCalculate: true,
   };
   const synthetic: readonly ExpenseCategory[] = [
@@ -65,12 +65,6 @@ describe("transactionCategoriesFrom", () => {
     firstHoursBased,
     secondHoursBased,
   ];
-
-  it("omits every hours-based category, not just the first one named", () => {
-    const result = transactionCategoriesFrom(synthetic);
-    expect(result.map((c) => c.id)).not.toContain(firstHoursBased.id);
-    expect(result.map((c) => c.id)).not.toContain(secondHoursBased.id);
-  });
 
   it("keeps every ordinary category", () => {
     const result = transactionCategoriesFrom(synthetic);

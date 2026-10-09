@@ -128,8 +128,8 @@ branches:
   and `RETURN_LINK_THROTTLE_MS` is a separate constant rather than an import of
   `SIGN_IN_LINK_THROTTLE_MS`. Two independent facts about two different messages: sharing either
   the column or the constant would let one message type silently suppress the other.
-- **Which link:** `estimateLinkFor(token)` when the lead carries a `declared_monthly_pay`,
-  `${BASE_URL}/upload/${token}` when it does not. Money before documents, the same rule
+- **Which link:** `estimateLinkFor(token)` when the lead's latest capture submission has
+  `capture.monthly_pay_net_cis`, `${BASE_URL}/upload/${token}` when it does not. Money before documents, the same rule
   [lib/lead-form/intake.ts](../../lib/lead-form/intake.ts) applies at capture.
 - ⛔ **The mobile comes from the found lead, NEVER from `body.mobile`.** This is the single most
   dangerous line in the route: a POSTed number reaching the send would let anyone type a
@@ -179,26 +179,32 @@ Why the 400 matters more than it looks: without it a missing year would reach th
 - **Known limit, deliberately recorded rather than papered over:** the First-20 batch is `not_captured`. The export has no consent column at all, and the form is already named `-updated` with no version history, so the wording those leads saw isn't recoverable.
 - **Not built:** consent **withdrawal**. The privacy page promises "withdraw your consent at any time" and there is no mechanism — see [docs/consent-withdrawal.md](docs/consent-withdrawal.md).
 
-### The declared monthly figure, and why it is the one lead-form answer that matters (3 Sep 2026)
+### Question submissions and declared monthly pay
 
-`leads.declared_monthly_pay` ([20260903120000](../../supabase/migrations/20260903120000_leads_declared_monthly_pay.sql))
-holds the monthly pay a subbie declares on the Facebook lead form. `POST /api/leads/from-lead-form`
-accepts it as `monthlyPay`, and `runLeadFormIntake` both stores it and uses it to decide
-**which page the WhatsApp link points at** — `/estimate/<token>` when there is a figure,
-`/upload/<token>` when there is not. Gated on the figure rather than a flag, so every lead
-captured before the form asks the question keeps its old behaviour and new ones move over
-on their own. Campaign-3 design, decision 3.
+All question responses live in append-only `question_submissions.payload`, including
+capture, tax and expense answers, transaction decisions, vehicle labels and kinds, and
+vehicle method choices. Each submission has a server timestamp and ordered sequence;
+each entry carries its stable question id and available prompt, version, units and scope.
+`vehicles` holds only stable ids and ownership. Person identity, contact, UTR and consent
+remain dedicated fields. The admin lead detail's Answers tab shows current answers and
+the timestamped submission history. The initial capture and later questions use the
+same store; there are no answer columns on `leads`.
 
-**It is NOT follow-up metadata, and it is the only lead-form answer that isn't.**
-`cis_status`, `income_band` and `already_filed` all carry a comment saying they are never
-used in the refund calculation. This one drives a customer-facing estimate, so it is the
-single field on this table where a bad value becomes **a number we advertised at
-somebody**.
+The latest `capture.monthly_pay_net_cis` value drives the estimate. Both `/api/leads` and
+`/api/leads/from-lead-form` accept it as `monthlyPay`; the capture path writes it with
+the lead atomically. `runLeadFormIntake` uses its presence to choose the WhatsApp link:
+`/estimate/<token>` with a figure, `/upload/<token>` without. The estimate page reads
+only this scalar through `current_capture_monthly_pay`.
+
+Historical test leads were intentionally left without reconstructed answers when the
+clean-slate schema replaced the old answer tables; their Answers tab is empty. The Meta
+form's exact prompt is unknown, so its capture entries have no prompt/version rather
+than claiming the calculator's wording.
 
 **AS RECEIVED — NET OF CIS, FOR ONE MONTH.** `annualGrossFromMonthlyNet` multiplies it by
-12 and by `1 + DEFAULT_CIS_RATE`. A gross figure stored here is grossed up twice (~20% too
-big); an annual one is multiplied by 12 again (~14x too big). Both look plausible on screen
-and neither errors — which is why the calculator's own storage key was renamed **and**
+12 and divides by `1 - DEFAULT_CIS_RATE`. A gross monthly figure stored here is grossed
+up twice (~25% too big); an annual one is multiplied by 12 again (~15x too big) —
+which is why the calculator's own storage key was renamed **and**
 version-bumped (`qb_calc_v1` → `v2`) on the same day rather than reused.
 
 **The estimate page reads it server-side and no figure ever enters a URL.** The Meta Pixel
@@ -217,7 +223,7 @@ belongs to this area.
 
 - **Putting a money figure in a calculator or estimate URL** — it reads as the obvious way to prefill and it breaks a *published* promise. `fbq` sends the full document URL in its PageView payload and [app/cookie-policy/page.tsx](../../app/cookie-policy/page.tsx) states Meta "never receives your income, your CIS deductions, or any refund estimate", so `?monthly=3000` silently makes that copy false on the one page most likely to be loaded with the Pixel active. [lib/calculator/resume.ts](../../lib/calculator/resume.ts) says so in its header, which is why figures live in `sessionStorage` behind a no-PII allow-list and the URL carries only a coarse step token. `clampStep` also actively refuses cold-load deep links, so a figure-bearing URL would not have worked reliably even setting the privacy problem aside. Resolve the figure **server-side from an opaque token** instead — that is what `/estimate/[token]` exists to do.
 
-- **Storing a gross or annual figure in `declared_monthly_pay`** — see the section above. `annualGrossFromMonthlyNet` will multiply whatever it is given by 12 and divide it by 0.8 (Aaron's ruling of 4 Sep 2026; it was × 1.2 before), so a wrong reading of this column produces a refund ~25% or ~15× too big with nothing reporting an error. Anything writing it must be as careful as the route is: the column comment and the `Lead` field both spell out "as received, net of CIS, one month".
+- **Storing a gross or annual figure as `capture.monthly_pay_net_cis`** — see the section above. `annualGrossFromMonthlyNet` will multiply whatever it is given by 12 and divide it by 0.8 (Aaron's ruling of 4 Sep 2026; it was × 1.2 before), so a wrong reading of this answer produces a refund ~25% or ~15× too big with nothing reporting an error. The capture answer's question id and unit spell out "as received, net of CIS, one month".
 
 - **Writing a `leads` row from anywhere that doesn't set `tax_year`** — it is NOT NULL with **no default** since [20260812120000](../../supabase/migrations/20260812120000_leads_tax_year_not_null.sql), so an insert that omits it doesn't get a fallback, it *fails*. `Lead` makes that a compile error for anything going through `LeadStore`, but the importer bypasses the store and writes columns by hand (that's how it omitted the column for years), and so would any future ops script or ad-hoc SQL — the same seam that produced the 28 unattributable-consent rows. At capture the failure is silent-ish and expensive: a 500 rendered to the subbie as "Could not save your details" on a correctly filled form. **Do not "fix" it by adding a column default** — that reinstates the accepted-then-unworkable lead the constraint exists to prevent; set the year explicitly, and if you genuinely have no answer, use `TAX_YEAR` and say in a comment that it's an assumption.
 
@@ -233,7 +239,7 @@ belongs to this area.
 
 - **Treating `escapeForIlike`'s backslash-escape of `%`/`_`/`\` as a complete answer to PostgREST wildcards** — `*` is a fourth metacharacter PostgREST itself understands as a friendlier spelling of `%`, and it rewrites `*` to `%` **before** Postgres ever sees the pattern, so `\*` is rewritten right along with it: escaping cannot touch it, only dropping it first can. This was missed for months on the stated grounds that `escapeForIlike`'s only caller passed a verified session's own email — reasoning that went void the moment `findLeadByEmail` (Stage 2, this section) reused the same helper on an **unauthenticated** POST body: `*@*.*` became `ilike '%@%.%'`, and with `order("created_at", desc).limit(1)` resolved to the newest lead in the table, disclosing a stranger's masked mobile and texting them that stranger's journey link. **Do instead:** fixed at the source in `escapeForIlike` (commit `99d5ee0`), which now strips `*` before backslash-escaping the other three — never add a second ilike-escaping helper without checking whether its caller sits behind PostgREST, and never assume an escaping helper's original threat model still holds once it gets a second, less-trusted caller.
 
-- **Assuming a returning subbie's freshly typed monthly figure is stored, or that it chooses the link** — it is discarded, and deliberately. The link is chosen from `declared_monthly_pay` **as already stored on the lead**, because [lib/estimate/store.ts](../../lib/estimate/store.ts) resolves the estimate by reading that column from the database: choosing on an unstored figure would send them to an estimate page that renders nothing. The consequence to state plainly, because it is invisible in testing with a fresh lead: **a returning lead whose stored figure is NULL — which is every lead captured before this stage, and every imported one — gets the UPLOAD link, not the estimate link.** **Do instead:** if the newly typed figure should win, that is an `update` on the existing lead and a decision about overwriting a figure the subbie gave us before, not a change to the link chooser.
+- **Assuming a returning subbie's freshly typed monthly figure is stored, or that it chooses the link** — it is discarded, and deliberately. The link is chosen from the latest stored `capture.monthly_pay_net_cis` answer, because [lib/estimate/store.ts](../../lib/estimate/store.ts) resolves the estimate from that submission: choosing on an unstored figure would send them to an estimate page that renders nothing. A returning lead without a stored figure gets the UPLOAD link. **Do instead:** if the newly typed figure should win, append a new capture submission for that lead and decide explicitly whether a returning unauthenticated caller may replace the earlier answer.
 
 - **"Fixing" the returning response so it reflects whether the SMS actually went** — it deliberately does not vary. `sendReturnLink` reports `sent: false` for a lead with no mobile, an unset `BASE_URL` and a Twilio failure, and the route reads that flag for none of those: a response that moved with it would be an oracle for probing which addresses Quibo holds, and the throttle branch (which returns `sent: true` having sent nothing) would read as a different outcome from a fresh send. So the screen can honestly say "We have sent your link" when nothing was sent. **That is the accepted cost of non-enumeration, not a bug**, and it is the same shape as the throttle branch of `POST /api/upload/sign-in-link`. **Do instead:** surface a failed send through the server logs (`[leads] return link ...`, lead id only, never the token, link or mobile), never through the body. The 200-versus-201 asymmetry against the insert branch is accepted in the spec for the same reason: do not try to mask it, and do not widen it.
 
@@ -253,11 +259,9 @@ Consent *provenance* is recorded too, because `consent = true` alone can't be de
 `leads.consent_method` is **server-determined and never read from a request body**, and cohort imports go
 through a script that **refuses to run without the provenance arguments**.
 
-**One lead-form answer is NOT follow-up metadata: `leads.declared_monthly_pay`** (3 Sep
-2026). Every other Facebook-form answer we store (`cis_status`, `income_band`,
-`already_filed`) carries a comment saying it never touches the refund calculation; this one
-drives a customer-facing estimate, so it is the single field on the table where a bad value
-becomes **a number we advertised at somebody**. It is **pay as received, net of CIS, for one
+**One lead-form answer drives a customer-facing estimate: `capture.monthly_pay_net_cis` in
+`question_submissions`.** The old Facebook-form answer columns were removed; a bad value
+here becomes **a number we advertised at somebody**. It is **pay as received, net of CIS, for one
 month** — `annualGrossFromMonthlyNet` multiplies it by 12 and divides by 0.8 (Aaron's
 ruling of 4 Sep 2026; it was × 1.2 before), so a gross figure stored there is grossed up
 twice (~25% too big) and an annual one is multiplied by 12 again (~15× too big), both
@@ -343,4 +347,3 @@ six carry `lead_id` with **no FK at all** (including `parsed_statements`, the fu
 set, and `parsed_cis_statements`, the same position for a CIS submission's figures), and Storage objects are referenced **by path**, so no row delete has ever removed an uploaded
 statement. The opposite error is equally real and equally pinned by test: `admin_audit_log` and
 `payments` **must survive** under Art. 17(3)(b)/(e).
-

@@ -19,14 +19,19 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TaxRegion } from "@/config/tax-rates";
+import {
+  type CalculationBreakdown,
+  parseCalculationBreakdown,
+} from "@/lib/filing/calculation-breakdown";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { RecomputeResult } from "./types";
 
 export interface SaveAuthorizationInput {
+  calculationBreakdown?: CalculationBreakdown;
   leadId: string;
   /**
    * WHO authorised. NULL when the holder of the upload token did, with no
-   * verified session behind it — the same meaning `live_question_answers`
+   * verified session behind it — the same meaning `question_submissions`
    * gives a null `profile_id`, and never backfilled for the same reason
    * (this table is append-only).
    */
@@ -49,8 +54,14 @@ export interface SaveAuthorizationInput {
    * change, and this must stay a record of what was actually on screen.
    */
   acknowledgedFlagCodes: readonly string[];
-  /** Latest transaction_dispositions.seq included in this snapshot, or zero. */
+  /** Latest decision-bearing question submission sequence, or zero. */
   dispositionRevision: number;
+  /** Removal count read before assembling the figure, checked again at insert. */
+  documentRemovalRevision: number;
+  /** Answer record frozen at the same moment as the money. */
+  answerSummary?: readonly string[];
+  /** Exact private PDF prepared for the token close before a charge. */
+  preparedArtifactId?: string;
 }
 
 /**
@@ -64,11 +75,14 @@ export interface SaveAuthorizationInput {
  * figure that has already been signed off.
  */
 export interface AuthorizedFigures {
+  calculationBreakdown?: CalculationBreakdown;
   taxYear: string;
   /** An input to the figures, so it travels with them and cannot disagree. */
   taxRegion: TaxRegion;
   /** Box 9 — turnover. */
   box9: number;
+  /** Box 10 — other business income, separate from turnover. */
+  box10: number;
   /** Box 20 — total allowable expenses. */
   box20: number;
   /** Box 38 — CIS deducted. */
@@ -93,10 +107,28 @@ export interface AuthorizedFigures {
    * while box 28 still reconciled against box 21.
    */
   box24_1: number | null;
+  answerSummary?: readonly string[];
+  taxDuePence?: number;
+  overpaidPence?: number;
 }
 
 export interface AuthorizationStore {
-  saveAuthorization(input: SaveAuthorizationInput): Promise<boolean>;
+  /** Save once and return the immutable row that this payment will purchase. */
+  saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string } | "stale_documents" | null>;
+  recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null | "unavailable">;
+  recordsForLead(
+    leadId: string,
+  ): Promise<AuthorizationRecord[] | "unavailable">;
+  saveAuthorization(
+    input: SaveAuthorizationInput,
+  ): Promise<boolean | "stale_documents">;
+  /** Null means the revision could not be read, so authorization must stop. */
+  documentRemovalRevision(leadId: string): Promise<number | null>;
   /**
    * The LATEST authorisation for a lead, or null when they have never
    * authorised one.
@@ -111,6 +143,10 @@ export interface AuthorizationStore {
    * point of this path is that the money is not client-supplied.
    */
   latestForLead(leadId: string): Promise<AuthorizedFigures | null>;
+  /** Nullable for legacy rows; only token-paid downloads need this new column. */
+  latestPreparedArtifactId(
+    leadId: string,
+  ): Promise<string | null | "unavailable">;
   /** Presence check that keeps a database failure distinct from absence. */
   authorizationStatus(
     leadId: string,
@@ -125,6 +161,31 @@ export interface AuthorizationStore {
    * a large number (which would start charging).
    */
   servedClientCount(): Promise<number | null>;
+}
+
+export interface AuthorizationRecord {
+  id: string;
+  figures: AuthorizedFigures;
+  artifactId: string | null;
+  authorizedAt: string;
+  seq: number;
+}
+function toAuthorizationRecord(
+  row: Record<string, unknown>,
+): AuthorizationRecord | null {
+  const figures = toAuthorizedFigures(row);
+  return figures && typeof row.id === "string"
+    ? {
+        id: row.id,
+        figures,
+        artifactId:
+          typeof row.prepared_artifact_id === "string"
+            ? row.prepared_artifact_id
+            : null,
+        authorizedAt: String(row.authorised_at),
+        seq: Number(row.seq),
+      }
+    : null;
 }
 
 /**
@@ -142,6 +203,9 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     tax_year: input.taxYear,
     tax_region: input.taxRegion,
     box9: result.boxes.box9,
+    // A blank box 10 is a real nil amount in the snapshot; legacy rows are backfilled
+    // from box 21 by the migration before this column is read by the PDF route.
+    box10: result.boxes.box10 ?? 0,
     box20: result.boxes.box20,
     box21: result.boxes.box21,
     // Null means no car (or a nil allowance nobody asserted) and must reach the
@@ -164,6 +228,14 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     expenses: result.expenses,
     claim_count: input.claimCount,
     disposition_revision: input.dispositionRevision,
+    document_removal_revision: input.documentRemovalRevision,
+    answer_summary: input.answerSummary ?? [],
+    calculation_breakdown: input.calculationBreakdown
+      ? structuredClone(input.calculationBreakdown)
+      : null,
+    ...(input.preparedArtifactId
+      ? { prepared_artifact_id: input.preparedArtifactId }
+      : {}),
   };
 }
 
@@ -178,12 +250,20 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
 function toAuthorizedFigures(
   row: Record<string, unknown>,
 ): AuthorizedFigures | null {
-  const { tax_year, tax_region, box9, box20, box38, box25, box24_1 } = row;
+  // SQL null identifies historical purchases; malformed present data must refuse.
+  const breakdown =
+    row.calculation_breakdown === null
+      ? undefined
+      : parseCalculationBreakdown(row.calculation_breakdown);
+  if (breakdown === null) return null;
+  const { tax_year, tax_region, box9, box10, box20, box38, box25, box24_1 } =
+    row;
   if (typeof tax_year !== "string" || typeof tax_region !== "string") {
     return null;
   }
   if (
     typeof box9 !== "number" ||
+    typeof box10 !== "number" ||
     typeof box20 !== "number" ||
     typeof box38 !== "number"
   ) {
@@ -205,15 +285,26 @@ function toAuthorizedFigures(
   }
   return {
     taxYear: tax_year,
+    ...(breakdown ? { calculationBreakdown: breakdown } : {}),
     // Narrowed by the caller, which holds the region vocabulary; the store
     // deliberately does not import the predicate just to re-check a value it
     // wrote itself.
     taxRegion: tax_region as TaxRegion,
     box9,
+    box10,
     box25,
     box24_1,
     box20,
     box38,
+    answerSummary:
+      Array.isArray(row.answer_summary) &&
+      row.answer_summary.every((item) => typeof item === "string")
+        ? (row.answer_summary as string[])
+        : [],
+    taxDuePence:
+      typeof row.tax_due_pence === "number" ? row.tax_due_pence : undefined,
+    overpaidPence:
+      typeof row.overpaid_pence === "number" ? row.overpaid_pence : undefined,
   };
 }
 
@@ -222,8 +313,37 @@ class MemoryAuthorizationStore implements AuthorizationStore {
   private readonly rows: Record<string, unknown>[] = [];
 
   async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
-    this.rows.push(toRow(input));
-    return true;
+    return !!(await this.saveAuthorizationRecord(input));
+  }
+  async saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string }> {
+    const id = crypto.randomUUID();
+    this.rows.push({
+      ...toRow(input),
+      id,
+      authorised_at: new Date().toISOString(),
+      seq: this.rows.length + 1,
+    });
+    return { id };
+  }
+  async recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null> {
+    const row = this.rows.find((r) => r.id === id && r.lead_id === leadId);
+    return row ? structuredClone(toAuthorizationRecord(row)) : null;
+  }
+  async recordsForLead(leadId: string): Promise<AuthorizationRecord[]> {
+    return this.rows
+      .filter((r) => r.lead_id === leadId)
+      .map(toAuthorizationRecord)
+      .filter((r): r is AuthorizationRecord => r !== null)
+      .map((r) => structuredClone(r));
+  }
+
+  async documentRemovalRevision(): Promise<number> {
+    return 0;
   }
 
   /**
@@ -235,6 +355,17 @@ class MemoryAuthorizationStore implements AuthorizationStore {
     for (let i = this.rows.length - 1; i >= 0; i--) {
       const row = this.rows[i];
       if (row.lead_id === leadId) return toAuthorizedFigures(row);
+    }
+    return null;
+  }
+
+  async latestPreparedArtifactId(leadId: string): Promise<string | null> {
+    for (let i = this.rows.length - 1; i >= 0; i--) {
+      const row = this.rows[i];
+      if (row.lead_id === leadId)
+        return typeof row.prepared_artifact_id === "string"
+          ? row.prepared_artifact_id
+          : null;
     }
     return null;
   }
@@ -255,12 +386,79 @@ class MemoryAuthorizationStore implements AuthorizationStore {
 export class SupabaseAuthorizationStore implements AuthorizationStore {
   constructor(private readonly client: SupabaseClient) {}
 
-  async saveAuthorization(input: SaveAuthorizationInput): Promise<boolean> {
+  async saveAuthorizationRecord(
+    input: SaveAuthorizationInput,
+  ): Promise<{ id: string } | "stale_documents" | null> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .insert(toRow(input))
+      .select("id")
+      .single();
+    if (error)
+      return error.message.includes("document revision is stale")
+        ? "stale_documents"
+        : null;
+    return data ? { id: String(data.id) } : null;
+  }
+  async recordById(
+    id: string,
+    leadId: string,
+  ): Promise<AuthorizationRecord | null | "unavailable"> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("*")
+      .eq("id", id)
+      .eq("lead_id", leadId)
+      .maybeSingle();
+    return error
+      ? "unavailable"
+      : data
+        ? (toAuthorizationRecord(data) ?? "unavailable")
+        : null;
+  }
+  async recordsForLead(
+    leadId: string,
+  ): Promise<AuthorizationRecord[] | "unavailable"> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("*")
+      .eq("lead_id", leadId)
+      .order("authorised_at")
+      .order("seq");
+    if (error || !data) return "unavailable";
+    const rows = data.map(toAuthorizationRecord);
+    return rows.some((r) => !r)
+      ? "unavailable"
+      : (rows as AuthorizationRecord[]);
+  }
+
+  async documentRemovalRevision(leadId: string): Promise<number | null> {
+    const { count, error } = await this.client
+      .from("customer_document_removals")
+      .select("id", { count: "exact", head: true })
+      .eq("lead_id", leadId);
+    if (error || count === null) {
+      console.error("[recompute] document removal revision read failed");
+      return null;
+    }
+    return count;
+  }
+
+  async saveAuthorization(
+    input: SaveAuthorizationInput,
+  ): Promise<boolean | "stale_documents"> {
     const { error } = await this.client
       .from("return_authorizations")
       .insert(toRow(input));
 
     if (error) {
+      if (
+        error.code === "P0001" &&
+        error.message.includes(
+          "return authorization document revision is stale",
+        )
+      )
+        return "stale_documents";
       // Message only — never the row, which carries a customer's figures.
       console.error("[recompute] saveAuthorization failed", error.message);
       return false;
@@ -279,14 +477,35 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
    * with them.
    */
   async latestForLead(leadId: string): Promise<AuthorizedFigures | null> {
-    const { data, error } = await this.client
-      .from("return_authorizations")
-      .select("tax_year, tax_region, box9, box20, box38, box25, box24_1")
-      .eq("lead_id", leadId)
-      .order("authorised_at", { ascending: false })
-      .order("seq", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+    const columns =
+      "tax_year, tax_region, box9, box10, box20, box38, box25, box24_1, answer_summary, tax_due_pence, overpaid_pence";
+    const read = async (selected: string) => {
+      const response = await this.client
+        .from("return_authorizations")
+        .select(selected)
+        .eq("lead_id", leadId)
+        .order("authorised_at", { ascending: false })
+        .order("seq", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      return {
+        data: response.data as unknown as Record<string, unknown> | null,
+        error: response.error,
+      };
+    };
+    let { data, error } = await read(`${columns}, calculation_breakdown`);
+    // The previous schema can serve historical purchases; new inserts still fail closed.
+    if (
+      error &&
+      ["42703", "PGRST204"].includes(error.code) &&
+      error.message.includes("calculation_breakdown")
+    ) {
+      const legacy = await read(columns);
+      data = legacy.data
+        ? { ...legacy.data, calculation_breakdown: null }
+        : null;
+      error = legacy.error;
+    }
 
     if (error) {
       // Message only — never the row, which carries a customer's figures.
@@ -294,6 +513,27 @@ export class SupabaseAuthorizationStore implements AuthorizationStore {
       return null;
     }
     return data ? toAuthorizedFigures(data as Record<string, unknown>) : null;
+  }
+
+  async latestPreparedArtifactId(leadId: string): Promise<string | null> {
+    const { data, error } = await this.client
+      .from("return_authorizations")
+      .select("prepared_artifact_id")
+      .eq("lead_id", leadId)
+      .order("authorised_at", { ascending: false })
+      .order("seq", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      console.error(
+        "[filing] prepared artifact binding read failed",
+        error.message,
+      );
+      return "unavailable";
+    }
+    return typeof data?.prepared_artifact_id === "string"
+      ? data.prepared_artifact_id
+      : null;
   }
 
   async authorizationStatus(

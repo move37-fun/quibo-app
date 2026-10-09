@@ -3,7 +3,6 @@
  * so the landing page stays a thin renderer:
  *
  *  - the pipeline FUNNEL counts (lib/admin/funnel.ts),
- *  - the "needs action" QUEUE inputs (lib/admin/action-queue.ts),
  *  - lead volume (total + last-7d vs previous-7d delta + a 14-day daily series),
  *  - per-table row counts for the records strip, and the latest leads.
  *
@@ -13,26 +12,15 @@
  * That guard is why the funnel distinguishes `null` ("could not read") from `0`
  * ("read it, there are none") — collapsing the two would invent conversion rates.
  *
- * SCALE NOTE: the lead-id sets and the message list are deduplicated/grouped in JS
+ * SCALE NOTE: the lead-id sets are deduplicated/grouped in JS
  * rather than in SQL, because PostgREST has no distinct-count and the volumes here
  * are in the tens. Reads are capped at DEFAULT_ROW_CAP newest-first, the same
  * convention the record tables use; revisit with SQL views if a table outgrows it.
  */
 
 import "server-only";
-import {
-  type ActionQueue,
-  buildActionQueue,
-  type QueueLeadRow,
-  type QueuePaymentRow,
-} from "@/lib/admin/action-queue";
 import { countRows, DEFAULT_ROW_CAP, getAdminSupabase } from "@/lib/admin/data";
-import {
-  buildFunnel,
-  FILED_LEAD_STATUSES,
-  type FunnelStage,
-} from "@/lib/admin/funnel";
-import { newestMessages } from "@/lib/whatsapp/conversations";
+import { buildFunnel, type FunnelStage } from "@/lib/admin/funnel";
 
 /** Tables surfaced as counts on the overview (label + link live in the page). */
 export const OVERVIEW_TABLES = [
@@ -51,7 +39,7 @@ export interface RecentLead {
   id: string;
   name: string | null;
   email: string | null;
-  product: string | null;
+  mobile: string | null;
   created_at: string | null;
 }
 
@@ -67,8 +55,6 @@ export interface Overview {
   };
   /** Pipeline funnel, ready to render. */
   funnel: FunnelStage[];
-  /** What needs doing now, grouped by reason. */
-  queue: ActionQueue;
   recentLeads: RecentLead[];
 }
 
@@ -132,7 +118,7 @@ async function recentLeads(): Promise<RecentLead[]> {
   try {
     const { data, error } = await getAdminSupabase()
       .from("leads")
-      .select("id, name, email, product, created_at")
+      .select("id, name, email, mobile, created_at")
       .order("created_at", { ascending: false })
       .limit(5);
     if (error || !data) return [];
@@ -164,11 +150,10 @@ function toLeadIdSet(data: unknown, error: unknown): Set<string> | null {
 /**
  * Leads that have sent us CIS documents. A cis_documents row exists from the moment a
  * link is minted, so a marker is what proves the customer uploaded anything — and there
- * are TWO: `submitted_at` (the identity-bearing submission) and `statements_received_at`
- * (the in-calculator files-only step). Either counts.
+ * is recorded in `statements_received_at` by every upload door.
  *
  * Exported (rather than kept module-private like its siblings below) so
- * overview.test.ts can exercise this hand-written `.or()` filter directly, instead of
+ * overview.test.ts can exercise the receipt filter directly, instead of
  * threading a queued result through the whole `getOverview()` aggregate.
  */
 export async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
@@ -177,7 +162,7 @@ export async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
       .from("cis_documents")
       .select("lead_id")
       .not("lead_id", "is", null)
-      .or("submitted_at.not.is.null,statements_received_at.not.is.null")
+      .not("statements_received_at", "is", null)
       .range(0, DEFAULT_ROW_CAP - 1);
     return toLeadIdSet(data, error);
   } catch {
@@ -232,68 +217,6 @@ async function paidLeadIds(): Promise<Set<string> | null> {
   }
 }
 
-/** Leads that have reached the funnel's one status-derived stage. */
-async function filedLeadCount(): Promise<number | null> {
-  try {
-    const { count, error } = await getAdminSupabase()
-      .from("leads")
-      .select("id", { count: "exact", head: true })
-      .in("status", [...FILED_LEAD_STATUSES]);
-    if (error) return null;
-    return count ?? 0;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Live leads — everything except the `dead` side-exit. The funnel's first stage: a
- * lost lead is not in the pipeline, so counting it would understate every downstream
- * conversion rate.
- */
-async function liveLeadCount(): Promise<number | null> {
-  try {
-    const { count, error } = await getAdminSupabase()
-      .from("leads")
-      .select("id", { count: "exact", head: true })
-      .neq("status", "dead");
-    if (error) return null;
-    return count ?? 0;
-  } catch {
-    return null;
-  }
-}
-
-/** Lead rows the queue reasons over. */
-async function queueLeads(): Promise<QueueLeadRow[]> {
-  try {
-    const { data, error } = await getAdminSupabase()
-      .from("leads")
-      .select("id, name, email, mobile, status, created_at")
-      .order("created_at", { ascending: false })
-      .range(0, DEFAULT_ROW_CAP - 1);
-    if (error || !data) return [];
-    return data as unknown as QueueLeadRow[];
-  } catch {
-    return [];
-  }
-}
-
-async function failedPayments(): Promise<QueuePaymentRow[]> {
-  try {
-    const { data, error } = await getAdminSupabase()
-      .from("payments")
-      .select("id, lead_id, status, last_error, created_at")
-      .eq("status", "failed")
-      .order("created_at", { ascending: false })
-      .range(0, DEFAULT_ROW_CAP - 1);
-    if (error || !data) return [];
-    return data as unknown as QueuePaymentRow[];
-  } catch {
-    return [];
-  }
-}
-
 /** Fetch everything the overview needs, in parallel. */
 export async function getOverview(): Promise<Overview> {
   const now = Date.now();
@@ -308,30 +231,20 @@ export async function getOverview(): Promise<Overview> {
     prev7,
     series,
     leadsRecent,
-    liveLeads,
-    filed,
     cisIds,
     bankIds,
     declarationIds,
     paidIds,
-    leadRows,
-    payments,
-    messages,
   ] = await Promise.all([
     Promise.all(OVERVIEW_TABLES.map((t) => safeCount(t))),
     countLeadsBetween(last7From, nowIso),
     countLeadsBetween(prev7From, last7From),
     leadSeries(seriesSince),
     recentLeads(),
-    liveLeadCount(),
-    filedLeadCount(),
     cisSubmittedLeadIds(),
     bankStatementLeadIds(),
     declarationLeadIds(),
     paidLeadIds(),
-    queueLeads(),
-    failedPayments(),
-    newestMessages(),
   ]);
 
   const counts = Object.fromEntries(
@@ -346,27 +259,16 @@ export async function getOverview(): Promise<Overview> {
       : new Set<string>([...(cisIds ?? []), ...(bankIds ?? [])]);
 
   const funnel = buildFunnel({
-    leads: liveLeads,
+    leads: counts.leads,
     docs: docsIds === null ? null : docsIds.size,
     declaration: declarationIds === null ? null : declarationIds.size,
-    filed,
     paid: paidIds === null ? null : paidIds.size,
-  });
-
-  const queue = buildActionQueue({
-    leads: leadRows,
-    docsLeadIds: docsIds ?? new Set(),
-    declarationLeadIds: declarationIds ?? new Set(),
-    payments,
-    messages,
-    now,
   });
 
   return {
     counts,
     leads: { total: counts.leads, last7, prev7, series },
     funnel,
-    queue,
     recentLeads: leadsRecent,
   };
 }

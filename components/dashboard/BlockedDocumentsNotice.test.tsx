@@ -26,6 +26,8 @@ describe("BlockedDocumentsNotice", () => {
       screen.getByText(/some of your documents could not be used/i),
     ).toBeTruthy();
     expect(screen.getByText(/credit card statements/i)).toBeTruthy();
+    const note = screen.getByRole("note");
+    expect(note.querySelector("svg[aria-hidden=true]")).toBeTruthy();
     const link = screen.getByRole("link", { name: /send them to us again/i });
     expect(link.getAttribute("href")).toBe("/upload/tok_secret/bank");
   });

@@ -8,7 +8,6 @@
  * failure modes produce a return that renders perfectly and reconciles against
  * every other figure on the page, so nothing downstream would ever reveal them.
  */
-import { disposalPlacement } from "@/config/disposal";
 import { computeSa103sBoxes } from "@/config/hmrc-boxes";
 import { canonicalTaxYear } from "@/config/live-questions";
 import {
@@ -17,6 +16,11 @@ import {
   TAX_YEAR,
 } from "@/config/tax-rates";
 import { class4NicOn, incomeTaxOn } from "@/lib/engine/calculator";
+import {
+  manualCostsFromAnswers,
+  manualVanEligible,
+} from "@/lib/expense-form/manual-costs";
+import { methodsFromAnswers } from "@/lib/live-questions/method-lock";
 import type { Answer } from "@/lib/live-questions/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import { computeCapitalAllowances } from "./capital-allowance";
@@ -47,25 +51,6 @@ export function recomputeSupportsTaxYear(taxYear: string): boolean {
  */
 function penceToPounds(pence: Pence): number {
   return pence / 100;
-}
-
-/**
- * What the customer said they sold previously-expensed kit for, or null when
- * they have not been asked yet.
- *
- * Null and zero are DIFFERENT: zero is "no, I sold nothing" — a real answer —
- * while null means the question is outstanding. Only the first is safe to treat
- * as nothing to add.
- */
-function disposalProceedsFrom(answers: readonly Answer[]): Pence | null {
-  const answer = answers.find((a) => a.kind === "disposal_proceeds");
-  return answer?.kind === "disposal_proceeds" ? answer.proceedsPence : null;
-}
-
-/** What they said they sold, or null if they have not been asked yet. */
-function disposalAssetKindFrom(answers: readonly Answer[]) {
-  const answer = answers.find((a) => a.kind === "disposal_asset_kind");
-  return answer?.kind === "disposal_asset_kind" ? answer.assetKind : null;
 }
 
 /**
@@ -104,41 +89,16 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     return { ok: false, refusal: "missing_turnover" };
   }
 
-  // THE INCOME SIDE OF THE CASH BASIS. Aaron, 7 Aug 2026: sale proceeds of kit a
-  // subbie previously expensed "count as trading income on the return", and box 10
-  // is where they go (confirmed 2026-08-21) — EXCEPT for a car or anything else a
-  // capital allowance is claimed on, which he carved out in the same answer. A car's
-  // cost never reached box 20, so taxing its proceeds in box 10 while the allowance
-  // side goes unadjusted is a wrong return that reconciles perfectly.
-  //
-  // `disposalPlacement` owns that whole decision and hands back a REASON, so the
-  // withholding the customer is shown can never describe the wrong cause.
-  //
-  // Reported as `withheldDisposalPence` rather than dropped, so a customer who told
-  // us about a disposal can see that it is not in the figure yet.
-  const declaredDisposalPence = disposalProceedsFrom(input.answers);
-  const placement =
-    declaredDisposalPence === null
-      ? null
-      : disposalPlacement(
-          declaredDisposalPence,
-          disposalAssetKindFrom(input.answers),
-        );
-  const includedDisposalPence =
-    placement?.kind === "include" ? placement.proceedsPence : null;
-  // Only a NON-ZERO withheld amount is worth reporting: a customer who answered
-  // "no" has nothing missing from their figure and must not be told otherwise.
-  // `disposalPlacement` already includes a nil disposal, so this is belt-and-braces.
-  const withheldDisposalPence =
-    placement?.kind === "withhold" &&
-    declaredDisposalPence !== null &&
-    declaredDisposalPence > 0
-      ? declaredDisposalPence
-      : null;
-  const withheldDisposalReason =
-    withheldDisposalPence === null || placement?.kind !== "withhold"
-      ? null
-      : placement.reason;
+  const manualCosts = manualCostsFromAnswers(input.answers);
+  if (manualCosts.some((item) => item.group === "van")) {
+    const roster = input.answers.find(
+      (answer) => answer.kind === "vehicle_roster",
+    );
+    const vehicles = roster?.kind === "vehicle_roster" ? roster.vehicles : [];
+    if (!manualVanEligible(vehicles, methodsFromAnswers(input.answers))) {
+      return { ok: false, refusal: "manual_van_cost_needs_correction" };
+    }
+  }
 
   // Read, reported, and then deliberately IGNORED by every line below. Aaron,
   // 2026-08-13: the materials figure on a CIS voucher is not evidence a cost was
@@ -152,7 +112,6 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
     input.applied,
     input.answers,
     input.taxYear,
-    input.monthsWorkedFromHome,
   );
 
   // Capital allowances — box 25, NOT box 20. Computed separately from the
@@ -163,16 +122,8 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
   // THE single definition of the box arithmetic. Never re-derive box 21 here —
   // a second copy would drift from the one the PDF filler uses.
   const boxes = computeSa103sBoxes({
-    // ⚠️ TURNOVER IS CIS SALES ALONE. Disposal proceeds used to be added here, on
-    // Aaron's earlier "count as trading income" — he settled it on 2026-08-18: "Put
-    // the proceeds into other business income rather than turnover… Don't add it to
-    // the CIS sales/turnover figure." Box 9 is customer-declared and never derived,
-    // so folding anything else into it also misstates the one figure they asserted.
     turnover: penceToPounds(input.turnoverPence),
-    // Box 10. Still reaches box 21 — the form's sum is box 9 + box 10 − box 20 — so
-    // the tax is unchanged by the move; what changes is the composition, which is
-    // the whole of what he ruled on.
-    otherBusinessIncome: penceToPounds(includedDisposalPence ?? 0),
+    otherBusinessIncome: 0,
     totalAllowableExpenses: penceToPounds(expenses.totalPence),
     cisDeducted: penceToPounds(input.cisDeductedPence),
     // TWO BOXES, NOT ONE TOTAL (Aaron, 2026-08-18). Box 25 takes the writing-down
@@ -221,8 +172,6 @@ export function recompute(input: RecomputeInput): RecomputeOutcome {
       boxes,
       taxDuePence,
       overpaidPence,
-      withheldDisposalPence,
-      withheldDisposalReason,
       declaredCisMaterialsPence,
       // The WHOLE relief, for display only — never for routing to a box. Summed
       // explicitly at the one place that wants a single number, so the addition is

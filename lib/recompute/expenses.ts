@@ -9,8 +9,11 @@
  * total, and the total is knowingly incomplete. Returning `0` would assert the
  * claim is nil, which is a different — and wrong — statement.
  */
-import { useOfHomeMonthlyRate } from "@/config/expense-categories";
 import { mileageClaimPence } from "@/config/live-questions";
+import {
+  manualCostsFromAnswers,
+  manualCostTotal,
+} from "@/lib/expense-form/manual-costs";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { Answer } from "@/lib/live-questions/types";
 import { type Pence, sumPence } from "@/lib/statement-parse/money";
@@ -49,17 +52,69 @@ function caseAnswers(
   return answers.filter((a) => a.kind === kind);
 }
 
+function monthInTaxYear(monthValue: string, taxYear: string): boolean {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthValue)) return false;
+  const startYear = Number(taxYear.slice(0, 4));
+  const [year, month] = monthValue.split("-").map(Number);
+  return (
+    (year === startYear && month >= 4) || (year === startYear + 1 && month <= 3)
+  );
+}
+
+/** The same outright-van amount shown during review and included at authorisation. */
+export function vanPurchaseClaimPence(
+  answers: readonly Answer[],
+  taxYear: string,
+): Pence {
+  const roster = caseAnswer(answers, "vehicle_roster");
+  const oneVan =
+    roster?.kind === "vehicle_roster" &&
+    roster.vehicles.length === 1 &&
+    roster.vehicles[0].kind === "van"
+      ? roster.vehicles[0]
+      : null;
+  const vanDetails = caseAnswers(answers, "van_details").find(
+    (answer) =>
+      answer.kind === "van_details" && answer.vehicleId === oneVan?.id,
+  );
+  if (
+    vanDetails?.kind !== "van_details" ||
+    vanDetails.onFinance ||
+    vanDetails.boughtMonth === null ||
+    vanDetails.boughtMonth === "before" ||
+    !monthInTaxYear(vanDetails.boughtMonth, taxYear) ||
+    vanDetails.purchasePence === null ||
+    !caseAnswers(answers, "motor_method").some(
+      (answer) =>
+        answer.kind === "motor_method" &&
+        answer.vehicleId === oneVan?.id &&
+        answer.method === "actuals",
+    )
+  )
+    return 0;
+  const privateUse = caseAnswers(answers, "vehicle_private_use").find(
+    (answer) =>
+      answer.kind === "vehicle_private_use" &&
+      answer.vehicleId === vanDetails.vehicleId,
+  );
+  if (privateUse?.kind !== "vehicle_private_use") return 0;
+  return Math.round(
+    (vanDetails.purchasePence * (100 - privateUse.privateUsePercent)) / 100,
+  );
+}
+
 export function computeExpenseComponents(
   applied: AppliedAnswers,
   answers: readonly Answer[],
   taxYear: string,
-  monthsWorkedFromHome: number | null,
 ): ExpenseComponents {
   const withheld: WithheldReason[] = [];
 
   const confirmedClaimsPence = sumPence(
     applied.confirmed.map((c) => c.claimablePence),
   );
+  const manualCosts = manualCostsFromAnswers(answers);
+  const manualCostsPence = manualCostTotal(manualCosts);
   const confirmedCisMaterialsPence = sumPence(
     caseAnswers(answers, "cis_materials_declared").flatMap((answer) =>
       answer.kind === "cis_materials_declared" && answer.claimAsExpense
@@ -147,7 +202,7 @@ export function computeExpenseComponents(
   // cost left.
   //
   // An UNANSWERED share withholds rather than claiming whole: absent is not
-  // zero, the same rule as use_of_home_months_not_answered.
+  // zero: only the customer can confirm the private-use share.
   const privateUseByVehicle = new Map(
     caseAnswers(answers, "vehicle_private_use").flatMap((a) =>
       a.kind === "vehicle_private_use"
@@ -178,39 +233,24 @@ export function computeExpenseComponents(
   );
   if (missingVehicleWithheld) withheld.push("vehicle_private_use_not_answered");
 
-  // Use of home, from HMRC's hours-banded flat rate. The rate is PER MONTH, so
-  // the month count is a required argument — see `RecomputeInput`'s comment on
-  // why it is never defaulted to a full year.
-  let useOfHomePence: Pence | null = null;
-  const hours = caseAnswer(answers, "use_of_home_hours");
-  if (hours?.kind === "use_of_home_hours") {
-    // biome-ignore lint/correctness/useHookAtTopLevel: not a React hook — a pure rate lookup in config/expense-categories.ts that Biome matches on the `use` prefix alone. Recompute is its first caller, which is why this only surfaces here.
-    const monthlyRate = useOfHomeMonthlyRate(hours.hoursPerMonth);
-    if (monthlyRate === null) {
-      withheld.push("use_of_home_below_minimum");
-    } else if (monthsWorkedFromHome === null) {
-      // Qualifying hours but no month count yet. Withheld rather than computed
-      // at zero: a £0 line here reads as a decided nil claim, when in fact we
-      // are waiting on them.
-      withheld.push("use_of_home_months_not_answered");
-    } else {
-      // The band rate is whole £/month; × 100 to reach pence.
-      useOfHomePence = Math.round(monthlyRate * 100 * monthsWorkedFromHome);
-    }
-  }
+  // Finance repayments enter through the statement; outright purchases enter once.
+  const vanPurchasePence = vanPurchaseClaimPence(answers, taxYear);
 
   const totalPence =
     confirmedClaimsPence +
+    manualCostsPence +
     confirmedCisMaterialsPence +
     missingVehiclePence +
-    (mileagePence ?? 0) +
-    (useOfHomePence ?? 0);
+    vanPurchasePence +
+    (mileagePence ?? 0);
 
   return {
     confirmedClaimsPence,
+    manualCostsPence,
+    manualCosts,
     missingVehiclePence,
+    vanPurchasePence,
     mileagePence,
-    useOfHomePence,
     totalPence,
     withheld,
   };

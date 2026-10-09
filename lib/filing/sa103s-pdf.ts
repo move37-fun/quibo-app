@@ -1,3 +1,9 @@
+import {
+  AMENDMENT_GUIDANCE,
+  AMENDMENT_GUIDANCE_URL,
+  type RevisionPdfContext,
+  revisionTitle,
+} from "@/lib/return-revisions/filing-guidance";
 /**
  * SA100 + SA103S official-PDF FILLER (engine only).
  *
@@ -62,12 +68,10 @@ import {
   SA103S_BUSINESS_STARTED_TICKS,
   SA103S_DESCRIPTION_FIELD,
   SA103S_NAME_FIELD,
-  SA103S_UTR_COMB,
   SA110_CLASS4_NIC_COMB,
   SA110_NAME_FIELD,
   SA110_TOTAL_TAX_DUE_COMB,
   SA110_TOTAL_TAX_OVERPAID_COMB,
-  SA110_UTR_COMB,
   type Sa100Tr2DrawnQuestionKey,
   type Sa110MoneyComb,
 } from "@/config/hmrc-pdf-layout";
@@ -85,6 +89,8 @@ import {
   STANDARD_COVER_KEEP_BACK,
   STANDARD_COVER_PREPARED_BY,
 } from "@/lib/filing/sa103s-return";
+import { appendCalculationAppendix } from "./calculation-appendix-pdf";
+import type { CalculationReportBlock } from "./calculation-report";
 
 /** The two official templates, as raw bytes. Supplied by the caller (never read here). */
 export interface FilingTemplates {
@@ -101,6 +107,9 @@ export interface FilingTemplates {
 }
 
 export interface FillPdfOptions {
+  revision?: RevisionPdfContext;
+  /** Versioned saved explanation, rendered with measured wrapping and pagination. */
+  calculationBlocks?: readonly CalculationReportBlock[];
   /**
    * Draw the coordinate overlays — the SA103S figures and header, and the SA100 fields HMRC
    * leaves flat (date of birth, office address, the box 2 / box 21 ticks, the repayment
@@ -126,6 +135,8 @@ export interface FillPdfOptions {
    * here: an option is something a caller can pass `false` to.
    */
   coverVariant?: "standard" | "preview";
+  /** Additional customer record pages after the official return. */
+  calculationLines?: readonly string[];
 }
 
 /** Cover-sheet body text metrics — shared by the drawing code and the fit assertion. */
@@ -165,7 +176,7 @@ export function checklistItemGap(item: string): number {
     COVER_BODY_SIZE,
     COVER_COLUMN_WIDTH,
   );
-  return lines * COVER_LINE_HEIGHT + 16;
+  return lines * COVER_LINE_HEIGHT + 10;
 }
 
 /** Whole-pound digits only — NO thousands separator, NO £, NO pence (the form pre-prints
@@ -355,6 +366,7 @@ function drawCoverSheet(
   page: PDFPage,
   prepared: PreparedReturn,
   variant: NonNullable<FillPdfOptions["coverVariant"]> = "standard",
+  revision?: RevisionPdfContext,
 ): void {
   // The preview cover is the SAME sheet with every filing instruction removed, rather than a
   // second drawing routine, so the two can never drift about what a cover sheet looks like.
@@ -380,7 +392,9 @@ function drawCoverSheet(
   line(
     preview
       ? PREVIEW_COVER_TITLE
-      : coverSheetTitleFor(prepared.sa100.identifiers),
+      : revision
+        ? revisionTitle(revision)
+        : coverSheetTitleFor(prepared.sa100.identifiers),
     17,
     StandardFonts.HelveticaBold,
     26,
@@ -398,6 +412,25 @@ function drawCoverSheet(
     16,
     rgb(0.7, 0.1, 0.1),
   );
+  if (revision?.filingStatus === "filed" && !preview) {
+    y -= 18;
+    for (const text of [
+      AMENDMENT_GUIDANCE,
+      AMENDMENT_GUIDANCE_URL,
+      "Check the revised figures against your records. Personal fields remain blank for you to complete. Keep this cover and the calculation record; send only the corrected official pages required by HMRC.",
+    ]) {
+      page.drawText(text, {
+        x: left,
+        y,
+        size: COVER_BODY_SIZE,
+        font: StandardFonts.Helvetica,
+        maxWidth: width,
+        lineHeight: COVER_LINE_HEIGHT,
+      });
+      y -= checklistItemGap(text) + 16;
+    }
+    return;
+  }
   if (preview) {
     // The preview's own orientation line replaces the "post only the pages that follow"
     // instruction: naming which pages go in the envelope is itself a filing instruction.
@@ -492,6 +525,7 @@ function drawCoverSheet(
     font: StandardFonts.Helvetica,
     color: rgb(0.2, 0.2, 0.2),
     maxWidth: width,
+    lineHeight: 12,
   });
 
   // The footer names who prepared the document. On the standard pack it also carries the
@@ -520,6 +554,25 @@ export async function fillPreparedReturnPdf(
   templates: FilingTemplates,
   options: FillPdfOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  return fillReturnPdf(prepared, templates, options, true);
+}
+
+/** Fill only signed-off HMRC forms, for assembly with externally rendered Quibo pages. */
+export async function fillOfficialReturnPdf(
+  prepared: PreparedReturn,
+  templates: FilingTemplates,
+  options: Pick<FillPdfOptions, "overlayCoordinates" | "draftStamp">,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return fillReturnPdf(prepared, templates, options, false);
+}
+
+// Keep legacy operation order intact; the official path skips creating Quibo pages.
+async function fillReturnPdf(
+  prepared: PreparedReturn,
+  templates: FilingTemplates,
+  options: FillPdfOptions,
+  quiboPages: boolean,
+): Promise<Uint8Array<ArrayBuffer>> {
   // ── SA100 ────────────────────────────────────────────────────────────────────────────
   // Fill HMRC's own named fields first, then flatten so the values become permanent page
   // content. `Name` is the multiline Issue address block, so the taxpayer's name AND address
@@ -537,14 +590,8 @@ export async function fillPreparedReturnPdf(
   if (form) {
     form.fill({
       // The name is filled either way — without it the return reaches HMRC unattributed. Only
-      // the UTR and NI number are withheld, and only when we do not hold them.
+      // the UTR and NI number are always left blank for the customer to complete.
       [SA100_FIELD_NAMES.fullName]: issueAddressValue(prepared),
-      ...(printed
-        ? {
-            [SA100_FIELD_NAMES.utr]: printed.utr,
-            [SA100_FIELD_NAMES.nino]: printed.nino,
-          }
-        : {}),
     });
     form.flatten();
   }
@@ -636,11 +683,14 @@ export async function fillPreparedReturnPdf(
   for (let i = SA100_RETURN_FIRST_PAGE - 1; i >= 0; i--) sa100.removePage(i);
 
   // Our keep-back cover sheet goes in front, in this same document (see drawCoverSheet).
-  drawCoverSheet(
-    sa100.addPage({ size: "a4", insertAt: 0 }),
-    prepared,
-    options.coverVariant ?? "standard",
-  );
+  if (quiboPages) {
+    drawCoverSheet(
+      sa100.addPage({ size: "a4", insertAt: 0 }),
+      prepared,
+      options.coverVariant ?? "standard",
+      options.revision,
+    );
+  }
   const sa100Bytes = await sa100.save();
 
   // ── SA103S ───────────────────────────────────────────────────────────────────────────
@@ -668,8 +718,6 @@ export async function fillPreparedReturnPdf(
     // the whole block is printed-route-only. On the handwritten route these cells stay empty and
     // the cover sheet names each one — box 2, boxes 5Q/6Q and box 7 are all on its list.
     if (headerPage && printed) {
-      drawComb(headerPage, printed.utr, SA103S_UTR_COMB);
-
       // Box 2 — postcode of the business address. Grouped 4+4, so the value is padded per group
       // rather than right-aligned across all eight cells; see postcodeCombChars.
       drawComb(
@@ -751,6 +799,35 @@ export async function fillPreparedReturnPdf(
       ? [sa100Bytes, sa103sBytes, sa110Bytes]
       : [sa100Bytes, sa103sBytes],
   );
+  if (quiboPages && options.calculationBlocks?.length) {
+    appendCalculationAppendix(combined, options.calculationBlocks);
+  } else if (quiboPages && options.calculationLines?.length) {
+    let page = combined.addPage({ size: "a4" });
+    let y = page.height - 52;
+    page.drawText("Calculation and answers record - keep this section", {
+      x: 46,
+      y,
+      size: 14,
+      font: StandardFonts.HelveticaBold,
+    });
+    y -= 32;
+    for (const line of options.calculationLines) {
+      const lineCount = wrappedLineCount(line, 9, 500);
+      if (y - lineCount * 14 < 45) {
+        page = combined.addPage({ size: "a4" });
+        y = page.height - 52;
+      }
+      page.drawText(line, {
+        x: 46,
+        y,
+        size: 9,
+        font: StandardFonts.Helvetica,
+        maxWidth: 500,
+        lineHeight: 14,
+      });
+      y -= lineCount * 14 + 7;
+    }
+  }
   // Copy into a fresh ArrayBuffer-backed Uint8Array so the result is a well-typed BodyInit
   // (LibPDF's save() is typed Uint8Array<ArrayBufferLike>, which the Response/Blob types
   // reject over the SharedArrayBuffer possibility).
@@ -789,9 +866,6 @@ async function fillSa110(
   // Identity header, so the supplementary pages are attributable. The UTR is withheld on the
   // handwritten route like every other identifier — the subbie writes it here too.
   drawTextField(tc1, [prepared.sa100.fullName], SA110_NAME_FIELD);
-  if (prepared.sa100.identifiers === "printed") {
-    drawComb(tc1, prepared.sa100.utr, SA110_UTR_COMB);
-  }
 
   // Box 4 — Class 4 NICs due. Always present: any profit above the Class 4 threshold produces
   // one, and a profit below it produces zero, which is skipped like any other zero.

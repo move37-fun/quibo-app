@@ -73,8 +73,9 @@ export interface ReviewSurface {
   expenseForm: ExpenseForm;
   /**
    * The outstanding questions NO card field can answer — turnover, CIS
-   * materials, disposal, and every per-vehicle motor question beyond
-   * `vehicle_private_use`. Rendered through the old runner below the cards.
+   * materials, and every per-vehicle motor question beyond
+   * `vehicle_private_use`. Van follow-ups render inside Van costs; the rest
+   * remain in the runner below the cards.
    *
    * Derived by WALKING THE CARDS rather than enumerating `QuestionKind`s: a
    * hand-kept list rots the first time a card gains a field for a kind it used
@@ -83,6 +84,31 @@ export interface ReviewSurface {
    * shrinks on its own as `lib/expense-form` grows.
    */
   runnerQuestions: readonly Question[];
+  /** Van follow-ups shown inside the Van costs category. */
+  vanRunnerQuestions: readonly Question[];
+  /** Questions still shown after the cost groups. */
+  remainingRunnerQuestions: readonly Question[];
+}
+
+function isVanRunnerQuestion(question: Question): boolean {
+  if (question.kind === "vehicle_attribution") {
+    return question.choices.some((choice) => choice.vehicle.kind === "van");
+  }
+  return "vehicle" in question && question.vehicle.kind === "van";
+}
+
+export function splitVanRunnerQuestions(questions: readonly Question[]): {
+  vanQuestions: readonly Question[];
+  remainingQuestions: readonly Question[];
+} {
+  const vanQuestions: Question[] = [];
+  const remainingQuestions: Question[] = [];
+  for (const question of questions) {
+    (isVanRunnerQuestion(question) ? vanQuestions : remainingQuestions).push(
+      question,
+    );
+  }
+  return { vanQuestions, remainingQuestions };
 }
 
 /**
@@ -146,11 +172,19 @@ export function deriveReviewSurface(input: ReviewSurfaceInput): ReviewSurface {
 
   const reachable = reachableQuestionIds(expenseForm);
 
+  const runnerQuestions = questions.filter(
+    (question) => question.kind !== "stays_away" && !reachable.has(question.id),
+  );
+  const { vanQuestions, remainingQuestions } =
+    splitVanRunnerQuestions(runnerQuestions);
+
   return {
     scopedAnswers,
     staleAnswers,
     questions,
     expenseForm,
-    runnerQuestions: questions.filter((q) => !reachable.has(q.id)),
+    runnerQuestions,
+    vanRunnerQuestions: vanQuestions,
+    remainingRunnerQuestions: remainingQuestions,
   };
 }
