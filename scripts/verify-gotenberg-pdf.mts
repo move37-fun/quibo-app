@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { PDF } from "@libpdf/core";
+import { SURFACE } from "../config/theme";
 import { assembleBrandedReturnPdf } from "../lib/filing/branded-return-pdf";
 import { preparePaidReturn } from "../lib/filing/paid-return";
 import { renderPrintDocuments } from "../lib/filing/print-html";
@@ -117,6 +118,44 @@ export async function verifyGotenbergPdf(
     legacyPath = await save("legacy.pdf", legacy);
   for (const path of [coverPath, appendixPath, packPath, legacyPath])
     cli("qpdf", ["--check", path]);
+  // Check rendered pixels, rather than trusting CSS or the print-background flag.
+  for (const [path, expected] of [
+    [coverPath, prepared.sa100.identifiers === "handwritten"],
+    [appendixPath, Boolean(snapshot.calculationBreakdown?.rows.length)],
+  ] as const) {
+    if (!expected) continue;
+    const raster = execFileSync(
+      "pdftoppm",
+      ["-f", "1", "-singlefile", "-r", "72", path],
+      {
+        maxBuffer: 8 * 1024 * 1024,
+      },
+    );
+    const header = /^P6\s+\d+\s+\d+\s+255\s/.exec(
+      raster.subarray(0, 64).toString("ascii"),
+    );
+    assert(header, "Expected RGB raster");
+    const color = [1, 3, 5].map((offset) =>
+      Number.parseInt(SURFACE.paperDim.slice(offset, offset + 2), 16),
+    );
+    let tintedPixels = 0;
+    for (
+      let offset = header[0].length;
+      offset + 2 < raster.length;
+      offset += 3
+    ) {
+      if (
+        color.every(
+          (channel, index) => Math.abs(raster[offset + index] - channel) <= 2,
+        )
+      )
+        tintedPixels++;
+    }
+    assert(
+      tintedPixels > 1000,
+      "Quibo section backgrounds missing from rendered PDF",
+    );
+  }
   const coverDoc = await PDF.load(cover),
     appendixDoc = await PDF.load(appendix),
     officialDoc = await PDF.load(official);

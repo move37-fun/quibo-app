@@ -93,3 +93,5 @@ TR2 answers no longer reject preparation. The supplied pack contains SA100 and S
 ## Branded rendering profiles
 
 Case-owned initial and revision PDFs now use `renderPreparedPack`, with `GOTENBERG_PDF_PAGES_ENABLED` default false. The flag selects **new preparations only**. `prepared_return_rendering_profiles` records immutable recipe identity independently of 30-day artifacts; the atomic stage RPC inserts both rows. Recovery resolves the original purchase/revision profile and only accepts replacements with its lead, digest, original id and profile. A ready original remains downloadable during registry/renderer outages. Genuine historical absence stays legacy; a failed registry read never does. Anonymous printed forms retain the legacy API. Deployment/rollback and measured evidence: [PDF rendering runbook](../../docs/gotenberg-pdf-rendering.md).
+
+- **Assuming enabled background printing recreates the prototype’s fills** — the renderer prints only backgrounds declared in the production template. **Do instead:** preserve notice/formula/table-heading fills and verify actual rendered pixels alongside text and pagination.
