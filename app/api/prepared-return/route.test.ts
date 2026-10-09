@@ -1796,3 +1796,119 @@ describe("question-free paid pack", () => {
     },
   );
 });
+
+const revisionDownload = vi.hoisted(() => ({
+  owned: true,
+  result: { kind: "error", code: "revision_required" } as Record<
+    string,
+    unknown
+  >,
+  download: vi.fn(),
+  original: vi.fn(async () => null),
+}));
+vi.mock("@/lib/return-revisions/ownership", () => ({
+  resolveRevisionOwnership: async () =>
+    revisionDownload.owned ? { leadId: "lead", taxYear: "2025/26" } : null,
+}));
+vi.mock("@/lib/return-revisions/download", () => ({
+  downloadRevision: revisionDownload.download,
+  downloadDependencies: () => ({}),
+}));
+vi.mock("@/lib/return-revisions/original", () => ({
+  readOriginalPaidReturn: revisionDownload.original,
+}));
+describe("selected revised PDF", () => {
+  beforeEach(() => {
+    state.flag = true;
+    revisionDownload.owned = true;
+    revisionDownload.download.mockReset();
+    revisionDownload.download.mockImplementation(
+      async () => revisionDownload.result,
+    );
+  });
+  function revisionRequest() {
+    return new Request("http://localhost/api/prepared-return?format=pdf", {
+      method: "POST",
+      body: JSON.stringify({
+        ownership: { kind: "token", token: "private" },
+        revisionId: "revision",
+      }),
+    });
+  }
+  it("refuses draft PDFs", async () => {
+    revisionDownload.result = { kind: "error", code: "revision_required" };
+    expect((await POST(revisionRequest())).status).toBe(409);
+  });
+  it("returns selected published bytes", async () => {
+    revisionDownload.result = {
+      id: "pdf",
+      bytes: new Uint8Array([37, 80, 68, 70]),
+    };
+    const res = await POST(revisionRequest());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("application/pdf");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
+      revisionDownload.result.bytes,
+    );
+  });
+  it("refuses foreign proof before reading a revision", async () => {
+    revisionDownload.owned = false;
+    expect((await POST(revisionRequest())).status).toBe(404);
+    expect(revisionDownload.download).not.toHaveBeenCalled();
+  });
+});
+
+it("regenerates an expired original from the bound original instead of a later authorization", async () => {
+  state.flag = true;
+  entitlementState.kind = "ready";
+  const original = {
+    taxYear: "2025/26",
+    taxRegion: "rest_of_uk",
+    box9: 30000,
+    box10: 0,
+    box20: 5000,
+    box38: 6000,
+    box25: null,
+    box24_1: null,
+  };
+  authState.email = "customer@example.com";
+  authState.caseIds = ["lead"];
+  authState.authorised = { ...original, box20: 15000 };
+  revisionDownload.original.mockResolvedValue({
+    id: "original",
+    figures: original,
+    artifactId: "original-pdf",
+  } as never);
+  try {
+    const res = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        body: JSON.stringify({
+          ownership: { kind: "session", leadId: "lead" },
+        }),
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(artifactStore.stage).toHaveBeenCalledWith(
+      expect.objectContaining({ replacesArtifactId: "original-pdf" }),
+    );
+    const { PDF } = await import("@libpdf/core");
+    const pages = (
+      await PDF.load(new Uint8Array(await res.arrayBuffer()))
+    ).getPages();
+    const text = pages
+      .map((p) =>
+        p
+          .extractText()
+          .lines.map((l) =>
+            l.spans.map((s) => s.chars.map((c) => c.char).join("")).join(""),
+          )
+          .join(" "),
+      )
+      .join(" ");
+    expect(text).toContain("5000");
+    expect(text).not.toContain("revision");
+  } finally {
+    revisionDownload.original.mockResolvedValue(null);
+  }
+});

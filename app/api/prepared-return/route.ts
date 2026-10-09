@@ -59,6 +59,13 @@ import {
   loadCaseFigure,
 } from "@/lib/recompute/load-case-figure";
 import {
+  downloadDependencies,
+  downloadRevision,
+} from "@/lib/return-revisions/download";
+import { readOriginalPaidReturn } from "@/lib/return-revisions/original";
+import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
+import {
   type CaseOwnership,
   parseCaseOwnership,
 } from "@/lib/upload/case-ownership";
@@ -234,6 +241,31 @@ export async function POST(request: Request) {
     );
   }
 
+  if (body.revisionId !== undefined) {
+    const owner = ownership ? await resolveRevisionOwnership(ownership) : null;
+    if (!owner)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    if (
+      format !== "pdf" ||
+      typeof body.revisionId !== "string" ||
+      !body.revisionId
+    )
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    const result = await downloadRevision(
+      owner,
+      body.revisionId,
+      downloadDependencies(request),
+    );
+    if ("kind" in result) return revisionErrorResponse(result);
+    return new Response(new Uint8Array(result.bytes), {
+      headers: {
+        "content-type": "application/pdf",
+        "cache-control": "private, no-store",
+        "content-disposition": 'attachment; filename="revised-tax-return.pdf"',
+      },
+    });
+  }
+
   /** The lead a verified proof resolved to, or null in the anonymous mode. */
   let authorizedLeadId: string | null = null;
   let authorized: AuthorizedFigures | null = null;
@@ -321,6 +353,13 @@ export async function POST(request: Request) {
     }
     authorizedLeadId = resolvedLeadId;
 
+    const original = await readOriginalPaidReturn(authorizedLeadId);
+    if (original === "unavailable")
+      return NextResponse.json(
+        { ok: false, error: "Please try again shortly." },
+        { status: 503 },
+      );
+
     // ⛔ ONE SNAPSHOT READ FOR BOTH PROOFS, deliberately below the switch. The
     // 409 is the same refusal, with the same wording, whichever door the caller
     // came through — a token does not relax it, and the two cannot drift.
@@ -328,7 +367,10 @@ export async function POST(request: Request) {
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    if (format === "preflight") {
+    if (original) {
+      authorized = original.figures;
+      hadAuthorizationBeforePreflight = true;
+    } else if (format === "preflight") {
       // Both close routes ask for all filing details before taking a fee. The
       // figure is computed from the live case before authorisation, or from
       // the immutable authorisation on a paid/failed-payment retry.
@@ -411,8 +453,11 @@ export async function POST(request: Request) {
     // Keep historical paid artifacts intact. New packs contain financials only;
     // all personal and unanswered fields are deliberately left for handwriting.
     const digest = await preparedArtifactDigest(authorized);
-    const artifactId =
-      await getAuthorizationStore().latestPreparedArtifactId(authorizedLeadId);
+    const artifactId = original
+      ? original.artifactId
+      : await getAuthorizationStore().latestPreparedArtifactId(
+          authorizedLeadId,
+        );
     if (artifactId === "unavailable") {
       return NextResponse.json(
         { ok: false, error: "Please try again shortly." },

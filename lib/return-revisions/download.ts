@@ -1,0 +1,78 @@
+import "server-only";
+import type {
+  PreparedArtifact,
+  PreparedArtifactStore,
+} from "@/lib/filing/prepared-artifact-store";
+import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
+import { revisionArtifactDigest } from "./candidate";
+import type { OwnedRevisionCase } from "./ownership";
+import type { PublishDependencies } from "./service";
+import { publicationDependencies } from "./service";
+import type { RevisionFailure } from "./types";
+export interface DownloadDependencies
+  extends Pick<PublishDependencies, "store" | "purchase" | "stage"> {
+  artifacts: PreparedArtifactStore;
+}
+export async function downloadRevision(
+  owner: OwnedRevisionCase,
+  id: string,
+  deps: DownloadDependencies = downloadDependencies(),
+): Promise<PreparedArtifact | RevisionFailure> {
+  const revision = await deps.store.getRevision(id, owner.leadId);
+  if (revision === "unavailable") return { kind: "error", code: "unavailable" };
+  if (!revision || revision.leadId !== owner.leadId)
+    return { kind: "error", code: "not_found" };
+  if (revision.status !== "published")
+    return { kind: "error", code: "revision_required" };
+  const purchase = await deps.purchase(owner.leadId, owner.taxYear);
+  if ("kind" in purchase) return purchase;
+  if (
+    purchase.id !== revision.purchaseId ||
+    purchase.leadId !== owner.leadId ||
+    purchase.taxYear !== revision.snapshot.taxYear
+  )
+    return { kind: "error", code: "not_found" };
+  const context = {
+    version: revision.version,
+    filingStatus: revision.filingStatus,
+  };
+  const digest = await revisionArtifactDigest(revision.digest, context);
+  try {
+    const existing =
+      (await deps.artifacts.readyById(
+        revision.artifactId,
+        owner.leadId,
+        digest,
+      )) ?? (await deps.artifacts.latestReady(owner.leadId, digest));
+    if (existing) return existing;
+    const artifact = await deps.stage(
+      {
+        snapshot: revision.snapshot,
+        digest: revision.digest,
+        sourceVersion: revision.sourceVersion,
+        flags: [],
+      },
+      context,
+      digest,
+      owner.leadId,
+    );
+    if (
+      !artifact ||
+      !(await deps.artifacts.markReady(artifact, owner.leadId, digest))
+    )
+      return { kind: "error", code: "pdf_unavailable" };
+    return (
+      (await deps.artifacts.readyById(artifact, owner.leadId, digest)) ?? {
+        kind: "error",
+        code: "pdf_unavailable",
+      }
+    );
+  } catch {
+    return { kind: "error", code: "pdf_unavailable" };
+  }
+}
+
+export function downloadDependencies(request?: Request): DownloadDependencies {
+  const { store, purchase, stage } = publicationDependencies(request);
+  return { store, purchase, stage, artifacts: getPreparedArtifactStore() };
+}
