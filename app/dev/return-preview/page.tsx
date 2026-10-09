@@ -9,6 +9,7 @@ export default async function ReturnPreviewPage({
 }: {
   searchParams: Promise<{
     revisionMode?: string;
+    profile?: string;
     revision?: string;
     lostResponse?: string;
   }>;
@@ -25,6 +26,7 @@ export default async function ReturnPreviewPage({
       : undefined;
   return (
     <ReturnPreviewFixture
+      profile={query.profile === "gotenberg-v1" ? "gotenberg-v1" : "legacy-v1"}
       revisionMode={revisionMode}
       lostResponse={query.lostResponse === "true"}
     />

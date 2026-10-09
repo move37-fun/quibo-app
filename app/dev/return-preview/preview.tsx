@@ -24,10 +24,15 @@ import {
 export function ReturnPreviewFixture({
   revisionMode: initialRevisionMode,
   lostResponse = false,
+  profile: initialProfile = "legacy-v1",
 }: {
   revisionMode?: "original" | "draft" | "filed" | "published";
   lostResponse?: boolean;
+  profile?: "legacy-v1" | "gotenberg-v1";
 }) {
+  const [profile, setProfile] = useState(initialProfile);
+  const profileQuery =
+    profile === "gotenberg-v1" ? "?profile=gotenberg-v1" : "";
   const [revisionMode, setRevisionMode] = useState(initialRevisionMode);
   useEffect(() => {
     if (
@@ -78,8 +83,8 @@ export function ReturnPreviewFixture({
           const body = JSON.parse(String(init?.body));
           return original(
             body.revisionId
-              ? `/dev/return-preview/pdf?revision=${revisionMode === "filed" ? "filed" : "not_filed"}`
-              : "/dev/return-preview/pdf",
+              ? `/dev/return-preview/pdf?revision=${revisionMode === "filed" ? "filed" : "not_filed"}&profile=${profile}`
+              : `/dev/return-preview/pdf${profileQuery}`,
           );
         }
       }
@@ -99,7 +104,7 @@ export function ReturnPreviewFixture({
           { status: 201 },
         );
       if (input === "/api/prepared-return?format=pdf")
-        return original("/dev/return-preview/pdf");
+        return original(`/dev/return-preview/pdf${profileQuery}`);
       // Block all real billing requests, including replacement-card setup.
       if (String(input).startsWith("/api/billing/"))
         return new Response(
@@ -113,13 +118,31 @@ export function ReturnPreviewFixture({
     return () => {
       window.fetch = original;
     };
-  }, [mode, revisionMode, lostResponse]);
+  }, [mode, revisionMode, lostResponse, profile, profileQuery]);
   return (
     <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
       <div className="space-y-3 rounded-xl border border-border bg-muted p-4">
         <p className="text-sm font-medium">
           Development fixture: fabricated figures, no real payment.
         </p>
+        <label className="flex items-center gap-3">
+          PDF renderer
+          <select
+            aria-label="PDF renderer"
+            className="rounded border border-border bg-background p-2"
+            value={profile}
+            onChange={(event) =>
+              setProfile(
+                event.target.value === "gotenberg-v1"
+                  ? "gotenberg-v1"
+                  : "legacy-v1",
+              )
+            }
+          >
+            <option value="legacy-v1">Legacy</option>
+            <option value="gotenberg-v1">Gotenberg</option>
+          </select>
+        </label>
         <div className="flex flex-wrap gap-2">
           {(["ready", "pending", "paid", "declined"] as const).map((value) => (
             <Button

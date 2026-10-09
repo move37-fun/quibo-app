@@ -71,3 +71,20 @@ it("shows a revision draft with fresh consent and rejects every billing transpor
   expect((await fetch("/api/billing/setup-intent")).status).toBe(403);
   expect(transport).not.toHaveBeenCalled();
 });
+
+it("preview_profile_choice_selects_only_the_development_pdf_transport", async () => {
+  const transport = vi.fn(
+    async () =>
+      new Response("%PDF", { headers: { "content-type": "application/pdf" } }),
+  );
+  vi.stubGlobal("fetch", transport);
+  render(<ReturnPreviewFixture />);
+  fireEvent.change(screen.getByLabelText("PDF renderer"), {
+    target: { value: "gotenberg-v1" },
+  });
+  await fetch("/api/prepared-return?format=pdf");
+  expect(transport).toHaveBeenCalledWith(
+    "/dev/return-preview/pdf?profile=gotenberg-v1",
+  );
+  expect((await fetch("/api/billing/setup-intent")).status).toBe(403);
+});

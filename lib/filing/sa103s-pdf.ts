@@ -554,6 +554,25 @@ export async function fillPreparedReturnPdf(
   templates: FilingTemplates,
   options: FillPdfOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  return fillReturnPdf(prepared, templates, options, true);
+}
+
+/** Fill only signed-off HMRC forms, for assembly with externally rendered Quibo pages. */
+export async function fillOfficialReturnPdf(
+  prepared: PreparedReturn,
+  templates: FilingTemplates,
+  options: Pick<FillPdfOptions, "overlayCoordinates" | "draftStamp">,
+): Promise<Uint8Array<ArrayBuffer>> {
+  return fillReturnPdf(prepared, templates, options, false);
+}
+
+// Keep legacy operation order intact; the official path skips creating Quibo pages.
+async function fillReturnPdf(
+  prepared: PreparedReturn,
+  templates: FilingTemplates,
+  options: FillPdfOptions,
+  quiboPages: boolean,
+): Promise<Uint8Array<ArrayBuffer>> {
   // ── SA100 ────────────────────────────────────────────────────────────────────────────
   // Fill HMRC's own named fields first, then flatten so the values become permanent page
   // content. `Name` is the multiline Issue address block, so the taxpayer's name AND address
@@ -664,12 +683,14 @@ export async function fillPreparedReturnPdf(
   for (let i = SA100_RETURN_FIRST_PAGE - 1; i >= 0; i--) sa100.removePage(i);
 
   // Our keep-back cover sheet goes in front, in this same document (see drawCoverSheet).
-  drawCoverSheet(
-    sa100.addPage({ size: "a4", insertAt: 0 }),
-    prepared,
-    options.coverVariant ?? "standard",
-    options.revision,
-  );
+  if (quiboPages) {
+    drawCoverSheet(
+      sa100.addPage({ size: "a4", insertAt: 0 }),
+      prepared,
+      options.coverVariant ?? "standard",
+      options.revision,
+    );
+  }
   const sa100Bytes = await sa100.save();
 
   // ── SA103S ───────────────────────────────────────────────────────────────────────────
@@ -778,9 +799,9 @@ export async function fillPreparedReturnPdf(
       ? [sa100Bytes, sa103sBytes, sa110Bytes]
       : [sa100Bytes, sa103sBytes],
   );
-  if (options.calculationBlocks?.length) {
+  if (quiboPages && options.calculationBlocks?.length) {
     appendCalculationAppendix(combined, options.calculationBlocks);
-  } else if (options.calculationLines?.length) {
+  } else if (quiboPages && options.calculationLines?.length) {
     let page = combined.addPage({ size: "a4" });
     let y = page.height - 52;
     page.drawText("Calculation and answers record - keep this section", {

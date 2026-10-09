@@ -137,3 +137,18 @@ describe("Mailgun sub-processor", () => {
     expect(mailgun?.status).toBe("active");
   });
 });
+
+it("discloses_self_hosted_pdf_rendering_under_the_existing_cloudflare_processor", () => {
+  const cloudflare = SUBPROCESSORS.filter(
+    (entry) => entry.name === "Cloudflare, Inc.",
+  );
+  expect(cloudflare).toHaveLength(1);
+  expect(cloudflare[0]).toMatchObject({
+    status: "active",
+    jurisdiction: "third-country",
+  });
+  expect(cloudflare[0].purpose).toMatch(/PDF rendering/i);
+  expect(
+    SUBPROCESSORS.some((entry) => /gotenberg|render\.com/i.test(entry.name)),
+  ).toBe(false);
+});

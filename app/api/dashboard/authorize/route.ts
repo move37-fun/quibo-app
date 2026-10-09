@@ -21,6 +21,7 @@
  * A refusal from recompute is a 409, not a 500: an unsupported tax year or
  * region is a legitimate state for a case to be in, not a fault.
  */
+
 import { NextResponse } from "next/server";
 import { POST as prepareReturn } from "@/app/api/prepared-return/route";
 import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
@@ -54,6 +55,7 @@ import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { assertPreparedArtifactProfile } from "@/lib/pdf-rendering/profile-store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
 import { resolvePaidPurchase } from "@/lib/return-revisions/purchase";
@@ -711,11 +713,16 @@ export async function POST(request: Request) {
   if (
     preparedArtifactId &&
     preparedFigureDigest &&
-    (!(await getPreparedArtifactStore().markReady(
+    (!(await assertPreparedArtifactProfile(
       preparedArtifactId,
       leadId,
       preparedFigureDigest,
     )) ||
+      !(await getPreparedArtifactStore().markReady(
+        preparedArtifactId,
+        leadId,
+        preparedFigureDigest,
+      )) ||
       !(await getPreparedArtifactStore().readyById(
         preparedArtifactId,
         leadId,

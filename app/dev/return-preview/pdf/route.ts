@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
-import { calculationReportBlocks } from "@/lib/filing/calculation-report";
-import { loadFilingTemplates } from "@/lib/filing/load-templates";
-import { preparePaidReturn } from "@/lib/filing/paid-return";
-import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
+import { renderPreparedPack } from "@/lib/pdf-rendering/render-pack";
 import { demoRevisedSnapshot, demoSnapshot } from "../fixture";
 
 const cachedPdfs = new Map<string, Uint8Array>();
-
-/** Only fabricated financials, behind the development gate. No customer records. */
+/** Development fixtures never read customer records, authorise or charge. */
 export async function GET(request: Request) {
   if (process.env.NODE_ENV !== "development")
     return NextResponse.json({ error: "not_found" }, { status: 404 });
-  const selector = new URL(request.url).searchParams.get("revision");
+  const params = new URL(request.url).searchParams;
+  const selector = params.get("revision");
+  const profile =
+    params.get("profile") === "gotenberg-v1" ? "gotenberg-v1" : "legacy-v1";
   const snapshot = selector ? demoRevisedSnapshot : demoSnapshot;
   const revision = selector
     ? {
@@ -20,24 +19,10 @@ export async function GET(request: Request) {
           selector === "filed" ? ("filed" as const) : ("not_filed" as const),
       }
     : undefined;
-  const cacheKey = selector ?? "original";
+  const cacheKey = `${profile}:${selector ?? "original"}`;
   let bytes = cachedPdfs.get(cacheKey);
-  const prepared = preparePaidReturn(snapshot);
   if (!bytes) {
-    bytes = await fillPreparedReturnPdf(
-      prepared,
-      await loadFilingTemplates(request),
-      {
-        overlayCoordinates: true,
-        revision,
-        calculationBlocks: calculationReportBlocks(
-          prepared,
-          snapshot.answerSummary ?? [],
-          snapshot,
-          revision,
-        ),
-      },
-    );
+    bytes = await renderPreparedPack({ snapshot, revision, request, profile });
     cachedPdfs.set(cacheKey, bytes);
   }
   return new Response(new Uint8Array(bytes), {

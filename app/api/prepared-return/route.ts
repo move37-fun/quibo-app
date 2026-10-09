@@ -26,12 +26,12 @@ import {
   SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { newPreparationProfile } from "@/config/pdf-rendering";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { calculationReportBlocks } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
@@ -50,6 +50,13 @@ import {
 } from "@/lib/filing/sa103s-return";
 import { snapshotFromCaseFigure } from "@/lib/filing/snapshot-from-case-figure";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { getRenderingProfileStore } from "@/lib/pdf-rendering/profile-store";
+import {
+  profileFromLookup,
+  RenderFailure,
+  type RenderingProfileId,
+} from "@/lib/pdf-rendering/profiles";
+import { renderPreparedPack } from "@/lib/pdf-rendering/render-pack";
 import {
   type AuthorizedFigures,
   getAuthorizationStore,
@@ -467,16 +474,10 @@ export async function POST(request: Request) {
       );
     }
     const store = getPreparedArtifactStore();
+    // An intact purchased original remains available during registry/renderer outages.
     const existing =
-      format === "pdf"
-        ? ((artifactId
-            ? await store.readyById(artifactId, authorizedLeadId, digest)
-            : null) ??
-          (await store.latestReady(
-            authorizedLeadId,
-            digest,
-            artifactId ?? undefined,
-          )))
+      format === "pdf" && artifactId
+        ? await store.readyById(artifactId, authorizedLeadId, digest)
         : null;
     const pdfResponse = (bytes: Uint8Array) =>
       new Response(new Uint8Array(bytes), {
@@ -503,22 +504,40 @@ export async function POST(request: Request) {
     }
     if (format === "preflight" || format === "pdf") {
       try {
-        const templates = await loadFilingTemplates(
+        let profile: RenderingProfileId;
+        if (artifactId) {
+          profile = profileFromLookup(
+            await getRenderingProfileStore().lookup(
+              artifactId,
+              authorizedLeadId,
+              digest,
+            ),
+          );
+        } else {
+          profile =
+            hadAuthorizationBeforePreflight || format === "pdf"
+              ? "legacy-v1"
+              : newPreparationProfile();
+        }
+        if (format === "pdf") {
+          const replacement = await store.latestReady(
+            authorizedLeadId,
+            digest,
+            artifactId ?? undefined,
+            profile,
+          );
+          if (replacement) return pdfResponse(replacement.bytes);
+        }
+        const bytes = await renderPreparedPack({
+          snapshot: authorized,
           request,
-          authorized.taxYear,
-        );
-        const bytes = await fillPreparedReturnPdf(prepared, templates, {
-          overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
-          calculationBlocks: calculationReportBlocks(
-            prepared,
-            authorized.answerSummary ?? [],
-            authorized,
-          ),
+          profile,
         });
         const stagedId = await store.stage({
           leadId: authorizedLeadId,
           figureDigest: digest,
           bytes,
+          renderingProfile: profile,
           ...(artifactId ? { replacesArtifactId: artifactId } : {}),
         });
         if (!stagedId) throw new Error("PDF staging failed");
@@ -538,7 +557,10 @@ export async function POST(request: Request) {
               figureDigest: digest,
             });
       } catch (error) {
-        console.error("[filing] PDF preparation failed", error);
+        console.error("[filing] PDF preparation failed", {
+          outcome:
+            error instanceof RenderFailure ? error.code : "conversion_failed",
+        });
         return NextResponse.json(
           {
             ok: false,

@@ -82,8 +82,17 @@ vi.mock("@/lib/live-questions/adopt", () => ({
       taxRegion: "rest_of_uk",
     })),
 }));
+const preflightEffects = vi.hoisted(() => ({
+  saveAuthorization: vi.fn(),
+  chargeFilingFee: vi.fn(),
+}));
+vi.mock("@/lib/billing/charge", () => ({
+  chargeFilingFee: preflightEffects.chargeFilingFee,
+}));
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
+    saveAuthorization: preflightEffects.saveAuthorization,
+    saveAuthorizationRecord: preflightEffects.saveAuthorization,
     authorizationStatus: async () =>
       authState.authorised ? "present" : "absent",
     latestPreparedArtifactId: async () => authState.preparedArtifactId,
@@ -111,6 +120,47 @@ const artifactStore = vi.hoisted(() => ({
 vi.mock("@/lib/filing/prepared-artifact-store", () => ({
   getPreparedArtifactStore: () => artifactStore,
 }));
+const rendering = vi.hoisted(() => ({
+  selected: "legacy-v1" as "legacy-v1" | "gotenberg-v1",
+  lookup: vi.fn(
+    async (
+      _artifactId: string,
+      _leadId: string,
+      _figureDigest: string,
+    ): Promise<import("@/lib/pdf-rendering/profiles").ProfileLookup> => ({
+      kind: "legacy",
+      reason: "absent",
+    }),
+  ),
+  render: vi.fn(),
+}));
+vi.mock("@/config/pdf-rendering", () => ({
+  newPreparationProfile: () => rendering.selected,
+}));
+vi.mock("@/lib/pdf-rendering/profile-store", () => ({
+  getRenderingProfileStore: () => ({ lookup: rendering.lookup }),
+}));
+vi.mock("@/lib/pdf-rendering/render-pack", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/pdf-rendering/render-pack")>();
+  return {
+    renderPreparedPack: async (
+      input: Parameters<typeof actual.renderPreparedPack>[0],
+    ) => {
+      await rendering.render(input);
+      return input.profile === "legacy-v1"
+        ? actual.renderPreparedPack(input)
+        : new TextEncoder().encode("prepared branded PDF");
+    },
+  };
+});
+beforeEach(() => {
+  rendering.selected = "legacy-v1";
+  rendering.lookup
+    .mockReset()
+    .mockResolvedValue({ kind: "legacy", reason: "absent" });
+  rendering.render.mockReset();
+});
 const markReviewed = vi.hoisted(() => vi.fn(async () => true));
 vi.mock("@/lib/filing/filing-draft-store", () => ({
   getFilingDraftStore: () => ({ markReviewed }),
@@ -1289,6 +1339,151 @@ describe("POST /api/prepared-return — the token figure source", () => {
     authState.authorizedForLeadId = null;
     tokenState.leads = new Map([["tok_live", TOKEN_LEAD]]);
   });
+
+  describe.each(["session", "token"] as const)(
+    "recorded rendering profile for %s",
+    (kind) => {
+      function request(format: "preflight" | "pdf") {
+        if (kind === "session") {
+          authState.email = "owner@example.com";
+          authState.caseIds = [TOKEN_LEAD];
+        }
+        return new Request(
+          `http://localhost/api/prepared-return?format=${format}`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              ...validBody(),
+              ownership:
+                kind === "token"
+                  ? { kind, token: "tok_live" }
+                  : { kind, leadId: TOKEN_LEAD },
+              renderingProfile: "legacy-v1",
+            }),
+          },
+        );
+      }
+      it("new_preflight_stages_gotenberg_profile_before_payment", async () => {
+        rendering.selected = "gotenberg-v1";
+        const response = await POST(request("preflight"));
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toContain(
+          "application/json",
+        );
+        expect(await response.json()).toEqual({
+          ok: true,
+          artifactId: "artifact-1",
+          figureDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+        });
+        expect(artifactStore.stage).toHaveBeenLastCalledWith(
+          expect.objectContaining({ renderingProfile: "gotenberg-v1" }),
+        );
+      });
+      it("unpaid_download_refuses", async () => {
+        tokenWithAuthorization();
+        entitlementState.kind = "unpaid";
+        try {
+          expect((await POST(request("pdf"))).status).toBe(409);
+          expect(rendering.render).not.toHaveBeenCalled();
+        } finally {
+          entitlementState.kind = "ready";
+        }
+      });
+      it("renderer_outage_serves_ready_artifact_after_flag_toggle", async () => {
+        tokenWithAuthorization();
+        authState.preparedArtifactId = "original";
+        rendering.lookup.mockResolvedValue({ kind: "unavailable" });
+        const bytes = new TextEncoder().encode("exact purchased branded PDF");
+        artifactStore.readyById.mockResolvedValueOnce({
+          id: "original",
+          leadId: TOKEN_LEAD,
+          bytes,
+        });
+        const response = await POST(request("pdf"));
+        expect(response.status).toBe(200);
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+        expect(rendering.render).not.toHaveBeenCalled();
+        expect(rendering.lookup).not.toHaveBeenCalled();
+      });
+      it("historical_missing_pdf_uses_original_profile", async () => {
+        tokenWithAuthorization();
+        authState.preparedArtifactId = "original";
+        rendering.lookup.mockImplementation(
+          async (artifactId, leadId, figureDigest) => ({
+            kind: "bound",
+            binding: {
+              artifactId,
+              leadId,
+              figureDigest,
+              profile: "gotenberg-v1",
+            },
+          }),
+        );
+        const response = await POST(request("pdf"));
+        expect(response.status).toBe(200);
+        expect(rendering.render).toHaveBeenCalledWith(
+          expect.objectContaining({ profile: "gotenberg-v1" }),
+        );
+        expect(artifactStore.latestReady).toHaveBeenLastCalledWith(
+          TOKEN_LEAD,
+          expect.any(String),
+          "original",
+          "gotenberg-v1",
+        );
+      });
+      it("replacement_profile_mismatch_refuses", async () => {
+        tokenWithAuthorization();
+        authState.preparedArtifactId = "original";
+        rendering.lookup.mockResolvedValue({ kind: "unavailable" });
+        expect((await POST(request("pdf"))).status).toBe(503);
+        expect(rendering.render).not.toHaveBeenCalled();
+      });
+      it("explicit_retry_can_prepare_after_failure", async () => {
+        rendering.selected = "gotenberg-v1";
+        artifactStore.stage.mockClear();
+        preflightEffects.saveAuthorization.mockClear();
+        preflightEffects.chargeFilingFee.mockClear();
+        // The conversion was forwarded, but its response was lost. Do not replay it.
+        rendering.render.mockRejectedValueOnce(
+          new Error("conversion_response_lost"),
+        );
+        const failed = await POST(request("preflight"));
+        expect(failed.status).toBe(503);
+        expect(await failed.json()).toMatchObject({
+          ok: false,
+          error: expect.stringContaining("before paying"),
+        });
+        expect(rendering.render).toHaveBeenCalledTimes(1);
+        expect(artifactStore.stage).not.toHaveBeenCalled();
+        expect(authState.authorised).toBeNull();
+        expect(preflightEffects.saveAuthorization).not.toHaveBeenCalled();
+        expect(preflightEffects.chargeFilingFee).not.toHaveBeenCalled();
+        // Only this separate caller request starts a new conversion.
+        const retried = await POST(request("preflight"));
+        expect(retried.status).toBe(200);
+        expect(rendering.render).toHaveBeenCalledTimes(2);
+        expect(artifactStore.stage).toHaveBeenCalledTimes(1);
+        expect(artifactStore.stage).toHaveBeenLastCalledWith(
+          expect.objectContaining({ renderingProfile: "gotenberg-v1" }),
+        );
+        expect(await retried.json()).toMatchObject({
+          ok: true,
+          artifactId: "artifact-1",
+        });
+        expect(preflightEffects.saveAuthorization).not.toHaveBeenCalled();
+        expect(preflightEffects.chargeFilingFee).not.toHaveBeenCalled();
+      });
+      it("historical_unbound_authorization_stays_legacy", async () => {
+        tokenWithAuthorization();
+        rendering.selected = "gotenberg-v1";
+        expect((await POST(request("preflight"))).status).toBe(200);
+        expect(rendering.render).toHaveBeenLastCalledWith(
+          expect.objectContaining({ profile: "legacy-v1" }),
+        );
+      });
+    },
+  );
 
   it("validates filing details before authorization without disclosing clean figures", async () => {
     const body = {

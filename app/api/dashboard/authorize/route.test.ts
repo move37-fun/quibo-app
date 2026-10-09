@@ -407,6 +407,16 @@ vi.mock("@/lib/filing/prepared-artifact-store", () => ({
   getPreparedArtifactStore: () => artifactStore,
 }));
 
+const profileValid = vi.hoisted(() =>
+  vi.fn<
+    typeof import("@/lib/pdf-rendering/profile-store").assertPreparedArtifactProfile
+  >(async () => true),
+);
+vi.mock("@/lib/pdf-rendering/profile-store", () => ({
+  assertPreparedArtifactProfile: profileValid,
+}));
+beforeEach(() => profileValid.mockReset().mockResolvedValue(true));
+
 import { POST } from "./route";
 
 function post(body: unknown): Request {
@@ -2016,3 +2026,84 @@ it("refuses a setup record belonging to another lead before authorization or cha
   expect(saveAuthorization).not.toHaveBeenCalled();
   expect(chargeFilingFee).not.toHaveBeenCalled();
 });
+
+it.each(["session", "token"])(
+  "profile_persistence_failure_blocks_authorization for %s",
+  async (kind) => {
+    profileValid.mockResolvedValue(false);
+    const response = await POST(
+      post({
+        ownership:
+          kind === "token"
+            ? { kind, token: "valid-token" }
+            : { kind, leadId: "lead-1" },
+      }),
+    );
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error: "pdf_unavailable" });
+    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(artifactStore.markReady).not.toHaveBeenCalled();
+  },
+);
+it.each(["session", "token"] as const)(
+  "flag_toggle_keeps_preflight_binding for %s",
+  async (kind) => {
+    const actual = await vi.importActual<
+      typeof import("@/lib/pdf-rendering/profile-store")
+    >("@/lib/pdf-rendering/profile-store");
+    profileValid.mockImplementation(actual.assertPreparedArtifactProfile);
+    const { newPreparationProfile } = await import("@/config/pdf-rendering");
+    const artifactId = crypto.randomUUID();
+    const leadId = kind === "session" ? "lead-1" : "lead-from-token";
+    const lookup = vi.spyOn(actual.memoryRenderingProfiles, "lookup");
+    vi.stubEnv("GOTENBERG_PDF_PAGES_ENABLED", "true");
+    expect(newPreparationProfile()).toBe("gotenberg-v1");
+    preflight.mockImplementationOnce(async () => {
+      actual.memoryRenderingProfiles.record({
+        artifactId,
+        leadId,
+        figureDigest: "figure-digest",
+        profile: newPreparationProfile(),
+      });
+      // Roll back new preparations after staging but before the payment boundary.
+      vi.stubEnv("GOTENBERG_PDF_PAGES_ENABLED", "false");
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          artifactId,
+          figureDigest: "figure-digest",
+        }),
+      );
+    });
+    artifactStore.readyById.mockResolvedValueOnce({ id: artifactId });
+    try {
+      const response = await POST(
+        post({
+          ownership:
+            kind === "session"
+              ? { kind, leadId }
+              : { kind, token: "valid-token" },
+        }),
+      );
+      expect(response.status).toBe(201);
+      expect(newPreparationProfile()).toBe("legacy-v1");
+      expect(lookup).toHaveBeenCalledWith(artifactId, leadId, "figure-digest");
+      expect(await lookup.mock.results[0].value).toMatchObject({
+        kind: "bound",
+        binding: { artifactId, profile: "gotenberg-v1" },
+      });
+      expect(artifactStore.markReady).toHaveBeenCalledWith(
+        artifactId,
+        leadId,
+        "figure-digest",
+      );
+      expect(saveAuthorization).toHaveBeenCalledWith(
+        expect.objectContaining({ preparedArtifactId: artifactId }),
+      );
+    } finally {
+      lookup.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  },
+);
