@@ -82,8 +82,17 @@ vi.mock("@/lib/live-questions/adopt", () => ({
       taxRegion: "rest_of_uk",
     })),
 }));
+const preflightEffects = vi.hoisted(() => ({
+  saveAuthorization: vi.fn(),
+  chargeFilingFee: vi.fn(),
+}));
+vi.mock("@/lib/billing/charge", () => ({
+  chargeFilingFee: preflightEffects.chargeFilingFee,
+}));
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
+    saveAuthorization: preflightEffects.saveAuthorization,
+    saveAuthorizationRecord: preflightEffects.saveAuthorization,
     authorizationStatus: async () =>
       authState.authorised ? "present" : "absent",
     latestPreparedArtifactId: async () => authState.preparedArtifactId,
@@ -138,7 +147,7 @@ vi.mock("@/lib/pdf-rendering/render-pack", async (importOriginal) => {
     renderPreparedPack: async (
       input: Parameters<typeof actual.renderPreparedPack>[0],
     ) => {
-      rendering.render(input);
+      await rendering.render(input);
       return input.profile === "legacy-v1"
         ? actual.renderPreparedPack(input)
         : new TextEncoder().encode("prepared branded PDF");
@@ -1432,9 +1441,38 @@ describe("POST /api/prepared-return — the token figure source", () => {
       });
       it("explicit_retry_can_prepare_after_failure", async () => {
         rendering.selected = "gotenberg-v1";
-        artifactStore.stage.mockResolvedValueOnce(null as unknown as string);
-        expect((await POST(request("preflight"))).status).toBe(503);
-        expect((await POST(request("preflight"))).status).toBe(200);
+        artifactStore.stage.mockClear();
+        preflightEffects.saveAuthorization.mockClear();
+        preflightEffects.chargeFilingFee.mockClear();
+        // The conversion was forwarded, but its response was lost. Do not replay it.
+        rendering.render.mockRejectedValueOnce(
+          new Error("conversion_response_lost"),
+        );
+        const failed = await POST(request("preflight"));
+        expect(failed.status).toBe(503);
+        expect(await failed.json()).toMatchObject({
+          ok: false,
+          error: expect.stringContaining("before paying"),
+        });
+        expect(rendering.render).toHaveBeenCalledTimes(1);
+        expect(artifactStore.stage).not.toHaveBeenCalled();
+        expect(authState.authorised).toBeNull();
+        expect(preflightEffects.saveAuthorization).not.toHaveBeenCalled();
+        expect(preflightEffects.chargeFilingFee).not.toHaveBeenCalled();
+        // Only this separate caller request starts a new conversion.
+        const retried = await POST(request("preflight"));
+        expect(retried.status).toBe(200);
+        expect(rendering.render).toHaveBeenCalledTimes(2);
+        expect(artifactStore.stage).toHaveBeenCalledTimes(1);
+        expect(artifactStore.stage).toHaveBeenLastCalledWith(
+          expect.objectContaining({ renderingProfile: "gotenberg-v1" }),
+        );
+        expect(await retried.json()).toMatchObject({
+          ok: true,
+          artifactId: "artifact-1",
+        });
+        expect(preflightEffects.saveAuthorization).not.toHaveBeenCalled();
+        expect(preflightEffects.chargeFilingFee).not.toHaveBeenCalled();
       });
       it("historical_unbound_authorization_stays_legacy", async () => {
         tokenWithAuthorization();
