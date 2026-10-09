@@ -94,6 +94,10 @@ export interface PublishDependencies {
     context: import("./filing-guidance").RevisionPdfContext,
     digest: string,
     leadId: string,
+    recovery?: {
+      originalArtifactId: string;
+      profile: import("@/lib/pdf-rendering/profiles").RenderingProfileId;
+    },
   ): Promise<string | null>;
 }
 export async function publishReturnRevision(
@@ -190,7 +194,14 @@ export function publicationDependencies(
     candidate: loadRevisionCandidate,
     declaration: (id, digest) =>
       getDeclarationStore().currentForRevision(id, digest),
-    stage: (candidate, context, digest, leadId) =>
-      stageRevisionPdf(leadId, candidate.snapshot, context, digest, request),
+    stage: (candidate, context, digest, leadId, recovery) =>
+      stageRevisionPdf(
+        leadId,
+        candidate.snapshot,
+        context,
+        digest,
+        request,
+        recovery,
+      ),
   };
 }

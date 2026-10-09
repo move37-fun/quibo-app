@@ -54,12 +54,23 @@ async function setup() {
     store,
     purchase: async () => purchase,
     artifacts,
+    profiles: {
+      lookup: vi.fn(
+        async (): Promise<
+          import("@/lib/pdf-rendering/profiles").ProfileLookup
+        > => ({ kind: "legacy", reason: "absent" }),
+      ),
+    },
     stage: vi.fn(
       async (
         _candidate: import("./types").RevisionCandidate,
         _context: import("./filing-guidance").RevisionPdfContext,
         _digest: string,
         _leadId: string,
+        _recovery?: {
+          originalArtifactId: string;
+          profile: import("@/lib/pdf-rendering/profiles").RenderingProfileId;
+        },
       ) => "replacement",
     ),
   };
@@ -119,4 +130,64 @@ it("refuses a recovery whose artifact cannot be made ready", async () => {
     kind: "error",
     code: "pdf_unavailable",
   });
+});
+
+async function published() {
+  const data = await setup();
+  await data.deps.store.publish({
+    draftId: data.draft.id,
+    leadId: "lead",
+    candidate: data.candidate,
+    declarationId: "decl",
+    artifactId: "pdf",
+    acknowledgedFlagCodes: [],
+  });
+  return data;
+}
+it("expired_revision_recovers_original_profile_with_flag_off", async () => {
+  const { deps, draft, candidate } = await published();
+  deps.profiles.lookup.mockResolvedValue({
+    kind: "bound",
+    binding: {
+      artifactId: "pdf",
+      leadId: "lead",
+      figureDigest: "digest",
+      profile: "gotenberg-v1",
+    },
+  });
+  await downloadRevision(owner, draft.id, deps);
+  expect(deps.stage.mock.calls[0][4]).toEqual({
+    originalArtifactId: "pdf",
+    profile: "gotenberg-v1",
+  });
+  expect(deps.stage.mock.calls[0][0].snapshot).toEqual(candidate.snapshot);
+  expect(deps.artifacts.latestReady).toHaveBeenCalledWith(
+    "lead",
+    expect.any(String),
+    "pdf",
+    "gotenberg-v1",
+  );
+});
+it("ready_revision_download_ignores_renderer_outage", async () => {
+  const { deps, draft } = await published();
+  deps.profiles.lookup.mockResolvedValue({ kind: "unavailable" });
+  const exact = {
+    id: "pdf",
+    leadId: "lead",
+    figureDigest: "digest",
+    bytes: new Uint8Array([1]),
+  };
+  vi.mocked(deps.artifacts.readyById).mockResolvedValue(exact);
+  expect(await downloadRevision(owner, draft.id, deps)).toEqual(exact);
+  expect(deps.profiles.lookup).not.toHaveBeenCalled();
+  expect(deps.stage).not.toHaveBeenCalled();
+});
+it("registry_read_failure_refuses_recovery", async () => {
+  const { deps, draft } = await published();
+  deps.profiles.lookup.mockResolvedValue({ kind: "unavailable" });
+  expect(await downloadRevision(owner, draft.id, deps)).toEqual({
+    kind: "error",
+    code: "pdf_unavailable",
+  });
+  expect(deps.stage).not.toHaveBeenCalled();
 });

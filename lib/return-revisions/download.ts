@@ -4,6 +4,11 @@ import type {
   PreparedArtifactStore,
 } from "@/lib/filing/prepared-artifact-store";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
+import {
+  getRenderingProfileStore,
+  type RenderingProfileStore,
+} from "@/lib/pdf-rendering/profile-store";
+import { profileFromLookup } from "@/lib/pdf-rendering/profiles";
 import { revisionArtifactDigest } from "./candidate";
 import type { OwnedRevisionCase } from "./ownership";
 import type { PublishDependencies } from "./service";
@@ -12,6 +17,7 @@ import type { RevisionFailure } from "./types";
 export interface DownloadDependencies
   extends Pick<PublishDependencies, "store" | "purchase" | "stage"> {
   artifacts: PreparedArtifactStore;
+  profiles: RenderingProfileStore;
 }
 export async function downloadRevision(
   owner: OwnedRevisionCase,
@@ -38,13 +44,22 @@ export async function downloadRevision(
   };
   const digest = await revisionArtifactDigest(revision.digest, context);
   try {
-    const existing =
-      (await deps.artifacts.readyById(
-        revision.artifactId,
-        owner.leadId,
-        digest,
-      )) ?? (await deps.artifacts.latestReady(owner.leadId, digest));
+    const existing = await deps.artifacts.readyById(
+      revision.artifactId,
+      owner.leadId,
+      digest,
+    );
     if (existing) return existing;
+    const profile = profileFromLookup(
+      await deps.profiles.lookup(revision.artifactId, owner.leadId, digest),
+    );
+    const replacement = await deps.artifacts.latestReady(
+      owner.leadId,
+      digest,
+      revision.artifactId,
+      profile,
+    );
+    if (replacement) return replacement;
     const artifact = await deps.stage(
       {
         snapshot: revision.snapshot,
@@ -55,6 +70,7 @@ export async function downloadRevision(
       context,
       digest,
       owner.leadId,
+      { originalArtifactId: revision.artifactId, profile },
     );
     if (
       !artifact ||
@@ -62,7 +78,12 @@ export async function downloadRevision(
     )
       return { kind: "error", code: "pdf_unavailable" };
     return (
-      (await deps.artifacts.readyById(artifact, owner.leadId, digest)) ?? {
+      (await deps.artifacts.readyById(
+        artifact,
+        owner.leadId,
+        digest,
+        profile,
+      )) ?? {
         kind: "error",
         code: "pdf_unavailable",
       }
@@ -74,5 +95,11 @@ export async function downloadRevision(
 
 export function downloadDependencies(request?: Request): DownloadDependencies {
   const { store, purchase, stage } = publicationDependencies(request);
-  return { store, purchase, stage, artifacts: getPreparedArtifactStore() };
+  return {
+    store,
+    purchase,
+    stage,
+    artifacts: getPreparedArtifactStore(),
+    profiles: getRenderingProfileStore(),
+  };
 }
