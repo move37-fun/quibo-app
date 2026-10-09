@@ -249,3 +249,37 @@ describe("ChangeAnswerPanel", () => {
     expect(alert.textContent).not.toMatch(/try again/i);
   });
 });
+
+import { RevisionProvider } from "@/components/return-revisions/RevisionContext";
+
+it("includes the draft selector when changing a paid answer", async () => {
+  const fetchMock = vi.fn(
+    async (_url: string, _init: RequestInit) =>
+      new Response(JSON.stringify({ ok: true }), { status: 201 }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(
+    <RevisionProvider revisionId="draft-a" editable>
+      <ChangeAnswerPanel
+        ownership={{ kind: "session", leadId: "lead-1" }}
+        editable={[materialsEntry]}
+      />
+    </RevisionProvider>,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Change: Materials on your CIS statements",
+    }),
+  );
+  fireEvent.change(
+    screen.getByRole("textbox", {
+      name: "Materials shown on your CIS statements",
+    }),
+    { target: { value: "60" } },
+  );
+  fireEvent.click(screen.getByText("Continue"));
+  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+    revisionId: "draft-a",
+  });
+});

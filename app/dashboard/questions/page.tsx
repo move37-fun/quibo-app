@@ -51,6 +51,7 @@ import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsN
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyRail } from "@/components/journey/JourneyRail";
+import { revisionQuestionsPage } from "@/components/return-revisions/QuestionsRevisionBoundary";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { QuestionsReviewGate } from "@/components/upload/QuestionsReviewGate";
@@ -195,11 +196,14 @@ function LoadFailureNotice({
   );
 }
 
-export default async function QuestionsPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ case?: string }>;
-}) {
+async function QuestionsPageContent(
+  {
+    searchParams,
+  }: {
+    searchParams: Promise<{ case?: string; revision?: string }>;
+  },
+  activeRevision = false,
+) {
   if (!CUSTOMER_DASHBOARD_ENABLED) notFound();
 
   // Spec §12: EXPENSE_TAXONOMY_SIGNED_OFF false ⇒ the flow refuses outright.
@@ -220,7 +224,7 @@ export default async function QuestionsPage({
   // findAdoptableCases and case enumeration).
   const cases = profile.email ? await findAdoptableCases(profile.email) : [];
 
-  const { case: selectedId } = await searchParams;
+  const { case: selectedId, revision: revisionSelector } = await searchParams;
   const selectedCase = selectedId
     ? cases.find((c) => c.leadId === selectedId)
     : undefined;
@@ -450,8 +454,9 @@ export default async function QuestionsPage({
     // say which is which. Changing an authorised return is a support
     // conversation, not a form.
     const alreadyAuthorized =
+      !activeRevision &&
       (await getAuthorizationStore().latestForLead(selectedCase.leadId)) !==
-      null;
+        null;
 
     // THE ANSWERS THEY MAY STILL CHANGE — the half item 16 left open. Its Back
     // button lives in the runner's component state, and the runner is exactly
@@ -590,7 +595,7 @@ export default async function QuestionsPage({
     // the impossible state cannot produce a figure either.
     if (figure.kind === "ready") {
       const readyReturnHref = PAPER_POST_FLOW_ENABLED
-        ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
+        ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}${revisionSelector ? `&revision=${encodeURIComponent(revisionSelector)}` : ""}`
         : undefined;
       // Questions shows the figure and corrections. Form owns the price,
       // filing details, authorisation, payment and finished PDF.
@@ -776,5 +781,17 @@ export default async function QuestionsPage({
         </StatementOpenerProvider>
       </main>
     </QuestionsReviewGate>
+  );
+}
+
+export default async function QuestionsPage(
+  props: Parameters<typeof QuestionsPageContent>[0],
+) {
+  const search = await props.searchParams;
+  if (!search.case) return QuestionsPageContent(props);
+  return revisionQuestionsPage(
+    { kind: "session", leadId: search.case },
+    search.revision,
+    (active) => QuestionsPageContent(props, active),
   );
 }

@@ -1081,3 +1081,64 @@ it.each(["pending", "unreadable"])(
     expect(recordStationVisit).not.toHaveBeenCalled();
   },
 );
+
+const revisionQuestions = vi.hoisted(() => ({
+  enabled: false,
+  kind: "draft",
+  code: "revision_required",
+  guard: vi.fn(),
+}));
+vi.mock("@/config/return-revisions", () => ({
+  get RETURN_REVISIONS_ENABLED() {
+    return revisionQuestions.enabled;
+  },
+}));
+vi.mock("@/lib/return-revisions/ownership", () => ({
+  resolveRevisionOwnership: async (proof: unknown) => ({
+    leadId: "lead-1",
+    taxYear: "2025/26",
+    proof,
+  }),
+}));
+vi.mock("@/lib/return-revisions/edit-guard", () => ({
+  authorizeRevisionEdit: revisionQuestions.guard,
+}));
+vi.mock("@/components/return-revisions/AmendReturnDialog", () => ({
+  AmendReturnDialog: () => <button type="button">Amend my answers</button>,
+}));
+afterEach(() => {
+  revisionQuestions.enabled = false;
+  revisionQuestions.guard.mockReset();
+});
+it("carries an owned draft into the Questions review", async () => {
+  revisionQuestions.enabled = true;
+  revisionQuestions.guard.mockResolvedValue({
+    kind: "draft",
+    revisionId: "draft-a",
+  });
+  render(
+    await TokenQuestionsPage({
+      params: Promise.resolve({ token: "tok-good" }),
+      searchParams: Promise.resolve({ revision: "draft-a" }),
+    }),
+  );
+  expect(revisionQuestions.guard).toHaveBeenCalledWith(
+    expect.objectContaining({ leadId: "lead-1" }),
+    "draft-a",
+  );
+  expect(screen.getByText(/Saved edits do not replace/)).toBeTruthy();
+});
+it("offers amendment entry for a paid read-only review", async () => {
+  revisionQuestions.enabled = true;
+  revisionQuestions.guard.mockResolvedValue({
+    kind: "error",
+    code: "revision_required",
+  });
+  render(
+    await TokenQuestionsPage({
+      params: Promise.resolve({ token: "tok-good" }),
+    }),
+  );
+  expect(screen.getByRole("button", { name: "Amend my answers" })).toBeTruthy();
+  expect(screen.getByText(/Paid return review/)).toBeTruthy();
+});

@@ -7,6 +7,10 @@ import {
   FormValidationField,
   useFormValidation,
 } from "@/components/dashboard/QuestionsFormNavigation";
+import {
+  RevisionFields,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -41,7 +45,7 @@ function taxYearMonths(taxYear: string): readonly string[] {
   });
 }
 
-export function VanSetup({
+function VanSetupBody({
   ownership,
   van,
   decided,
@@ -62,6 +66,7 @@ export function VanSetup({
   onUsesVanChange?: (usesVan: boolean) => void;
   onValidationReveal?: () => void;
 }) {
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
   const [usesVan, setUsesVan] = useState<boolean | null>(
     decided ? van !== null : null,
@@ -101,7 +106,7 @@ export function VanSetup({
   const savedDetails = useRef(details);
 
   async function post(answer: object): Promise<{ vehicleId?: string }> {
-    const response = await fetch("/api/dashboard/answers", {
+    const response = await revisionFetch("/api/dashboard/answers", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ownership, answer }),
@@ -549,5 +554,13 @@ export function VanSetup({
         </CardFooter>
       ) : null}
     </Card>
+  );
+}
+
+export function VanSetup(props: Parameters<typeof VanSetupBody>[0]) {
+  return (
+    <RevisionFields>
+      <VanSetupBody {...props} />
+    </RevisionFields>
   );
 }

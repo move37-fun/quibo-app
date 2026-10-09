@@ -28,6 +28,7 @@ type PaymentState =
 /** Shared final Form: declarations, payment controls and a paid download. */
 export function ReturnCloseBody({
   token,
+  revisionId,
   ownership,
   reviewHref,
   result,
@@ -42,6 +43,7 @@ export function ReturnCloseBody({
   billingAvailable = true,
 }: {
   token?: string;
+  revisionId?: string;
   ownership?: CaseOwnership;
   reviewHref?: string;
   result?: RecomputeResult;
@@ -102,7 +104,10 @@ export function ReturnCloseBody({
       const response = await fetch("/api/prepared-return?format=pdf", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ownership: proof }),
+        body: JSON.stringify({
+          ownership: proof,
+          ...(revisionId ? { revisionId } : {}),
+        }),
       });
       if (!response.ok) throw new Error("download_unavailable");
       const blob = await response.blob();
@@ -123,7 +128,7 @@ export function ReturnCloseBody({
       downloadInFlight.current = false;
       setDownloading(false);
     }
-  }, [proof]);
+  }, [proof, revisionId]);
 
   useEffect(() => {
     if (paid && automaticDownload) {

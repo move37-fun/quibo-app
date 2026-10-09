@@ -9,6 +9,10 @@ import {
   useState,
 } from "react";
 import {
+  RevisionFields,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
+import {
   ExpenseTable,
   ExpenseTableRow,
 } from "@/components/shadcn-studio/table/table-01";
@@ -134,7 +138,7 @@ const UNDO_WINDOW_MS = 6000;
  * of the whole overlay — a snapshot restore would be able to resurrect an
  * edit a DIFFERENT, concurrently-failing flush had just correctly removed.
  */
-export function TransactionLedger({
+function TransactionLedgerBody({
   rows,
   initialFilter,
   ownership,
@@ -185,6 +189,7 @@ export function TransactionLedger({
    */
   onUnsettledChange?: (delta: 1 | -1) => void;
 }) {
+  const revisionFetch = useRevisionFetch();
   const filtered = useMemo(
     () => (initialFilter ? filterLedger(rows, initialFilter) : rows),
     [rows, initialFilter],
@@ -221,14 +226,14 @@ export function TransactionLedger({
     async (edits: readonly LedgerEdit[]): Promise<boolean> => {
       if (onSave) return onSave(edits);
       if (!ownership) return false;
-      const res = await fetch("/api/dashboard/dispositions", {
+      const res = await revisionFetch("/api/dashboard/dispositions", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ownership, edits }),
       });
       return res.ok;
     },
-    [onSave, ownership],
+    [onSave, ownership, revisionFetch],
   );
 
   /**
@@ -1265,5 +1270,15 @@ export function StatementCell({
         <span className="mt-0.5 block text-destructive text-xs">{error}</span>
       ) : null}
     </span>
+  );
+}
+
+export function TransactionLedger(
+  props: Parameters<typeof TransactionLedgerBody>[0],
+) {
+  return (
+    <RevisionFields>
+      <TransactionLedgerBody {...props} />
+    </RevisionFields>
   );
 }

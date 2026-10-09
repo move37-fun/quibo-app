@@ -185,3 +185,50 @@ it.each(["outstanding", "processing", "changed-ready"])(
     expect(loadFigure).not.toHaveBeenCalled();
   },
 );
+
+const amendmentPage = vi.hoisted(() => ({
+  enabled: false,
+  render: vi.fn(async () => null),
+}));
+vi.mock("@/config/return-revisions", () => ({
+  get RETURN_REVISIONS_ENABLED() {
+    return amendmentPage.enabled;
+  },
+}));
+vi.mock("@/lib/return-revisions/ownership", () => ({
+  resolveRevisionOwnership: async (proof: unknown) => ({
+    leadId: "lead",
+    proof,
+  }),
+}));
+vi.mock("@/components/return-revisions/PaidRevisionBody", () => ({
+  paidRevisionBody: amendmentPage.render,
+}));
+afterEach(() => {
+  amendmentPage.enabled = false;
+  amendmentPage.render.mockClear();
+});
+it("passes the owned revision selector to the shared paid Form", async () => {
+  amendmentPage.enabled = true;
+  state.authorization = {
+    taxYear: "2025/26",
+    taxRegion: "rest_of_uk",
+    box9: 30000,
+    box10: 0,
+    box20: 5000,
+    box38: 6000,
+    box25: null,
+    box24_1: null,
+  };
+  await ReturnPage({
+    searchParams: Promise.resolve({ case: "mine", revision: "draft-a" }),
+  });
+  expect(amendmentPage.render).toHaveBeenCalledWith(
+    expect.objectContaining({
+      proof: expect.objectContaining({ kind: "session" }),
+    }),
+    expect.any(String),
+    expect.any(String),
+    "draft-a",
+  );
+});
