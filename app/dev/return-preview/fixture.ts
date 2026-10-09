@@ -40,7 +40,7 @@ export const demoAnswers: readonly Answer[] = [
     ],
   },
 ];
-const demoProposals = [
+export const demoProposals = [
   asProposal({
     group: {
       merchantKey: "phone",
@@ -113,3 +113,36 @@ export const demoSnapshot: AuthorizedFigures = {
   ),
   answerSummary: filingAnswerSummary(demoAnswers),
 };
+
+// A second real recomputation keeps the demo's explanation and PDF consistent.
+export const demoRevisedAnswers: readonly Answer[] = demoAnswers.map(
+  (answer) =>
+    answer.kind === "apportionment"
+      ? { ...answer, privateUsePercent: 0 }
+      : answer,
+);
+const revisedApplied = applyAnswers(demoProposals, demoRevisedAnswers);
+const revisedOutcome = recompute({
+  taxYear: "2025/26",
+  region: "rest_of_uk",
+  turnoverPence: 3000000,
+  cisDeductedPence: 600000,
+  applied: revisedApplied,
+  answers: demoRevisedAnswers,
+});
+if (!revisedOutcome.ok) throw new Error("Invalid revised demo fixture");
+export const demoRevisedSnapshot: AuthorizedFigures = {
+  ...demoSnapshot,
+  box20: revisedOutcome.result.boxes.box20,
+  overpaidPence: revisedOutcome.result.overpaidPence,
+  taxDuePence: revisedOutcome.result.taxDuePence,
+  answerSummary: filingAnswerSummary(demoRevisedAnswers),
+  calculationBreakdown: buildCalculationBreakdown(
+    revisedOutcome.result,
+    "rest_of_uk",
+    "2025/26",
+    demoRevisedAnswers,
+    revisedApplied,
+  ),
+};
+export const demoRevisionDigest = "a".repeat(64);

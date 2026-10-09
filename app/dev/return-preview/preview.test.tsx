@@ -8,6 +8,9 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import "../../../test/dom-stubs";
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+
 import { ReturnPreviewFixture } from "./preview";
 
 afterEach(() => {
@@ -49,4 +52,22 @@ it("simulates payment locally and downloads only after confirmation", async () =
       .getByRole("button", { name: "How your figures were calculated" })
       .getAttribute("aria-expanded"),
   ).toBe("false");
+});
+
+it("shows a revision draft with fresh consent and rejects every billing transport", async () => {
+  const transport = vi.fn(
+    async () => new Response("unexpected", { status: 500 }),
+  );
+  vi.stubGlobal("fetch", transport);
+  render(<ReturnPreviewFixture revisionMode="draft" />);
+  expect(screen.getByText("No additional payment required")).toBeTruthy();
+  expect(screen.getAllByRole("checkbox")).toHaveLength(4);
+  expect(
+    screen
+      .getAllByRole("checkbox")
+      .every((box) => box.getAttribute("aria-checked") === "false"),
+  ).toBe(true);
+  expect((await fetch("/api/dashboard/authorize")).status).toBe(403);
+  expect((await fetch("/api/billing/setup-intent")).status).toBe(403);
+  expect(transport).not.toHaveBeenCalled();
 });
