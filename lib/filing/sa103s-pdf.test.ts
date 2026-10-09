@@ -1606,3 +1606,39 @@ describe("sign-off gate", () => {
     expect(SA103S_PDF_LAYOUT_SIGNED_OFF).toBe(true);
   });
 });
+
+it.each(["filed", "not_filed"] as const)(
+  "labels the cover correctly for a %s revision",
+  async (filingStatus) => {
+    const bytes = await fillPreparedReturnPdf(prepared, templates, {
+      overlayCoordinates: true,
+      revision: { version: 2, filingStatus },
+    });
+    const cover = await pageText(bytes, 0);
+    expect(cover).toContain(
+      filingStatus === "filed"
+        ? "Amendment, revision 2"
+        : "Revised return 2, prepared before filing",
+    );
+    if (filingStatus === "filed") {
+      expect(cover).toContain("does not amend your return with HMRC");
+      expect(cover).toContain("gov.uk/self-assessment-tax-returns/corrections");
+      expect(cover).not.toContain("Before you post it");
+    }
+    const original = await pageText(
+      await fillPreparedReturnPdf(prepared, templates, {
+        overlayCoordinates: true,
+      }),
+      0,
+    );
+    expect(original).not.toContain("revision 2");
+    expect(await pageText(bytes, 10)).toBe(
+      await pageText(
+        await fillPreparedReturnPdf(prepared, templates, {
+          overlayCoordinates: true,
+        }),
+        10,
+      ),
+    );
+  },
+);

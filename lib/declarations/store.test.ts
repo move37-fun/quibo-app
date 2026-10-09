@@ -30,6 +30,42 @@ describe("allStatementsConfirmed", () => {
 });
 
 describe("memoryDeclarationStore.save", () => {
+  it("does not reuse the original declaration or another draft's evidence", async () => {
+    expect(typeof memoryDeclarationStore.currentForRevision).toBe("function");
+    const base = {
+      leadId: "revision-lead",
+      confirmations: allTrue(),
+      declarationVersion: DECLARATION_VERSION,
+      declaredAt: new Date().toISOString(),
+    };
+    await memoryDeclarationStore.save(base);
+    expect(
+      await memoryDeclarationStore.currentForRevision("draft-a", "digest"),
+    ).toBeNull();
+    const saved = await memoryDeclarationStore.save({
+      ...base,
+      revisionId: "draft-a",
+      figureDigest: "a".repeat(64),
+    });
+    expect(
+      await memoryDeclarationStore.currentForRevision(
+        "draft-a",
+        "a".repeat(64),
+      ),
+    ).toMatchObject({ id: saved.id });
+    expect(
+      await memoryDeclarationStore.currentForRevision(
+        "draft-b",
+        "a".repeat(64),
+      ),
+    ).toBeNull();
+    expect(
+      await memoryDeclarationStore.currentForRevision(
+        "draft-a",
+        "b".repeat(64),
+      ),
+    ).toBeNull();
+  });
   it("rejects when not all statements are confirmed (no partial gate)", async () => {
     const [first] = DECLARATION_STATEMENT_IDS;
     const result = await memoryDeclarationStore.save({

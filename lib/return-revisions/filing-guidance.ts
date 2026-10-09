@@ -1,0 +1,16 @@
+import type { FilingStatus } from "./types";
+export type RevisionPdfContext = {
+  version: number;
+  filingStatus: FilingStatus;
+};
+export const AMENDMENT_GUIDANCE_URL =
+  "https://www.gov.uk/self-assessment-tax-returns/corrections";
+export const AMENDMENT_GUIDANCE =
+  "Updating answers in Quibo does not amend your return with HMRC. Check GOV.UK for the process and time limits that apply to how you filed. For a paper amendment, send corrected pages to the address on your Self Assessment paperwork, with amendment, your name and UTR on each page. Complete these by hand after download.";
+export const REVISED_BEFORE_FILING_GUIDANCE =
+  "Use this revised version when filing. Check every figure, complete your personal details, sign and post it yourself. Quibo does not file your return with HMRC.";
+export function revisionTitle(revision: RevisionPdfContext): string {
+  return revision.filingStatus === "filed"
+    ? `Amendment, revision ${revision.version}`
+    : `Revised return ${revision.version}, prepared before filing`;
+}

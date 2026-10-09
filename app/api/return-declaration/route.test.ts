@@ -371,3 +371,115 @@ describe("POST /api/return-declaration — the all-or-nothing gate still stands"
     expect(save).not.toHaveBeenCalled();
   });
 });
+
+const revision = vi.hoisted(() => ({
+  owner: true,
+  status: "draft",
+  leadId: "11111111-1111-4111-8111-111111111111",
+  digest: "a".repeat(64),
+  failure: null as string | null,
+}));
+vi.mock("@/lib/return-revisions/ownership", () => ({
+  resolveRevisionOwnership: async () =>
+    revision.owner
+      ? {
+          leadId: "11111111-1111-4111-8111-111111111111",
+          taxYear: "2025-26",
+          profileId: null,
+        }
+      : null,
+}));
+vi.mock("@/lib/return-revisions/store", () => ({
+  getRevisionStore: () => ({
+    getRevision: async () => ({
+      id: "draft-a",
+      leadId: revision.leadId,
+      purchaseId: "purchase-a",
+      status: revision.status,
+    }),
+  }),
+}));
+vi.mock("@/lib/return-revisions/purchase", () => ({
+  resolvePaidPurchase: async () => ({
+    id: "purchase-a",
+    leadId: "11111111-1111-4111-8111-111111111111",
+    taxYear: "2025-26",
+  }),
+}));
+vi.mock("@/lib/return-revisions/candidate", () => ({
+  loadRevisionCandidate: async () =>
+    revision.failure
+      ? { kind: "error", code: revision.failure }
+      : { digest: revision.digest },
+}));
+describe("revision consent", () => {
+  beforeEach(() => {
+    revision.owner = true;
+    revision.status = "draft";
+    revision.leadId = OWNED_LEAD;
+    revision.failure = null;
+  });
+  const body = () => ({
+    ownership: { kind: "token", token: "tok_live" },
+    revisionId: "draft-a",
+    expectedFigureDigest: revision.digest,
+    confirmations,
+  });
+  it("stores independently computed revision evidence", async () => {
+    const res = await POST(post(body()));
+    expect(res.status).toBe(201);
+    expect(await res.json()).toEqual({
+      ok: true,
+      id: "decl_1",
+      figureDigest: revision.digest,
+    });
+    expect(save.mock.calls[0][0]).toMatchObject({
+      leadId: OWNED_LEAD,
+      revisionId: "draft-a",
+      figureDigest: revision.digest,
+    });
+  });
+  it("refuses consent when displayed figures have changed", async () => {
+    const res = await POST(
+      post({ ...body(), expectedFigureDigest: "b".repeat(64) }),
+    );
+    expect(res.status).toBe(409);
+    expect(save).not.toHaveBeenCalled();
+  });
+  it("requires the displayed figure identity", async () => {
+    const res = await POST(
+      post({ ...body(), expectedFigureDigest: undefined }),
+    );
+    expect(res.status).toBe(400);
+    expect(save).not.toHaveBeenCalled();
+  });
+  it.each(["published", "foreign", "mfa", "cis"])(
+    "refuses %s without writing evidence",
+    async (state) => {
+      if (state === "published") revision.status = "published";
+      if (state === "foreign") revision.leadId = OTHER_LEAD;
+      if (state === "mfa") revision.owner = false;
+      if (state === "cis") revision.failure = "cis_review_required";
+      expect((await POST(post(body()))).status).toBe(
+        state === "published" || state === "cis" ? 409 : 404,
+      );
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+  it.each(DECLARATION_STATEMENT_IDS)(
+    "requires fresh %s confirmation",
+    async (id) => {
+      expect(
+        (
+          await POST(
+            post({
+              ...body(),
+              confirmations: { ...confirmations, [id]: false },
+            }),
+          )
+        ).status,
+      ).toBe(400);
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+});

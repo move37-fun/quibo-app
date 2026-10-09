@@ -47,6 +47,15 @@ import {
   getDeclarationStore,
 } from "@/lib/declarations/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { loadRevisionCandidate } from "@/lib/return-revisions/candidate";
+
+import {
+  type OwnedRevisionCase,
+  resolveRevisionOwnership,
+} from "@/lib/return-revisions/ownership";
+import { resolvePaidPurchase } from "@/lib/return-revisions/purchase";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
+import { getRevisionStore } from "@/lib/return-revisions/store";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
 // Never prerender / cache — this mutates.
@@ -90,53 +99,70 @@ export async function POST(request: Request) {
 
   /** The case this declaration is recorded against, resolved by us, not claimed. */
   let leadId: string;
-  switch (ownership.kind) {
-    case "session": {
-      // Re-derived from the VERIFIED session address, exactly as
-      // `/api/prepared-return` does it — `findAdoptableCases` has no session of
-      // its own and trusts its caller to have verified the address.
-      const profile = await getCurrentProfile();
-      const cases = profile?.email
-        ? await findAdoptableCases(profile.email)
-        : [];
-      if (!cases.some((c) => c.leadId === ownership.leadId)) return notFound();
-      leadId = ownership.leadId;
-      break;
-    }
-    case "token": {
-      // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
-      // 2026), for the same reason as its three siblings on the token close.
-      // This route carries no flag of its own at all, and the only screen that
-      // offers a token holder the declaration is `/upload/<token>/return`,
-      // which needs `TOKEN_JOURNEY_STEPPED` — deliberately absent from
-      // production's `wrangler.jsonc`. So without this check the page was dark
-      // in production while this branch stayed live, and a holder of ANY
-      // production upload link could record a return declaration with no page
-      // and no sign-in. It writes no money and no document, which is why it is
-      // the least severe of the four, but it is a legal attestation and it is
-      // the last piece that kept "Stage 4 is staging only" from being true.
-      //
-      // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
-      // does, so the gate cannot become an oracle for which tokens are real.
-      //
-      // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
-      // dashboard records declarations in production today and must keep
-      // working exactly as it does.
-      if (!TOKEN_JOURNEY_STEPPED) return notFound();
-
-      // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
-      // `TokenCaseOwnership` carries no lead id by construction, so there is
-      // nothing here for a caller to assert.
-      const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
-        ownership.token,
+  let revisionOwner: OwnedRevisionCase | null = null;
+  if (body.revisionId !== undefined) {
+    revisionOwner = await resolveRevisionOwnership(ownership);
+    if (!revisionOwner) return notFound();
+    if (
+      !isNonEmpty(body.revisionId) ||
+      typeof body.expectedFigureDigest !== "string" ||
+      !/^[a-f0-9]{64}$/.test(body.expectedFigureDigest)
+    ) {
+      return NextResponse.json(
+        { ok: false, error: "Invalid request." },
+        { status: 400 },
       );
-      // `findLeadForUnexpiredToken` already collapses unknown, expired and
-      // revoked into one null; this keeps that property.
-      if (!resolved) return notFound();
-      leadId = resolved;
-      break;
     }
-  }
+    leadId = revisionOwner.leadId;
+  } else
+    switch (ownership.kind) {
+      case "session": {
+        // Re-derived from the VERIFIED session address, exactly as
+        // `/api/prepared-return` does it — `findAdoptableCases` has no session of
+        // its own and trusts its caller to have verified the address.
+        const profile = await getCurrentProfile();
+        const cases = profile?.email
+          ? await findAdoptableCases(profile.email)
+          : [];
+        if (!cases.some((c) => c.leadId === ownership.leadId))
+          return notFound();
+        leadId = ownership.leadId;
+        break;
+      }
+      case "token": {
+        // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
+        // 2026), for the same reason as its three siblings on the token close.
+        // This route carries no flag of its own at all, and the only screen that
+        // offers a token holder the declaration is `/upload/<token>/return`,
+        // which needs `TOKEN_JOURNEY_STEPPED` — deliberately absent from
+        // production's `wrangler.jsonc`. So without this check the page was dark
+        // in production while this branch stayed live, and a holder of ANY
+        // production upload link could record a return declaration with no page
+        // and no sign-in. It writes no money and no document, which is why it is
+        // the least severe of the four, but it is a legal attestation and it is
+        // the last piece that kept "Stage 4 is staging only" from being true.
+        //
+        // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
+        // does, so the gate cannot become an oracle for which tokens are real.
+        //
+        // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
+        // dashboard records declarations in production today and must keep
+        // working exactly as it does.
+        if (!TOKEN_JOURNEY_STEPPED) return notFound();
+
+        // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
+        // `TokenCaseOwnership` carries no lead id by construction, so there is
+        // nothing here for a caller to assert.
+        const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
+          ownership.token,
+        );
+        // `findLeadForUnexpiredToken` already collapses unknown, expired and
+        // revoked into one null; this keeps that property.
+        if (!resolved) return notFound();
+        leadId = resolved;
+        break;
+      }
+    }
 
   const raw = body.confirmations;
   if (typeof raw !== "object" || raw === null) {
@@ -177,6 +203,32 @@ export async function POST(request: Request) {
     source: isNonEmpty(body.source) ? body.source.trim() : undefined,
   };
 
+  if (revisionOwner && typeof body.revisionId === "string") {
+    const store = getRevisionStore();
+    const draft = await store.getRevision(body.revisionId, leadId);
+    if (draft === "unavailable")
+      return revisionErrorResponse({ kind: "error", code: "unavailable" });
+    if (!draft || draft.leadId !== leadId) return notFound();
+    if (draft.status !== "draft")
+      return revisionErrorResponse({
+        kind: "error",
+        code: "revision_required",
+      });
+    const purchase = await resolvePaidPurchase(leadId, revisionOwner.taxYear);
+    if ("kind" in purchase) return revisionErrorResponse(purchase);
+    if (draft.purchaseId !== purchase.id) return notFound();
+    const candidate = await loadRevisionCandidate(revisionOwner, purchase);
+    if ("kind" in candidate) return revisionErrorResponse(candidate);
+    if (candidate.digest !== body.expectedFigureDigest)
+      return revisionErrorResponse({ kind: "error", code: "figure_changed" });
+    declaration.revisionId = draft.id;
+    declaration.figureDigest = candidate.digest;
+    const result = await getDeclarationStore().save(declaration);
+    return NextResponse.json(
+      { ...result, ...(result.ok ? { figureDigest: candidate.digest } : {}) },
+      { status: result.ok ? 201 : 500 },
+    );
+  }
   const result = await getDeclarationStore().save(declaration);
   return NextResponse.json(result, { status: result.ok ? 201 : 500 });
 }

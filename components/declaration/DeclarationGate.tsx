@@ -61,6 +61,9 @@ const emptyValues = Object.fromEntries(
 
 export function DeclarationGate({
   onConfirmed,
+  revisionId,
+  expectedFigureDigest,
+  onInvalidated,
   ownership,
   product,
   source,
@@ -70,7 +73,13 @@ export function DeclarationGate({
   framed = true,
 }: {
   /** Fired with the saved declaration id once persisted — the submit-step seam. */
-  onConfirmed?: (declarationId: string) => void;
+  onConfirmed?: (
+    declarationId: string,
+    evidence?: { id: string; figureDigest: string },
+  ) => void;
+  revisionId?: string;
+  expectedFigureDigest?: string;
+  onInvalidated?: () => void;
   /**
    * How this mounter proves it may declare on this case — a signed-in
    * customer's `{ kind: "session", leadId }`, or the upload link holder's
@@ -124,7 +133,12 @@ export function DeclarationGate({
   async function onSubmit(vals: DeclarationValues) {
     setServerError(null);
 
-    let result: { ok: boolean; id?: string; error?: string };
+    let result: {
+      ok: boolean;
+      id?: string;
+      error?: string;
+      figureDigest?: string;
+    };
     try {
       const res = await fetch("/api/return-declaration", {
         method: "POST",
@@ -136,6 +150,7 @@ export function DeclarationGate({
           ownership,
           product,
           source,
+          ...(revisionId ? { revisionId, expectedFigureDigest } : {}),
         }),
       });
       result = await res.json();
@@ -144,12 +159,37 @@ export function DeclarationGate({
     }
 
     if (!result.ok || !result.id) {
-      setServerError(result.error ?? "Something went wrong. Please try again.");
+      if (result.error === "figure_changed") {
+        form.reset(emptyValues);
+        setServerError(
+          "Your figures have changed. Review them and confirm each statement again.",
+        );
+        onInvalidated?.();
+      } else
+        setServerError(
+          result.error ?? "Something went wrong. Please try again.",
+        );
       return;
     }
 
     if (onConfirmed) {
-      onConfirmed(result.id);
+      if (revisionId) {
+        if (
+          !result.figureDigest ||
+          result.figureDigest !== expectedFigureDigest
+        ) {
+          form.reset(emptyValues);
+          setServerError(
+            "Your figures have changed. Review them and confirm each statement again.",
+          );
+          onInvalidated?.();
+          return;
+        }
+        onConfirmed(result.id, {
+          id: result.id,
+          figureDigest: result.figureDigest,
+        });
+      } else onConfirmed(result.id);
     } else {
       // No submit step wired in yet — show a local confirmation so the gate is
       // renderable/verifiable on its own.

@@ -169,3 +169,27 @@ it("groups mixed manual and statement sources under their actual category subtot
   expect(text).toContain("Expense components");
   expect(text).not.toContain("Expense categories (these components");
 });
+
+it.each(["filed", "not_filed"] as const)(
+  "prints revision instructions for %s",
+  (status) => {
+    const text = calculationReportBlocks(
+      prepareSa103sReturn(SAMPLE_RETURN_INPUT),
+      [],
+      demoSnapshot,
+      { version: 2, filingStatus: status },
+    )
+      .map((b) => b.text)
+      .join("\n");
+    expect(text).toContain(
+      status === "filed"
+        ? "Amendment, revision 2"
+        : "Revised return 2, prepared before filing",
+    );
+    expect(text).toContain(
+      status === "filed"
+        ? "does not amend your return with HMRC"
+        : "Use this revised version",
+    );
+  },
+);

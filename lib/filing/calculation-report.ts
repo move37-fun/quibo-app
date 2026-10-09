@@ -1,5 +1,12 @@
 import { SA100_TR2_QUESTIONS } from "@/config/hmrc-pdf-layout";
 import type { AuthorizedFigures } from "@/lib/recompute/authorization-store";
+import {
+  AMENDMENT_GUIDANCE,
+  AMENDMENT_GUIDANCE_URL,
+  REVISED_BEFORE_FILING_GUIDANCE,
+  type RevisionPdfContext,
+  revisionTitle,
+} from "@/lib/return-revisions/filing-guidance";
 import { parseCalculationBreakdown } from "./calculation-breakdown";
 import { expenseCalculationGroups } from "./expense-calculation-groups";
 import type { PreparedReturn } from "./sa103s-return";
@@ -17,6 +24,7 @@ export function calculationReportBlocks(
   prepared: PreparedReturn,
   answers: readonly string[],
   snapshot: AuthorizedFigures,
+  revision?: RevisionPdfContext,
 ): CalculationReportBlock[] {
   const blocks: CalculationReportBlock[] = [
     {
@@ -31,6 +39,21 @@ export function calculationReportBlocks(
   const paragraph = (text: string) => {
     blocks.push({ kind: "paragraph", text });
   };
+  if (revision) {
+    blocks.unshift(
+      { kind: "heading", text: revisionTitle(revision) },
+      {
+        kind: "paragraph",
+        text:
+          revision.filingStatus === "filed"
+            ? AMENDMENT_GUIDANCE
+            : REVISED_BEFORE_FILING_GUIDANCE,
+      },
+      ...(revision.filingStatus === "filed"
+        ? [{ kind: "paragraph" as const, text: AMENDMENT_GUIDANCE_URL }]
+        : []),
+    );
+  }
   if (snapshot.calculationBreakdown === undefined) {
     paragraph("An item-level breakdown was not saved for this purchase.");
     // Avoid implying that documents independently established declared amounts.

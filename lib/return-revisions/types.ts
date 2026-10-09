@@ -42,6 +42,9 @@ export interface RevisionCandidate {
   flags: readonly SecondCheckFlag[];
 }
 export type RevisionErrorCode =
+  | "inputs_outstanding"
+  | "cis_review_required"
+  | "statements_awaiting_processing"
   | "not_found"
   | "unavailable"
   | "purchase_unavailable"
