@@ -31,7 +31,7 @@ export async function revisionQuestionsPage(
       : `/dashboard/return?case=${encodeURIComponent(proof.leadId)}`;
   return (
     <RevisionProvider
-      revisionId={active ? edit.revisionId : null}
+      revisionId={active ? edit.draftId : null}
       editable={active}
       disableControls={false}
     >

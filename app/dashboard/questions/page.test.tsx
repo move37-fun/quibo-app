@@ -1321,7 +1321,7 @@ it("carries an owned draft into the Questions review", async () => {
   loadCaseProposals.mockResolvedValue({ kind: "none" });
   revisionQuestions.guard.mockResolvedValue({
     kind: "draft",
-    revisionId: "draft-a",
+    draftId: "draft-a",
   });
   render(
     await QuestionsPage({

@@ -1114,7 +1114,7 @@ it("carries an owned draft into the Questions review", async () => {
   revisionQuestions.enabled = true;
   revisionQuestions.guard.mockResolvedValue({
     kind: "draft",
-    revisionId: "draft-a",
+    draftId: "draft-a",
   });
   render(
     await TokenQuestionsPage({
