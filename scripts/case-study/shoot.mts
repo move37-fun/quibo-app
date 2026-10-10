@@ -9,7 +9,7 @@
  *   shoot.mts                 every shot
  *   shoot.mts --only admin    only shots whose name or section matches "admin"
  */
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { type BrowserContext, chromium } from "@playwright/test";
 import { loadEnv, OUTPUT_DIR } from "./env.mts";
@@ -32,6 +32,20 @@ if (!selected.length) {
 }
 
 mkdirSync(OUTPUT_DIR, { recursive: true });
+
+// On a full run, drop PNGs that no longer correspond to a shot. Renaming a shot otherwise
+// leaves the old file behind, and a stale screenshot of a screen that no longer exists is
+// worse than a missing one: it still looks like current evidence.
+if (!only) {
+  const expected = new Set(SHOTS.map((s) => `${s.name}.png`));
+  for (const file of readdirSync(OUTPUT_DIR)) {
+    if (file.endsWith(".png") && !expected.has(file)) {
+      unlinkSync(join(OUTPUT_DIR, file));
+      console.log(`  pruned stale ${file}`);
+    }
+  }
+}
+
 console.log(`${selected.length} shot(s) -> ${OUTPUT_DIR}`);
 
 const browser = await chromium.launch();
@@ -64,6 +78,7 @@ async function contextFor(kind: SessionKind): Promise<BrowserContext> {
   return ctx;
 }
 
+
 let failures = 0;
 for (const shot of selected) {
   const ctx = await contextFor(shot.session);
@@ -81,7 +96,30 @@ for (const shot of selected) {
     await page.waitForTimeout(500);
 
     const path = join(OUTPUT_DIR, `${shot.name}.png`);
-    await page.screenshot({ path, fullPage: shot.fullPage ?? false });
+    if (shot.clipTo) {
+      // Element screenshots scroll the target into view themselves and capture only its
+      // box, so a region above the fold still yields a distinct, tightly framed image.
+      const anchor = page.getByText(shot.clipTo, { exact: false }).first();
+      await anchor.waitFor({ state: "visible", timeout: 15_000 });
+
+      // Walk up from the anchor to the first ancestor big enough to be the region, rather
+      // than assuming a particular wrapper exists. Anchoring on [data-slot="card"] alone
+      // captured a bare heading on pages that do not use a Card there.
+      const region = await anchor.evaluateHandle((el) => {
+        let node = el as HTMLElement;
+        while (node.parentElement && node.parentElement.tagName !== "BODY") {
+          const box = node.getBoundingClientRect();
+          // Big enough to be a section, not so big it is the whole page.
+          if (box.height >= 240 && box.width >= 620) return node;
+          node = node.parentElement;
+        }
+        return node;
+      });
+      const element = region.asElement();
+      await (element ?? anchor).screenshot({ path });
+    } else {
+      await page.screenshot({ path, fullPage: shot.fullPage ?? false });
+    }
     console.log(`  ok   ${shot.name}`);
   } catch (err) {
     failures += 1;

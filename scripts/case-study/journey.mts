@@ -116,3 +116,104 @@ export async function waitForParsing(page: Page, timeoutMs = 15 * 60_000): Promi
   }
   throw new Error("timed out waiting for document parsing");
 }
+
+/**
+ * Nudge any document the pipeline left unread.
+ *
+ * A stalled parse is not rare and nothing alerts on it (lib/ops/notify.ts and its call
+ * sites were removed after an unthrottled alert sent thousands of messages in a month), so
+ * the pipeline can sit one document short indefinitely. That one document is enough to keep
+ * the "Continue to Questions" gate shut, which would stall seeding for a reason that looks
+ * like a harness bug and is not. The product's own per-document "Check again" control is
+ * the supported way to re-queue it.
+ */
+export async function nudgeStuckDocuments(page: Page, rounds = 6): Promise<void> {
+  for (let round = 0; round < rounds; round++) {
+    await page.reload({ waitUntil: "networkidle" });
+    await dismissCookieBanner(page);
+
+    const lines = (await page.locator("body").innerText()).split("\n");
+    const stuck: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!/\.pdf$/i.test(lines[i].trim())) continue;
+      if (!/^Read and checked$/i.test((lines[i + 1] ?? "").trim())) {
+        stuck.push(lines[i].trim());
+      }
+    }
+    if (!stuck.length) return;
+
+    console.log(`    nudging ${stuck.length} unread document(s): ${stuck.join(", ")}`);
+    for (const name of stuck) {
+      const button = page.locator(`button[aria-label="Check again: ${name}"]`);
+      if (await button.isVisible().catch(() => false)) await button.click();
+      await page.waitForTimeout(1200);
+    }
+    await page.waitForTimeout(20_000);
+  }
+  throw new Error("documents still unread after retries");
+}
+
+/**
+ * Answer the generated questions.
+ *
+ * The page asks one thing per merchant ("were these payments for work?") plus a few
+ * category questions. Most are answered "All work" so the finished return carries a
+ * realistic claim, but a couple are deliberately left as personal spending: a case study
+ * screenshot showing every single merchant claimed at 100% would misrepresent both the
+ * product and the conservative, accountant-set posture the page describes.
+ */
+export async function answerQuestions(page: Page): Promise<void> {
+  // CIS figures are income, not expenses, and the product requires them to be confirmed
+  // explicitly before parsed figures are allowed into the return.
+  const confirmCis = page.getByRole("button", { name: /^confirm cis figures$/i }).first();
+  if (await confirmCis.isVisible().catch(() => false)) {
+    await confirmCis.click();
+    await page.waitForTimeout(2500);
+  }
+
+  // Reveal every merchant. The default filter is "Not sorted", which re-orders itself as
+  // answers land.
+  const allTab = page.getByRole("button", { name: /^All \(\d+\)$/ }).first();
+  if (await allTab.isVisible().catch(() => false)) {
+    await allTab.click();
+    await page.waitForTimeout(1500);
+  }
+
+  // Each question is a radiogroup of <label>-wrapped radios, NOT buttons. Addressing them
+  // by button role silently matches nothing and the loop does no work while appearing to
+  // succeed, which is exactly how this went wrong the first time.
+  for (let pass = 0; pass < 60; pass++) {
+    const groups = page.locator('[role="radiogroup"]');
+    const total = await groups.count();
+    let answeredOne = false;
+
+    for (let i = 0; i < total; i++) {
+      const group = groups.nth(i);
+      if (await group.locator("input:checked").count()) continue;
+
+      const text = (await group.innerText().catch(() => "")) ?? "";
+      // Leave a little spending personal: a return claiming every merchant at 100% would
+      // misrepresent the conservative posture the product advertises.
+      const wantsPersonal = pass === 0 && i >= total - 2;
+      const choice = text.includes("All work")
+        ? wantsPersonal
+          ? "All personal"
+          : "All work"
+        : text.includes("Yes")
+          ? /van/i.test(text)
+            ? "Yes"
+            : "No"
+          : null;
+      if (!choice) continue;
+
+      const option = group.getByText(choice, { exact: true }).first();
+      if (await option.isVisible().catch(() => false)) {
+        await option.click().catch(() => {});
+        await page.waitForTimeout(700);
+        answeredOne = true;
+        break; // re-query: answering re-renders the list
+      }
+    }
+    if (!answeredOne) return;
+  }
+}

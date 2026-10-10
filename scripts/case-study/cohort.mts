@@ -13,8 +13,20 @@
 import { createClient } from "@supabase/supabase-js";
 import type { HarnessEnv } from "./env.mts";
 
-/** Tags every row this harness creates, so the cohort can be found and removed again. */
-export const COHORT_TAG = "case-study-fixture";
+/**
+ * Tags every row this harness creates, so the fixtures can be found and removed again.
+ *
+ * Carried in `campaign`, NOT in `cohort`. `cohort` is load-bearing: isBillingEligible
+ * (config/billing.ts) enumerates the chargeable cohorts and refuses everything else, so a
+ * lead tagged with an invented cohort string cannot be charged and its return page shows
+ * "Payments are currently unavailable" instead of the fee and card capture. That refusal
+ * is a deliberate safety property of the product, so the harness works with it rather than
+ * widening it.
+ */
+export const FIXTURE_TAG = "case-study-fixture";
+
+/** The chargeable cohort, so the seeded case can reach the close of the journey. */
+export const FIXTURE_COHORT = "test-2";
 
 export interface CastMember {
   name: string;
@@ -67,15 +79,17 @@ export async function seedCohort(env: HarnessEnv): Promise<Map<string, string>> 
       tax_year: "2025/26",
       tax_year_source: "assumed",
       tax_region: "rest_of_uk",
-      cohort: COHORT_TAG,
+      cohort: FIXTURE_COHORT,
+      campaign: FIXTURE_TAG,
       created_at: createdAt,
     };
 
+    // Keyed on email alone: these addresses exist only in this fixture set, and matching
+    // on the tag as well would miss rows written by an earlier version of this script.
     const { data: existing } = await sb
       .from("leads")
       .select("id")
       .eq("email", member.email)
-      .eq("cohort", COHORT_TAG)
       .maybeSingle();
 
     if (existing) {
@@ -99,7 +113,7 @@ export async function removeCohort(env: HarnessEnv): Promise<number> {
   const { data, error } = await sb
     .from("leads")
     .delete()
-    .eq("cohort", COHORT_TAG)
+    .eq("campaign", FIXTURE_TAG)
     .select("id");
   if (error) throw new Error(`cleanup: ${error.message}`);
   return data?.length ?? 0;
