@@ -91,6 +91,14 @@ for (const shot of selected) {
     await dismissCookieBanner(page);
     if (shot.prepare) await shot.prepare(page, manifest);
 
+    // Hide the Next.js dev-tools badge. It renders into a <nextjs-portal> element fixed to
+    // the corner of every page and would otherwise appear in every screenshot, sometimes
+    // expanded into a red "1 Issue" pill. It exists only in dev, so hiding it makes the
+    // capture match what a visitor sees rather than concealing anything real.
+    await page.addStyleTag({
+      content: "nextjs-portal, [data-nextjs-toast] { display: none !important; }",
+    });
+
     // Let webfonts land before capturing: a shot taken mid-swap shows fallback metrics.
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(500);

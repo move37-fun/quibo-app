@@ -116,6 +116,7 @@ export const SHOTS: Shot[] = [
     section: "dashboard",
     session: "customer",
     url: () => "/dashboard",
+    clipTo: "Is this you?",
     caption:
       "**Claiming a case that was started without an account.** The tokenised journey is deliberately sign-in free, so a case belongs to an email address before it belongs to a login. When someone does sign in, the product asks them to confirm the case is theirs, and masks the name while asking, because the question is being put to someone whose identity is not yet established.",
   },
@@ -124,6 +125,7 @@ export const SHOTS: Shot[] = [
     section: "dashboard",
     session: "customer",
     url: (m) => `/dashboard?case=${m.heroLeadId}`,
+    clipTo: "Your figure is ready to check",
     caption:
       "**The signed-in customer's view of their own case.** The same case as the tokenised link, reached a different way. The dashboard is a parallel door rather than a replacement, so a customer who loses the message still has a route back to their documents and figures.",
   },
@@ -134,14 +136,6 @@ export const SHOTS: Shot[] = [
     url: (m) => `/dashboard/documents?case=${m.heroLeadId}`,
     caption:
       "**Everything the customer has sent, and what became of it.** Documents stay retrievable after the return is prepared, because the person who has to sign the return is the one who needs to be able to check the evidence behind it.",
-  },
-  {
-    name: "43-dashboard-return",
-    section: "dashboard",
-    session: "customer",
-    url: (m) => `/dashboard/return?case=${m.heroLeadId}`,
-    caption:
-      "**The prepared return, from the customer's side.** The figures, the fee and the same declaration gate, reachable from an account rather than a link. Both doors converge on one case and one set of numbers.",
   },
   {
     name: "33-admin-documents",
