@@ -6,22 +6,24 @@
  * real Claude spend for no gain).
  */
 import { chromium } from "@playwright/test";
-import { loadEnv } from "./env.mts";
+import { loadEnv } from "./env.mjs";
 import {
   dismissCookieBanner,
   FIXTURES,
   pdfsIn,
+  type SectionName,
   uploadSection,
   waitForParsing,
-  type SectionName,
-} from "./journey.mts";
+} from "./journey.mjs";
 
 const env = loadEnv();
 const token = process.argv[2];
 if (!token) throw new Error("usage: seed-journey.mts <token>");
 
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 1200 } });
+const ctx = await browser.newContext({
+  viewport: { width: 1440, height: 1200 },
+});
 const page = await ctx.newPage();
 const url = `${env.baseUrl}/upload/${token}/documents`;
 
@@ -41,7 +43,12 @@ for (const [section, dir] of plan) {
 
   // A section that already reports a non-zero count has been done on a previous run.
   const body = await page.locator("body").innerText();
-  const label = section === "bank" ? "Bank statements" : section === "cis" ? "CIS statements" : "Credit card statements";
+  const label =
+    section === "bank"
+      ? "Bank statements"
+      : section === "cis"
+        ? "CIS statements"
+        : "Credit card statements";
   const count = body.match(new RegExp(`${label} \\((\\d+)\\)`));
   if (count && Number(count[1]) > 0) {
     console.log(`  already holds ${count[1]} documents, skipping`);
@@ -59,6 +66,12 @@ for (const [section, dir] of plan) {
 await waitForParsing(page);
 await page.reload({ waitUntil: "networkidle" });
 console.log("\nfinal state:");
-console.log((await page.locator("body").innerText()).split("\n").filter((l) => /statements? (read|\()|coverage|Continue/i.test(l)).slice(0, 10).join("\n"));
+console.log(
+  (await page.locator("body").innerText())
+    .split("\n")
+    .filter((l) => /statements? (read|\()|coverage|Continue/i.test(l))
+    .slice(0, 10)
+    .join("\n"),
+);
 await page.screenshot({ path: "/tmp/quibo-journey-docs.png", fullPage: true });
 await browser.close();

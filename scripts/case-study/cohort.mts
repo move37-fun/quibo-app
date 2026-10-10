@@ -11,7 +11,7 @@
  * if something later tries to send to it.
  */
 import { createClient } from "@supabase/supabase-js";
-import type { HarnessEnv } from "./env.mts";
+import type { HarnessEnv } from "./env.mjs";
 
 /**
  * Tags every row this harness creates, so the fixtures can be found and removed again.
@@ -40,26 +40,146 @@ export interface CastMember {
 
 /** The hero is first: the one case driven all the way through documents, questions and payment. */
 export const CAST: CastMember[] = [
-  { name: "Dale Hutchinson", email: "dale.hutchinson@example.com", mobile: "+447700900412", trade: "groundworker", agoMinutes: 12 },
-  { name: "Marcus Reid", email: "marcus.reid@example.com", mobile: "+447700900415", trade: "electrician", agoMinutes: 41 },
-  { name: "Lee Brennan", email: "lee.brennan@example.com", mobile: "+447700900418", trade: "plumber", agoMinutes: 77 },
-  { name: "Craig Whitfield", email: "craig.whitfield@example.com", mobile: "+447700900421", trade: "roofer", agoMinutes: 118 },
-  { name: "Shaun Doherty", email: "shaun.doherty@example.com", mobile: "+447700900424", trade: "brickie", agoMinutes: 163 },
-  { name: "Ryan Kowalski", email: "ryan.kowalski@example.com", mobile: "+447700900427", trade: "plumber", agoMinutes: 207 },
-  { name: "Darren Oakley", email: "darren.oakley@example.com", mobile: "+447700900430", trade: "electrician", agoMinutes: 252 },
-  { name: "Jamie Nkemelu", email: "jamie.nkemelu@example.com", mobile: "+447700900433", trade: "groundworker", agoMinutes: 296 },
-  { name: "Paul Ferguson", email: "paul.ferguson@example.com", mobile: "+447700900436", trade: "roofer", agoMinutes: 341 },
-  { name: "Kieran Walsh", email: "kieran.walsh@example.com", mobile: "+447700900439", trade: "plumber", agoMinutes: 385 },
-  { name: "Wayne Ackroyd", email: "wayne.ackroyd@example.com", mobile: "+447700900442", trade: "brickie", agoMinutes: 430 },
-  { name: "Tomasz Lewandowski", email: "tomasz.lewandowski@example.com", mobile: "+447700900445", trade: "groundworker", agoMinutes: 474 },
-  { name: "Gary Middleton", email: "gary.middleton@example.com", mobile: "+447700900448", trade: "electrician", agoMinutes: 519 },
-  { name: "Stephen Boyle", email: "stephen.boyle@example.com", mobile: "+447700900451", trade: "roofer", agoMinutes: 563 },
-  { name: "Liam Prescott", email: "liam.prescott@example.com", mobile: "+447700900454", trade: "plumber", agoMinutes: 608 },
-  { name: "Andrew Kelsall", email: "andrew.kelsall@example.com", mobile: "+447700900457", trade: "brickie", agoMinutes: 652 },
-  { name: "Nathan Oyelaran", email: "nathan.oyelaran@example.com", mobile: "+447700900460", trade: "groundworker", agoMinutes: 697 },
-  { name: "Barry Cunningham", email: "barry.cunningham@example.com", mobile: "+447700900463", trade: "electrician", agoMinutes: 741 },
-  { name: "Dean Rutherford", email: "dean.rutherford@example.com", mobile: "+447700900466", trade: "roofer", agoMinutes: 786 },
-  { name: "Owen Pritchard", email: "owen.pritchard@example.com", mobile: "+447700900469", trade: "plumber", agoMinutes: 830 },
+  {
+    name: "Dale Hutchinson",
+    email: "dale.hutchinson@example.com",
+    mobile: "+447700900412",
+    trade: "groundworker",
+    agoMinutes: 12,
+  },
+  {
+    name: "Marcus Reid",
+    email: "marcus.reid@example.com",
+    mobile: "+447700900415",
+    trade: "electrician",
+    agoMinutes: 41,
+  },
+  {
+    name: "Lee Brennan",
+    email: "lee.brennan@example.com",
+    mobile: "+447700900418",
+    trade: "plumber",
+    agoMinutes: 77,
+  },
+  {
+    name: "Craig Whitfield",
+    email: "craig.whitfield@example.com",
+    mobile: "+447700900421",
+    trade: "roofer",
+    agoMinutes: 118,
+  },
+  {
+    name: "Shaun Doherty",
+    email: "shaun.doherty@example.com",
+    mobile: "+447700900424",
+    trade: "brickie",
+    agoMinutes: 163,
+  },
+  {
+    name: "Ryan Kowalski",
+    email: "ryan.kowalski@example.com",
+    mobile: "+447700900427",
+    trade: "plumber",
+    agoMinutes: 207,
+  },
+  {
+    name: "Darren Oakley",
+    email: "darren.oakley@example.com",
+    mobile: "+447700900430",
+    trade: "electrician",
+    agoMinutes: 252,
+  },
+  {
+    name: "Jamie Nkemelu",
+    email: "jamie.nkemelu@example.com",
+    mobile: "+447700900433",
+    trade: "groundworker",
+    agoMinutes: 296,
+  },
+  {
+    name: "Paul Ferguson",
+    email: "paul.ferguson@example.com",
+    mobile: "+447700900436",
+    trade: "roofer",
+    agoMinutes: 341,
+  },
+  {
+    name: "Kieran Walsh",
+    email: "kieran.walsh@example.com",
+    mobile: "+447700900439",
+    trade: "plumber",
+    agoMinutes: 385,
+  },
+  {
+    name: "Wayne Ackroyd",
+    email: "wayne.ackroyd@example.com",
+    mobile: "+447700900442",
+    trade: "brickie",
+    agoMinutes: 430,
+  },
+  {
+    name: "Tomasz Lewandowski",
+    email: "tomasz.lewandowski@example.com",
+    mobile: "+447700900445",
+    trade: "groundworker",
+    agoMinutes: 474,
+  },
+  {
+    name: "Gary Middleton",
+    email: "gary.middleton@example.com",
+    mobile: "+447700900448",
+    trade: "electrician",
+    agoMinutes: 519,
+  },
+  {
+    name: "Stephen Boyle",
+    email: "stephen.boyle@example.com",
+    mobile: "+447700900451",
+    trade: "roofer",
+    agoMinutes: 563,
+  },
+  {
+    name: "Liam Prescott",
+    email: "liam.prescott@example.com",
+    mobile: "+447700900454",
+    trade: "plumber",
+    agoMinutes: 608,
+  },
+  {
+    name: "Andrew Kelsall",
+    email: "andrew.kelsall@example.com",
+    mobile: "+447700900457",
+    trade: "brickie",
+    agoMinutes: 652,
+  },
+  {
+    name: "Nathan Oyelaran",
+    email: "nathan.oyelaran@example.com",
+    mobile: "+447700900460",
+    trade: "groundworker",
+    agoMinutes: 697,
+  },
+  {
+    name: "Barry Cunningham",
+    email: "barry.cunningham@example.com",
+    mobile: "+447700900463",
+    trade: "electrician",
+    agoMinutes: 741,
+  },
+  {
+    name: "Dean Rutherford",
+    email: "dean.rutherford@example.com",
+    mobile: "+447700900466",
+    trade: "roofer",
+    agoMinutes: 786,
+  },
+  {
+    name: "Owen Pritchard",
+    email: "owen.pritchard@example.com",
+    mobile: "+447700900469",
+    trade: "plumber",
+    agoMinutes: 830,
+  },
 ];
 
 export const HERO = CAST[0];
@@ -71,7 +191,9 @@ export function serviceClient(env: HarnessEnv) {
 }
 
 /** Insert (or refresh) the cohort. Idempotent: an existing member is re-dated, not duplicated. */
-export async function seedCohort(env: HarnessEnv): Promise<Map<string, string>> {
+export async function seedCohort(
+  env: HarnessEnv,
+): Promise<Map<string, string>> {
   const sb = serviceClient(env);
   const ids = new Map<string, string>();
   const now = Date.now();
@@ -107,11 +229,18 @@ export async function seedCohort(env: HarnessEnv): Promise<Map<string, string>> 
     if (existing) {
       // Re-date rather than re-insert, so repeated runs keep the cohort at the top
       // of the newest-first tables without growing the table every time.
-      const { error } = await sb.from("leads").update(row).eq("id", existing.id);
+      const { error } = await sb
+        .from("leads")
+        .update(row)
+        .eq("id", existing.id);
       if (error) throw new Error(`update ${member.email}: ${error.message}`);
       ids.set(member.email, existing.id);
     } else {
-      const { data, error } = await sb.from("leads").insert(row).select("id").single();
+      const { data, error } = await sb
+        .from("leads")
+        .insert(row)
+        .select("id")
+        .single();
       if (error) throw new Error(`insert ${member.email}: ${error.message}`);
       ids.set(member.email, data.id);
     }

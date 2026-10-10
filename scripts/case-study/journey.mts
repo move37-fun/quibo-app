@@ -68,7 +68,9 @@ export type SectionName = keyof typeof SECTION_HEADINGS;
 function laneFor(page: Page, section: SectionName) {
   return page
     .locator("fieldset")
-    .filter({ has: page.locator("legend", { hasText: SECTION_HEADINGS[section] }) })
+    .filter({
+      has: page.locator("legend", { hasText: SECTION_HEADINGS[section] }),
+    })
     .first();
 }
 
@@ -87,7 +89,10 @@ export async function uploadSection(
     if (!(await consent.isChecked().catch(() => false))) await consent.click();
   }
 
-  await lane.getByRole("button", { name: /^send$/i }).first().click();
+  await lane
+    .getByRole("button", { name: /^send$/i })
+    .first()
+    .click();
 }
 
 /**
@@ -96,7 +101,10 @@ export async function uploadSection(
  * The page states its own progress as "N of M statements read", which is a far more
  * reliable signal than a spinner: it is the number the pipeline itself is driving.
  */
-export async function waitForParsing(page: Page, timeoutMs = 15 * 60_000): Promise<void> {
+export async function waitForParsing(
+  page: Page,
+  timeoutMs = 15 * 60_000,
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   let last = "";
   while (Date.now() < deadline) {
@@ -127,7 +135,10 @@ export async function waitForParsing(page: Page, timeoutMs = 15 * 60_000): Promi
  * like a harness bug and is not. The product's own per-document "Check again" control is
  * the supported way to re-queue it.
  */
-export async function nudgeStuckDocuments(page: Page, rounds = 6): Promise<void> {
+export async function nudgeStuckDocuments(
+  page: Page,
+  rounds = 6,
+): Promise<void> {
   for (let round = 0; round < rounds; round++) {
     await page.reload({ waitUntil: "networkidle" });
     await dismissCookieBanner(page);
@@ -142,7 +153,9 @@ export async function nudgeStuckDocuments(page: Page, rounds = 6): Promise<void>
     }
     if (!stuck.length) return;
 
-    console.log(`    nudging ${stuck.length} unread document(s): ${stuck.join(", ")}`);
+    console.log(
+      `    nudging ${stuck.length} unread document(s): ${stuck.join(", ")}`,
+    );
     for (const name of stuck) {
       const button = page.locator(`button[aria-label="Check again: ${name}"]`);
       if (await button.isVisible().catch(() => false)) await button.click();
@@ -165,7 +178,9 @@ export async function nudgeStuckDocuments(page: Page, rounds = 6): Promise<void>
 export async function answerQuestions(page: Page): Promise<void> {
   // CIS figures are income, not expenses, and the product requires them to be confirmed
   // explicitly before parsed figures are allowed into the return.
-  const confirmCis = page.getByRole("button", { name: /^confirm cis figures$/i }).first();
+  const confirmCis = page
+    .getByRole("button", { name: /^confirm cis figures$/i })
+    .first();
   if (await confirmCis.isVisible().catch(() => false)) {
     await confirmCis.click();
     await page.waitForTimeout(2500);

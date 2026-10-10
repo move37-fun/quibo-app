@@ -26,7 +26,9 @@ function parseEnvFile(path: string): Record<string, string> {
   for (const line of readFileSync(path, "utf8").split("\n")) {
     const match = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
     if (!match) continue;
-    out[match[1]] = match[2].replace(/^"(.*)"$/, "$1").replace(/^'(.*)'$/, "$1");
+    out[match[1]] = match[2]
+      .replace(/^"(.*)"$/, "$1")
+      .replace(/^'(.*)'$/, "$1");
   }
   return out;
 }
@@ -48,7 +50,9 @@ export interface HarnessEnv {
 export function loadEnv(baseUrl = "http://localhost:3000"): HarnessEnv {
   const path = resolve(REPO_ROOT, ".dev.vars");
   if (!existsSync(path)) {
-    throw new Error(`.dev.vars not found at ${path}. Copy it from the main checkout.`);
+    throw new Error(
+      `.dev.vars not found at ${path}. Copy it from the main checkout.`,
+    );
   }
   const vars = parseEnvFile(path);
   const supabaseUrl = vars.SUPABASE_URL ?? "";
@@ -64,7 +68,8 @@ export function loadEnv(baseUrl = "http://localhost:3000"): HarnessEnv {
 
   const serviceRoleKey = vars.SUPABASE_SERVICE_ROLE_KEY ?? "";
   const anonKey = vars.SUPABASE_ANON_KEY ?? "";
-  if (!serviceRoleKey || !anonKey) throw new Error("Missing Supabase keys in .dev.vars");
+  if (!serviceRoleKey || !anonKey)
+    throw new Error("Missing Supabase keys in .dev.vars");
 
   return { supabaseUrl, serviceRoleKey, anonKey, baseUrl };
 }

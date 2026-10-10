@@ -47,7 +47,12 @@
     "verify:renderer": "npm run typecheck:renderer && vitest run worker/gotenberg/runtime.test.ts test/pdf-rendering-config.test.ts && wrangler deploy --config worker/gotenberg/wrangler.jsonc --env staging --dry-run --outdir .superpowers/renderer-dry-run",
     "verify:pdf-rendering": "tsx --tsconfig scripts/pdf-verification.tsconfig.json scripts/verify-gotenberg-pdf.mts",
     "deploy:renderer:staging": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env staging",
-    "deploy:renderer:production": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env production"
+    "deploy:renderer:production": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env production",
+    "shots:cohort": "tsx scripts/case-study/seed-cohort.mts",
+    "shots:seed": "tsx scripts/case-study/seed-journey.mts",
+    "shots:manifest": "tsx scripts/case-study/write-manifest.mts",
+    "shots:capture": "tsx scripts/case-study/shoot.mts",
+    "shots:reset": "tsx scripts/case-study/reset-journey.mts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",

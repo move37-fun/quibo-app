@@ -1,7 +1,7 @@
 /** Record the seeded case so the capture stage shoots the same one. */
-import { HERO, serviceClient } from "./cohort.mts";
-import { loadEnv } from "./env.mts";
-import { writeManifest } from "./manifest.mts";
+import { HERO, serviceClient } from "./cohort.mjs";
+import { loadEnv } from "./env.mjs";
+import { writeManifest } from "./manifest.mjs";
 
 const env = loadEnv();
 const token = process.argv[2];

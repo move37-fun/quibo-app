@@ -8,8 +8,8 @@
  *   reset-journey.mts --all            remove every batch for the hero
  *   reset-journey.mts <batchId> …      remove only the named batches
  */
-import { HERO, serviceClient } from "./cohort.mts";
-import { loadEnv } from "./env.mts";
+import { HERO, serviceClient } from "./cohort.mjs";
+import { loadEnv } from "./env.mjs";
 
 const sb = serviceClient(loadEnv());
 const { data: lead } = await sb
@@ -31,7 +31,9 @@ const targets = args.includes("--all")
 
 const rejected = args.filter((a) => a !== "--all" && !targets.includes(a));
 if (rejected.length) {
-  throw new Error(`refusing: ${rejected.join(", ")} do not belong to the hero lead`);
+  throw new Error(
+    `refusing: ${rejected.join(", ")} do not belong to the hero lead`,
+  );
 }
 
 /**
@@ -44,7 +46,10 @@ if (rejected.length) {
 const DOCUMENT_CHILDREN = ["document_parse_attempts", "parsed_statements"];
 
 for (const id of targets) {
-  const { data: docs } = await sb.from("documents").select("id").eq("batch_id", id);
+  const { data: docs } = await sb
+    .from("documents")
+    .select("id")
+    .eq("batch_id", id);
   const docIds = (docs ?? []).map((d) => d.id);
 
   for (const child of DOCUMENT_CHILDREN) {
@@ -56,9 +61,15 @@ for (const id of targets) {
     }
   }
 
-  const { error: docErr } = await sb.from("documents").delete().eq("batch_id", id);
+  const { error: docErr } = await sb
+    .from("documents")
+    .delete()
+    .eq("batch_id", id);
   if (docErr) throw new Error(`documents of ${id}: ${docErr.message}`);
-  const { error: batchErr } = await sb.from("document_batches").delete().eq("id", id);
+  const { error: batchErr } = await sb
+    .from("document_batches")
+    .delete()
+    .eq("id", id);
   if (batchErr) throw new Error(`batch ${id}: ${batchErr.message}`);
   console.log(`removed batch ${id}`);
 }

@@ -8,7 +8,7 @@
  */
 import type { BrowserContext } from "@playwright/test";
 import { createClient } from "@supabase/supabase-js";
-import type { HarnessEnv } from "./env.mts";
+import type { HarnessEnv } from "./env.mjs";
 
 /** Mint a one-shot magic link and redeem it in `context`, leaving it signed in as `email`. */
 export async function signInAs(
@@ -24,7 +24,8 @@ export async function signInAs(
     type: "magiclink",
     email,
   });
-  if (error) throw new Error(`Could not mint a link for ${email}: ${error.message}`);
+  if (error)
+    throw new Error(`Could not mint a link for ${email}: ${error.message}`);
 
   const tokenHash = data.properties?.hashed_token;
   if (!tokenHash) throw new Error(`No hashed_token returned for ${email}`);
@@ -38,18 +39,26 @@ export async function signInAs(
   const landed = page.url();
   if (landed.includes("/login")) {
     await page.close();
-    throw new Error(`Sign-in failed for ${email}; callback bounced to ${landed}`);
+    throw new Error(
+      `Sign-in failed for ${email}; callback bounced to ${landed}`,
+    );
   }
   await page.close();
 }
 
 /** Create a confirmed auth user if absent. Returns true when it had to create one. */
-export async function ensureUser(email: string, env: HarnessEnv): Promise<boolean> {
+export async function ensureUser(
+  email: string,
+  env: HarnessEnv,
+): Promise<boolean> {
   const sb = createClient(env.supabaseUrl, env.serviceRoleKey, {
     auth: { persistSession: false },
   });
   // email_confirm skips delivery entirely: nothing is sent to this address.
-  const { error } = await sb.auth.admin.createUser({ email, email_confirm: true });
+  const { error } = await sb.auth.admin.createUser({
+    email,
+    email_confirm: true,
+  });
   if (!error) return true;
   if (/already|registered|exists/i.test(error.message)) return false;
   throw new Error(`Could not ensure user ${email}: ${error.message}`);

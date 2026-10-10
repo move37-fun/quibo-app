@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { OUTPUT_DIR } from "./env.mts";
+import { OUTPUT_DIR } from "./env.mjs";
 
 export interface Manifest {
   /** ISO timestamp of the seeding run that produced this case. */

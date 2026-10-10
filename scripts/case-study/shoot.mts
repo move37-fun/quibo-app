@@ -12,11 +12,11 @@
 import { mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { type BrowserContext, chromium } from "@playwright/test";
-import { loadEnv, OUTPUT_DIR } from "./env.mts";
-import { dismissCookieBanner } from "./journey.mts";
-import { readManifest } from "./manifest.mts";
-import { SHOTS, type SessionKind } from "./shots.mts";
-import { ensureUser, signInAs } from "./session.mts";
+import { loadEnv, OUTPUT_DIR } from "./env.mjs";
+import { dismissCookieBanner } from "./journey.mjs";
+import { readManifest } from "./manifest.mjs";
+import { ensureUser, signInAs } from "./session.mjs";
+import { type SessionKind, SHOTS } from "./shots.mjs";
 
 const env = loadEnv();
 const manifest = readManifest();
@@ -78,7 +78,6 @@ async function contextFor(kind: SessionKind): Promise<BrowserContext> {
   return ctx;
 }
 
-
 let failures = 0;
 for (const shot of selected) {
   const ctx = await contextFor(shot.session);
@@ -96,7 +95,8 @@ for (const shot of selected) {
     // expanded into a red "1 Issue" pill. It exists only in dev, so hiding it makes the
     // capture match what a visitor sees rather than concealing anything real.
     await page.addStyleTag({
-      content: "nextjs-portal, [data-nextjs-toast] { display: none !important; }",
+      content:
+        "nextjs-portal, [data-nextjs-toast] { display: none !important; }",
     });
 
     // Let webfonts land before capturing: a shot taken mid-swap shows fallback metrics.
@@ -131,7 +131,9 @@ for (const shot of selected) {
     console.log(`  ok   ${shot.name}`);
   } catch (err) {
     failures += 1;
-    console.log(`  FAIL ${shot.name}: ${(err as Error).message.split("\n")[0]}`);
+    console.log(
+      `  FAIL ${shot.name}: ${(err as Error).message.split("\n")[0]}`,
+    );
   } finally {
     await page.close();
   }

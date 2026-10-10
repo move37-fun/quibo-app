@@ -7,7 +7,7 @@
  * the page describes something the image no longer shows.
  */
 import type { Page } from "@playwright/test";
-import type { Manifest } from "./manifest.mts";
+import type { Manifest } from "./manifest.mjs";
 
 export type SessionKind = "anon" | "admin" | "customer";
 export type Section = "funnel" | "journey" | "dashboard" | "admin";
