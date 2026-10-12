@@ -66,38 +66,6 @@ import {
 } from "@/lib/upload/authorize-code";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 
-/**
- * Does the request acknowledge EXACTLY the flags that fired on this request?
- *
- * ⚠️ THE WHOLE POINT IS THAT THIS IS NOT A BOOLEAN. Aaron's ruling (2026-08-18) is
- * that a flag asks the customer to "double-check and confirm it" — but a plain
- * `reconfirmed: true` in the body would make the entire check bypassable by a direct
- * POST, which is precisely the hole the route's old comment worried about. So the
- * body must NAME the codes, and they are compared against the flags recomputed on
- * THIS request.
- *
- * A STALE SET IS REJECTED TOO, not just a missing one. If the figures moved between
- * the screen the customer confirmed and this request — a new answer, a changed
- * threshold — then what they confirmed is not what is being committed, and the
- * honest thing is to show them the current set again.
- *
- * Compared as SETS: order is a rendering detail and must never decide whether a tax
- * return may be filed. Duplicates in the body are ignored for the same reason.
- */
-function acknowledgesExactly(
-  flags: readonly { code: string }[],
-  body: { acknowledgedFlagCodes?: unknown },
-): boolean {
-  const raw = body.acknowledgedFlagCodes;
-  if (!Array.isArray(raw)) return false;
-  if (!raw.every((c) => typeof c === "string")) return false;
-  const acknowledged = new Set(raw as string[]);
-  const fired = new Set(flags.map((f) => f.code));
-  if (acknowledged.size !== fired.size) return false;
-  for (const code of fired) if (!acknowledged.has(code)) return false;
-  return true;
-}
-
 export async function POST(request: Request) {
   // ⛔ THE ONLY GATE BOTH PROOFS SHARE. The taxonomy decides what may be claimed
   // at all, so it protects the regulated figure whichever door the caller came
@@ -148,7 +116,7 @@ export async function POST(request: Request) {
   // attributable, the tax context to recompute against, and which owner the
   // per-person artefacts belong to. Everything after is identical for both
   // callers, which is what stops the two paths drifting on the outstanding
-  // guard, the second check, the already-authorised refusal or the charge.
+  // guard, the already-authorised refusal or the charge.
   let leadId: string;
   /** NULL on the token path — nobody's identity has been proved. */
   let authorizedByProfileId: string | null;
@@ -479,11 +447,8 @@ export async function POST(request: Request) {
   // entitled to authorise a return with no bank-derived expenses. Guarding on
   // `kind !== "ready"` here would be exactly backwards.
   //
-  // 409, matching the second-check flag refusal: this is a "not yet", not a
-  // permanent rejection. It clears on its own once the categorise pass runs.
-  // Deliberately NOT acknowledgeable — unlike a second-check flag, there is no
-  // judgement for the customer to exercise here. They cannot know what is
-  // missing, so there is nothing for `acknowledgedFlagCodes` to name.
+  // A 409 requires completing the missing answers before payment.
+
   if (loaded.kind === "awaiting_processing" || loaded.kind === "unavailable") {
     return NextResponse.json(
       { error: "statements_awaiting_processing" },
@@ -531,9 +496,8 @@ export async function POST(request: Request) {
   // ⚠️ THE SAME STEP THE SCREEN RAN, not a second copy of it.
   // `/dashboard/questions` computes the figure it showed the customer through
   // this exact function, so the number they pressed a button to authorise and
-  // the number snapshotted here cannot drift — including which second-check
-  // flags fired, which `acknowledgesExactly` below compares against what they
-  // confirmed. The null-region fallback lives inside it for the same reason:
+  // the number snapshotted here cannot drift. The null-region fallback lives
+  // inside it for the same reason:
   // both proofs, and the screen, must resolve a never-captured region
   // identically or they would compute different returns for one case.
   const figure = caseFigureFrom({
@@ -687,26 +651,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "new_card_required" }, { status: 409 });
   }
 
-  // The auto second check GATES the authorisation rather than annotating it — but
-  // as a RE-CONFIRMATION, not a wall. Aaron, 2026-08-18: "If one fires — yes, ask
-  // them to double-check and confirm it", which is his option (a) rather than (b),
-  // halt for a human. PR #265 implemented the stricter reading, so the outright
-  // block is now a 409 the customer can answer.
-  //
-  // THE GATE IS OPEN as of 2026-08-19 (his thresholds), so this branch is live and
-  // reachable by real customers rather than dormant.
-  //
-  // NOTE WHAT SOFTENING THIS UNBLOCKS: billing fires at authorisation, a few lines
-  // below. A flagged case previously could not authorise and therefore could not be
-  // charged; now it can, once the customer has confirmed. That follows from his
-  // ruling and is not a side effect anyone should have to discover later.
-  const flags = figure.flags;
-  if (flags.length > 0 && !acknowledgesExactly(flags, body)) {
-    return NextResponse.json(
-      { error: "second_check_flags", flags },
-      { status: 409 },
-    );
-  }
+  // The declaration already confirms the whole return. Review thresholds no longer
+  // interrupt the final priced payment action with another confirmation.
 
   // Make the already-rendered return retrievable before committing an
   // authorization. A failed Storage read must never be followed by a charge.
@@ -746,7 +692,7 @@ export async function POST(request: Request) {
     taxRegion: figure.region,
     result: figure.result,
     claimCount: figure.applied.confirmed.length,
-    acknowledgedFlagCodes: flags.map((f) => f.code),
+    acknowledgedFlagCodes: [],
     dispositionRevision,
     documentRemovalRevision,
     answerSummary,

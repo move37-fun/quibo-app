@@ -148,3 +148,7 @@ Any one of these means the decision no longer covers what we are doing:
 - [docs/consent-withdrawal.md](consent-withdrawal.md) — the separate, still-open gap: the privacy page promises erasure and nothing deletes anything.
 - [.claude/rules/lead-capture.md](../.claude/rules/lead-capture.md) — consent provenance, the three-state `whatsapp_opt_in`, and the STOP mechanism.
 - [docs/n8n-lead-form-runbook.md](n8n-lead-form-runbook.md) — the `--whatsapp-named-in-consent` declaration this unblocks for campaign 3. ⚠️ That flag is about the **Facebook form's** wording, which is a different text: this decision does not answer it for you.
+
+## Punctuation update, 12 October 2026
+
+The app-wide removal of em dashes replaces the withdrawal sentence's dash with a colon. The wording, named channels and withdrawal mechanisms are unchanged. New captures record `web-2026-10-no-em-dash`; existing lead rows retain `web-2026-09-reviewed` and its historical wording. The source-copy guard no longer exempts the consent statement.

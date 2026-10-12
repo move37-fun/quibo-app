@@ -15,8 +15,7 @@ import { CollapsibleSection } from "@/components/ui/collapsible-section";
  * own trigger and chevron, and the chevron never turned: see that component's
  * own doc for the `group` rule this delegation exists to stop re-breaking.
  *
- * ⚠️ DEFAULT OPEN, NOT CLOSED. Collapsing is a relief valve for a long list,
- * never the resting state a subbie lands on.
+ * Start closed so customers choose which documents to view or complete.
  *
  * ⚠️ `count` IS OPTIONAL. Pass `count={n || undefined}` wherever `0` is
  * reachable and should read as "nothing to count" rather than "we hold
@@ -25,7 +24,7 @@ import { CollapsibleSection } from "@/components/ui/collapsible-section";
 export function DocumentFamilyGroup({
   title,
   count,
-  defaultOpen = true,
+  defaultOpen = false,
   documentFamily,
   trailing,
   children,

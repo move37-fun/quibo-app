@@ -369,9 +369,7 @@ OpenNext bundles the app into a Cloudflare Worker ([open-next.config.ts](open-ne
     cells.
   - ⚠️ **A label we don't own keeps its dash as a hyphen** — HMRC prints one in SA103S box 38
     and in 5Q/6Q; `config/hmrc-boxes.test.ts` pins the verbatim wording.
-  - ⚠️ **`WEB_CONSENT_STATEMENT.text` keeps its em dash** — the guard's ONE allowance
-    ([config/consent-statements.ts](config/consent-statements.ts)); its `version` is the key
-    stored against every lead, so repunctuating it would redefine what stored values refer to.
+  - The consent copy uses `web-2026-10-no-em-dash`; historical consent versions retain their original meaning in Git. The copy guard has no exemptions.
 - **Routes:** trade slugs are `<trade>-tax-calculator` (kebab-case), defined in `config/trades.ts`.
 - **Files:** components PascalCase (`Calculator.tsx`); config/lib modules kebab-case (`tax-rates.ts`).
 

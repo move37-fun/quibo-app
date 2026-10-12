@@ -12,6 +12,7 @@ import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -51,6 +52,8 @@ export async function POST(request: Request) {
   }
   const client = getServiceSupabase();
   if (!leadId || !client) return refused();
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
 
   let removedBatch: BatchRow | undefined;
   let target:

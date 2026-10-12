@@ -19,6 +19,7 @@ import {
 } from "@/lib/journey/stations";
 import { getLeadStore } from "@/lib/leads/store";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { redirectPaidCase } from "@/lib/upload/paid-case";
 import { hasPersistedBankStatements } from "@/lib/upload/statement-presence";
 
 // Per-token live state (validity / single-use) — must never be cached.
@@ -61,6 +62,12 @@ export default async function UploadPage({
     result.status === "expired"
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
+
+  if (progressLeadId)
+    await redirectPaidCase(
+      progressLeadId,
+      `/upload/${encodeURIComponent(token)}/return`,
+    );
 
   const artifacts = progressLeadId
     ? await loadCaseArtefacts(progressLeadId)

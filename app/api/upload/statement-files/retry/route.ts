@@ -6,6 +6,7 @@ import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
 export const runtime = "nodejs";
 
 const refused = () =>
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
 
   const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
   if (!leadId) return refused();
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
 
   const store = getBankStatementStore();
   const batchIds = await store.listBatchIdsForLead(leadId);

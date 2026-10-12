@@ -88,7 +88,7 @@ import {
  *
  * Two slots stay OUTSIDE the category groups, both because they are
  * cross-category and would lose their meaning filed under one heading:
- *  - "Anything else?" — always open, always last of the answerable cards.
+ *  - "Anything else?" — independently expandable, last of the answerable cards.
  *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
 import { reviewProgress } from "@/lib/expense-form/review-progress";
@@ -114,6 +114,7 @@ import {
   ExpenseCardView,
 } from "./ExpenseCardView";
 import { ManualCostsControl } from "./ManualCostsControl";
+import { QuestionSection } from "./QuestionSection";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
 import { ReviewSummaryRail } from "./ReviewSummaryRail";
 import { StayAwayQuestion } from "./StayAwayQuestion";
@@ -1241,12 +1242,6 @@ function ExpenseFormBody({
                       vehicleQuestionsHere={
                         group.id === "van" && vanQuestions.length > 0
                       }
-                      initiallyOpen={
-                        group.id === "van" ||
-                        group.id === "travel_and_accommodation"
-                          ? true
-                          : undefined
-                      }
                       gate={
                         group.id === "van" && vanSetup ? (
                           <div className="space-y-5">
@@ -1321,38 +1316,40 @@ function ExpenseFormBody({
           </div>
           {otherCostsCard && anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
-              {/* This shadcn Card defaults to a ring; review surfaces use
+              <QuestionSection title="Anything else?">
+                {/* This shadcn Card defaults to a ring; review surfaces use
                   the same flat border as the sidebar. */}
-              <ExpenseCardView
-                card={otherCostsCard}
-                className="border border-border ring-0"
-                values={valuesFor(anythingElseCard)}
-                onChange={(fieldId, value) =>
-                  handleChange(anythingElseCard, fieldId, value)
-                }
-                onSave={handleSave}
-                onSavePair={(confirm, amount) =>
-                  void handleSavePair(confirm, amount)
-                }
-                ledgerRows={ledgerRows}
-                onSaveDispositions={onSaveDispositions}
-                ownership={ownership}
-                manualCostsControl={
-                  <ManualCostsControl
-                    key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
-                    items={form.manualCosts}
-                    taxYear={form.taxYear}
-                    manualVanEligible={manualVanEligible}
-                    onSave={handleSave}
-                    onJumpToManualCost={(id) => {
-                      const item = form.manualCosts.find(
-                        (candidate) => candidate.id === id,
-                      );
-                      if (item) revealGroup(item.group, undefined, id);
-                    }}
-                  />
-                }
-              />
+                <ExpenseCardView
+                  card={otherCostsCard}
+                  className="border border-border ring-0"
+                  values={valuesFor(anythingElseCard)}
+                  onChange={(fieldId, value) =>
+                    handleChange(anythingElseCard, fieldId, value)
+                  }
+                  onSave={handleSave}
+                  onSavePair={(confirm, amount) =>
+                    void handleSavePair(confirm, amount)
+                  }
+                  ledgerRows={ledgerRows}
+                  onSaveDispositions={onSaveDispositions}
+                  ownership={ownership}
+                  manualCostsControl={
+                    <ManualCostsControl
+                      key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
+                      items={form.manualCosts}
+                      taxYear={form.taxYear}
+                      manualVanEligible={manualVanEligible}
+                      onSave={handleSave}
+                      onJumpToManualCost={(id) => {
+                        const item = form.manualCosts.find(
+                          (candidate) => candidate.id === id,
+                        );
+                        if (item) revealGroup(item.group, undefined, id);
+                      }}
+                    />
+                  }
+                />
+              </QuestionSection>
             </div>
           ) : null}
           {allExcludedCategories.length > 0 ? (
@@ -1592,22 +1589,24 @@ function ExpenseFormBody({
       {anythingElseCard !== null && otherCostsCard ? (
         <>
           <Separator />
-          <ExpenseCardView
-            key={anythingElseCard.id}
-            card={otherCostsCard}
-            values={valuesFor(anythingElseCard)}
-            onChange={(fieldId, value) =>
-              handleChange(anythingElseCard, fieldId, value)
-            }
-            onSave={(draft) => {
-              void handleSave(draft);
-            }}
-            onSavePair={(confirm, amount) => {
-              void handleSavePair(confirm, amount);
-            }}
-            ledgerRows={ledgerRows}
-            ownership={ownership}
-          />
+          <QuestionSection title="Anything else?">
+            <ExpenseCardView
+              key={anythingElseCard.id}
+              card={otherCostsCard}
+              values={valuesFor(anythingElseCard)}
+              onChange={(fieldId, value) =>
+                handleChange(anythingElseCard, fieldId, value)
+              }
+              onSave={(draft) => {
+                void handleSave(draft);
+              }}
+              onSavePair={(confirm, amount) => {
+                void handleSavePair(confirm, amount);
+              }}
+              ledgerRows={ledgerRows}
+              ownership={ownership}
+            />
+          </QuestionSection>
         </>
       ) : null}
 

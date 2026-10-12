@@ -32,6 +32,8 @@ import { documentRemovalReference } from "@/lib/upload/document-removal-referenc
 /** One file inside a group, named for display and addressed by its index. */
 export interface CaseDocumentFile {
   name: string;
+  /** Statement family, preserving the original array index for file access. */
+  sourceType?: "bank" | "credit_card";
   /** Bytes, or null for a CIS file (storage listing does not carry a size here). */
   sizeBytes: number | null;
   /** Position in the group's own ordering — what the download route indexes on. */
@@ -122,6 +124,7 @@ export async function loadCaseDocuments(
         name?: string;
         size?: number;
         path?: string;
+        sourceType?: string;
       }[];
       return {
         id: String(row.id),
@@ -132,6 +135,8 @@ export async function loadCaseDocuments(
         // at the wrong object.
         files: files.map((file, index) => ({
           name: file.name ? String(file.name) : `Document ${index + 1}`,
+          sourceType:
+            file.sourceType === "credit_card" ? "credit_card" : "bank",
           sizeBytes: typeof file.size === "number" ? file.size : null,
           index,
           removeRef: file.path

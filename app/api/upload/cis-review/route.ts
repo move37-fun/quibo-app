@@ -5,6 +5,7 @@ import { getLeadStore } from "@/lib/leads/store";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import type { Answer } from "@/lib/live-questions/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,8 @@ export async function POST(request: Request) {
   const leadId = await leadFor(body);
   if (!leadId)
     return NextResponse.json({ error: "not_found" }, { status: 404 });
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
   const draft = await getCisReviewDraft(leadId);
   if (body?.action === "draft") return NextResponse.json({ ok: true, draft });
   if (draft.status !== "ready")

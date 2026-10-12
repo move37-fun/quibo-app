@@ -93,11 +93,7 @@ export default async function ReturnStepPage({
   // not only through the redirector, so it must 404 exactly as its sibling
   // stations do while any of its three gates is closed. The route exists in the
   // tree either way; only the flags decide whether it answers.
-  if (
-    !TOKEN_JOURNEY_STEPPED ||
-    !PAPER_POST_FLOW_ENABLED ||
-    !EXPENSE_TAXONOMY_SIGNED_OFF
-  ) {
+  if (!PAPER_POST_FLOW_ENABLED || !EXPENSE_TAXONOMY_SIGNED_OFF) {
     notFound();
   }
 
@@ -115,6 +111,13 @@ export default async function ReturnStepPage({
     resolved.status === "expired"
       ? null
       : await documents.findLeadForUnexpiredToken(token);
+
+  // Turning off the new-purchase journey must never strand an existing paid token.
+  if (
+    !TOKEN_JOURNEY_STEPPED &&
+    (!leadId || !(await getPaymentStore().successfulPaymentForLead(leadId)))
+  )
+    notFound();
 
   const authorization = leadId
     ? await getAuthorizationStore().latestForLead(leadId)
