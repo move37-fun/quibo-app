@@ -10,6 +10,13 @@ paths:
 
 # Billing (Stripe) — two prices, one per cohort
 
+## Current customer flow, 12 October 2026
+
+The final priced action follows the saved card and declaration directly. High-figure thresholds no longer gate payment or create customer warning acknowledgements. Successful payment unlocks the frozen PDF immediately. Paid customers must contact support for changes: Documents and Questions redirect to Form, answer/disposition edits and customer amendment start/publish requests are refused. Existing published versions remain downloadable. Paid token PDF downloads remain available when `TOKEN_JOURNEY_STEPPED` is off; that exception never enables a new purchase.
+
+The upload RPC also refuses new paid-case evidence. Apply `20261012160000_paid_case_document_lock.sql` before deploying, alongside the token upload routes' early paid checks.
+
+
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 > **Scoped:** the `paths` frontmatter means this file loads only when Claude works with the

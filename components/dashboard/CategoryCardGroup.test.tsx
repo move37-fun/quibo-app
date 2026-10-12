@@ -154,9 +154,11 @@ function specimenCards(): readonly ExpenseCard[] {
 function renderGroup(
   cards: readonly ExpenseCard[],
   title = "Tools & materials",
+  initiallyOpen = true,
 ) {
   return render(
     <CategoryCardGroup
+      initiallyOpen={initiallyOpen}
       title={title}
       cards={cards}
       valuesFor={() => new Map<string, CardAnswerValue>()}
@@ -185,6 +187,7 @@ describe("CategoryCardGroup", () => {
         fileFamilies={["bank", "credit_card"]}
       >
         <CategoryCardGroup
+          initiallyOpen={true}
           title="Materials"
           cards={cards}
           reviewGroupId="materials"
@@ -207,6 +210,7 @@ describe("CategoryCardGroup", () => {
         fileFamilies={[null]}
       >
         <CategoryCardGroup
+          initiallyOpen={true}
           title="Materials"
           cards={[cards[0]]}
           reviewGroupId="materials"
@@ -225,6 +229,7 @@ describe("CategoryCardGroup", () => {
   it("shows payment counts without badges in merchant headings", () => {
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Materials"
         cards={mixedStatusCards()}
         reviewGroupId="materials"
@@ -250,6 +255,7 @@ describe("CategoryCardGroup", () => {
   it("keeps a single category row with distinct found and counted amounts", () => {
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Materials"
         cards={mixedStatusCards()}
         reviewGroupId="materials"
@@ -313,6 +319,7 @@ describe("CategoryCardGroup", () => {
     );
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Materials"
         cards={[card]}
         reviewGroupId="materials"
@@ -401,6 +408,7 @@ describe("CategoryCardGroup", () => {
     const save = vi.fn();
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Materials"
         cards={[card]}
         reviewGroupId="materials"
@@ -437,6 +445,7 @@ describe("CategoryCardGroup", () => {
     const save = vi.fn();
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Materials"
         cards={[card]}
         reviewGroupId="materials"
@@ -471,6 +480,7 @@ describe("CategoryCardGroup", () => {
       >(new Map());
       return (
         <CategoryCardGroup
+          initiallyOpen={true}
           title="Materials"
           cards={[card]}
           reviewGroupId="materials"
@@ -538,6 +548,7 @@ describe("CategoryCardGroup", () => {
       >(new Map());
       return (
         <CategoryCardGroup
+          initiallyOpen={true}
           title="Materials"
           cards={[card]}
           reviewGroupId="materials"
@@ -607,6 +618,7 @@ describe("CategoryCardGroup", () => {
     const save = vi.fn();
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Phone & internet"
         cards={[phone]}
         reviewGroupId="phone_and_internet"
@@ -659,6 +671,7 @@ describe("CategoryCardGroup", () => {
     if (!clothing) return;
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Workwear & boots"
         cards={[clothing]}
         reviewGroupId="protective_clothing"
@@ -697,6 +710,7 @@ describe("CategoryCardGroup", () => {
       const [values, setValues] = useState(new Map<string, CardAnswerValue>());
       return (
         <CategoryCardGroup
+          initiallyOpen={true}
           title="Professional fees"
           cards={accountantCards}
           reviewGroupId="professional_fees"
@@ -751,6 +765,7 @@ describe("CategoryCardGroup", () => {
     const cards = mixedStatusCards();
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Tools & equipment"
         cards={[cards[1]]}
         reviewGroupId="tools_and_equipment"
@@ -775,6 +790,7 @@ describe("CategoryCardGroup", () => {
   it("shows a saved manual cost in its chosen group even with no statement merchant", () => {
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Professional fees"
         cards={[]}
         reviewGroupId="professional_fees"
@@ -862,19 +878,19 @@ describe("CategoryCardGroup", () => {
     ).toHaveLength(1);
   });
 
-  it("opens by default when a card in the category still needs an answer", () => {
+  it("starts collapsed when a card still needs an answer", () => {
     const cards = specimenCards().filter(
       (card) => card.status === "needs_answer",
     );
     expect(cards.length).toBeGreaterThan(0);
-    renderGroup(cards, cards[0].title);
+    renderGroup(cards, cards[0].title, false);
 
     // Base UI's real open-state hook: `data-panel-open` is present (empty
     // string) when open, entirely absent — not "false" — when closed.
     const trigger = screen.getByRole("button", {
       name: new RegExp(`^${cards[0].title}`),
     });
-    expect(trigger.hasAttribute("data-panel-open")).toBe(true);
+    expect(trigger.hasAttribute("data-panel-open")).toBe(false);
   });
 
   it("stays collapsed when nothing in the category needs an answer", () => {
@@ -882,7 +898,7 @@ describe("CategoryCardGroup", () => {
       (card) => card.status !== "needs_answer",
     );
     expect(cards.length).toBeGreaterThan(0);
-    renderGroup(cards, cards[0].title);
+    renderGroup(cards, cards[0].title, false);
 
     const trigger = screen.getByRole("button", {
       name: new RegExp(`^${cards[0].title}`),
@@ -893,6 +909,7 @@ describe("CategoryCardGroup", () => {
   it("opens Materials guidance on click without toggling the cost group", async () => {
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Materials"
         cards={[twoSameCategoryCards()[0]]}
         reviewGroupId="materials"
@@ -1166,6 +1183,7 @@ describe("CategoryCardGroup", () => {
     const save = vi.fn();
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Van costs"
         cards={[noVan]}
         reviewGroupId="van"
@@ -1228,6 +1246,7 @@ describe("CategoryCardGroup", () => {
     const van = multiMerchantVehicleCard();
     const { container } = render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Van costs"
         cards={[van]}
         reviewGroupId="van"
@@ -1279,6 +1298,7 @@ describe("CategoryCardGroup", () => {
     expect(mileage.exclusionReason).toBe("claimed_elsewhere");
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Van costs"
         cards={[mileage]}
         reviewGroupId="van"
@@ -1315,6 +1335,7 @@ describe("CategoryCardGroup", () => {
     }));
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Vehicle costs"
         cards={[van]}
         reviewGroupId="van"
@@ -1414,6 +1435,7 @@ describe("CategoryCardGroup", () => {
     const save = vi.fn();
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Vehicle costs"
         cards={[van]}
         reviewGroupId="van"
@@ -1471,6 +1493,7 @@ describe("CategoryCardGroup", () => {
     const save = vi.fn();
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Vehicle costs"
         cards={[van]}
         reviewGroupId="van"
@@ -1522,6 +1545,7 @@ describe("CategoryCardGroup", () => {
     const savePair = vi.fn();
     render(
       <CategoryCardGroup
+        initiallyOpen={true}
         title="Vehicle costs"
         cards={[van]}
         reviewGroupId="van"
@@ -1710,6 +1734,7 @@ it("places plain overnight-food guidance above food tables, without adding it to
   const form = buildExpenseForm({ proposals, answers, taxYear: "2025/26" });
   render(
     <CategoryCardGroup
+      initiallyOpen={true}
       title="Travel, accommodation & food"
       cards={form.cards.filter((c) => c.id !== "additional_expenses")}
       reviewGroupId="travel_and_accommodation"
@@ -1781,6 +1806,7 @@ it("includes unsummarised no-stay payments in a category's left-out total", () =
   }));
   render(
     <CategoryCardGroup
+      initiallyOpen={true}
       title="Travel, accommodation & food"
       cards={cards}
       ownership={OWNERSHIP}

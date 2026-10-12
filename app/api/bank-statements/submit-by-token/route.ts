@@ -1,3 +1,5 @@
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
 /**
  * POST /api/bank-statements/submit-by-token — accept one batch of bank statements
  * authorised by a tokenised upload link rather than a calculator session.
@@ -159,6 +161,16 @@ export async function POST(request: Request) {
   // Each entry is tagged with the sourceType its FIELD carried — built key by key, so an
   // unexpected field a client might post can never smuggle a file in under the wrong
   // sourceType.
+  // Resolve the token before accepting any new evidence for a completed purchase.
+  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  if (!leadId)
+    return NextResponse.json(
+      { ok: false, error: "This link has expired. Ask Quibo for a fresh one." },
+      { status: 400 },
+    );
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
+
   const files: UploadFile[] = [];
   for (const file of fileEntries) {
     files.push({

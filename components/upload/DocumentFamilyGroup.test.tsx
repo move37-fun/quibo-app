@@ -19,29 +19,29 @@ describe("DocumentFamilyGroup", () => {
         </DocumentFamilyGroup>,
       );
       await user.click(screen.getByText(`${title} (2)`));
-      expect(screen.getByText("jan.pdf")).toBeTruthy();
+      expect(screen.queryByText("jan.pdf")).toBeNull();
       const trigger = screen.getByRole("button", { name: `Toggle ${title}` });
-      expect(trigger.getAttribute("aria-expanded")).toBe("true");
-      await user.click(trigger);
-      expect(screen.queryByText("jan.pdf")).toBeNull();
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
-      await user.keyboard("{Enter}");
+      await user.click(trigger);
       expect(screen.getByText("jan.pdf")).toBeTruthy();
-      await user.keyboard(" ");
+      expect(trigger.getAttribute("aria-expanded")).toBe("true");
+      await user.keyboard("{Enter}");
       expect(screen.queryByText("jan.pdf")).toBeNull();
+      await user.keyboard(" ");
+      expect(screen.getByText("jan.pdf")).toBeTruthy();
     },
   );
-  it("starts open and can be collapsed", async () => {
+  it("starts closed and can be expanded", async () => {
     render(
       <DocumentFamilyGroup title="Bank statements" count={6}>
         {children}
       </DocumentFamilyGroup>,
     );
-    expect(screen.getByText("jan.pdf")).toBeTruthy();
+    expect(screen.queryByText("jan.pdf")).toBeNull();
     await userEvent.click(
       screen.getByRole("button", { name: /bank statements/i }),
     );
-    expect(screen.queryByText("jan.pdf")).toBeNull();
+    expect(screen.getByText("jan.pdf")).toBeTruthy();
   });
 
   it("shows how many files it holds, so a collapsed group still says something", () => {
@@ -75,9 +75,9 @@ describe("DocumentFamilyGroup", () => {
     );
     const trigger = screen.getByRole("button", { name: /bank statements/i });
     await userEvent.click(trigger);
-    expect(screen.queryByText("jan.pdf")).toBeNull();
-    await userEvent.click(trigger);
     expect(screen.getByText("jan.pdf")).toBeTruthy();
+    await userEvent.click(trigger);
+    expect(screen.queryByText("jan.pdf")).toBeNull();
   });
 
   // FIX 4, 15 Sep 2026: omitting `count` must render no "(0)" — or any other

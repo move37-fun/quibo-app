@@ -10,6 +10,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import { RemoveUploadedStatement } from "@/components/upload/RemoveUploadedStatement";
 import type { CaseDocuments as CaseDocumentsData } from "@/lib/dashboard/documents";
 
@@ -62,8 +63,10 @@ export function CaseDocuments({
         ) : null}
 
         {cis.length > 0 ? (
-          <section className="flex flex-col gap-3">
-            <h3 className="font-semibold text-sm">CIS statements</h3>
+          <DocumentFamilyGroup
+            title="CIS statements"
+            count={cis.reduce((count, group) => count + group.files.length, 0)}
+          >
             {cis.map((group) => (
               <DocumentGroup
                 key={group.id}
@@ -75,25 +78,44 @@ export function CaseDocuments({
                 allowRemoval={allowRemoval}
               />
             ))}
-          </section>
+          </DocumentFamilyGroup>
         ) : null}
 
-        {statements.length > 0 ? (
-          <section className="flex flex-col gap-3">
-            <h3 className="font-semibold text-sm">Bank statements</h3>
-            {statements.map((group) => (
-              <DocumentGroup
-                key={group.id}
-                leadId={leadId}
-                kind="statement"
-                groupId={group.id}
-                meta={statementMeta(group)}
-                files={group.files}
-                allowRemoval={allowRemoval}
-              />
-            ))}
-          </section>
-        ) : null}
+        {(["bank", "credit_card"] as const).map((family) => {
+          // Filtering keeps each file's original index, which addresses the stored batch.
+          const groups = statements
+            .map((group) => ({
+              ...group,
+              files: group.files.filter(
+                (file) => (file.sourceType ?? "bank") === family,
+              ),
+            }))
+            .filter((group) => group.files.length > 0);
+          return groups.length > 0 ? (
+            <DocumentFamilyGroup
+              key={family}
+              title={
+                family === "bank" ? "Bank statements" : "Credit card statements"
+              }
+              count={groups.reduce(
+                (count, group) => count + group.files.length,
+                0,
+              )}
+            >
+              {groups.map((group) => (
+                <DocumentGroup
+                  key={group.id}
+                  leadId={leadId}
+                  kind="statement"
+                  groupId={group.id}
+                  meta={statementMeta(group)}
+                  files={group.files}
+                  allowRemoval={allowRemoval}
+                />
+              ))}
+            </DocumentFamilyGroup>
+          ) : null;
+        })}
       </CardContent>
     </Card>
   );

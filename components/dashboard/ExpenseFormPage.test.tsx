@@ -2,7 +2,7 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderComponent,
   screen,
   waitFor,
   within,
@@ -37,6 +37,30 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }));
 
 // This repo's vitest config does not enable `globals`, so testing-library's
 // auto-cleanup never registers on its own — matches QuestionRunner.test.tsx.
+/** Detail fixtures explicitly open the sections they inspect. */
+function render(...args: Parameters<typeof renderComponent>) {
+  const result = renderComponent(...args);
+  for (const group of result.container.querySelectorAll(
+    '[data-slot="category-group"]',
+  )) {
+    const trigger = group.querySelector<HTMLElement>(
+      '[data-slot="collapsible-trigger"]',
+    );
+    const label = trigger?.getAttribute("aria-label") ?? "";
+    if (
+      trigger?.getAttribute("aria-expanded") === "false" &&
+      (label.includes(FORM_COPY.needsAnswerBadge) ||
+        label.includes("counted of"))
+    )
+      fireEvent.click(trigger);
+  }
+  for (const trigger of screen.queryAllByRole("button", {
+    name: "Toggle Anything else?",
+  }))
+    fireEvent.click(trigger);
+  return result;
+}
+
 afterEach(() => {
   cleanup();
   refresh.mockClear();
@@ -567,6 +591,15 @@ describe("ExpenseFormPage", () => {
     );
     const excluded = document.getElementById("review-excluded");
     if (!excluded) throw new Error("expected excluded merchants");
+    for (const group of excluded.querySelectorAll(
+      '[data-slot="category-group"]',
+    )) {
+      const trigger = group.querySelector<HTMLElement>(
+        '[data-slot="collapsible-trigger"]',
+      );
+      if (trigger?.getAttribute("aria-expanded") === "false")
+        fireEvent.click(trigger);
+    }
     const selectors = within(excluded).getAllByRole("combobox");
     expect(selectors).toHaveLength(3);
     for (const selector of selectors)
@@ -1596,7 +1629,7 @@ describe("ExpenseFormPage", () => {
    * had failed. It had completed perfectly.
    */
   describe("the subbie's own questions", () => {
-    it("renders them open, not collapsed behind a click nobody sees", () => {
+    it("reveals the required controls after opening their cost group", () => {
       render(
         <ExpenseFormPage
           ownership={{ kind: "session", leadId: "lead-1" }}
@@ -2252,6 +2285,9 @@ describe("ExpenseFormPage — excluded cards", () => {
     ).toMatch(/fines, tax payments or money you drew out/);
     expect(within(category).getByText("Travis Perkins")).toBeTruthy();
 
+    fireEvent.click(
+      within(category).getByRole("button", { name: /^Other work costs/ }),
+    );
     const paymentToggle = within(excluded as HTMLElement).getByRole("button", {
       name: "View 1 payment from Travis Perkins",
     });
@@ -2277,6 +2313,9 @@ describe("ExpenseFormPage — excluded cards", () => {
       .getByText("Other work costs")
       .closest('[data-slot="category-group"]') as HTMLElement | null;
     if (!category) throw new Error("expected Other work costs category");
+    fireEvent.click(
+      within(category).getByRole("button", { name: /^Other work costs/ }),
+    );
     const alert = within(category).getByRole("note");
     expect(alert.textContent).toBe(
       "Payments that are fines, tax payments or money you drew out cannot go on a tax return. If we classified a merchant incorrectly, correct its category below.",

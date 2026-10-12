@@ -1082,63 +1082,25 @@ it.each(["pending", "unreadable"])(
   },
 );
 
-const revisionQuestions = vi.hoisted(() => ({
-  enabled: false,
-  kind: "draft",
-  code: "revision_required",
-  guard: vi.fn(),
-}));
-vi.mock("@/config/return-revisions", () => ({
-  get RETURN_REVISIONS_ENABLED() {
-    return revisionQuestions.enabled;
-  },
-}));
-vi.mock("@/lib/return-revisions/ownership", () => ({
-  resolveRevisionOwnership: async (proof: unknown) => ({
-    leadId: "lead-1",
-    taxYear: "2025/26",
-    proof,
+const paymentState = vi.hoisted(() => ({ paid: false }));
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    successfulPaymentForLead: async () =>
+      paymentState.paid ? { id: "paid" } : null,
   }),
 }));
-vi.mock("@/lib/return-revisions/edit-guard", () => ({
-  authorizeRevisionEdit: revisionQuestions.guard,
-}));
-vi.mock("@/components/return-revisions/AmendReturnDialog", () => ({
-  AmendReturnDialog: () => <button type="button">Amend my answers</button>,
-}));
 afterEach(() => {
-  revisionQuestions.enabled = false;
-  revisionQuestions.guard.mockReset();
+  paymentState.paid = false;
 });
-it("carries an owned draft into the Questions review", async () => {
-  revisionQuestions.enabled = true;
-  revisionQuestions.guard.mockResolvedValue({
-    kind: "draft",
-    draftId: "draft-a",
-  });
-  render(
-    await TokenQuestionsPage({
-      params: Promise.resolve({ token: "tok-good" }),
-      searchParams: Promise.resolve({ revision: "draft-a" }),
-    }),
-  );
-  expect(revisionQuestions.guard).toHaveBeenCalledWith(
-    expect.objectContaining({ leadId: "lead-1" }),
-    "draft-a",
-  );
-  expect(screen.getByText(/Saved edits do not replace/)).toBeTruthy();
-});
-it("offers amendment entry for a paid read-only review", async () => {
-  revisionQuestions.enabled = true;
-  revisionQuestions.guard.mockResolvedValue({
-    kind: "error",
-    code: "revision_required",
-  });
-  render(
-    await TokenQuestionsPage({
-      params: Promise.resolve({ token: "tok-good" }),
-    }),
-  );
-  expect(screen.getByRole("button", { name: "Amend my answers" })).toBeTruthy();
-  expect(screen.getByText(/Paid return review/)).toBeTruthy();
-});
+it.each([undefined, "draft-a"])(
+  "redirects a paid private Questions URL to the completed form, including selector %s",
+  async (revision) => {
+    paymentState.paid = true;
+    await expect(
+      TokenQuestionsPage({
+        params: Promise.resolve({ token: "tok-good" }),
+        searchParams: Promise.resolve({ revision }),
+      }),
+    ).rejects.toThrow("NEXT_REDIRECT:/upload/tok-good/return");
+  },
+);

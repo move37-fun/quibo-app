@@ -153,8 +153,7 @@ export function CategoryCardGroup({
   showDetails = true,
   initiallyOpen,
 }: CategoryCardGroupProps) {
-  // Starts open when the category still has something to answer, so a
-  // subbie lands straight in the cards that need them.
+  // Customers choose which group to complete; validation can reveal missing work.
   const validation = useFormNavigation();
   const hasValidationErrors = validation?.issues.some(
     (issue) =>
@@ -167,12 +166,7 @@ export function CategoryCardGroup({
         (issue.target.startsWith("validation-van-") ||
           issue.target === "review-van")),
   );
-  const [open, setOpen] = useState(
-    () =>
-      initiallyOpen ??
-      (Boolean(reviewGroupId) ||
-        cards.some((card) => card.status === "needs_answer")),
-  );
+  const [open, setOpen] = useState(initiallyOpen ?? false);
   useEffect(() => {
     if (forceOpen) setOpen(true);
   }, [forceOpen]);
