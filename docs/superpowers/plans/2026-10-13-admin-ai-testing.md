@@ -65,9 +65,9 @@
 
 **Interfaces:** `recordDocumentParseAttempt(input: ParseAttemptInput): Promise<string>` appends validated evidence to `document_parse_attempts`; `listDocumentParseAttempts(input: {documentId: string}): Promise<ParseAttempt[]>` retains exact document type and ordering. Task 11 adds the run filter after its schema exists. Read errors throw; an empty result means a successful read with no attempts.
 
-- [ ] Add failing tests for bank/card/CIS type matching, failure then retry, append-only history, file index and storage path preservation, and a read failure.
-- [ ] Replace legacy parsed-table reads/writes; keep existing validators, model/usage/hash evidence and review result shape.
-- [ ] Run both parsed-store suites and the new store suite; expect pass. Commit `refactor: use canonical parse attempts`.
+- [x] Add failing tests for bank/card/CIS type matching, failure then retry, append-only history, file index and storage path preservation, and a read failure.
+- [x] Replace legacy parsed-table reads/writes; keep existing validators, model/usage/hash evidence and review result shape.
+- [x] Run both parsed-store suites and the new store suite; expect pass. Commit `refactor: use canonical parse attempts`.
 
 ### Task 4: Canonical pipeline claims and recovery
 
