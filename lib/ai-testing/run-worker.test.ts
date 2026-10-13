@@ -8,6 +8,24 @@ const mocks = vi.hoisted(() => ({
   parse: vi.fn(),
   categorize: vi.fn(),
   proposals: vi.fn(),
+  audit: vi.fn(),
+  cisSend: vi.fn(),
+}));
+vi.mock("@/config/ai-parse", () => ({ AI_PARSE_ENABLED: true }));
+vi.mock("@/lib/cis-documents/parsed-store", () => ({
+  recordParsedCisStatement: async () => true,
+}));
+vi.mock("@/lib/env", () => ({ readEnv: () => "fixture-key" }));
+vi.mock("@/lib/admin/audit", () => ({ logAdminAction: mocks.audit }));
+vi.mock("@/lib/anthropic/parse-statement", () => ({
+  PARSE_MODEL: "fixture",
+  sendCisStatementForParse: mocks.cisSend,
+}));
+vi.mock("./prompts", () => ({
+  resolveTestPromptVersion: async () => ({
+    id: "cis-version",
+    text: "fixture",
+  }),
 }));
 vi.mock("./runs", () => ({
   TestRunError: class extends Error {
@@ -30,6 +48,7 @@ vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: mocks.proposals,
 }));
 
+import { sha256Bytes } from "./request-snapshot";
 import { advanceTestRun } from "./run-worker";
 
 const file = {
@@ -60,6 +79,8 @@ const actor = {
   id: "admin",
   email: "admin@example.invalid",
   role: "admin",
+  display_name: "Fixture admin",
+  avatar_url: null,
 } as const;
 
 function run(stepResults: Record<string, unknown>[] = []) {
@@ -90,6 +111,8 @@ beforeEach(() => {
   mocks.contract.mockResolvedValue({ settings, schemaHashes });
   mocks.load.mockImplementation(async () => run());
   mocks.attempts.mockResolvedValue([]);
+  mocks.audit.mockResolvedValue(true);
+  mocks.cisSend.mockResolvedValue({ ok: false, error: "fixture failure" });
   mocks.parse.mockResolvedValue({
     kind: "ok",
     report: {
@@ -99,6 +122,102 @@ beforeEach(() => {
     },
   });
   mocks.proposals.mockResolvedValue([]);
+});
+
+it("retains only a document ID in CIS parse audit when the filename is sensitive", async () => {
+  const bytes = new TextEncoder().encode("%PDF-fixture");
+  const cis = {
+    ...file,
+    documentType: "cis",
+    storageBucket: "cis-statements",
+    storagePath: "test/case-1/batch-1/Jane-account-123.pdf",
+    sha256: await sha256Bytes(bytes),
+  };
+  mocks.load.mockResolvedValue({ ...run(), manifest: [cis] });
+  const db = client() as unknown as Record<string, unknown>;
+  const query = {
+    select: () => query,
+    eq: () => query,
+    maybeSingle: async () => ({
+      error: null,
+      data: {
+        id: cis.documentId,
+        lead_id: "case-1",
+        batch_id: cis.batchId,
+        document_type: "cis",
+        storage_bucket: cis.storageBucket,
+        storage_path: cis.storagePath,
+        sha256: cis.sha256,
+        mime_type: cis.mimeType,
+        file_index: 0,
+        removed_at: null,
+      },
+    }),
+  };
+  db.from = () => query;
+  db.storage = {
+    from: () => ({
+      createSignedUrl: async () => ({
+        data: { signedUrl: "https://fixture.invalid/pdf" },
+        error: null,
+      }),
+    }),
+  };
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(bytes)),
+  );
+  try {
+    await advanceTestRun(db as unknown as SupabaseClient, "run-2", actor);
+    expect(mocks.audit).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: cis.documentId }),
+    );
+    expect(JSON.stringify(mocks.audit.mock.calls)).not.toContain(
+      "Jane-account",
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("accepts pinned settings after Postgres JSONB reorders their keys", async () => {
+  const saved = run();
+  saved.settingsSnapshot = Object.fromEntries(
+    Object.entries(settings).map(([kind, value]) => [
+      kind,
+      {
+        model: value.model,
+        effort: value.effort,
+        maxTokens: value.maxTokens,
+      },
+    ]),
+  ) as typeof settings;
+  mocks.load.mockResolvedValue(saved);
+  const db = client();
+  await expect(advanceTestRun(db, "run-2", actor)).resolves.toMatchObject({
+    status: "running",
+  });
+  expect(mocks.parse).toHaveBeenCalled();
+});
+
+it("terminates a stale settings run so its case can be rerun", async () => {
+  mocks.load.mockResolvedValue({
+    ...run(),
+    settingsSnapshot: {
+      ...settings,
+      bank_parse: { ...settings.bank_parse, maxTokens: 99 },
+    },
+  });
+  const db = client();
+  await expect(advanceTestRun(db, "run-2", actor)).resolves.toMatchObject({
+    status: "failed",
+    step: { kind: "complete", outcome: "failed", code: "contract_changed" },
+  });
+  expect(mocks.parse).not.toHaveBeenCalled();
+  expect(db.rpc).toHaveBeenCalledWith(
+    "finish_admin_ai_test_step",
+    expect.objectContaining({ p_status: "failed" }),
+  );
 });
 
 it("reprocesses a document for this run and pins its expected identity", async () => {

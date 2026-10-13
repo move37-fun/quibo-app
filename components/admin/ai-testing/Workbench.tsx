@@ -46,6 +46,10 @@ export function Workbench() {
   const [prompts, setPrompts] = useState<PromptSummary[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Null selects all uploads; an explicit selection always contains whole batches.
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[] | null>(
+    null,
+  );
 
   const loadCases = useCallback(async (nextPage: number) => {
     const response = await fetch(
@@ -95,6 +99,7 @@ export function Workbench() {
   }
 
   async function selectCase(id: string) {
+    setSelectedBatchIds(null);
     setSelectedRunId(null);
     await safe(() => loadDetail(id));
   }
@@ -107,6 +112,7 @@ export function Workbench() {
       );
       await loadCases(0);
       await loadDetail(created.id);
+      setSelectedBatchIds(null);
       setSelectedRunId(null);
     });
   }
@@ -161,10 +167,19 @@ export function Workbench() {
   async function startRun(draftId?: string) {
     if (!detail?.documents.length)
       throw new Error("Upload documents before running.");
+    const documentIds = detail.documents
+      .filter(
+        (document) =>
+          selectedBatchIds === null ||
+          selectedBatchIds.includes(document.batchId),
+      )
+      .map((document) => document.id);
+    if (!documentIds.length || documentIds.length > 100)
+      throw new Error("Select complete batches totaling 1 to 100 PDFs.");
     const started = await jsonPost<{ id: string }>(
       `/api/admin/ai-testing/cases/${detail.testCase.id}/runs`,
       {
-        documentIds: detail.documents.map((document) => document.id),
+        documentIds,
         ...(draftId ? { draftId } : {}),
       },
     );
@@ -263,6 +278,19 @@ export function Workbench() {
             onResume={resumeRun}
             onSelectRun={setSelectedRunId}
             onDelete={deleteCase}
+            selectedBatchIds={selectedBatchIds ?? undefined}
+            onToggleBatch={(batchId) =>
+              setSelectedBatchIds((current) => {
+                const selected = current ?? [
+                  ...new Set(
+                    detail?.documents.map((document) => document.batchId) ?? [],
+                  ),
+                ];
+                return selected.includes(batchId)
+                  ? selected.filter((id) => id !== batchId)
+                  : [...selected, batchId];
+              })
+            }
           />
         </TabsContent>
         <TabsContent value="prompts" className="pt-4">

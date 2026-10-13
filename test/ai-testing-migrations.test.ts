@@ -208,6 +208,7 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       ${readFileSync("supabase/migrations/20261013200000_ai_prompt_seed_and_pin.sql", "utf8")}
       ${readFileSync("supabase/migrations/20261013210000_ai_test_run_execution.sql", "utf8")}
       ${readFileSync("supabase/migrations/20261013220000_ai_test_results.sql", "utf8")}
+      ${readFileSync("supabase/migrations/20261013235500_ai_test_full_year_runs.sql", "utf8")}
       INSERT INTO public.leads(id,product,source,name,email,mobile,consent,consent_method,tax_year,is_test)
       VALUES ('bbbbbbbb-0000-4000-8000-000000000001','other','admin_test','Fixture','test@example.invalid','+447700900002',false,'admin_test','2025/26',true);
       INSERT INTO public.document_batches(id,lead_id,intake_kind)
@@ -270,9 +271,18 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       SELECT public.start_admin_ai_test_run('bbbbbbbb-0000-4000-8000-000000000001',
         array['dddddddd-0000-4000-8000-000000000001'::uuid,'eeeeeeee-0000-4000-8000-000000000001'::uuid],
         null,'admin','{}','{}') IS NOT NULL;
+      UPDATE public.ai_test_runs SET status='completed' WHERE test_lead_id='bbbbbbbb-0000-4000-8000-000000000001';
+      INSERT INTO public.documents(lead_id,batch_id,document_type,file_index,storage_bucket,storage_path,name,mime_type,size_bytes,sha256)
+      SELECT 'bbbbbbbb-0000-4000-8000-000000000001','cccccccc-0000-4000-8000-000000000001',
+        CASE WHEN n%2=0 THEN 'bank' ELSE 'credit_card' END,n,'bank-statements',
+        'test/bbbbbbbb-0000-4000-8000-000000000001/year-'||n||'.pdf','Year.pdf','application/pdf',42,md5(n::text)||md5(n::text)
+      FROM generate_series(2,25) n;
+      SELECT public.start_admin_ai_test_run('bbbbbbbb-0000-4000-8000-000000000001',
+        (SELECT array_agg(id) FROM public.documents WHERE batch_id='cccccccc-0000-4000-8000-000000000001'),null,'admin','{}','{}') IS NOT NULL;
+      SELECT jsonb_array_length(manifest)=26 FROM public.ai_test_runs WHERE status='queued' AND test_lead_id='bbbbbbbb-0000-4000-8000-000000000001';
       SELECT NOT has_function_privilege('authenticated',
         'public.start_admin_ai_test_run(uuid,uuid[],uuid,text,jsonb,jsonb)','EXECUTE');
       ROLLBACK;`);
-    expect(output.match(/^t$/gm)).toHaveLength(6);
+    expect(output.match(/^t$/gm)).toHaveLength(8);
   },
 );

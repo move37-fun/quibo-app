@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +49,8 @@ export function CasesTab({
   onResume,
   onSelectRun,
   onDelete,
+  selectedBatchIds,
+  onToggleBatch,
 }: {
   cases: TestCaseSummary[];
   total: number;
@@ -63,12 +66,19 @@ export function CasesTab({
   onResume: (id: string) => Promise<void>;
   onSelectRun: (id: string) => void;
   onDelete: () => Promise<boolean>;
+  selectedBatchIds?: string[];
+  onToggleBatch?: (batchId: string) => void;
 }) {
   const [name, setName] = useState("");
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR_OPTIONS[0]);
   const [files, setFiles] = useState<TypedFile[]>([]);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const isDeleting = Boolean(detail?.testCase.deletionStartedAt);
+  const selectedCount =
+    detail?.documents.filter(
+      (document) =>
+        !selectedBatchIds || selectedBatchIds.includes(document.batchId),
+    ).length ?? 0;
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
@@ -246,6 +256,44 @@ export function CasesTab({
               <CardTitle className="text-sm">Private documents</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
+              {onToggleBatch && detail.documents.length > 0 && (
+                <fieldset className="space-y-2">
+                  <legend className="text-sm font-medium">
+                    Batches to test
+                  </legend>
+                  <p className="text-xs text-muted-foreground">
+                    Select complete batches, up to 100 PDFs per run.
+                  </p>
+                  {[
+                    ...new Set(
+                      detail.documents.map((document) => document.batchId),
+                    ),
+                  ].map((batchId) => (
+                    <label
+                      key={batchId}
+                      htmlFor={`test-batch-${batchId}`}
+                      className="flex items-center gap-2 text-sm"
+                    >
+                      <Checkbox
+                        id={`test-batch-${batchId}`}
+                        checked={
+                          !selectedBatchIds ||
+                          selectedBatchIds.includes(batchId)
+                        }
+                        disabled={busy || isDeleting}
+                        onCheckedChange={() => onToggleBatch(batchId)}
+                      />
+                      Include batch {batchId.slice(0, 8)} (
+                      {
+                        detail.documents.filter(
+                          (document) => document.batchId === batchId,
+                        ).length
+                      }{" "}
+                      PDFs)
+                    </label>
+                  ))}
+                </fieldset>
+              )}
               {detail.documents.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   Upload a PDF to start a test run.
@@ -359,7 +407,12 @@ export function CasesTab({
             <CardContent className="space-y-3">
               <Button
                 size="sm"
-                disabled={busy || isDeleting || detail.documents.length === 0}
+                disabled={
+                  busy ||
+                  isDeleting ||
+                  selectedCount === 0 ||
+                  selectedCount > 100
+                }
                 onClick={onRun}
               >
                 Run published prompts

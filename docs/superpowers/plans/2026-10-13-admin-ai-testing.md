@@ -197,7 +197,7 @@
 
 **Interfaces:** This verifies the main workflow before the deletion task; release B is complete only after Task 17's deletion checks also pass.
 
-- [ ] Add a browser path for create → mixed upload → run → inspect → draft → baseline run → compare/acknowledge → publish, plus Leads filter; use authorized sample files and no customer contact sends. Keep the deletion browser check with Task 17, after deletion exists.
+- [x] Add a dedicated authenticated browser harness (execution pending target/session) for create → mixed upload → run → inspect → draft → baseline run → compare/acknowledge → publish, plus Leads filter; use authorized sample files and no customer contact sends. Keep the deletion browser check with Task 17, after deletion exists.
 - [ ] In staging, verify a normal customer token/session document flow and a real multi-file admin run, including reconciliation arithmetic, proposal reasons, request snapshot, paid lock and signed URLs. Compare extracted values manually; do not claim an accuracy score.
 - [ ] Run `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm run preview`, migration tests and targeted Playwright. Record actual outputs, schema version and deployment state. Commit `test: verify AI testing and canonical flow`.
 
@@ -211,7 +211,8 @@
 
 - [x] Add service/route/component and isolated SQL tests for ordinary-case refusal, active upload/worker refusal, storage failure/retry, DB failure, sensitive evidence removal, customer append-only protection and retained audit/publication tombstones.
 - [x] Add a scoped purge, upload lease and deletion marker, with a clear confirmation/retry UI and no expiry job. Storage API removes registered and orphan objects; the SQL purge independently refuses while Storage metadata remains.
-- [ ] Local deletion and isolated SQL tests pass. Run the authenticated browser confirmation/retry path against the seeded/deployed target. Commit `feat: delete AI test cases safely`.
+- [x] Local deletion and isolated SQL tests pass; committed `769b6496` (`feat: delete AI test cases safely`).
+- [ ] Run the authenticated browser confirmation/retry path against the seeded/deployed target.
 
 ## Phase C: Schema contraction
 
@@ -230,3 +231,5 @@
 
 - [ ] Report the exact commits/PRs and which of A, B and C actually deployed. A locally passing contraction migration is still pending until applied and verified in the target environment.
 - [ ] Recheck every spec acceptance criterion against the focused tests, browser evidence and schema inventory. Confirm no timer deletes test data, no customer path selects a draft, and no source-case link or server copy action was introduced.
+
+Retry verification: fresh whole-branch review findings fixed; 6,062 unit/integration tests pass, plus 11 serial isolated SQL tests. Build and local Worker startup pass. Authenticated browser execution, target parity and release C remain pending; see the preflight evidence for exact release state.

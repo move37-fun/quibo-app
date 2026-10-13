@@ -500,7 +500,9 @@ export async function runParseFile(
       action: "statements_parsed",
       ...who,
       subjectType: "file",
-      subjectId: `bank-statements/${file.path}`,
+      subjectId: testRun
+        ? testRun.expectedDocument.id
+        : `bank-statements/${file.path}`,
       leadId: batch.leadId,
       outcome: "denied",
       metadata: { model: PARSE_MODEL },
@@ -577,7 +579,9 @@ export async function runParseFile(
     action: "statements_parsed",
     ...who,
     subjectType: "file",
-    subjectId: `bank-statements/${file.path}`,
+    subjectId: testRun
+      ? testRun.expectedDocument.id
+      : `bank-statements/${file.path}`,
     leadId: batch.leadId,
     // Metadata: size, type, model, sourceType. NEVER contents or a transcribed
     // figure. sourceType is the document FAMILY (e.g. "bank"/"credit_card"), not
@@ -626,7 +630,9 @@ export async function runParseFile(
       action: "statements_parsed",
       ...who,
       subjectType: "file",
-      subjectId: `bank-statements/${file.path}`,
+      subjectId: testRun
+        ? testRun.expectedDocument.id
+        : `bank-statements/${file.path}`,
       leadId: batch.leadId,
       outcome: "failed",
       // sourceType, so admin_audit_log can say which door a failed attempt used

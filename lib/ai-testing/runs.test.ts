@@ -11,6 +11,26 @@ const actor = {
   role: "admin",
 };
 
+it("accepts a complete mixed full-year inventory of 50 files", async () => {
+  const rpc = vi.fn().mockResolvedValue({ data: runId, error: null });
+  const documentIds = Array.from(
+    { length: 50 },
+    (_, index) =>
+      `bbbbbbbb-0000-4000-8000-${String(index + 1).padStart(12, "0")}`,
+  );
+  await expect(
+    startTestRun({ rpc } as unknown as SupabaseClient, {
+      caseId,
+      documentIds,
+      actor: actor as never,
+    }),
+  ).resolves.toEqual({ id: runId });
+  expect(rpc).toHaveBeenCalledWith(
+    "start_admin_ai_test_run",
+    expect.objectContaining({ p_document_ids: documentIds }),
+  );
+});
+
 it("starts only through the atomic RPC with the server-owned settings and hashes", async () => {
   const rpc = vi.fn().mockResolvedValue({ data: runId, error: null });
   const client = { rpc } as unknown as SupabaseClient;

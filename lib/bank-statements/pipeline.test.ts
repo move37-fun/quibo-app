@@ -459,6 +459,9 @@ describe("runParseFile", () => {
       kind: "ok",
       report: { outcome: "reconciled" },
     });
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: "doc-1" }),
+    );
     expect(getParsedStatementsForBatch).toHaveBeenCalledWith(BATCH, "run-2");
     expect(resolveTestPromptVersion).toHaveBeenCalledWith(
       "bank_parse",

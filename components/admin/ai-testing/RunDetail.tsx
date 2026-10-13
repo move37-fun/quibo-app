@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import type {
   TestFileResult,
   TestProposalResult,
@@ -20,18 +22,24 @@ export function RunDetail({ runId }: { runId: string }) {
   const [result, setResult] = useState<RunResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [noteStatus, setNoteStatus] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
     setResult(null);
     setError(null);
+    setNoteStatus(null);
     fetch(`/api/admin/ai-testing/runs/${runId}`)
       .then(async (response) => {
         if (!response.ok) throw new Error("Could not load this run.");
         return (await response.json()) as RunResult;
       })
       .then((value) => {
-        if (live) setResult(value);
+        if (live) {
+          setResult(value);
+          setNote(value.run.note ?? "");
+        }
       })
       .catch((cause: unknown) => {
         if (live)
@@ -41,6 +49,27 @@ export function RunDetail({ runId }: { runId: string }) {
       live = false;
     };
   }, [runId]);
+
+  // Notes are the only editable part of a saved run; extraction evidence stays immutable.
+  async function saveNote() {
+    setBusy(true);
+    setNoteStatus(null);
+    try {
+      const response = await fetch(`/api/admin/ai-testing/runs/${runId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note }),
+      });
+      if (!response.ok) throw new Error("Could not save this note. Try again.");
+      setNoteStatus("Note saved.");
+    } catch (cause) {
+      setNoteStatus(
+        cause instanceof Error ? cause.message : "Note unavailable.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function openPdf(documentId: string) {
     const preview = window.open("", "_blank");
@@ -92,6 +121,24 @@ export function RunDetail({ runId }: { runId: string }) {
           {result.run.status}
         </Badge>
         <span className="text-xs text-muted-foreground">{result.run.id}</span>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`run-note-${runId}`}>Internal run note</Label>
+        <Textarea
+          id={`run-note-${runId}`}
+          value={note}
+          maxLength={1000}
+          disabled={busy}
+          onChange={(event) => setNote(event.target.value)}
+        />
+        <Button variant="outline" size="sm" disabled={busy} onClick={saveNote}>
+          Save note
+        </Button>
+        {noteStatus && (
+          <p role="status" className="text-sm">
+            {noteStatus}
+          </p>
+        )}
       </div>
       <div className="grid gap-3 lg:grid-cols-2">
         {result.files.map((file) => (

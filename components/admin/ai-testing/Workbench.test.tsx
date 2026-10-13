@@ -14,6 +14,47 @@ import { PromptsTab } from "./PromptsTab";
 import { RunDetail } from "./RunDetail";
 import type { PromptSummary, TestCaseDetail } from "./types";
 
+it("saves an internal run note without changing saved extraction evidence", async () => {
+  const fetcher = vi.fn(
+    async (_url: string, options?: RequestInit) =>
+      new Response(
+        JSON.stringify(
+          options?.method === "PATCH"
+            ? { ok: true }
+            : {
+                run: {
+                  id: "run-note",
+                  status: "completed",
+                  note: "Original",
+                  requestSnapshots: [],
+                },
+                files: [],
+                proposals: [],
+              },
+        ),
+      ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  render(<RunDetail runId="run-note" />);
+  const editor = await screen.findByRole("textbox", {
+    name: "Internal run note",
+  });
+  expect((editor as HTMLTextAreaElement).value).toBe("Original");
+  fireEvent.change(editor, {
+    target: { value: "Reviewed against source PDF" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+  await screen.findByText("Note saved.");
+  expect(fetcher).toHaveBeenLastCalledWith(
+    "/api/admin/ai-testing/runs/run-note",
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ note: "Reviewed against source PDF" }),
+    },
+  );
+});
+
 const draft = {
   id: "draft-1",
   kind: "bank_parse",
@@ -82,6 +123,35 @@ afterEach(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+it("selects complete batches so retained case uploads can be tested separately", () => {
+  const toggle = vi.fn();
+  render(
+    <CasesTab
+      cases={[]}
+      total={0}
+      page={0}
+      detail={detail}
+      selectedRunId={null}
+      busy={false}
+      onPage={vi.fn()}
+      onSelectCase={vi.fn()}
+      onCreate={vi.fn()}
+      onUpload={vi.fn()}
+      onRun={vi.fn()}
+      onResume={vi.fn()}
+      onSelectRun={vi.fn()}
+      onDelete={vi.fn()}
+      selectedBatchIds={[]}
+      onToggleBatch={toggle}
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Run published prompts" }),
+  ).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("checkbox", { name: /Include batch/ }));
+  expect(toggle).toHaveBeenCalledWith("batch-1");
 });
 
 it("labels each upload file type and keeps run actions keyboard reachable", () => {

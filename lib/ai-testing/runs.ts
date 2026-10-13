@@ -99,7 +99,7 @@ export async function startTestRun(
   if (
     !UUID.test(input.caseId) ||
     !input.documentIds.length ||
-    input.documentIds.length > 20 ||
+    input.documentIds.length > 100 ||
     input.documentIds.some((id) => !UUID.test(id)) ||
     new Set(input.documentIds).size !== input.documentIds.length ||
     (input.draftId !== undefined && !UUID.test(input.draftId))

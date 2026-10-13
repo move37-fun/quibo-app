@@ -43,7 +43,7 @@ function manifestIsValid(run: TestRunRecord): boolean {
   const seen = new Set<string>();
   return (
     run.manifest.length > 0 &&
-    run.manifest.length <= 20 &&
+    run.manifest.length <= 100 &&
     run.manifest.every((file) => {
       if (
         !file ||
@@ -69,9 +69,14 @@ function manifestIsValid(run: TestRunRecord): boolean {
 async function requireCurrentContract(run: TestRunRecord) {
   const current = await currentRunContract();
   for (const kind of PROMPT_KINDS) {
+    const pinned = run.settingsSnapshot[kind];
+    const active = current.settings[kind];
+    // JSONB does not preserve object key order; compare the actual contract fields.
     if (
-      JSON.stringify(run.settingsSnapshot[kind]) !==
-        JSON.stringify(current.settings[kind]) ||
+      !pinned ||
+      pinned.model !== active.model ||
+      pinned.maxTokens !== active.maxTokens ||
+      pinned.effort !== active.effort ||
       run.schemaHashes[kind] !== current.schemaHashes[kind]
     )
       throw new TestRunError("conflict");
@@ -196,7 +201,7 @@ async function parseCisTestDocument(
     action: "statements_parsed",
     actor,
     subjectType: "file",
-    subjectId: `cis-statements/${file.storagePath}`,
+    subjectId: file.documentId,
     leadId: run.testLeadId,
     metadata: {
       bytes: bytes.byteLength,
@@ -263,7 +268,6 @@ export async function advanceTestRun(
   if (initial.status === "completed" || initial.status === "failed")
     return { runId, status: initial.status, step: null };
   if (!manifestIsValid(initial)) throw new TestRunError("unavailable");
-  await requireCurrentContract(initial);
   const token = crypto.randomUUID();
   const { data: claimed, error: claimError } = await client.rpc(
     "claim_admin_ai_test_step",
@@ -279,6 +283,25 @@ export async function advanceTestRun(
   if (claimed !== true) throw new TestRunError("conflict");
   try {
     const run = await loadTestRun(client, runId);
+    try {
+      await requireCurrentContract(run);
+    } catch (error) {
+      if (!(error instanceof TestRunError) || error.code !== "conflict")
+        throw error;
+      // A deployment may change code-owned settings/schema. Preserve old evidence,
+      // retire the incompatible run under its lease, and let staff rerun the case.
+      return finishStep(
+        client,
+        runId,
+        token,
+        {
+          kind: "complete",
+          outcome: "failed",
+          code: "contract_changed",
+        },
+        "failed",
+      );
+    }
 
     for (const file of run.manifest) {
       if (
