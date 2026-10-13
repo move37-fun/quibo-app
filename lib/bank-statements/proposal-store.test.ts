@@ -36,6 +36,7 @@ describe("buildProposalInsert", () => {
       batch_id: "b1",
       lead_id: "l1",
       tax_year: "2025/26",
+      test_run_id: null,
       merchant_key: "screwfix",
       outcome: "proposed",
       category: "tools_and_equipment",
@@ -157,6 +158,23 @@ function fakeClient(result: {
   };
   return { from: () => chain } as unknown as SupabaseClient;
 }
+
+it("reads proposals through a run ID filter and does not use legacy fallback", async () => {
+  const filters: unknown[][] = [];
+  const chain: Record<string, unknown> = {};
+  chain.select = () => chain;
+  chain.eq = (...args: unknown[]) => {
+    filters.push(args);
+    return chain;
+  };
+  chain.order = async () => ({ data: [], error: null });
+  mockGetClient.mockReturnValue({
+    from: () => chain,
+  } as unknown as SupabaseClient);
+  expect(await getProposalsForBatch("batch-1", "run-2")).toEqual([]);
+  expect(filters).toContainEqual(["batch_id", "batch-1"]);
+  expect(filters).toContainEqual(["test_run_id", "run-2"]);
+});
 
 describe("recordProposals", () => {
   afterEach(() => {

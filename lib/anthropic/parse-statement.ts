@@ -38,7 +38,7 @@ export const PARSE_MODEL = "claude-opus-5" as const;
  * max_tokens caps thinking PLUS response text together, so a statement with a couple
  * of hundred transactions needs real headroom or it truncates mid-array.
  */
-const MAX_TOKENS = 64000;
+export const PARSE_MAX_TOKENS = 64000;
 
 /**
  * Effort. Starting at the API default and swept downward empirically — this is a rare
@@ -46,7 +46,9 @@ const MAX_TOKENS = 64000;
  * corpus of real statements still reconciles at a lower level, the cheaper setting is
  * demonstrably safe rather than merely plausible. Record the corpus when you change it.
  */
-const EFFORT = "high" as const;
+export const PARSE_EFFORT = "high" as const;
+const MAX_TOKENS = PARSE_MAX_TOKENS;
+const EFFORT = PARSE_EFFORT;
 
 /**
  * The seam tests inject in place of the SDK.

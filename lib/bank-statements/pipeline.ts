@@ -27,7 +27,14 @@ import type { AuditActor } from "@/lib/admin/audit";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
 import type { FileReport } from "@/lib/admin/parse-view";
-import { resolveLivePromptVersion } from "@/lib/ai-testing/prompts";
+import {
+  resolveLivePromptVersion,
+  resolveTestPromptVersion,
+} from "@/lib/ai-testing/prompts";
+import {
+  type RequestSnapshot,
+  sha256Bytes,
+} from "@/lib/ai-testing/request-snapshot";
 import {
   CATEGORIZE_MODEL,
   sendGroupsForCategorize,
@@ -90,6 +97,7 @@ export type ParseRefusalCode =
   | "index_out_of_range"
   | "read_failed"
   | "already_reconciled"
+  | "manifest_changed"
   | "prompt_unavailable"
   | "audit_unavailable";
 
@@ -112,6 +120,18 @@ export type ParseFileInput = {
   index: number;
   /** Re-send a file that already reconciled. Never inferred — see the header. */
   force: boolean;
+  testRun?: {
+    id: string;
+    expectedDocument: {
+      id: string;
+      sha256: string;
+      path: string;
+      mimeType: string;
+      sourceType: StatementSourceType;
+    };
+    getSignedUrl: (path: string) => Promise<string | null>;
+    onRequestPrepared: (snapshot: RequestSnapshot) => Promise<boolean>;
+  };
 } & AuditActor;
 
 export type ParseFileResult =
@@ -161,6 +181,7 @@ async function parseAndReconcile<
   leadId: string | null;
   usage: { inputTokens: number; outputTokens: number };
   promptText: string;
+  testRunId?: string;
 }): Promise<FileReport> {
   const parsed = args.parse(args.raw);
   if (!parsed.ok) {
@@ -189,6 +210,7 @@ async function parseAndReconcile<
       model: PARSE_MODEL,
       usage: args.usage,
       promptText: args.promptText,
+      testRunId: args.testRunId,
     });
     return {
       path: args.filePath,
@@ -211,6 +233,7 @@ async function parseAndReconcile<
     model: PARSE_MODEL,
     usage: args.usage,
     promptText: args.promptText,
+    testRunId: args.testRunId,
   });
 
   return {
@@ -364,7 +387,7 @@ const PARSE_FAMILY = {
 export async function runParseFile(
   input: ParseFileInput,
 ): Promise<ParseFileResult> {
-  const { batchId, index, force, actor, systemActor } = input;
+  const { batchId, index, force, actor, systemActor, testRun } = input;
 
   /**
    * The actor pair, narrowed ONCE and relayed as a unit.
@@ -430,6 +453,15 @@ export async function runParseFile(
   }
 
   const file = batch.files[index];
+  if (
+    testRun &&
+    (file.id !== testRun.expectedDocument.id ||
+      file.sha256 !== testRun.expectedDocument.sha256 ||
+      file.path !== testRun.expectedDocument.path ||
+      file.type !== testRun.expectedDocument.mimeType ||
+      (file.sourceType ?? "bank") !== testRun.expectedDocument.sourceType)
+  )
+    return { kind: "refused", code: "manifest_changed", status: 409 };
 
   // ---------------------------------------------------------------------------
   // THE ONE VALUE THAT SELECTS TRANSPORT DOOR, PARSER, GATE AND RECORDED sourceType.
@@ -449,7 +481,7 @@ export async function runParseFile(
   // This runs BEFORE the signed URL, the audit row and the transmission, because the
   // thing being prevented is an irreversible disclosure. The rule lives in the shared
   // summariser, so this function, the chain route and the admin UI reach the same verdict.
-  const rows = await getParsedStatementsForBatch(batchId);
+  const rows = await getParsedStatementsForBatch(batchId, testRun?.id);
   if (rows === null) {
     // A read FAILURE, distinct from "no rows yet". Treating the two alike would let a
     // transient DB blip authorise re-transmitting a file that already parsed. This does
@@ -478,7 +510,9 @@ export async function runParseFile(
 
   // One URL for the one file being sent — see BankStatementStore.createSignedUrl for why
   // this takes an index rather than a path.
-  const url = await store.createSignedUrl(batchId, index);
+  const url = testRun
+    ? await testRun.getSignedUrl(file.path)
+    : await store.createSignedUrl(batchId, index);
 
   let promptText: string | null = null;
   /** Record and report a failure for the requested file. */
@@ -500,6 +534,7 @@ export async function runParseFile(
       model: PARSE_MODEL,
       usage: null,
       promptText,
+      testRunId: testRun?.id,
     });
     return { path: file.path, outcome: "failed", reconCode, detail, stored };
   };
@@ -519,11 +554,16 @@ export async function runParseFile(
     };
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
+  if (testRun && (await sha256Bytes(bytes)) !== testRun.expectedDocument.sha256)
+    return {
+      kind: "ok",
+      report: await fail("manifest_changed", "Stored document bytes changed"),
+    };
 
-  const promptVersion = await resolveLivePromptVersion(
-    sourceType === "credit_card" ? "card_parse" : "bank_parse",
-    batchId,
-  );
+  const promptKind = sourceType === "credit_card" ? "card_parse" : "bank_parse";
+  const promptVersion = testRun
+    ? await resolveTestPromptVersion(promptKind, testRun.id)
+    : await resolveLivePromptVersion(promptKind, batchId);
   if (!promptVersion) {
     return {
       kind: "ok",
@@ -549,6 +589,7 @@ export async function runParseFile(
       mime: file.type,
       model: PARSE_MODEL,
       sourceType,
+      ...(testRun ? { testRunId: testRun.id } : {}),
     },
   });
   if (!recorded) {
@@ -571,6 +612,7 @@ export async function runParseFile(
     mime: file.type,
     apiKey,
     promptVersion,
+    onRequestPrepared: testRun?.onRequestPrepared,
     document: {
       id: file.id ?? "",
       name: file.name,
@@ -589,7 +631,11 @@ export async function runParseFile(
       outcome: "failed",
       // sourceType, so admin_audit_log can say which door a failed attempt used
       // — see the equivalent metadata on the pre-transmit row above.
-      metadata: { model: PARSE_MODEL, sourceType },
+      metadata: {
+        model: PARSE_MODEL,
+        sourceType,
+        ...(testRun ? { testRunId: testRun.id } : {}),
+      },
     });
     return { kind: "ok", report: await fail("transport_failed", sent.error) };
   }
@@ -622,6 +668,7 @@ export async function runParseFile(
           leadId: batch.leadId,
           usage: sent.usage,
           promptText: promptVersion.text,
+          testRunId: testRun?.id,
         })
       : await parseAndReconcile({
           sourceType: family.sourceType,
@@ -634,6 +681,7 @@ export async function runParseFile(
           leadId: batch.leadId,
           usage: sent.usage,
           promptText: promptVersion.text,
+          testRunId: testRun?.id,
         });
 
   return { kind: "ok", report };
@@ -678,6 +726,7 @@ export type CategorizeRefusalCode =
   | "no_money_out"
   | "proposals_read_failed"
   | "already_categorised"
+  | "manifest_changed"
   | "prompt_unavailable"
   | "audit_unavailable"
   | "transport_failed"
@@ -694,6 +743,11 @@ export type CategorizeInput = {
   batchId: string;
   /** Re-send a batch that was already categorised. Never inferred. */
   force: boolean;
+  testRun?: {
+    id: string;
+    expectedDocumentIds: string[];
+    onRequestPrepared: (snapshot: RequestSnapshot) => Promise<boolean>;
+  };
 } & AuditActor;
 
 export type CategorizeResult =
@@ -831,7 +885,7 @@ export type CategorizeResult =
 export async function runCategorize(
   input: CategorizeInput,
 ): Promise<CategorizeResult> {
-  const { batchId, force, actor, systemActor } = input;
+  const { batchId, force, actor, systemActor, testRun } = input;
 
   /**
    * The actor pair, narrowed ONCE and relayed as a unit.
@@ -880,6 +934,14 @@ export async function runCategorize(
   if (!batch) {
     return { kind: "refused", code: "not_found", status: 404 };
   }
+  if (
+    testRun &&
+    (batch.files.length !== testRun.expectedDocumentIds.length ||
+      batch.files.some(
+        (file, index) => file.id !== testRun.expectedDocumentIds[index],
+      ))
+  )
+    return { kind: "refused", code: "manifest_changed", status: 409 };
 
   // Step 6: the lead's tax year, never defaulted. A batch with no lead cannot
   // have a tax year, so it takes the same refusal — no separate code, and no
@@ -914,7 +976,7 @@ export async function runCategorize(
   // customer's spend figures are complete. It RE-DERIVES reconciliation
   // rather than trusting the stored `outcome` column, and a zero-file batch
   // is reported `incomplete` rather than passing vacuously.
-  const rows = await getParsedStatementsForBatch(batchId);
+  const rows = await getParsedStatementsForBatch(batchId, testRun?.id);
   if (rows === null) {
     return { kind: "refused", code: "read_failed", status: 503 };
   }
@@ -963,7 +1025,7 @@ export async function runCategorize(
   // (NOT fail-closed) denied audit row, matching the parse path's own
   // already-reconciled guard: a refusal discloses nothing, so withholding it
   // protects nothing.
-  const proposalRows = await getProposalsForBatch(batchId);
+  const proposalRows = await getProposalsForBatch(batchId, testRun?.id);
   if (proposalRows === null) {
     // Same "read failure, never []" contract as getParsedStatementsForBatch.
     // Not named in the brief, but required for correctness: without this
@@ -998,10 +1060,9 @@ export async function runCategorize(
     groups = groups.filter((group) => missing.has(group.merchantKey));
   }
 
-  const promptVersion = await resolveLivePromptVersion(
-    "merchant_category",
-    batchId,
-  );
+  const promptVersion = testRun
+    ? await resolveTestPromptVersion("merchant_category", testRun.id)
+    : await resolveLivePromptVersion("merchant_category", batchId);
   if (!promptVersion)
     return { kind: "refused", code: "prompt_unavailable", status: 503 };
 
@@ -1016,7 +1077,12 @@ export async function runCategorize(
     // a merchantKey, never a narrative, never an amount). batchId is what
     // lets this row be matched to a specific disclosure when a lead has more
     // than one batch.
-    metadata: { merchants: groups.length, model: CATEGORIZE_MODEL, batchId },
+    metadata: {
+      merchants: groups.length,
+      model: CATEGORIZE_MODEL,
+      batchId,
+      ...(testRun ? { testRunId: testRun.id } : {}),
+    },
   });
   if (!recorded) {
     console.error(
@@ -1026,7 +1092,12 @@ export async function runCategorize(
     return { kind: "refused", code: "audit_unavailable", status: 503 };
   }
 
-  const sent = await sendGroupsForCategorize({ groups, apiKey, promptVersion });
+  const sent = await sendGroupsForCategorize({
+    groups,
+    apiKey,
+    promptVersion,
+    onRequestPrepared: testRun?.onRequestPrepared,
+  });
   if (!sent.ok) {
     // The transmission already happened (or was attempted) by the time this
     // branch runs, so the audit row above stands; this second row records that
@@ -1079,6 +1150,7 @@ export async function runCategorize(
       model: CATEGORIZE_MODEL,
       usage: sent.usage,
       promptText: promptVersion.text,
+      testRunId: testRun?.id,
     };
     if (outcome.kind === "proposed") {
       return {

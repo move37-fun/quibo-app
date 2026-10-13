@@ -7,6 +7,28 @@ import {
   recordDocumentParseAttempt,
 } from "./parse-store";
 
+it("queries only the selected test run's attempts", async () => {
+  const filters: unknown[][] = [];
+  const query: Record<string, unknown> = {};
+  query.select = () => query;
+  query.eq = (...args: unknown[]) => {
+    filters.push(args);
+    return query;
+  };
+  let orders = 0;
+  query.order = () =>
+    ++orders === 1 ? query : Promise.resolve({ data: [], error: null });
+  const client = { from: () => query } as unknown as SupabaseClient;
+  expect(
+    await listDocumentParseAttempts(
+      { documentId: "doc", testRunId: "run-2" },
+      client,
+    ),
+  ).toEqual([]);
+  expect(filters).toContainEqual(["document_id", "doc"]);
+  expect(filters).toContainEqual(["test_run_id", "run-2"]);
+});
+
 it("resolves the exact storage object and preserves its index and path", async () => {
   const filters: unknown[][] = [];
   const document = {

@@ -27,6 +27,7 @@ export interface ParsedStatementRow {
   usage: { inputTokens: number; outputTokens: number } | null;
   /** Exact rendered instruction sent; null means no model call occurred. */
   promptText?: string | null;
+  testRunId?: string;
 }
 
 export interface ParsedStatementRecord
@@ -59,6 +60,7 @@ export async function recordParsedStatement(
       promptSha256: evidence.promptSha256,
       schemaSha256: evidence.schemaSha256,
       ruleVersion: evidence.ruleVersion,
+      testRunId: row.testRunId,
     });
     return true;
   } catch (err) {
@@ -73,11 +75,14 @@ export async function recordParsedStatement(
 /** Includes all attempts oldest first; a later retry never destroys prior evidence. */
 export async function getParsedStatementsForBatch(
   batchId: string,
+  testRunId?: string,
 ): Promise<ParsedStatementRecord[] | null> {
   try {
     const files = await listParseDocumentsForBatch(batchId);
     const attemptGroups = await Promise.all(
-      files.map((file) => listDocumentParseAttempts({ documentId: file.id })),
+      files.map((file) =>
+        listDocumentParseAttempts({ documentId: file.id, testRunId }),
+      ),
     );
     const holds = await listHeldFileDecisions(batchId);
     if (holds === null) return null;

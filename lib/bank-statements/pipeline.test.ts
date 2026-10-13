@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -58,9 +59,12 @@ vi.mock("@/lib/env", () => ({
 
 const logAdminAction = vi.fn();
 const resolveLivePromptVersion = vi.fn();
+const resolveTestPromptVersion = vi.fn();
 vi.mock("@/lib/ai-testing/prompts", () => ({
   resolveLivePromptVersion: (kind: string, batchId: string) =>
     resolveLivePromptVersion(kind, batchId),
+  resolveTestPromptVersion: (kind: string, runId: string) =>
+    resolveTestPromptVersion(kind, runId),
 }));
 vi.mock("@/lib/admin/audit", () => ({
   logAdminAction: (entry: unknown) => logAdminAction(entry),
@@ -93,13 +97,15 @@ const recordParsedStatement = vi.fn();
 const getParsedStatementsForBatch = vi.fn();
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
   recordParsedStatement: (row: unknown) => recordParsedStatement(row),
-  getParsedStatementsForBatch: (id: string) => getParsedStatementsForBatch(id),
+  getParsedStatementsForBatch: (id: string, runId?: string) =>
+    getParsedStatementsForBatch(id, runId),
 }));
 
 const getProposalsForBatch = vi.fn();
 const recordProposals = vi.fn();
 vi.mock("@/lib/bank-statements/proposal-store", () => ({
-  getProposalsForBatch: (id: string) => getProposalsForBatch(id),
+  getProposalsForBatch: (id: string, runId?: string) =>
+    getProposalsForBatch(id, runId),
   recordProposals: (rows: unknown) => recordProposals(rows),
 }));
 
@@ -365,6 +371,13 @@ beforeEach(() => {
     text: "synthetic prompt",
     status: "published",
   }));
+  resolveTestPromptVersion.mockReset();
+  resolveTestPromptVersion.mockImplementation(async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "test prompt",
+    status: "draft",
+  }));
   state.aiParseEnabled = true;
   state.categoriseEnabled = true;
   state.taxonomySignedOff = true;
@@ -415,6 +428,91 @@ afterEach(() => {
 });
 
 describe("runParseFile", () => {
+  it("reads, sends and stores only the pinned test-run document", async () => {
+    const hash = createHash("sha256")
+      .update(new Uint8Array([1, 2, 3]))
+      .digest("hex");
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [{ ...makeFile(FILE_PATH), id: "doc-1", sha256: hash }],
+    });
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: true,
+      actor: null,
+      testRun: {
+        id: "run-2",
+        expectedDocument: {
+          id: "doc-1",
+          sha256: hash,
+          path: FILE_PATH,
+          mimeType: "application/pdf",
+          sourceType: "bank",
+        },
+        getSignedUrl: async () => SIGNED_URL,
+        onRequestPrepared: async () => true,
+      },
+    });
+    expect(result).toMatchObject({
+      kind: "ok",
+      report: { outcome: "reconciled" },
+    });
+    expect(getParsedStatementsForBatch).toHaveBeenCalledWith(BATCH, "run-2");
+    expect(resolveTestPromptVersion).toHaveBeenCalledWith(
+      "bank_parse",
+      "run-2",
+    );
+    expect(resolveLivePromptVersion).not.toHaveBeenCalled();
+    expect(sendStatementForParse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        promptVersion: expect.objectContaining({ text: "test prompt" }),
+        document: expect.objectContaining({ id: "doc-1", sha256: hash }),
+        onRequestPrepared: expect.any(Function),
+      }),
+    );
+    expect(recordParsedStatement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        testRunId: "run-2",
+        promptText: "test prompt",
+      }),
+    );
+  });
+  it("refuses a changed test manifest before audit or model transmission", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [
+        { ...makeFile(FILE_PATH), id: "replacement", sha256: "b".repeat(64) },
+      ],
+    });
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: true,
+      actor: null,
+      testRun: {
+        id: "run-1",
+        expectedDocument: {
+          id: "original",
+          sha256: "a".repeat(64),
+          path: FILE_PATH,
+          mimeType: "application/pdf",
+          sourceType: "bank",
+        },
+        getSignedUrl: async () => SIGNED_URL,
+        onRequestPrepared: async () => true,
+      },
+    });
+    expect(result).toEqual({
+      kind: "refused",
+      code: "manifest_changed",
+      status: 409,
+    });
+    expect(logAdminAction).not.toHaveBeenCalled();
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
   it("refuses without transmitting when the audit row cannot be written", async () => {
     // The sharpest invariant in the file. logAdminAction returning false must stop the
     // send, because the transmission IS the disclosure and cannot be recalled.
@@ -1010,6 +1108,43 @@ describe("runParseFile", () => {
 });
 
 describe("runCategorize", () => {
+  it("categorizes only its own run evidence with its pinned prompt", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [{ ...makeFile(FILE_PATH), id: "doc-1" }],
+    });
+    const result = await runCategorize({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+      testRun: {
+        id: "run-2",
+        expectedDocumentIds: ["doc-1"],
+        onRequestPrepared: async () => true,
+      },
+    });
+    expect(result.kind).toBe("ok");
+    expect(getParsedStatementsForBatch).toHaveBeenCalledWith(BATCH, "run-2");
+    expect(getProposalsForBatch).toHaveBeenCalledWith(BATCH, "run-2");
+    expect(resolveTestPromptVersion).toHaveBeenCalledWith(
+      "merchant_category",
+      "run-2",
+    );
+    expect(resolveLivePromptVersion).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        promptVersion: expect.objectContaining({ text: "test prompt" }),
+        onRequestPrepared: expect.any(Function),
+      }),
+    );
+    expect(recordProposals).toHaveBeenCalledWith([
+      expect.objectContaining({
+        testRunId: "run-2",
+        promptText: "test prompt",
+      }),
+    ]);
+  });
   /**
    * The READY baseline every test below breaks exactly one part of: one file, one
    * reconciled statement with a readable period, no newer batch, a tax year on the

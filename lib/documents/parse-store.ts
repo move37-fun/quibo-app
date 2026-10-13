@@ -111,6 +111,7 @@ export interface ParseAttemptInput {
   promptSha256: string | null;
   schemaSha256: string | null;
   ruleVersion: string | null;
+  testRunId?: string | null;
 }
 
 export interface ParseAttempt extends ParseAttemptInput {
@@ -150,6 +151,7 @@ export async function recordDocumentParseAttempt(
       prompt_sha256: input.promptSha256,
       schema_sha256: input.schemaSha256,
       rule_version: input.ruleVersion,
+      test_run_id: input.testRunId ?? null,
     })
     .select("id")
     .single();
@@ -159,16 +161,20 @@ export async function recordDocumentParseAttempt(
 }
 
 export async function listDocumentParseAttempts(
-  input: { documentId: string },
+  input: { documentId: string; testRunId?: string },
   client?: SupabaseClient,
 ): Promise<ParseAttempt[]> {
   if (!input.documentId) throw new Error("Document ID is required");
-  const { data, error } = await service(client)
+  const base = service(client)
     .from("document_parse_attempts")
     .select(
       "id,document_id,document_type,lead_id,outcome,recon_code,detail,parsed,model,usage,parsed_at,prompt_sha256,schema_sha256,rule_version",
     )
-    .eq("document_id", input.documentId)
+    .eq("document_id", input.documentId);
+  const { data, error } = await (input.testRunId
+    ? base.eq("test_run_id", input.testRunId)
+    : base
+  )
     .order("parsed_at", { ascending: true })
     .order("id", { ascending: true });
   if (error) throw new Error("Could not read document parse attempts");

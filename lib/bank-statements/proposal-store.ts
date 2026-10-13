@@ -53,6 +53,7 @@ export interface ProposalRow {
   model: string;
   usage: { inputTokens: number; outputTokens: number } | null;
   promptText?: string;
+  testRunId?: string;
   /**
    * Email of the admin who overrode this proposal, or null when the MODEL produced
    * it — which is every row the categorise route writes.
@@ -94,6 +95,7 @@ export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
     prompt_sha256: evidence?.promptSha256 ?? null,
     schema_sha256: evidence?.schemaSha256 ?? null,
     rule_version: evidence?.ruleVersion ?? null,
+    test_run_id: row.testRunId ?? null,
     source_proposal_id: row.sourceProposalId ?? null,
     model_proposal_id: row.modelProposalId ?? null,
     review_error_type: row.reviewErrorType ?? null,
@@ -128,7 +130,10 @@ export async function recordProposals(
     const inserts = rows.map(buildProposalInsert);
     const { error } = await svc.from("categorize_proposals").insert(inserts);
 
-    if (missingAiReviewColumn(error) && rows.every((row) => !row.proposedBy)) {
+    if (
+      missingAiReviewColumn(error) &&
+      rows.every((row) => !row.proposedBy && !row.testRunId)
+    ) {
       // A feature branch can run before its migration reaches the shared DB.
       // Preserve model proposals needed by the customer's return. Human edits
       // require their new provenance fields and must stay closed until migration.
@@ -192,6 +197,7 @@ export interface ProposalRecord extends ProposalRow {
  */
 export async function getProposalsForBatch(
   batchId: string,
+  testRunId?: string,
 ): Promise<ProposalRecord[] | null> {
   try {
     const svc = getServiceSupabase();
@@ -204,14 +210,20 @@ export async function getProposalsForBatch(
 
     const columns =
       "id, seq, batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, personal_reason, matched, model, usage, proposed_at, proposed_by, prompt_sha256, schema_sha256, rule_version, source_proposal_id, model_proposal_id, review_error_type, review_note, reused_from_proposal_id";
-    const current = await svc
+    const currentQuery = svc
       .from("categorize_proposals")
       .select(columns)
-      .eq("batch_id", batchId)
-      .order("proposed_at", { ascending: true });
+      .eq("batch_id", batchId);
+    const current = await (testRunId
+      ? currentQuery.eq("test_run_id", testRunId)
+      : currentQuery
+    ).order("proposed_at", { ascending: true });
+    // Run evidence must never fall back to a legacy query without run isolation.
+    if (testRunId && current.error) return null;
     // A feature branch may precede the reuse migration. Keep existing review
     // evidence and sequence ordering when only this newest column is absent.
     const beforeReuse =
+      !testRunId &&
       missingAiReviewColumn(current.error) &&
       current.error?.message?.includes("reused_from_proposal_id")
         ? await svc

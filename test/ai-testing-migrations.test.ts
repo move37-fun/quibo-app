@@ -196,3 +196,75 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
     expect(output.match(/^t$/gm)).toHaveLength(8);
   },
 );
+
+it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
+  "pins complete test manifests and rejects customer or concurrent runs",
+  () => {
+    const output = migrationSql(`BEGIN;
+      INSERT INTO public.leads(id,product,source,name,email,mobile,consent,tax_year)
+      VALUES ('aaaaaaaa-0000-4000-8000-000000000001','other','fixture','Customer','customer@example.invalid','+447700900001',true,'2025/26');
+      ${readFileSync("supabase/migrations/20261007170000_shared_document_inventory.sql", "utf8")}
+      ${readFileSync(foundation, "utf8")}
+      ${readFileSync("supabase/migrations/20261013200000_ai_prompt_seed_and_pin.sql", "utf8")}
+      ${readFileSync("supabase/migrations/20261013210000_ai_test_run_execution.sql", "utf8")}
+      INSERT INTO public.leads(id,product,source,name,email,mobile,consent,consent_method,tax_year,is_test)
+      VALUES ('bbbbbbbb-0000-4000-8000-000000000001','other','admin_test','Fixture','test@example.invalid','+447700900002',false,'admin_test','2025/26',true);
+      INSERT INTO public.document_batches(id,lead_id,intake_kind)
+      VALUES ('cccccccc-0000-4000-8000-000000000001','bbbbbbbb-0000-4000-8000-000000000001','statement');
+      INSERT INTO public.documents(id,lead_id,batch_id,document_type,file_index,storage_bucket,storage_path,name,mime_type,size_bytes,sha256)
+      VALUES
+      ('dddddddd-0000-4000-8000-000000000001','bbbbbbbb-0000-4000-8000-000000000001','cccccccc-0000-4000-8000-000000000001','bank',0,'bank-statements','test/bbbbbbbb-0000-4000-8000-000000000001/one.pdf','One.pdf','application/pdf',42,repeat('a',64)),
+      ('eeeeeeee-0000-4000-8000-000000000001','bbbbbbbb-0000-4000-8000-000000000001','cccccccc-0000-4000-8000-000000000001','credit_card',1,'bank-statements','test/bbbbbbbb-0000-4000-8000-000000000001/two.pdf','Two.pdf','application/pdf',42,repeat('b',64));
+      DO $$ BEGIN
+        BEGIN
+          PERFORM public.start_admin_ai_test_run('aaaaaaaa-0000-4000-8000-000000000001',
+            array['dddddddd-0000-4000-8000-000000000001'::uuid,'eeeeeeee-0000-4000-8000-000000000001'::uuid],null,'admin','{}','{}');
+          RAISE EXCEPTION 'customer case accepted';
+        EXCEPTION WHEN SQLSTATE 'PT404' THEN NULL; END;
+        BEGIN
+          PERFORM public.start_admin_ai_test_run('bbbbbbbb-0000-4000-8000-000000000001',
+            array['dddddddd-0000-4000-8000-000000000001'::uuid],null,'admin','{}','{}');
+          RAISE EXCEPTION 'partial batch accepted';
+        EXCEPTION WHEN invalid_parameter_value THEN NULL; END;
+      END $$;
+      SELECT public.start_admin_ai_test_run('bbbbbbbb-0000-4000-8000-000000000001',
+        array['dddddddd-0000-4000-8000-000000000001'::uuid,'eeeeeeee-0000-4000-8000-000000000001'::uuid],
+        null,'admin','{}','{}') IS NOT NULL;
+      SELECT jsonb_array_length(manifest)=2 AND settings_snapshot->>'taxYear'='2025/26'
+        FROM public.ai_test_runs WHERE test_lead_id='bbbbbbbb-0000-4000-8000-000000000001';
+      DO $$ BEGIN
+        BEGIN
+          PERFORM public.start_admin_ai_test_run('bbbbbbbb-0000-4000-8000-000000000001',
+            array['dddddddd-0000-4000-8000-000000000001'::uuid,'eeeeeeee-0000-4000-8000-000000000001'::uuid],null,'admin','{}','{}');
+          RAISE EXCEPTION 'concurrent run accepted';
+        EXCEPTION WHEN unique_violation THEN NULL; END;
+      END $$;
+      DO $$ DECLARE v_run uuid; v_token uuid := gen_random_uuid(); BEGIN
+        SELECT id INTO v_run FROM public.ai_test_runs
+          WHERE test_lead_id='bbbbbbbb-0000-4000-8000-000000000001';
+        BEGIN
+          INSERT INTO public.document_parse_attempts(document_id,document_type,outcome,model)
+          VALUES ('dddddddd-0000-4000-8000-000000000001','bank','failed','fixture');
+          RAISE EXCEPTION 'unscoped test attempt accepted';
+        EXCEPTION WHEN check_violation THEN NULL; END;
+        IF NOT public.claim_admin_ai_test_step(v_run,v_token) THEN RAISE EXCEPTION 'lease failed'; END IF;
+        IF NOT public.append_admin_ai_test_snapshot(v_run,v_token,'{"kind":"bank_parse","blocks":[]}')
+          THEN RAISE EXCEPTION 'snapshot failed'; END IF;
+        INSERT INTO public.document_parse_attempts(document_id,document_type,outcome,model,test_run_id)
+        VALUES ('dddddddd-0000-4000-8000-000000000001','bank','failed','fixture',v_run);
+        IF NOT public.finish_admin_ai_test_step(v_run,v_token,
+          '{"kind":"parse","documentId":"dddddddd-0000-4000-8000-000000000001","outcome":"failed"}',
+          'completed') THEN RAISE EXCEPTION 'finish failed'; END IF;
+      END $$;
+      SELECT jsonb_array_length(request_snapshots)=1 AND jsonb_array_length(step_results)=1
+        AND worker_lease_token IS NULL AND status='completed'
+        FROM public.ai_test_runs WHERE test_lead_id='bbbbbbbb-0000-4000-8000-000000000001';
+      SELECT public.start_admin_ai_test_run('bbbbbbbb-0000-4000-8000-000000000001',
+        array['dddddddd-0000-4000-8000-000000000001'::uuid,'eeeeeeee-0000-4000-8000-000000000001'::uuid],
+        null,'admin','{}','{}') IS NOT NULL;
+      SELECT NOT has_function_privilege('authenticated',
+        'public.start_admin_ai_test_run(uuid,uuid[],uuid,text,jsonb,jsonb)','EXECUTE');
+      ROLLBACK;`);
+    expect(output.match(/^t$/gm)).toHaveLength(5);
+  },
+);

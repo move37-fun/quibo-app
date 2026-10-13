@@ -117,3 +117,20 @@ export async function resolveLivePromptVersion(
     return null;
   }
 }
+
+export async function resolveTestPromptVersion(
+  kind: PromptKind,
+  runId: string,
+): Promise<ResolvedPromptVersion | null> {
+  const client = getServiceSupabase();
+  if (!client || !runId) return null;
+  try {
+    return await resolvePromptVersion({
+      client,
+      kind,
+      scope: { kind: "admin_test", runId },
+    });
+  } catch {
+    return null;
+  }
+}

@@ -38,13 +38,14 @@ export interface TestRunDocument {
   storageBucket: "bank-statements" | "cis-statements";
   storagePath: string;
   name: string;
+  mimeType: string;
   sizeBytes: number;
 }
 
 export interface TestRunSettings {
   model: string;
   maxTokens: number;
-  temperature?: number;
+  effort: "high" | "medium" | "low";
 }
 
 export interface TestRunRecord {
@@ -60,4 +61,7 @@ export interface TestRunRecord {
   startedAt: string | null;
   finishedAt: string | null;
   note: string | null;
+  stepResults: Record<string, unknown>[];
+  requestSnapshots: Record<string, unknown>[];
+  errors: Record<string, unknown>[];
 }

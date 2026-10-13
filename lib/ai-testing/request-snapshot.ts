@@ -45,6 +45,15 @@ async function sha256(value: unknown): Promise<string> {
   ).join("");
 }
 
+export const hashRequestValue = sha256;
+
+export async function sha256Bytes(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", bytes.slice().buffer);
+  return Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
 /** One assembly drives the SDK and the persisted text-only request preview. */
 export async function assembleRequest(input: AssemblyInput) {
   const settings = {
@@ -108,3 +117,7 @@ export async function assembleRequest(input: AssemblyInput) {
     },
   };
 }
+
+export type RequestSnapshot = Awaited<
+  ReturnType<typeof assembleRequest>
+>["snapshot"];

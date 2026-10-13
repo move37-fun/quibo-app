@@ -20,6 +20,7 @@ export interface ParsedCisStatementRow {
   model: string;
   usage: { inputTokens: number; outputTokens: number } | null;
   promptText?: string | null;
+  testRunId?: string;
 }
 export interface ParsedCisStatementRecord extends ParsedCisStatementRow {
   parsedAt: string;
@@ -46,6 +47,7 @@ export async function recordParsedCisStatement(
       promptSha256: evidence.promptSha256,
       schemaSha256: evidence.schemaSha256,
       ruleVersion: evidence.ruleVersion,
+      testRunId: row.testRunId,
     });
     return true;
   } catch (err) {

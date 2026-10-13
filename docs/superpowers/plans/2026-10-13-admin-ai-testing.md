@@ -147,9 +147,9 @@
 
 **Interfaces:** `startTestRun({caseId,documentIds,promptVersionIds,actorId})` atomically pins document IDs/hashes/order/batches, tax year, settings, schemas and versions; `advanceTestRun(runId)` resumes only that manifest, extends Task 3's attempt selection with `testRunId`, persists assembled snapshots before transmission, and writes `test_run_id` to attempts/proposals with model proposals and deterministic overrides separately identifiable. A failed call remains a saved partial/failed run.
 
-- [ ] Add failing tests for one active run, customer-case rejection, explicit reparse, own-run-only attempt/proposal selection, crash/resume after another run, per-file failure visibility, and no categorization after failed reconciliation.
-- [ ] Reuse the canonical parse → reconcile → categorize path with run context, without customer kickoff or fallback to latest batch evidence; audit before every Claude call.
-- [ ] Run run-worker, pipeline and route tests; expect pass. Commit `feat: save isolated AI test runs`.
+- [x] Add failing tests for one active run, customer-case rejection, explicit reparse, own-run-only attempt/proposal selection, crash/resume after another run, per-file failure visibility, and no categorization after failed reconciliation.
+- [x] Reuse the canonical parse → reconcile → categorize path with run context, without customer kickoff or fallback to latest batch evidence; audit before every Claude call.
+- [x] Run run-worker, pipeline and route tests; expect pass. Commit `feat: save isolated AI test runs`.
 
 ### Task 12: Results, comparison, and prompt draft APIs
 

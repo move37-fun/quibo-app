@@ -33,7 +33,7 @@ export const CATEGORIZE_MODEL = "claude-opus-5" as const;
  * generous, because thinking is on by default on Opus 5 and max_tokens caps
  * thinking PLUS response text together.
  */
-const MAX_TOKENS = 16000;
+export const CATEGORIZE_MAX_TOKENS = 16000;
 
 /**
  * Effort. `medium` rather than parse's `high`, and the reasoning differs:
@@ -43,7 +43,9 @@ const MAX_TOKENS = 16000;
  * the question, which is narrow ("what does this merchant sell"). Record a
  * corpus if you change it.
  */
-const EFFORT = "medium" as const;
+export const CATEGORIZE_EFFORT = "medium" as const;
+const MAX_TOKENS = CATEGORIZE_MAX_TOKENS;
+const EFFORT = CATEGORIZE_EFFORT;
 
 /** The seam tests inject in place of the SDK. Typed as the SDK's own shape so a
  * misspelled field fails `tsc` rather than 400ing on the first real batch.
