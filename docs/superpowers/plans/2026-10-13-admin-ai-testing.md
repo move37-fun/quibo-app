@@ -117,9 +117,9 @@
 
 **Interfaces:** Add `leads.is_test boolean not null default false`, index its listing path, allow `consent_method = 'admin_test'`, add `ai_test_runs`, `ai_prompt_versions`, and nullable `test_run_id` on parse attempts/proposals. A unique active-published constraint and one-active-run-per-case constraint are database enforced; customer evidence keeps null run IDs.
 
-- [ ] Add failing SQL tests for RLS/grants, constraints, FK integrity, version uniqueness, active-run exclusion, and existing leads defaulting false.
-- [ ] Add only necessary run/version/provenance fields from the spec; keep large payloads and bytes out of run rows. Regenerate database types after applying in the isolated target schema.
-- [ ] Run isolated SQL/migration tests; expect pass. Commit `feat: add AI testing schema`.
+- [x] Add failing SQL tests for RLS/grants, constraints, FK integrity, version uniqueness, active-run exclusion, and existing leads defaulting false.
+- [x] Add only necessary run/version/provenance fields from the spec; keep large payloads and bytes out of run rows. The repo's generated database types are ignored and no linked target schema is available yet; regenerate them when the migration is applied to the target.
+- [x] Run isolated SQL/migration tests; expect pass. Commit `feat: add AI testing schema`.
 
 ### Task 9: Test cases, uploads, and contact isolation
 
