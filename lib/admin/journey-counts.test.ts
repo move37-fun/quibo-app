@@ -67,6 +67,10 @@ describe("getJourneyCounts", () => {
     h.countRows.mockResolvedValue(1); // one lead total
 
     const result = await getJourneyCounts(30);
+    expect(calls.slice(6, 8).map((call) => call.table)).toEqual([
+      "document_batches",
+      "categorize_proposals",
+    ]);
 
     // Every station has a completed lead and zero visit rows — without the
     // union this would read `reached: 0` everywhere, going negative on the

@@ -32,7 +32,7 @@ export function documentRowsToBatches(
 ): DocumentBatch[] {
   const groups = new Map<string, DocumentTableRow[]>();
   for (const row of rows) {
-    const key = `${row.documentType === "cis" ? "cis" : "statement"}:${row.legacyBatchId}`;
+    const key = `${row.documentType === "cis" ? "cis" : "statement"}:${row.processingGroupId}`;
     const group = groups.get(key) ?? [];
     group.push(row);
     groups.set(key, group);
@@ -63,7 +63,7 @@ export function documentRowsToBatches(
     }
     const kind = first.documentType === "cis" ? "cis" : "statement";
     return {
-      id: first.legacyBatchId,
+      id: first.processingGroupId,
       kind,
       canonical: true,
       receivedAt: first.uploadedAt,
@@ -83,7 +83,7 @@ export function documentRowsToBatches(
             EXPENSE_TAXONOMY_SIGNED_OFF &&
             first.bankParse ? (
               <CategorizeButton
-                batchId={first.legacyBatchId}
+                batchId={first.processingGroupId}
                 disabledReason={categorizeDisabledReason(
                   first.bankParse,
                   first.taxYear,
@@ -93,7 +93,7 @@ export function documentRowsToBatches(
             ) : null}
             <Link
               className="text-sm underline underline-offset-4"
-              href={`/admin/bank-statements/${first.legacyBatchId}`}
+              href={`/admin/bank-statements/${first.processingGroupId}`}
             >
               Review every transaction →
             </Link>

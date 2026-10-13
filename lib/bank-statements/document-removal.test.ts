@@ -114,7 +114,7 @@ beforeEach(() => {
 describe("removal category reuse", () => {
   it("reuses unchanged categories after dropping removed payments and recalculating groups", async () => {
     expect(await reuseDocumentProposals(previous, "after")).toBe(true);
-    expect(h.rpc).toHaveBeenCalledWith("reuse_customer_document_proposals", {
+    expect(h.rpc).toHaveBeenCalledWith("reuse_canonical_document_proposals", {
       p_replacement_batch_id: "after",
       p_proposal_ids: ["shell-proposal"],
     });

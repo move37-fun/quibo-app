@@ -25,8 +25,8 @@ import { buildFunnel, type FunnelStage } from "@/lib/admin/funnel";
 /** Tables surfaced as counts on the overview (label + link live in the page). */
 export const OVERVIEW_TABLES = [
   "leads",
-  "cis_documents",
-  "bank_statement_uploads",
+  "cis_files",
+  "statement_batches",
   "payments",
   "return_declarations",
   "contact_enquiries",
@@ -62,6 +62,23 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function safeCount(table: string): Promise<number | null> {
   try {
+    if (table === "cis_files" || table === "statement_batches") {
+      const client = getAdminSupabase();
+      const query =
+        table === "cis_files"
+          ? client
+              .from("documents")
+              .select("id", { count: "exact", head: true })
+              .eq("document_type", "cis")
+              .is("removed_at", null)
+          : client
+              .from("document_batches")
+              .select("id", { count: "exact", head: true })
+              .eq("intake_kind", "statement")
+              .is("superseded_at", null);
+      const { count, error } = await query;
+      return error ? null : (count ?? 0);
+    }
     return await countRows(table);
   } catch {
     return null;
@@ -159,10 +176,11 @@ function toLeadIdSet(data: unknown, error: unknown): Set<string> | null {
 export async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
   try {
     const { data, error } = await getAdminSupabase()
-      .from("cis_documents")
+      .from("documents")
       .select("lead_id")
       .not("lead_id", "is", null)
-      .not("statements_received_at", "is", null)
+      .eq("document_type", "cis")
+      .is("removed_at", null)
       .range(0, DEFAULT_ROW_CAP - 1);
     return toLeadIdSet(data, error);
   } catch {
@@ -174,9 +192,11 @@ export async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
 async function bankStatementLeadIds(): Promise<Set<string> | null> {
   try {
     const { data, error } = await getAdminSupabase()
-      .from("bank_statement_uploads")
+      .from("document_batches")
       .select("lead_id")
       .not("lead_id", "is", null)
+      .eq("intake_kind", "statement")
+      .is("superseded_at", null)
       .range(0, DEFAULT_ROW_CAP - 1);
     return toLeadIdSet(data, error);
   } catch {

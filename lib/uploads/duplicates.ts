@@ -68,145 +68,49 @@ export async function prepareUniqueFiles(
       known.map((row) => `${row.bucket}:${row.path}`),
     );
     const sizes = new Set(files.map((file) => file.bytes.byteLength));
-    const sources = [
-      {
-        table: "bank_statement_uploads",
-        bucket: "bank-statements",
-        columns:
-          "id,files,account_label,uploaded_at,superseded_at,bankAccount:statement_accounts!bank_statement_uploads_bank_account_fkey(label),cardAccount:statement_accounts!bank_statement_uploads_card_account_fkey(label)",
-      },
-      {
-        table: "cis_documents",
-        bucket: "cis-statements",
-        columns:
-          "id,files,upload_token,created_at,statements_received_at,manifest_locked",
-      },
-    ];
-    for (const source of sources) {
-      const rows = (await history(
-        client,
-        source.table,
-        source.columns,
-        leadId,
-      )) as unknown as {
-        id: string;
-        files?: {
-          path: string;
-          name: string;
-          size?: number;
-          receivedAt?: string;
-          sourceType?: string;
-          type?: string;
-        }[];
-        account_label?: string;
-        bankAccount?: { label: string } | null;
-        cardAccount?: { label: string } | null;
-        uploaded_at?: string;
-        statements_received_at?: string;
-        created_at?: string;
-        upload_token?: string;
-        superseded_at?: string | null;
-        manifest_locked?: boolean;
-      }[];
-      for (const row of rows) {
-        if (row.superseded_at) continue;
-        let storedFiles = row.files ?? [];
-        // Very old CIS records relied on bucket listing instead of a manifest.
-        if (
-          !storedFiles.length &&
-          source.bucket === "cis-statements" &&
-          row.upload_token &&
-          !row.manifest_locked
-        ) {
-          const prefix = `${leadId}/${row.upload_token}`;
-          storedFiles = [];
-          for (let offset = 0; ; offset += 100) {
-            const { data, error } = await client.storage
-              .from(source.bucket)
-              .list(prefix, {
-                limit: 100,
-                offset,
-                sortBy: { column: "name", order: "asc" },
-              });
-            if (error || !data) throw new Error("Legacy files unavailable");
-            storedFiles.push(
-              ...data
-                .filter((file) => file.id)
-                .map((file) => ({
-                  path: `${prefix}/${file.name}`,
-                  name: file.name,
-                  size: file.metadata?.size,
-                  type: file.metadata?.mimetype ?? "",
-                  receivedAt: file.created_at ?? undefined,
-                })),
-            );
-            if (data.length < 100) break;
-          }
-        }
-        // Preserve bucket-only legacy files before the first atomic append makes
-        // the manifest authoritative. Compare-and-set cannot overwrite a parallel
-        // uploader's manifest. New staged files live in nested folders and are
-        // deliberately absent from this legacy flat listing.
-        if (
-          !row.files?.length &&
-          storedFiles.length &&
-          source.bucket === "cis-statements"
-        ) {
-          let update = client
-            .from("cis_documents")
-            .update({ files: storedFiles })
-            .eq("lead_id", leadId)
-            .eq("id", row.id);
-          update =
-            row.files == null
-              ? update.is("files", null)
-              : update.eq("files", "[]");
-          const { error } = await update;
-          if (error) throw new Error("Legacy manifest unavailable");
-        }
-        for (const file of storedFiles) {
-          if (
-            indexedPaths.has(`${source.bucket}:${file.path}`) ||
-            (file.size != null && !sizes.has(file.size))
-          )
-            continue;
-          const { data, error } = await client.storage
-            .from(source.bucket)
-            .download(file.path);
-          if (error || !data) throw new Error("Stored file unavailable");
-          let receivedAt = file.receivedAt ?? row.uploaded_at;
-          if (!receivedAt && source.bucket === "cis-statements") {
-            // The CIS row records the first arrival, not this particular file.
-            const { data: info, error: infoError } = await client.storage
-              .from(source.bucket)
-              .info(file.path);
-            if (infoError || !info) throw new Error("File receipt unavailable");
-            receivedAt = info.lastModified ?? info.createdAt;
-          }
-          if (!receivedAt) throw new Error("File receipt unavailable");
-          const entry: Fingerprint = {
-            lead_id: leadId,
-            sha256: await fingerprint(new Uint8Array(await data.arrayBuffer())),
-            bucket: source.bucket,
-            path: file.path,
-            name: file.name,
-            account_label:
-              (file.sourceType === "credit_card"
-                ? row.cardAccount?.label
-                : row.bankAccount?.label) ??
-              row.account_label ??
-              (source.bucket === "cis-statements" ? "CIS statements" : null),
-            received_at: receivedAt,
-          };
-          const { error: saveError } = await client
-            .from("document_fingerprints")
-            .upsert(entry, {
-              onConflict: "lead_id,sha256",
-              ignoreDuplicates: true,
-            });
-          if (saveError) throw new Error("Fingerprint unavailable");
-        }
+    const documents = (await history(
+      client,
+      "documents",
+      "id,storage_bucket,storage_path,name,size_bytes,sha256,uploaded_at,removed_at",
+      leadId,
+    )) as unknown as {
+      storage_bucket: string;
+      storage_path: string;
+      name: string;
+      size_bytes: number | null;
+      sha256: string | null;
+      uploaded_at: string;
+      removed_at: string | null;
+    }[];
+    for (const document of documents) {
+      if (
+        document.removed_at ||
+        indexedPaths.has(`${document.storage_bucket}:${document.storage_path}`)
+      )
+        continue;
+      if (document.size_bytes != null && !sizes.has(document.size_bytes))
+        continue;
+      let sha256 = document.sha256;
+      if (!sha256) {
+        const { data, error } = await client.storage
+          .from(document.storage_bucket)
+          .download(document.storage_path);
+        if (error || !data) throw new Error("Stored file unavailable");
+        sha256 = await fingerprint(new Uint8Array(await data.arrayBuffer()));
       }
+      const { error } = await client.from("document_fingerprints").upsert(
+        {
+          lead_id: leadId,
+          sha256,
+          bucket: document.storage_bucket,
+          path: document.storage_path,
+          name: document.name,
+          account_label: null,
+          received_at: document.uploaded_at,
+        },
+        { onConflict: "lead_id,sha256", ignoreDuplicates: true },
+      );
+      if (error) throw new Error("Fingerprint unavailable");
     }
     // Re-read after indexing: another upload may have won the same fingerprint.
     const fingerprints = (await history(

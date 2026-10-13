@@ -52,12 +52,13 @@ async function readCaseArtefacts(
 
   const counts = await Promise.all([
     // Only received documents count; a minted link alone is not an upload.
-    counted("cis_documents")
+    counted("documents")
       .eq("lead_id", leadId)
-      .not("statements_received_at", "is", null)
-      .or("manifest_locked.eq.false,files.neq.[]"),
-    counted("bank_statement_uploads")
+      .eq("document_type", "cis")
+      .is("removed_at", null),
+    counted("document_batches")
       .eq("lead_id", leadId)
+      .eq("intake_kind", "statement")
       .is("superseded_at", null),
     // ⛔ NOT `parsed_statements`. That table carries a row for a FAILED parse
     // too, so counting it advanced the `ai_review` station the moment a

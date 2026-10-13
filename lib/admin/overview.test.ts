@@ -50,11 +50,15 @@ describe("cisSubmittedLeadIds", () => {
     queue.push({ data: [], error: null });
     await cisSubmittedLeadIds();
     const call = calls[0];
-    expect(call.table).toBe("cis_documents");
-    const orCall = call.methods.find(
-      (m) => m.name === "not" && m.args[0] === "statements_received_at",
-    );
-    expect(orCall?.args).toEqual(["statements_received_at", "is", null]);
+    expect(call.table).toBe("documents");
+    expect(
+      call.methods.find((m) => m.name === "eq" && m.args[0] === "document_type")
+        ?.args,
+    ).toEqual(["document_type", "cis"]);
+    expect(call.methods.find((m) => m.name === "is")?.args).toEqual([
+      "removed_at",
+      null,
+    ]);
   });
 
   it("returns null, not an empty set, when the read fails", async () => {

@@ -5,6 +5,7 @@ import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDocumentStore } from "@/lib/documents/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { paidCaseEditResponse } from "@/lib/upload/paid-case";
 export const runtime = "nodejs";
@@ -57,11 +58,27 @@ export async function POST(request: Request) {
   }
   if (!batch || fileIndex === -1) return refused();
 
+  let documentId: string | undefined;
+  try {
+    const documents = await getDocumentStore().listForLead(leadId);
+    documentId = documents.find(
+      (document) =>
+        document.batchId === batch.id &&
+        document.fileIndex === fileIndex &&
+        document.storagePath === batch.files[fileIndex]?.path &&
+        (document.documentType === "bank" ||
+          document.documentType === "credit_card"),
+    )?.id;
+  } catch {
+    return refused();
+  }
+  if (!documentId) return refused();
+
   const svc = getServiceSupabase();
   if (!svc) return refused();
-  const { data, error } = await svc.rpc("request_bank_parse_retry", {
+  const { data, error } = await svc.rpc("request_canonical_bank_parse_retry", {
+    p_document_id: documentId,
     p_batch_id: batch.id,
-    p_file_index: fileIndex,
     p_lead_id: leadId,
   });
   if (error || data?.ok !== true) return refused();

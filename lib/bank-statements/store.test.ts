@@ -36,10 +36,11 @@ import {
   SupabaseBankStatementStore,
 } from "./store";
 
-const commitResult = (args: { p_target_id: string; p_files: unknown[] }) => ({
+const commitResult = (args: { p_batch_id: string; p_files: unknown[] }) => ({
   data: {
-    id: args.p_target_id,
+    id: args.p_batch_id,
     acceptedCount: args.p_files.length,
+    acceptedPaths: args.p_files.map((file) => (file as { path: string }).path),
     duplicates: [],
   },
   error: null,
@@ -136,8 +137,9 @@ function fakeClient(opts: {
   lead: { id: string; session_id: string | null } | null;
   uploadError?: boolean;
   insertError?: boolean;
+  removedPaths?: string[][];
   /** Captures the inserted row so a test can assert what was actually written. */
-  captured?: { row?: Record<string, unknown> };
+  captured?: { row?: Record<string, unknown>; rpc?: string };
 }): SupabaseClient {
   return {
     from(table: string) {
@@ -171,18 +173,24 @@ function fakeClient(opts: {
           opts.uploadError
             ? { error: { message: "upload failed" } }
             : { error: null },
+        remove: async (paths: string[]) => {
+          opts.removedPaths?.push(paths);
+          return { error: null };
+        },
       }),
     },
     rpc: async (
-      _functionName: string,
+      functionName: string,
       args: {
-        p_target_id: string;
+        p_batch_id: string;
         p_files: unknown[];
         p_metadata: Record<string, unknown>;
       },
     ) => {
-      if (opts.captured)
+      if (opts.captured) {
+        opts.captured.rpc = functionName;
         opts.captured.row = { ...args.p_metadata, files: args.p_files };
+      }
       return opts.insertError
         ? { data: null, error: { message: "insert failed" } }
         : commitResult(args);
@@ -191,6 +199,35 @@ function fakeClient(opts: {
 }
 
 describe("SupabaseBankStatementStore.submitStatements (binding + storage)", () => {
+  it("commits the proven session flow to canonical inventory", async () => {
+    const captured: { row?: Record<string, unknown>; rpc?: string } = {};
+    const store = new SupabaseBankStatementStore(
+      fakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        captured,
+      }),
+    );
+    expect((await store.submitStatements(input())).ok).toBe(true);
+    expect(captured.rpc).toBe("commit_canonical_document_upload");
+    expect(captured.row).toMatchObject({
+      files: [expect.objectContaining({ sourceType: "bank" })],
+    });
+  });
+
+  it("removes staged objects when the canonical transaction refuses a paid case", async () => {
+    const removedPaths: string[][] = [];
+    const store = new SupabaseBankStatementStore(
+      fakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        insertError: true,
+        removedPaths,
+      }),
+    );
+    expect((await store.submitStatements(input())).ok).toBe(false);
+    expect(removedPaths).toHaveLength(1);
+    expect(removedPaths[0]).toHaveLength(1);
+    expect(removedPaths[0][0]).toMatch(/^lead-123\//);
+  });
   it("stores the batch when the lead exists and the session matches", async () => {
     const store = new SupabaseBankStatementStore(
       fakeClient({ lead: { id: "lead-123", session_id: "sess-abc" } }),
@@ -384,7 +421,7 @@ function uploadCapturingFakeClient(opts: {
       _name: string,
       args: {
         p_lead_id: string;
-        p_target_id: string;
+        p_batch_id: string;
         p_files: unknown[];
         p_metadata: Record<string, unknown>;
       },
@@ -597,7 +634,7 @@ function tokenFakeClient(opts: {
       _name: string,
       args: {
         p_lead_id: string;
-        p_target_id: string;
+        p_batch_id: string;
         p_files: unknown[];
         p_metadata: Record<string, unknown>;
       },
@@ -1089,12 +1126,17 @@ describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () =
  * case door (its proof is the caller's already-verified session) — plus the shared
  * `bank_statement_uploads` insert every door writes to.
  */
-function doorFakeClient(): SupabaseClient {
+function doorFakeClient(
+  calls?: { name: string; args: Record<string, unknown> }[],
+): SupabaseClient {
   return {
     rpc: async (
-      _name: string,
-      args: { p_target_id: string; p_files: unknown[] },
-    ) => commitResult(args),
+      name: string,
+      args: { p_batch_id: string; p_files: unknown[] },
+    ) => {
+      calls?.push({ name, args });
+      return commitResult(args);
+    },
     from(table: string) {
       if (table === "leads") {
         return {
@@ -1141,17 +1183,25 @@ describe("writeBatch — the pipeline trigger fires from every door", () => {
     kickoff.mockReset().mockResolvedValue(undefined);
   });
 
-  const callSessionDoor = () =>
-    new SupabaseBankStatementStore(doorFakeClient()).submitStatements(input());
-
-  const callTokenDoor = () =>
-    new SupabaseBankStatementStore(doorFakeClient()).submitStatementsByToken(
-      tokenInput(),
+  const callSessionDoor = (
+    calls?: { name: string; args: Record<string, unknown> }[],
+  ) =>
+    new SupabaseBankStatementStore(doorFakeClient(calls)).submitStatements(
+      input(),
     );
 
-  const callCaseDoor = () =>
+  const callTokenDoor = (
+    calls?: { name: string; args: Record<string, unknown> }[],
+  ) =>
     new SupabaseBankStatementStore(
-      doorFakeClient(),
+      doorFakeClient(calls),
+    ).submitStatementsByToken(tokenInput());
+
+  const callCaseDoor = (
+    calls?: { name: string; args: Record<string, unknown> }[],
+  ) =>
+    new SupabaseBankStatementStore(
+      doorFakeClient(calls),
     ).submitStatementsForVerifiedCase({
       leadId: "lead-123",
       consent: true,
@@ -1174,6 +1224,27 @@ describe("writeBatch — the pipeline trigger fires from every door", () => {
     expect(res.ok).toBe(true);
     expect(kickoff).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ["session", callSessionDoor, "customer_session", null],
+    ["token", callTokenDoor, "customer_token", "tok-123"],
+    ["verified case", callCaseDoor, "customer_verified", null],
+  ] as const)(
+    "commits %s through the verified canonical flow",
+    async (_label, call, flow, token) => {
+      const calls: { name: string; args: Record<string, unknown> }[] = [];
+      expect((await call(calls)).ok).toBe(true);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({
+        name: "commit_canonical_document_upload",
+        args: {
+          p_flow: flow,
+          p_upload_token: token,
+          p_bucket: "bank-statements",
+        },
+      });
+    },
+  );
 
   it("still reports a successful upload when the trigger throws", async () => {
     kickoff.mockRejectedValue(new Error("boom"));

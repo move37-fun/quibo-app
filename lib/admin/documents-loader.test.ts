@@ -4,13 +4,10 @@ const h = vi.hoisted(() => ({
   page: vi.fn(),
   from: vi.fn(),
   metadata: {
-    id: "d",
-    legacy_batch_id: "old",
+    id: "b",
+    upload_link_id: "old",
     account_label: null,
-    lead_name: "Fixture",
-    tax_year: "2025/26",
-    period_start: null,
-    period_end: "2026-09-30",
+    lead: { name: "Fixture", tax_year: "2025/26" },
   },
 }));
 vi.mock("@/lib/documents/store", () => ({
@@ -45,7 +42,7 @@ beforeEach(() => {
     ],
   });
   h.from.mockReset().mockImplementation((table: string) => {
-    if (table === "document_inventory_compatibility")
+    if (table === "document_batches")
       return {
         select: () => ({
           in: async () => ({ data: [h.metadata], error: null }),
@@ -56,14 +53,19 @@ beforeEach(() => {
       order: () => query,
       limit: () => query,
       maybeSingle: async () => ({
-        data: { outcome: "reconciled", recon_code: null, detail: null },
+        data: {
+          outcome: "reconciled",
+          recon_code: null,
+          detail: null,
+          parsed: { periodEnd: "2026-09-30" },
+        },
         error: null,
       }),
     };
     return { select: () => query };
   });
 });
-it("loads the parsed statement period while keeping the inventory scoped to the lead", async () => {
+it("loads canonical batch metadata while keeping the inventory scoped to the lead", async () => {
   const inventory = await loadAdminDocuments({
     leadId: "lead",
     type: "cis",
@@ -76,6 +78,7 @@ it("loads the parsed statement period while keeping the inventory scoped to the 
     offset: 0,
     limit: 50,
   });
+  expect(inventory.rows[0].processingGroupId).toBe("old");
   expect(inventory.rows[0].period).toBe("Ending 2026-09-30");
   expect(inventory.rows[0].parse.status).toBe("reconciled");
 });

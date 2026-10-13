@@ -66,16 +66,19 @@ import {
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
 } from "@/config/uploads";
-// The upload token lives on `cis_documents`, so the CIS store owns what one means —
+// The upload token lives on `upload_links`, so the CIS store owns what one means —
 // this module asks it rather than re-implementing expiry against another module's table.
 import {
   memoryCisDocumentStore,
   SupabaseCisDocumentStore,
 } from "@/lib/cis-documents/store";
+import {
+  commitDocumentUpload,
+  type VerifiedCustomerUpload,
+} from "@/lib/documents/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { UploadReceipt } from "@/lib/uploads/duplicate-types";
 import {
-  type CommittedUpload,
   prepareUniqueFiles,
   removeRejectedFiles,
 } from "@/lib/uploads/duplicates";
@@ -584,7 +587,12 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       return { ok: false, error: BINDING_ERROR };
     }
 
-    return await this.writeBatch(input.leadId, input.sessionId, input);
+    return await this.writeBatch(
+      input.leadId,
+      input.sessionId,
+      input,
+      "customer_session",
+    );
   }
 
   async submitStatementsForVerifiedCase(
@@ -601,7 +609,12 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     //
     // session_id NULL, exactly like the token door: it marks "not the calculator
     // session door", which is what the column means (see 20260812140000).
-    return await this.writeBatch(input.leadId, null, input);
+    return await this.writeBatch(
+      input.leadId,
+      null,
+      input,
+      "customer_verified",
+    );
   }
 
   async submitStatementsByToken(
@@ -619,7 +632,13 @@ export class SupabaseBankStatementStore implements BankStatementStore {
 
     // session_id is NULL: this batch had no calculator session, which is the whole
     // reason this door exists. Null therefore reads as "arrived via an upload link".
-    return await this.writeBatch(leadId, null, input);
+    return await this.writeBatch(
+      leadId,
+      null,
+      input,
+      "customer_token",
+      input.token,
+    );
   }
 
   /**
@@ -641,6 +660,8 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       consentAt: string;
       files: UploadFile[];
     },
+    flow: VerifiedCustomerUpload["flow"],
+    uploadToken?: string,
   ): Promise<SubmitStatementsResult> {
     const prepared = await prepareUniqueFiles(this.client, leadId, input.files);
     if (!prepared.ok) return prepared;
@@ -687,6 +708,24 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     // that is no longer the same thing as "per file". Do this BEFORE inserting the
     // row so a failed upload never leaves a batch row pointing at missing objects.
     const stored: (ReturnType<typeof fileMetadata> & { sha256: string })[] = [];
+    const cleanUploaded = async () => {
+      if (!stored.length) return;
+      try {
+        const { error } = await this.client.storage
+          .from(BUCKET)
+          .remove(stored.map((file) => file.path));
+        if (error)
+          console.error(
+            "[bank-statements] orphan cleanup failed",
+            error.message,
+          );
+      } catch (error) {
+        console.error(
+          "[bank-statements] orphan cleanup threw",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    };
     for (const [index, file] of prepared.files.entries()) {
       const safeName = sanitizeFilename(file.name);
       // The index is part of the path, not just the filename, because the page 5
@@ -709,6 +748,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
       if (uploadError) {
+        await cleanUploaded();
         console.error(
           "[bank-statements] file upload failed",
           uploadError.message,
@@ -722,38 +762,38 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     }
 
     // File receipts and their unique fingerprints commit in one transaction.
-    const { data: committed, error: insertError } = await this.client.rpc(
-      "commit_document_upload",
-      {
-        p_lead_id: leadId,
-        p_bucket: BUCKET,
-        p_target_id: batchId,
-        p_files: stored,
-        p_metadata: {
-          session_id: sessionId,
-          account_label: account?.label ?? (input.accountLabel?.trim() || null),
+    let receipt: Awaited<ReturnType<typeof commitDocumentUpload>>;
+    try {
+      receipt = await commitDocumentUpload(this.client, {
+        flow,
+        leadId,
+        bucket: BUCKET,
+        batchId,
+        uploadToken,
+        files: stored,
+        metadata: {
+          consentAt: input.consentAt,
+          sessionId,
+          accountLabel: account?.label ?? (input.accountLabel?.trim() || null),
           ...(account
             ? {
-                [family === "bank" ? "bank_account_id" : "card_account_id"]:
+                [family === "bank" ? "bankAccountId" : "cardAccountId"]:
                   account.id,
               }
             : {}),
-          consent_at: input.consentAt,
         },
-      },
-    );
-    if (insertError || !committed) {
+      });
+    } catch (error) {
+      await cleanUploaded();
       console.error(
         "[bank-statements] batch insert failed",
-        insertError?.message,
+        error instanceof Error ? error.message : String(error),
       );
       return {
         ok: false,
         error: "Could not save your upload. Please try again.",
       };
     }
-
-    const receipt = committed as CommittedUpload;
     await removeRejectedFiles(
       this.client,
       BUCKET,

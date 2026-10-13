@@ -56,7 +56,7 @@ vi.mock("@/lib/admin/documents", () => ({
     {
       id: "document-1",
       batchId: "canonical-batch",
-      legacyBatchId: "batch-1",
+      processingGroupId: "batch-1",
       leadId: "lead-1",
       documentType: "bank",
       fileIndex: 0,

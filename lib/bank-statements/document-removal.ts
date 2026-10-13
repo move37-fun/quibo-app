@@ -54,7 +54,7 @@ export async function reuseDocumentProposals(
     );
     if (ids.length === 0) return true;
     const { data, error } = await client.rpc(
-      "reuse_customer_document_proposals",
+      "reuse_canonical_document_proposals",
       {
         p_replacement_batch_id: replacementId,
         p_proposal_ids: ids,

@@ -271,7 +271,7 @@ async function resolveTokenFileReference(
   const client = getServiceSupabase();
   if (!client) return null;
   const { data, error } = await client
-    .from("cis_documents")
+    .from("upload_links")
     .select("id, upload_token, statements_received_at")
     .eq("lead_id", leadId)
     .not("statements_received_at", "is", null);
@@ -329,7 +329,7 @@ async function resolveCisPath(
   if (!client) return null;
 
   const { data, error } = await client
-    .from("cis_documents")
+    .from("upload_links")
     .select("lead_id, upload_token, statements_received_at")
     .eq("id", groupId)
     .maybeSingle();

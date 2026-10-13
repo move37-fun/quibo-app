@@ -95,9 +95,9 @@
 
 **Interfaces:** After Tasks 3–5 can process canonical documents, every customer door mints and claims canonical links, commits through Task 2's RPC, and starts its existing pipeline with canonical IDs. Every file link, hold, remove, replacement, retry, proposal reuse, journey status, AI review/label, and count resolves canonical IDs. Keep existing route contracts; status read failure is unavailable, never unparsed.
 
-- [ ] Add failing tests for all customer session/token/verified-case doors, CIS repeats, duplicate files, storage cleanup on commit failure, encrypted one-time identity, authorized signed URLs, held files, removal/reindexing, proposal reuse, retry, paid lock, status read failure, and both customer/admin page loaders.
-- [ ] Switch writers, duplicate indexing, remaining readers and SQL functions found in preflight; rewrite `list_documents_page` over canonical records while preserving its interface. Preserve automatic kickoff and route ownership checks.
-- [ ] Run affected tests and `rg` on runtime `app/`, `lib/`, current SQL definitions for the four legacy names; expect no live read/write dependency. Commit `refactor: cut document readers and mutations over`.
+- [x] Add failing tests for all customer session/token/verified-case doors, CIS repeats, duplicate files, storage cleanup on commit failure, encrypted one-time identity, authorized signed URLs, held files, removal/reindexing, proposal reuse, retry, paid lock, status read failure, and both customer/admin page loaders.
+- [x] Switch writers, duplicate indexing, remaining readers and SQL functions found in preflight; rewrite `list_documents_page` over canonical records while preserving its interface. Preserve automatic kickoff and route ownership checks.
+- [x] Run affected tests and `rg` on runtime `app/`, `lib/`, current SQL definitions for the four legacy names; expect no live read/write dependency. Commit `refactor: cut document readers and mutations over`.
 
 ### Task 7: Canonical parity gate before AI testing
 

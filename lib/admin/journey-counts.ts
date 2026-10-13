@@ -54,6 +54,9 @@ async function distinctLeadIds(
       .select("lead_id")
       .not("lead_id", "is", null);
     if (source) query = query.eq("source", source);
+    if (table === "document_batches") {
+      query = query.eq("intake_kind", "statement").is("superseded_at", null);
+    }
     const { data, error } = await query.range(0, DEFAULT_ROW_CAP - 1);
     if (error || !data) return null;
     return new Set(
@@ -138,8 +141,8 @@ interface CompletedByStation {
 async function completedByStation(): Promise<CompletedByStation> {
   const [leads, bank, parsed, answers, declarations] = await Promise.all([
     leadCount(),
-    distinctLeadIds("bank_statement_uploads"),
-    distinctLeadIds("parsed_statements"),
+    distinctLeadIds("document_batches"),
+    distinctLeadIds("categorize_proposals"),
     distinctLeadIds("question_submissions", "questions"),
     distinctLeadIds("return_declarations"),
   ]);

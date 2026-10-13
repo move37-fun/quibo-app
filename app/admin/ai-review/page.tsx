@@ -14,7 +14,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 interface ParseRow {
   id: string;
   lead_id: string | null;
-  source_type?: string;
+  document_type?: string;
   outcome: string;
   model: string;
   parsed_at: string;
@@ -30,33 +30,22 @@ export default async function AiReviewPage({
   const svc = getServiceSupabase();
   if (!svc) return <p>Review data is unavailable.</p>;
 
-  const [bank, cis] = await Promise.all([
-    svc
-      .from("parsed_statements")
-      .select("id, lead_id, source_type, outcome, model, parsed_at")
-      .order("parsed_at", { ascending: false })
-      .limit(25),
-    svc
-      .from("parsed_cis_statements")
-      .select("id, lead_id, outcome, model, parsed_at")
-      .order("parsed_at", { ascending: false })
-      .limit(25),
-  ]);
-  if (bank.error || cis.error)
-    return <p>Could not load the review queue. Try again.</p>;
+  const { data, error } = await svc
+    .from("document_parse_attempts")
+    .select("id, lead_id, document_type, outcome, model, parsed_at")
+    .order("parsed_at", { ascending: false })
+    .limit(50);
+  if (error) return <p>Could not load the review queue. Try again.</p>;
 
-  const recent = [
-    ...((bank.data ?? []) as ParseRow[]).map((row) => ({
-      ...row,
-      kind: row.source_type === "credit_card" ? "card_parse" : "bank_parse",
-    })),
-    ...((cis.data ?? []) as ParseRow[]).map((row) => ({
-      ...row,
-      kind: "cis_parse",
-    })),
-  ]
-    .sort((a, b) => b.parsed_at.localeCompare(a.parsed_at))
-    .slice(0, 50);
+  const recent = ((data ?? []) as ParseRow[]).map((row) => ({
+    ...row,
+    kind:
+      row.document_type === "cis"
+        ? "cis_parse"
+        : row.document_type === "credit_card"
+          ? "card_parse"
+          : "bank_parse",
+  }));
 
   let selected: (ParseRow & { kind: string }) | null = null;
   if (
@@ -64,23 +53,19 @@ export default async function AiReviewPage({
     UUID.test(id) &&
     ["bank_parse", "card_parse", "cis_parse"].includes(kind ?? "")
   ) {
-    const cisKind = kind === "cis_parse";
-    const { data } = cisKind
-      ? await svc
-          .from("parsed_cis_statements")
-          .select("id, lead_id, outcome, model, parsed_at, parsed")
-          .eq("id", id)
-          .maybeSingle()
-      : await svc
-          .from("parsed_statements")
-          .select("id, lead_id, source_type, outcome, model, parsed_at, parsed")
-          .eq("id", id)
-          .maybeSingle();
+    const { data } = await svc
+      .from("document_parse_attempts")
+      .select("id, lead_id, document_type, outcome, model, parsed_at, parsed")
+      .eq("id", id)
+      .maybeSingle();
     if (
       data &&
-      (cisKind ||
-        (data as ParseRow).source_type ===
-          (kind === "card_parse" ? "credit_card" : "bank"))
+      (data as ParseRow).document_type ===
+        (kind === "cis_parse"
+          ? "cis"
+          : kind === "card_parse"
+            ? "credit_card"
+            : "bank")
     )
       selected = { ...(data as ParseRow), kind: kind ?? "" };
   }
