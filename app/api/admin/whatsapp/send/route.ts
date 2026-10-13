@@ -106,6 +106,21 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "empty_body" }, { status: 400 });
   }
 
+  if (leadId) {
+    const { data: lead, error } = await getAdminSupabase()
+      .from("leads")
+      .select("is_test")
+      .eq("id", leadId)
+      .maybeSingle();
+    if (error)
+      return NextResponse.json({ error: "lead_unavailable" }, { status: 503 });
+    if (lead?.is_test === true)
+      return NextResponse.json(
+        { error: "test_case_contact_forbidden" },
+        { status: 403 },
+      );
+  }
+
   // RE-VALIDATE THE TEMPLATE SERVER-SIDE, never trusting the sid from the body. Same
   // reasoning as /api/dashboard/authorize re-deriving its flags rather than accepting a
   // boolean: an admin-authenticated caller could otherwise POST any HX sid, including a

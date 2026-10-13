@@ -92,3 +92,63 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
     expect(output.match(/^t$/gm)).toHaveLength(7);
   },
 );
+
+it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
+  "commits mixed test PDFs only for test leads, with no customer token or consent",
+  () => {
+    const output = migrationSql(`BEGIN;
+      INSERT INTO public.leads(id,product,source,name,email,mobile,consent,tax_year)
+      VALUES ('aaaaaaaa-0000-4000-8000-000000000001','other','fixture','Customer','customer@example.invalid','+447700900001',true,'2025/26');
+      ${readFileSync("supabase/migrations/20261007170000_shared_document_inventory.sql", "utf8")}
+      ${readFileSync(foundation, "utf8")}
+      ${readFileSync("supabase/migrations/20261013160000_canonical_document_pipeline.sql", "utf8")}
+      ${readFileSync("supabase/migrations/20261013190000_admin_test_document_upload.sql", "utf8")}
+      INSERT INTO public.leads(id,product,source,name,email,mobile,consent,consent_method,tax_year,is_test)
+      VALUES ('bbbbbbbb-0000-4000-8000-000000000001','other','admin_test','Fixture','test@example.invalid','test-bbb',false,'admin_test','2025/26',true);
+      DO $$ BEGIN
+        BEGIN
+          INSERT INTO public.upload_links(lead_id,upload_token,token_expires_at)
+          VALUES ('bbbbbbbb-0000-4000-8000-000000000001','forbidden',now()+interval '1 day');
+          RAISE EXCEPTION 'test link accepted';
+        EXCEPTION WHEN check_violation THEN NULL; END;
+        BEGIN
+          INSERT INTO public.payments(lead_id,stripe_customer_id)
+          VALUES ('bbbbbbbb-0000-4000-8000-000000000001','cus_forbidden');
+          RAISE EXCEPTION 'test payment accepted';
+        EXCEPTION WHEN check_violation THEN NULL; END;
+        BEGIN
+          INSERT INTO public.document_batches(lead_id,intake_kind,consent,consent_at)
+          VALUES ('bbbbbbbb-0000-4000-8000-000000000001','statement',true,now());
+          RAISE EXCEPTION 'customer upload against test case accepted';
+        EXCEPTION WHEN check_violation THEN NULL; END;
+        BEGIN
+          PERFORM public.commit_admin_test_document_upload('aaaaaaaa-0000-4000-8000-000000000001',
+            'bank-statements','cccccccc-0000-4000-8000-000000000001',
+            '[{"name":"Customer.pdf","path":"test/aaaaaaaa-0000-4000-8000-000000000001/customer.pdf","type":"application/pdf","size":42,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sourceType":"bank"}]');
+          RAISE EXCEPTION 'customer case accepted';
+        EXCEPTION WHEN SQLSTATE 'PT404' THEN NULL; END;
+      END $$;
+      SELECT (public.commit_admin_test_document_upload('bbbbbbbb-0000-4000-8000-000000000001',
+        'bank-statements','cccccccc-0000-4000-8000-000000000001',
+        '[{"name":"Bank.pdf","path":"test/bbbbbbbb-0000-4000-8000-000000000001/one/bank.pdf","type":"application/pdf","size":42,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sourceType":"bank"},
+          {"name":"Card.pdf","path":"test/bbbbbbbb-0000-4000-8000-000000000001/one/card.pdf","type":"application/pdf","size":42,"sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","sourceType":"credit_card"}]')->>'acceptedCount')::integer=2;
+      SELECT (public.commit_admin_test_document_upload('bbbbbbbb-0000-4000-8000-000000000001',
+        'cis-statements','dddddddd-0000-4000-8000-000000000001',
+        '[{"name":"CIS.pdf","path":"test/bbbbbbbb-0000-4000-8000-000000000001/two/cis.pdf","type":"application/pdf","size":42,"sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}]')->>'acceptedCount')::integer=1;
+      SELECT (public.commit_admin_test_document_upload('bbbbbbbb-0000-4000-8000-000000000001',
+        'bank-statements','eeeeeeee-0000-4000-8000-000000000001',
+        '[{"name":"Later.pdf","path":"test/bbbbbbbb-0000-4000-8000-000000000001/three/later.pdf","type":"application/pdf","size":42,"sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","sourceType":"bank"}]')->>'acceptedCount')::integer=1;
+      SELECT (public.commit_admin_test_document_upload('bbbbbbbb-0000-4000-8000-000000000001',
+        'bank-statements','ffffffff-0000-4000-8000-000000000001',
+        '[{"name":"Duplicate.pdf","path":"test/bbbbbbbb-0000-4000-8000-000000000001/four/duplicate.pdf","type":"application/pdf","size":42,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sourceType":"bank"}]')->>'acceptedCount')::integer=0;
+      SELECT count(*)=4 FROM public.documents WHERE lead_id='bbbbbbbb-0000-4000-8000-000000000001';
+      SELECT count(*)=3 AND bool_and(upload_link_id IS NULL AND consent IS NULL AND consent_at IS NULL
+        AND bank_account_id IS NULL AND card_account_id IS NULL) FROM public.document_batches
+        WHERE lead_id='bbbbbbbb-0000-4000-8000-000000000001';
+      SELECT count(*)=0 FROM public.upload_links WHERE lead_id='bbbbbbbb-0000-4000-8000-000000000001';
+      SELECT count(*)=0 FROM public.document_pipeline_queue WHERE batch_id IN
+        (SELECT id FROM public.document_batches WHERE lead_id='bbbbbbbb-0000-4000-8000-000000000001');
+      ROLLBACK;`);
+    expect(output.match(/^t$/gm)).toHaveLength(8);
+  },
+);

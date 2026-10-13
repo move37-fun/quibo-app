@@ -49,12 +49,12 @@ async function history(
  * the incoming bytes. Size is only a download optimization, never the identity.
  * Fingerprints and storage paths stay server-side; only safe receipts leave.
  */
-export async function prepareUniqueFiles(
+export async function prepareUniqueFiles<T extends UploadFile>(
   client: SupabaseClient,
   leadId: string,
-  files: readonly UploadFile[],
+  files: readonly T[],
 ): Promise<
-  | { ok: true; files: HashedUpload[]; duplicates: DuplicateFile[] }
+  | { ok: true; files: (T & { sha256: string })[]; duplicates: DuplicateFile[] }
   | { ok: false; error: string }
 > {
   try {
@@ -132,7 +132,7 @@ export async function prepareUniqueFiles(
         },
       ]),
     );
-    const unique: HashedUpload[] = [];
+    const unique: (T & { sha256: string })[] = [];
     const duplicates: DuplicateFile[] = [];
     for (const file of files) {
       const sha256 = await fingerprint(file.bytes);

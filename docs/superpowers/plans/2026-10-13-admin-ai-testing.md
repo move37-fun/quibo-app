@@ -127,9 +127,9 @@
 
 **Interfaces:** `createTestCase({name,taxYear,actorId})`, `uploadTestDocuments({caseId,files,actorId})`, and `listTestCases()` require admin proof plus `is_test`; this task extends Task 2's canonical commit with a server-trusted admin-test variant and returns canonical IDs. Generated contact values are non-deliverable.
 
-- [ ] Add failing tests for unauthorized and ordinary-case IDs, PDF/count/size limits, mixed typed files, repeated additions, no link/consent/account/message/event/payment, and separate bucket/path after staff reupload.
-- [ ] Implement case and upload services/routes with admin audit entries and fail-closed contact/payment guards.
-- [ ] Run case/route and contact-path tests; expect pass. Commit `feat: create isolated admin test cases`.
+- [x] Add failing tests for unauthorized and ordinary-case IDs, PDF/count/size limits, mixed typed files, repeated additions, no link/consent/account/message/event/payment, and separate bucket/path after staff reupload.
+- [x] Implement case and upload services/routes with admin audit entries and fail-closed contact/payment guards.
+- [x] Run case/route and contact-path tests; expect pass. Commit `feat: create isolated admin test cases`.
 
 ### Task 10: Immutable prompt registry and exact request assembly
 
