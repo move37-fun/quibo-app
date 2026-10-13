@@ -190,7 +190,7 @@ export function CasesTab({
                             {testCase.latestRunStatus}
                           </Badge>
                         ) : (
-                          "—"
+                          "None"
                         )}
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
@@ -198,7 +198,7 @@ export function CasesTab({
                           ? Object.values(testCase.latestPromptVersionIds)
                               .map((id) => id.slice(0, 8))
                               .join(", ")
-                          : "—"}
+                          : "None"}
                       </TableCell>
                     </TableRow>
                   ))}
