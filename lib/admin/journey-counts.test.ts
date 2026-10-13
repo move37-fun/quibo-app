@@ -18,13 +18,12 @@ import type { ChainCall, ChainResult } from "../../test/stubs/supabase-chain";
  * consume from, in the exact call order `getJourneyCounts` produces them:
  * five `eventCount` reads, then the visited-by-station read, then (inside
  * `completedByStation`'s own `Promise.all`) four `distinctLeadIds` reads.
- * `countRows` is mocked directly because it is exercised by its own tests.
+ * The customer lead count is a separate SQL read with is_test=false.
  */
 
 const h = vi.hoisted(() => ({
   queue: [] as unknown[],
   calls: [] as unknown[],
-  countRows: vi.fn(async () => 0),
 }));
 
 vi.mock("@/lib/admin/data", async () => {
@@ -33,7 +32,6 @@ vi.mock("@/lib/admin/data", async () => {
     DEFAULT_ROW_CAP: 2000,
     getAdminSupabase: () =>
       chainClient(h.queue as ChainResult[], h.calls as ChainCall[]),
-    countRows: h.countRows,
   };
 });
 
@@ -50,7 +48,6 @@ function queuePreCaptureReads() {
 beforeEach(() => {
   queue.length = 0;
   calls.length = 0;
-  h.countRows.mockReset().mockResolvedValue(0);
 });
 
 describe("getJourneyCounts", () => {
@@ -58,19 +55,25 @@ describe("getJourneyCounts", () => {
     queuePreCaptureReads();
     // Visited-by-station: no visit rows at all (the day-one, no-backfill case).
     queue.push({ data: [], error: null });
+    queue.push({ data: null, error: null, count: 1 }); // customer leads
     // distinctLeadIds x4: bank_statement_uploads, parsed_statements,
     // live_question_answers, return_declarations — one completed lead each.
     queue.push({ data: [{ lead_id: "lead-1" }], error: null });
     queue.push({ data: [{ lead_id: "lead-1" }], error: null });
     queue.push({ data: [{ lead_id: "lead-1" }], error: null });
     queue.push({ data: [{ lead_id: "lead-1" }], error: null });
-    h.countRows.mockResolvedValue(1); // one lead total
 
     const result = await getJourneyCounts(30);
-    expect(calls.slice(6, 8).map((call) => call.table)).toEqual([
+    expect(calls.slice(7, 9).map((call) => call.table)).toEqual([
       "document_batches",
       "categorize_proposals",
     ]);
+    expect(calls[6].methods).toContainEqual(
+      expect.objectContaining({ name: "eq", args: ["is_test", false] }),
+    );
+    expect(calls[8].methods).toContainEqual(
+      expect.objectContaining({ name: "is", args: ["test_run_id", null] }),
+    );
 
     // Every station has a completed lead and zero visit rows — without the
     // union this would read `reached: 0` everywhere, going negative on the
@@ -99,12 +102,12 @@ describe("getJourneyCounts", () => {
       ],
       error: null,
     });
+    queue.push({ data: null, error: null, count: 0 });
     // No completed leads on any of the four distinct-id tables.
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });
-    h.countRows.mockResolvedValue(0);
     const result = await getJourneyCounts(30);
 
     expect(result.stations.reached.documents).toBe(1);
@@ -117,6 +120,7 @@ describe("getJourneyCounts", () => {
       data: [{ lead_id: "lead-3", payload: { station: "bank_documents" } }],
       error: null,
     });
+    queue.push({ data: null, error: null, count: 0 });
     // bank_statement_uploads read fails.
     queue.push({ data: null, error: { message: "boom" } });
     queue.push({ data: [], error: null });
@@ -132,11 +136,11 @@ describe("getJourneyCounts", () => {
   it("keeps reached null for estimate when the lead count read failed", async () => {
     queuePreCaptureReads();
     queue.push({ data: [], error: null });
+    queue.push({ data: null, error: { message: "boom" } });
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });
-    h.countRows.mockRejectedValue(new Error("boom"));
 
     const result = await getJourneyCounts(30);
 
@@ -147,6 +151,7 @@ describe("getJourneyCounts", () => {
   it("orders the visited-stations read by created_at descending", async () => {
     queuePreCaptureReads();
     queue.push({ data: [], error: null });
+    queue.push({ data: null, error: null, count: 0 });
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });
     queue.push({ data: [], error: null });

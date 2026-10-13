@@ -62,19 +62,28 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function safeCount(table: string): Promise<number | null> {
   try {
+    if (table === "leads") {
+      const { count, error } = await getAdminSupabase()
+        .from("leads")
+        .select("id", { count: "exact", head: true })
+        .eq("is_test", false);
+      return error ? null : (count ?? 0);
+    }
     if (table === "cis_files" || table === "statement_batches") {
       const client = getAdminSupabase();
       const query =
         table === "cis_files"
           ? client
               .from("documents")
-              .select("id", { count: "exact", head: true })
+              .select("id,leads!inner(is_test)", { count: "exact", head: true })
               .eq("document_type", "cis")
+              .eq("leads.is_test", false)
               .is("removed_at", null)
           : client
               .from("document_batches")
-              .select("id", { count: "exact", head: true })
+              .select("id,leads!inner(is_test)", { count: "exact", head: true })
               .eq("intake_kind", "statement")
+              .eq("leads.is_test", false)
               .is("superseded_at", null);
       const { count, error } = await query;
       return error ? null : (count ?? 0);
@@ -94,6 +103,7 @@ async function countLeadsBetween(
     const { count, error } = await getAdminSupabase()
       .from("leads")
       .select("id", { count: "exact", head: true })
+      .eq("is_test", false)
       .gte("created_at", fromIso)
       .lt("created_at", toIso);
     if (error) return null;
@@ -117,6 +127,7 @@ async function leadSeries(
     const { data, error } = await getAdminSupabase()
       .from("leads")
       .select("created_at")
+      .eq("is_test", false)
       .gte("created_at", since.toISOString());
     if (!error && data) {
       for (const row of data as { created_at: string | null }[]) {
@@ -136,6 +147,7 @@ async function recentLeads(): Promise<RecentLead[]> {
     const { data, error } = await getAdminSupabase()
       .from("leads")
       .select("id, name, email, mobile, created_at")
+      .eq("is_test", false)
       .order("created_at", { ascending: false })
       .limit(5);
     if (error || !data) return [];
@@ -177,9 +189,10 @@ export async function cisSubmittedLeadIds(): Promise<Set<string> | null> {
   try {
     const { data, error } = await getAdminSupabase()
       .from("documents")
-      .select("lead_id")
+      .select("lead_id,leads!inner(is_test)")
       .not("lead_id", "is", null)
       .eq("document_type", "cis")
+      .eq("leads.is_test", false)
       .is("removed_at", null)
       .range(0, DEFAULT_ROW_CAP - 1);
     return toLeadIdSet(data, error);
@@ -193,9 +206,10 @@ async function bankStatementLeadIds(): Promise<Set<string> | null> {
   try {
     const { data, error } = await getAdminSupabase()
       .from("document_batches")
-      .select("lead_id")
+      .select("lead_id,leads!inner(is_test)")
       .not("lead_id", "is", null)
       .eq("intake_kind", "statement")
+      .eq("leads.is_test", false)
       .is("superseded_at", null)
       .range(0, DEFAULT_ROW_CAP - 1);
     return toLeadIdSet(data, error);

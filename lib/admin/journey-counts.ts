@@ -10,7 +10,7 @@
  * progress, and windowing them would erase the campaign's own cohort as it ages.
  */
 import "server-only";
-import { countRows, DEFAULT_ROW_CAP, getAdminSupabase } from "@/lib/admin/data";
+import { DEFAULT_ROW_CAP, getAdminSupabase } from "@/lib/admin/data";
 import { stationFromPayload } from "@/lib/admin/lead-journey-source";
 import { STATION_VISIT_EVENT } from "@/lib/events/station-visit";
 import type { PreCaptureCounts, StationCounts } from "@/lib/journey/funnel";
@@ -49,14 +49,28 @@ async function distinctLeadIds(
   source?: string,
 ): Promise<Set<string> | null> {
   try {
+    if (table === "document_batches") {
+      const { data, error } = await getAdminSupabase()
+        .from("document_batches")
+        .select("lead_id,leads!inner(is_test)")
+        .not("lead_id", "is", null)
+        .eq("leads.is_test", false)
+        .eq("intake_kind", "statement")
+        .is("superseded_at", null)
+        .range(0, DEFAULT_ROW_CAP - 1);
+      if (error || !data) return null;
+      return new Set(
+        data
+          .map((row) => row.lead_id)
+          .filter((id): id is string => typeof id === "string"),
+      );
+    }
     let query = getAdminSupabase()
       .from(table)
       .select("lead_id")
       .not("lead_id", "is", null);
     if (source) query = query.eq("source", source);
-    if (table === "document_batches") {
-      query = query.eq("intake_kind", "statement").is("superseded_at", null);
-    }
+    if (table === "categorize_proposals") query = query.is("test_run_id", null);
     const { data, error } = await query.range(0, DEFAULT_ROW_CAP - 1);
     if (error || !data) return null;
     return new Set(
@@ -72,12 +86,15 @@ async function distinctLeadIds(
 /**
  * Total leads. The estimate station's artefact IS the lead row.
  *
- * Wraps the shared `countRows`, which throws on failure, and converts that into
- * this module's null-on-failure contract.
+ * The database excludes test cases before the exact count.
  */
 async function leadCount(): Promise<number | null> {
   try {
-    return await countRows("leads");
+    const { count, error } = await getAdminSupabase()
+      .from("leads")
+      .select("id", { count: "exact", head: true })
+      .eq("is_test", false);
+    return error ? null : (count ?? 0);
   } catch {
     return null;
   }

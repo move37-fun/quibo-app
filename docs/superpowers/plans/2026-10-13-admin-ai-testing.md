@@ -187,9 +187,9 @@
 
 **Interfaces:** `queryLeads({includeTest,search,sort,page,pageSize})` applies `is_test = false` before server-side search/count/sort/pagination by default; `includeTest` widens the query. The AI testing list stays `is_test = true`.
 
-- [ ] Add failing tests with more than 2,000 real rows and interleaved test rows: default search/count/page exclude tests before cap; Include test cases returns both; lead detail shows Test badge; funnel/export counts exclude tests.
-- [ ] Move Leads querying off the generic capped client fetch and add the Filters choice; keep other generic admin tables unchanged.
-- [ ] Run Leads, overview, journey and export tests; expect pass. Commit `feat: separate test leads from reporting`.
+- [x] Add isolated SQL coverage beyond 2,000 real rows plus flagged tests; cover default/search/count/sort/page and explicit inclusion. Add list/filter, funnel and CSV tests and a Test badge in lead detail.
+- [x] Add server paging mode to the existing table, retaining column layout controls; use the Leads RPC and Filters choice. CSV exports the current server-filtered page and states that scope explicitly.
+- [x] Run Leads, overview, journey and export tests; expect pass. Commit `feat: separate test leads from reporting`.
 
 ### Task 16: Real-browser and Worker verification
 

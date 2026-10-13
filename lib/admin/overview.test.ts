@@ -59,6 +59,12 @@ describe("cisSubmittedLeadIds", () => {
       "removed_at",
       null,
     ]);
+    expect(call.methods).toContainEqual(
+      expect.objectContaining({
+        name: "eq",
+        args: ["leads.is_test", false],
+      }),
+    );
   });
 
   it("returns null, not an empty set, when the read fails", async () => {
