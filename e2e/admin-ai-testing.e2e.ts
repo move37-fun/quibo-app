@@ -61,13 +61,20 @@ test("mixed test PDFs, saved comparison, publication, Leads inclusion and deleti
 
   await page.getByRole("tab", { name: "Prompts", exact: true }).click();
   const instructions = page.getByLabel("Instruction text");
+  const originalInstructions = await instructions.inputValue();
   await instructions.fill(
-    `${await instructions.inputValue()}\nRead each field carefully.`,
+    `${originalInstructions}\nRead each field carefully.`,
   );
   await page
     .getByLabel("Change note")
     .fill("Disposable browser comparison fixture");
+  const savedDraftResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/prompts") &&
+      response.request().method() === "POST",
+  );
   await page.getByRole("button", { name: "Save new draft version" }).click();
+  const savedDraft = await (await savedDraftResponse).json();
   await expect(
     page.getByText("Draft saved. Run it against a selected test case."),
   ).toBeVisible();
@@ -84,8 +91,15 @@ test("mixed test PDFs, saved comparison, publication, Leads inclusion and deleti
     page.getByRole("tab", { name: "Cases and runs" }),
   ).toHaveAttribute("aria-selected", "true", { timeout: 600_000 });
   await page.getByRole("tab", { name: "Prompts", exact: true }).click();
-  await page.getByLabel("Published baseline run").selectOption(baseline.id);
-  await page.getByLabel("Draft run", { exact: true }).selectOption(draftRun.id);
+  await page
+    .getByRole("combobox", { name: "Version", exact: true })
+    .selectOption(savedDraft.id);
+  await page
+    .getByRole("combobox", { name: "Published baseline run", exact: true })
+    .selectOption(baseline.id);
+  await page
+    .getByRole("combobox", { name: "Draft run", exact: true })
+    .selectOption(draftRun.id);
   await page.getByRole("button", { name: "Open saved comparison" }).click();
   await expect(
     page.getByRole("button", { name: "Publish draft", exact: true }),
@@ -101,14 +115,82 @@ test("mixed test PDFs, saved comparison, publication, Leads inclusion and deleti
   );
   await page.getByRole("button", { name: "Confirm publication" }).click();
   expect((await publication).ok()).toBe(true);
+  await expect(
+    page.getByText(
+      "Prompt published. New customer batches will use this version.",
+    ),
+  ).toBeVisible();
 
-  await page.goto(`/admin/leads?search=${encodeURIComponent(name)}`);
-  await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  // Restore the original instruction bytes through the publication gate.
+  // The just-published draft run is now the active version's saved baseline.
+  await page.getByLabel("Instruction text").fill(originalInstructions);
+  await page
+    .getByLabel("Change note")
+    .fill("Restore original instructions after staging verification");
+  const restoreVersionResponse = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/prompts") &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Save new draft version" }).click();
+  const restoreVersion = await (await restoreVersionResponse).json();
+  await expect(
+    page.getByText("Draft saved. Run it against a selected test case."),
+  ).toBeVisible();
+  const restoreRunResponse = page.waitForResponse(
+    (response) =>
+      /\/cases\/[^/]+\/runs$/.test(response.url()) &&
+      response.request().method() === "POST",
+  );
+  await page
+    .getByRole("button", { name: "Test draft on selected case" })
+    .click();
+  const restoreRun = await (await restoreRunResponse).json();
+  await expect(
+    page.getByRole("tab", { name: "Cases and runs" }),
+  ).toHaveAttribute("aria-selected", "true", { timeout: 600_000 });
+  await page.getByRole("tab", { name: "Prompts", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Version", exact: true })
+    .selectOption(restoreVersion.id);
+  await page
+    .getByRole("combobox", { name: "Published baseline run", exact: true })
+    .selectOption(draftRun.id);
+  await page
+    .getByRole("combobox", { name: "Draft run", exact: true })
+    .selectOption(restoreRun.id);
+  await page.getByRole("button", { name: "Open saved comparison" }).click();
+  await page
+    .getByRole("button", { name: "I reviewed this comparison" })
+    .click();
+  await page
+    .getByRole("button", { name: "Publish draft", exact: true })
+    .click();
+  const restorePublication = page.waitForResponse((response) =>
+    response.url().endsWith("/publish"),
+  );
+  await page.getByRole("button", { name: "Confirm publication" }).click();
+  expect((await restorePublication).ok()).toBe(true);
+  await expect(
+    page.getByText(
+      "Prompt published. New customer batches will use this version.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByLabel("Instruction text")).toHaveValue(
+    originalInstructions,
+  );
+
+  await page.goto(`/admin/leads?q=${encodeURIComponent(name)}`);
+  await expect(
+    page.getByRole("cell", { name: `${name} Test`, exact: true }),
+  ).toHaveCount(0);
   await page.getByRole("button", { name: "Filters", exact: true }).click();
   await page
     .getByRole("menuitemcheckbox", { name: "Include test cases" })
     .click();
-  await expect(page.getByText(name, { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("cell", { name: `${name} Test`, exact: true }),
+  ).toBeVisible();
   await page.goto("/admin/ai-testing");
   await page.getByRole("button", { name, exact: true }).click();
   await page.getByRole("button", { name: "Delete test case" }).click();

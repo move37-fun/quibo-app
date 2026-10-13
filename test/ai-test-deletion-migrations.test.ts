@@ -9,11 +9,13 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       readFileSync(`supabase/migrations/${name}.sql`, "utf8");
     const output = migrationSql(`BEGIN;
       ${sql("20261007170000_shared_document_inventory")}
+      ${sql("20261008160000_paid_return_revisions")}
       ${sql("20261013180000_ai_testing_foundations")}
       ${sql("20261013160000_canonical_document_pipeline")}
       ${sql("20261013190000_admin_test_document_upload")}
       ${sql("20261013210000_ai_test_run_execution")}
       ${sql("20261013234500_ai_test_case_deletion")}
+      ${sql("20261013235930_ai_test_derived_cleanup")}
       INSERT INTO public.leads(id,product,source,name,email,mobile,consent,consent_method,tax_year,is_test)
       VALUES ('aaaaaaaa-0000-4000-8000-000000000001','other','admin_test','Fixture','test@example.invalid','test-only',false,'admin_test','2025/26',true),
         ('aaaaaaaa-0000-4000-8000-000000000002','other','fixture','Customer','real@example.invalid','real-only',true,'web_form','2025/26',false);
@@ -39,6 +41,9 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       INSERT INTO public.ai_prompt_versions(kind,version,status,prompt_text,content_sha256,created_by,publication_evidence)
       VALUES ('bank_parse',1,'published','Instructions',repeat('a',64),'admin',
         '[{"action":"published","draftRunId":"dddddddd-0000-4000-8000-000000000001","draftHash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]');
+      INSERT INTO public.document_fingerprints(lead_id,sha256,bucket,path,name,received_at)
+      VALUES ('aaaaaaaa-0000-4000-8000-000000000001',repeat('b',64),'bank-statements','test/aaaaaaaa-0000-4000-8000-000000000001/one.pdf','Sensitive.pdf',now()),
+        ('aaaaaaaa-0000-4000-8000-000000000002',repeat('b',64),'bank-statements','customer/real.pdf','Customer.pdf',now());
       SELECT public.claim_admin_ai_test_upload('aaaaaaaa-0000-4000-8000-000000000001','eeeeeeee-0000-4000-8000-000000000001');
       DO $probe$ BEGIN
         BEGIN
@@ -114,6 +119,10 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       SELECT NOT EXISTS(SELECT 1 FROM public.leads WHERE id='aaaaaaaa-0000-4000-8000-000000000001')
         AND NOT EXISTS(SELECT 1 FROM public.ai_test_runs)
         AND NOT EXISTS(SELECT 1 FROM public.ai_review_labels WHERE lead_id='aaaaaaaa-0000-4000-8000-000000000001');
+      SELECT NOT EXISTS(SELECT 1 FROM public.return_revision_sources WHERE lead_id='aaaaaaaa-0000-4000-8000-000000000001')
+        AND EXISTS(SELECT 1 FROM public.return_revision_sources WHERE lead_id='aaaaaaaa-0000-4000-8000-000000000002');
+      SELECT NOT EXISTS(SELECT 1 FROM public.document_fingerprints WHERE lead_id='aaaaaaaa-0000-4000-8000-000000000001')
+        AND EXISTS(SELECT 1 FROM public.document_fingerprints WHERE lead_id='aaaaaaaa-0000-4000-8000-000000000002');
       SELECT count(*)=1 FROM public.document_parse_attempts;
       SELECT count(*)=1 FROM public.categorize_proposals WHERE lead_id='aaaaaaaa-0000-4000-8000-000000000002';
       SELECT count(*)=1 FROM public.admin_audit_log WHERE action='ai_test_case_deleted'
@@ -122,6 +131,6 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       SELECT NOT has_function_privilege('anon','public.purge_admin_ai_test_case(uuid,uuid,text)','execute');
       SELECT public.begin_admin_ai_test_case_deletion('aaaaaaaa-0000-4000-8000-000000000001')->>'alreadyDeleted'='true';
       ROLLBACK;`);
-    expect(output.match(/^t$/gm)).toHaveLength(14);
+    expect(output.match(/^t$/gm)).toHaveLength(16);
   },
 );

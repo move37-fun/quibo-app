@@ -745,14 +745,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // Postgres. Values are trimmed/normalised here; p_key and all PII args are never
     // logged.
     //
-    // p_employer_ref IS ALWAYS NULL and the field is no longer collected (Aaron,
-    // 2026-08-10: "If you mean on the front page I don't think we need it"). The RPC
-    // parameter and the employer_ref_encrypted column are LEFT IN PLACE deliberately —
-    // dropping them means a migration against the shared quibo-test database, which has
-    // already caused a develop deploy to fail at "Apply database migrations", for a
-    // column verified to hold 0 values across all 47 rows on quibo-live. Passing null
-    // keeps the schema quiet and stores nothing. Drop it in a dedicated migration if the
-    // column is ever tidied up.
+    // The additive seven-argument RPC removes the retired employer field. Deploy
+    // this caller before contraction drops the old overload and unused column.
     const { error: rpcError } = await this.client.rpc(
       "claim_canonical_upload_identity",
       {
@@ -762,7 +756,6 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
         p_address: input.address.trim(),
         p_postcode: normalizePostcode(input.postcode),
         p_phone: input.phone.trim(),
-        p_employer_ref: null,
         p_key: key,
       },
     );

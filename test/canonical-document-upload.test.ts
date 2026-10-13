@@ -10,6 +10,28 @@ const backfill = readFileSync(
   "supabase/migrations/20261007180000_document_inventory_backfill.sql",
   "utf8",
 );
+
+it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
+  "claims identity through the reduced contract while the deployed old overload remains usable",
+  () => {
+    const output = migrationSql(`BEGIN;
+    INSERT INTO public.leads(id,product,source,name,email,mobile,consent,tax_year)
+      VALUES ('cccccccc-2222-4222-8222-000000000001','other','fixture','Identity fixture','identity-v2@example.invalid','+447700900222',true,'2025/26');
+    ${canonicalSchema}
+    ${backfill}
+    ${readFileSync("supabase/migrations/20261013150000_canonical_document_upload.sql", "utf8")}
+    ${readFileSync("supabase/migrations/20261013235900_canonical_identity_contract.sql", "utf8")}
+    INSERT INTO public.upload_links(lead_id,upload_token,token_expires_at)
+      VALUES ('cccccccc-2222-4222-8222-000000000001','identity-v2-token',now()+interval '1 day');
+    SELECT public.claim_canonical_upload_identity('identity-v2-token','Fixture Customer','1990-05-14','12 Example Street','LS1 4DY','07123456789','fixture-key') IS NOT NULL;
+    SELECT identity_claimed AND extensions.pgp_sym_decrypt(full_name_encrypted,'fixture-key')='Fixture Customer'
+      FROM public.upload_links WHERE upload_token='identity-v2-token';
+    SELECT to_regprocedure('public.claim_canonical_upload_identity(text,text,text,text,text,text,text,text)') IS NOT NULL;
+    SELECT NOT has_function_privilege('authenticated','public.claim_canonical_upload_identity(text,text,text,text,text,text,text)','EXECUTE');
+    ROLLBACK;`);
+    expect(output.match(/^t$/gm)).toHaveLength(4);
+  },
+);
 const uploadMigration = () =>
   readFileSync(
     "supabase/migrations/20261013150000_canonical_document_upload.sql",
