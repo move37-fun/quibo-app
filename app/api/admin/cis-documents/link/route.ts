@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
   }
 
   // metadata carries the lifetime and nothing else: never the link or the token. The audit
-  // log must not itself become a way in. The cis_documents row this mint just inserted
+  // log must not itself become a way in. The upload_links row this mint just inserted
   // already carries created_at + token_expires_at, so a row can be correlated to a link
   // without the trail holding the credential.
   const recorded = await logAdminAction({
@@ -92,6 +92,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });
   }
 
-  // 201: a cis_documents row was created, matching the ops endpoint that mints the same row.
+  // 201: an upload_links row was created, matching the ops endpoint that mints the same row.
   return NextResponse.json({ link: result.link }, { status: 201 });
 }

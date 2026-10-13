@@ -3,6 +3,41 @@ import { expect, it } from "vitest";
 import { migrationSql } from "./helpers/migration-db";
 
 it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
+  "increments return source versions on every canonical document input change",
+  () => {
+    const sql = (name: string) =>
+      readFileSync(`supabase/migrations/${name}.sql`, "utf8");
+    const output = migrationSql(`BEGIN;
+    ${sql("20261007170000_shared_document_inventory")}
+    ${sql("20261008160000_paid_return_revisions")}
+    ${sql("20261014090000_canonical_return_revision_sources")}
+    INSERT INTO public.leads(id,product,source,name,email,mobile,consent,tax_year)
+      VALUES ('aaaaaaaa-3333-4333-8333-000000000001','other','fixture','Version fixture','version@example.invalid','+447700900333',true,'2025/26');
+    CREATE TEMP TABLE versions AS SELECT public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001') AS n;
+    INSERT INTO public.upload_links(lead_id,upload_token,token_expires_at)
+      VALUES ('aaaaaaaa-3333-4333-8333-000000000001','revision-fixture-token',now()+interval '1 day');
+    SELECT public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001')>(SELECT n FROM versions);
+    UPDATE versions SET n=public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001');
+    INSERT INTO public.document_batches(id,lead_id,intake_kind)
+      VALUES ('bbbbbbbb-3333-4333-8333-000000000001','aaaaaaaa-3333-4333-8333-000000000001','cis');
+    SELECT public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001')>(SELECT n FROM versions);
+    UPDATE versions SET n=public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001');
+    INSERT INTO public.documents(id,lead_id,batch_id,document_type,file_index,storage_bucket,storage_path,name)
+      VALUES ('cccccccc-3333-4333-8333-000000000001','aaaaaaaa-3333-4333-8333-000000000001','bbbbbbbb-3333-4333-8333-000000000001','cis',0,'cis-statements','version/cis.pdf','CIS.pdf');
+    SELECT public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001')>(SELECT n FROM versions);
+    UPDATE versions SET n=public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001');
+    INSERT INTO public.document_parse_attempts(document_id,document_type,lead_id,outcome,model)
+      VALUES ('cccccccc-3333-4333-8333-000000000001','cis','aaaaaaaa-3333-4333-8333-000000000001','failed','fixture');
+    SELECT public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001')>(SELECT n FROM versions);
+    UPDATE versions SET n=public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001');
+    UPDATE public.documents SET removed_at=now() WHERE id='cccccccc-3333-4333-8333-000000000001';
+    SELECT public.return_revision_source_version('aaaaaaaa-3333-4333-8333-000000000001')>(SELECT n FROM versions);
+    ROLLBACK;`);
+    expect(output.match(/^t$/gm)).toHaveLength(5);
+  },
+);
+
+it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
   "purges only deleting test cases after storage is empty and preserves minimal evidence",
   () => {
     const sql = (name: string) =>
@@ -10,6 +45,7 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
     const output = migrationSql(`BEGIN;
       ${sql("20261007170000_shared_document_inventory")}
       ${sql("20261008160000_paid_return_revisions")}
+      ${sql("20261014090000_canonical_return_revision_sources")}
       ${sql("20261013180000_ai_testing_foundations")}
       ${sql("20261013160000_canonical_document_pipeline")}
       ${sql("20261013190000_admin_test_document_upload")}
