@@ -25,6 +25,7 @@ export class TestCaseError extends Error {
       | "forbidden"
       | "invalid"
       | "not_found"
+      | "conflict"
       | "unavailable"
       | "partial",
   ) {
@@ -87,7 +88,9 @@ export async function listTestCases(
     throw new TestCaseError("invalid");
   const { data, error, count } = await client
     .from("leads")
-    .select("id,name,tax_year,created_at", { count: "exact" })
+    .select("id,name,tax_year,created_at,test_deletion_started_at", {
+      count: "exact",
+    })
     .eq("is_test", true)
     .order("created_at", { ascending: false })
     .range(page.offset, page.offset + page.limit - 1);
@@ -127,6 +130,7 @@ export async function listTestCases(
       name: row.name as string,
       taxYear: row.tax_year as string,
       createdAt: row.created_at as string,
+      deletionStartedAt: row.test_deletion_started_at as string | null,
       documentCount: fileCounts.get(row.id) ?? 0,
       latestRunStatus: latestRuns.get(row.id)?.status ?? null,
       latestPromptVersionIds:
@@ -142,11 +146,11 @@ export async function loadTestCase(
   actor: Profile,
 ) {
   requireActor(actor);
-  await requireTestCase(client, caseId);
+  await requireTestCase(client, caseId, true);
   const [lead, documents, runs] = await Promise.all([
     client
       .from("leads")
-      .select("id,name,tax_year,created_at")
+      .select("id,name,tax_year,created_at,test_deletion_started_at")
       .eq("id", caseId)
       .single(),
     client
@@ -176,6 +180,7 @@ export async function loadTestCase(
       name: lead.data.name,
       taxYear: lead.data.tax_year,
       createdAt: lead.data.created_at,
+      deletionStartedAt: lead.data.test_deletion_started_at as string | null,
     },
     documents: (documents.data ?? []).map((row) => ({
       id: row.id as string,
@@ -201,14 +206,20 @@ export async function loadTestCase(
   };
 }
 
-async function requireTestCase(client: SupabaseClient, caseId: string) {
+async function requireTestCase(
+  client: SupabaseClient,
+  caseId: string,
+  allowDeleting = false,
+) {
   const { data, error } = await client
     .from("leads")
-    .select("id,is_test")
+    .select("id,is_test,test_deletion_started_at")
     .eq("id", caseId)
     .maybeSingle();
   if (error) throw new TestCaseError("unavailable");
   if (data?.is_test !== true) throw new TestCaseError("not_found");
+  if (!allowDeleting && data.test_deletion_started_at)
+    throw new TestCaseError("conflict");
 }
 
 function validateFiles(files: readonly TestUploadFile[]): void {
@@ -252,6 +263,32 @@ export async function uploadTestDocuments(
   requireActor(input.actor);
   await requireTestCase(client, input.caseId);
   validateFiles(input.files);
+  const token = crypto.randomUUID();
+  const claimed = await client.rpc("claim_admin_ai_test_upload", {
+    p_case_id: input.caseId,
+    p_token: token,
+  });
+  if (claimed.error) throw new TestCaseError("unavailable");
+  if (claimed.data !== true) throw new TestCaseError("conflict");
+  try {
+    return await uploadClaimedTestDocuments(client, input, token);
+  } finally {
+    try {
+      await client.rpc("release_admin_ai_test_upload", {
+        p_case_id: input.caseId,
+        p_token: token,
+      });
+    } catch {
+      /* A failed release remains locked until the bounded lease expires. */
+    }
+  }
+}
+
+async function uploadClaimedTestDocuments(
+  client: SupabaseClient,
+  input: { caseId: string; files: TestUploadFile[]; actor: Profile },
+  token: string,
+) {
   const unique = await prepareUniqueFiles(client, input.caseId, input.files);
   if (!unique.ok) throw new TestCaseError("unavailable");
   const committed: { batchId: string; documentIds: string[] }[] = [];
@@ -289,9 +326,10 @@ export async function uploadTestDocuments(
         });
       }
       const { data, error } = await client.rpc(
-        "commit_admin_test_document_upload",
+        "commit_leased_admin_test_document_upload",
         {
           p_lead_id: input.caseId,
+          p_token: token,
           p_bucket: bucket,
           p_batch_id: batchId,
           p_files: metadata,

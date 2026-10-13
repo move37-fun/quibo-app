@@ -16,7 +16,7 @@ export async function listPromptVersions(
   const { data, error } = await client
     .from("ai_prompt_versions")
     .select(
-      "id,kind,version,status,is_active,prompt_text,content_sha256,change_note,created_by,created_at,published_at",
+      "id,kind,version,status,is_active,prompt_text,content_sha256,change_note,created_by,created_at,published_at,publication_evidence",
     )
     .order("kind", { ascending: true })
     .order("version", { ascending: false });
@@ -34,6 +34,7 @@ export async function listPromptVersions(
     createdBy: row.created_by as string,
     createdAt: row.created_at as string,
     publishedAt: row.published_at as string | null,
+    publicationEvidence: row.publication_evidence ?? [],
   }));
 }
 

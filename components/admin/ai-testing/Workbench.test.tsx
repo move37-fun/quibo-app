@@ -102,6 +102,7 @@ it("labels each upload file type and keeps run actions keyboard reachable", () =
       onRun={run}
       onResume={vi.fn()}
       onSelectRun={vi.fn()}
+      onDelete={vi.fn().mockResolvedValue(true)}
     />,
   );
   expect(
@@ -327,4 +328,53 @@ it("requires a viewed comparison and explicit acknowledgment before publication"
   await waitFor(() =>
     expect(requests).toContain("POST /api/admin/ai-testing/publish"),
   );
+});
+
+it("requires deletion confirmation and keeps a failed cleanup available to retry", async () => {
+  const onDelete = vi
+    .fn()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  const props = {
+    cases: [detail.testCase],
+    total: 1,
+    page: 0,
+    detail,
+    selectedRunId: null,
+    busy: false,
+    onPage: vi.fn(),
+    onSelectCase: vi.fn(),
+    onCreate: vi.fn().mockResolvedValue(true),
+    onUpload: vi.fn().mockResolvedValue(true),
+    onRun: vi.fn(),
+    onResume: vi.fn(),
+    onSelectRun: vi.fn(),
+    onDelete,
+  };
+  const view = render(<CasesTab {...props} />);
+  fireEvent.click(screen.getByRole("button", { name: "Delete test case" }));
+  expect(onDelete).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
+  await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(1));
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  view.rerender(
+    <CasesTab
+      {...props}
+      detail={{
+        ...detail,
+        testCase: { ...detail.testCase, deletionStartedAt: "now" },
+      }}
+    />,
+  );
+  expect(
+    (
+      screen.getByRole("button", {
+        name: "Run published prompts",
+        hidden: true,
+      }) as HTMLButtonElement
+    ).disabled,
+  ).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Retry cleanup" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(onDelete).toHaveBeenCalledTimes(2);
 });

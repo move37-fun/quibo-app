@@ -116,6 +116,7 @@ export async function startTestRun(
   });
   if (error) {
     if (error.code === "23505") throw new TestRunError("conflict");
+    if (error.code === "23514") throw new TestRunError("conflict");
     if (error.code === "PT404") throw new TestRunError("not_found");
     if (error.code === "22023") throw new TestRunError("invalid");
     throw new TestRunError("unavailable");

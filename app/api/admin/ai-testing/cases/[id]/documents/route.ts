@@ -106,9 +106,11 @@ export async function POST(
             ? 403
             : error.code === "not_found"
               ? 404
-              : error.code === "partial"
-                ? 503
-                : 503;
+              : error.code === "conflict"
+                ? 409
+                : error.code === "partial"
+                  ? 503
+                  : 503;
       return NextResponse.json({ error: error.code }, { status });
     }
     return NextResponse.json({ error: "unavailable" }, { status: 503 });

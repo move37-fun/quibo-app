@@ -4,6 +4,14 @@ import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -39,6 +47,7 @@ export function CasesTab({
   onRun,
   onResume,
   onSelectRun,
+  onDelete,
 }: {
   cases: TestCaseSummary[];
   total: number;
@@ -53,10 +62,13 @@ export function CasesTab({
   onRun: () => Promise<void>;
   onResume: (id: string) => Promise<void>;
   onSelectRun: (id: string) => void;
+  onDelete: () => Promise<boolean>;
 }) {
   const [name, setName] = useState("");
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR_OPTIONS[0]);
   const [files, setFiles] = useState<TypedFile[]>([]);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const isDeleting = Boolean(detail?.testCase.deletionStartedAt);
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
@@ -142,6 +154,7 @@ export function CasesTab({
                           type="button"
                           className="text-left font-medium text-primary hover:underline focus-visible:underline"
                           onClick={() => onSelectCase(testCase.id)}
+                          disabled={busy}
                         >
                           {testCase.name}
                         </button>
@@ -212,7 +225,22 @@ export function CasesTab({
             <span className="text-sm text-muted-foreground">
               {detail.testCase.taxYear}
             </span>
+            <Button
+              className="ml-auto"
+              variant="destructive"
+              size="sm"
+              disabled={busy}
+              onClick={() => setDeleteOpen(true)}
+            >
+              {isDeleting ? "Retry deletion" : "Delete test case"}
+            </Button>
           </div>
+          {isDeleting && (
+            <p role="status" className="text-sm text-destructive">
+              Deletion is in progress. Uploads and new runs are blocked until
+              cleanup finishes.
+            </p>
+          )}
           <Card>
             <CardHeader>
               <CardTitle className="text-sm">Private documents</CardTitle>
@@ -246,7 +274,7 @@ export function CasesTab({
                   prompt="Add PDF copies"
                   accept="application/pdf,.pdf"
                   multiple
-                  disabled={busy}
+                  disabled={busy || isDeleting}
                   onFiles={(selected) => {
                     const additions = Array.from(selected ?? []);
                     setFiles((current) => {
@@ -317,7 +345,7 @@ export function CasesTab({
                   type="submit"
                   variant="outline"
                   size="sm"
-                  disabled={busy || files.length === 0}
+                  disabled={busy || isDeleting || files.length === 0}
                 >
                   Upload {files.length || ""} PDF{files.length === 1 ? "" : "s"}
                 </Button>
@@ -331,7 +359,7 @@ export function CasesTab({
             <CardContent className="space-y-3">
               <Button
                 size="sm"
-                disabled={busy || detail.documents.length === 0}
+                disabled={busy || isDeleting || detail.documents.length === 0}
                 onClick={onRun}
               >
                 Run published prompts
@@ -371,7 +399,7 @@ export function CasesTab({
                       <Button
                         size="sm"
                         variant="outline"
-                        disabled={busy}
+                        disabled={busy || isDeleting}
                         onClick={() => onResume(run.id)}
                       >
                         Resume
@@ -389,6 +417,38 @@ export function CasesTab({
           Select a test case to inspect documents and runs.
         </div>
       )}
+      <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {detail?.testCase.name}?</DialogTitle>
+            <DialogDescription>
+              This permanently removes the private PDF copies and saved run
+              contents. Minimal audit and prompt publication facts remain.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => setDeleteOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={busy}
+              onClick={async () => {
+                if (await onDelete()) {
+                  setDeleteOpen(false);
+                  setFiles([]);
+                }
+              }}
+            >
+              {isDeleting ? "Retry cleanup" : "Confirm deletion"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

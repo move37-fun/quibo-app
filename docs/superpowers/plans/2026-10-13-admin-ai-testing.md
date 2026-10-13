@@ -209,9 +209,9 @@
 
 **Interfaces:** `deleteTestCase({caseId,actorId}): Promise<{status:'deleted'|'retry_required';remainingObjectCount:number}>` checks `is_test`, removes private objects and sensitive derivatives, then lead/batch/file rows; minimal audit and publication tombstones retain IDs/hashes/outcome/time only.
 
-- [ ] Add failing tests for ordinary-case refusal, storage failure and retry, partial DB failure, no false success, deletion of snapshots/attempts/proposals, and preservation of content-free audit/publication facts.
-- [ ] Implement scoped service-role purge without disabling global append-only guards; give the UI a clear confirmation and retry state. Do not add expiry jobs.
-- [ ] Run deletion and isolated SQL tests, then the browser confirmation/retry path with a seeded test case; expect pass. Commit `feat: delete AI test cases safely`.
+- [x] Add service/route/component and isolated SQL tests for ordinary-case refusal, active upload/worker refusal, storage failure/retry, DB failure, sensitive evidence removal, customer append-only protection and retained audit/publication tombstones.
+- [x] Add a scoped purge, upload lease and deletion marker, with a clear confirmation/retry UI and no expiry job. Storage API removes registered and orphan objects; the SQL purge independently refuses while Storage metadata remains.
+- [ ] Local deletion and isolated SQL tests pass. Run the authenticated browser confirmation/retry path against the seeded/deployed target. Commit `feat: delete AI test cases safely`.
 
 ## Phase C: Schema contraction
 

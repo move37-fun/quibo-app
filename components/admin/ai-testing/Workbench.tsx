@@ -200,6 +200,34 @@ export function Workbench() {
     }
   }
 
+  async function deleteCase(): Promise<boolean> {
+    return safe(async () => {
+      if (!detail) throw new Error("Select a test case.");
+      const response = await fetch(
+        `/api/admin/ai-testing/cases/${detail.testCase.id}`,
+        { method: "DELETE" },
+      );
+      const result = await response.json().catch(() => null);
+      if (response.ok && result?.status === "deleted") {
+        setDetail(null);
+        setSelectedRunId(null);
+        await Promise.all([loadCases(page), loadPrompts()]);
+        return;
+      }
+      if (result?.status === "retry_required") {
+        await loadDetail(detail.testCase.id);
+        throw new Error(
+          "Deletion needs retry. Private files or saved results still need cleanup.",
+        );
+      }
+      throw new Error(
+        response.status === 409
+          ? "This case is processing. Retry deletion when its upload or run finishes."
+          : "Could not delete this test case.",
+      );
+    });
+  }
+
   return (
     <div className="space-y-4">
       {error && (
@@ -216,6 +244,7 @@ export function Workbench() {
         </TabsList>
         <TabsContent value="cases" className="pt-4">
           <CasesTab
+            key={detail?.testCase.id ?? "empty"}
             cases={cases}
             total={total}
             page={page}
@@ -233,6 +262,7 @@ export function Workbench() {
             onRun={runPublished}
             onResume={resumeRun}
             onSelectRun={setSelectedRunId}
+            onDelete={deleteCase}
           />
         </TabsContent>
         <TabsContent value="prompts" className="pt-4">

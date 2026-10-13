@@ -8,6 +8,7 @@ export interface TestCaseSummary {
   documentCount?: number;
   latestRunStatus?: string | null;
   latestPromptVersionIds?: Partial<Record<PromptKind, string>> | null;
+  deletionStartedAt?: string | null;
 }
 
 export interface TestDocumentSummary {
@@ -48,4 +49,5 @@ export interface PromptSummary {
   contentSha256: string;
   changeNote: string | null;
   publishedAt: string | null;
+  publicationEvidence?: Record<string, unknown>[];
 }

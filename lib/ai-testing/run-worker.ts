@@ -272,7 +272,10 @@ export async function advanceTestRun(
       p_token: token,
     },
   );
-  if (claimError) throw new TestRunError("unavailable");
+  if (claimError)
+    throw new TestRunError(
+      claimError.code === "23514" ? "conflict" : "unavailable",
+    );
   if (claimed !== true) throw new TestRunError("conflict");
   try {
     const run = await loadTestRun(client, runId);

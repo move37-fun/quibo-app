@@ -23,6 +23,13 @@ import {
  * places, and the second one fails loudly if they don't.
  */
 const KNOWN_LEAD_LINKED_STORES = [
+  "ai_test_runs",
+  "ai_prompt_versions",
+  "document_pipeline_steps",
+  "document_pipeline_queue",
+  "document_parse_retries",
+  "document_fingerprints",
+  "statement_accounts",
   "ai_review_labels",
   "cis_documents",
   "documents",
@@ -118,7 +125,12 @@ describe("the erasure map", () => {
       retainedTargets()
         .map((t) => t.name)
         .sort(),
-    ).toEqual(["admin_audit_log", "payments", "whatsapp_consent_events"]);
+    ).toEqual([
+      "admin_audit_log",
+      "ai_prompt_versions",
+      "payments",
+      "whatsapp_consent_events",
+    ]);
   });
 
   // The four verified gaps: these survive `delete from leads` untouched, and

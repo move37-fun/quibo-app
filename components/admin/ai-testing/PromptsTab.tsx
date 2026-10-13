@@ -335,6 +335,16 @@ export function PromptsTab({
                 </p>
               </details>
             )}
+            {Boolean(selected?.publicationEvidence?.length) && (
+              <details className="text-xs">
+                <summary className="cursor-pointer font-medium">
+                  Publication and comparison evidence
+                </summary>
+                <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap break-all">
+                  {JSON.stringify(selected?.publicationEvidence, null, 2)}
+                </pre>
+              </details>
+            )}
             <label
               htmlFor="ai-prompt-change-note"
               className="block space-y-1 text-sm"
@@ -374,7 +384,11 @@ export function PromptsTab({
               <Button
                 size="sm"
                 variant="outline"
-                disabled={busy || !detail?.documents.length}
+                disabled={
+                  busy ||
+                  !detail?.documents.length ||
+                  Boolean(detail.testCase.deletionStartedAt)
+                }
                 onClick={() => perform(() => onStartDraft(draft.id))}
               >
                 Test draft on selected case

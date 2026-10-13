@@ -260,6 +260,11 @@ function uploadClient(
     },
     rpc: async (name: string, args: Record<string, unknown>) => {
       rpcCalls.push({ name, args });
+      if (
+        name === "claim_admin_ai_test_upload" ||
+        name === "release_admin_ai_test_upload"
+      )
+        return { data: true, error: null };
       return options.rpcError
         ? { data: null, error: { message: "unavailable" } }
         : {
@@ -321,15 +326,16 @@ it("uploads bank and CIS as separate private copies without kickoff or customer 
   expect(
     h.uploaded.every((item) => item.path.startsWith("test/case-id/")),
   ).toBe(true);
+  const commits = h.rpcCalls.filter((item) => item.name.startsWith("commit_"));
   expect(
-    h.rpcCalls.every(
-      (item) => item.name === "commit_admin_test_document_upload",
+    commits.every(
+      (item) => item.name === "commit_leased_admin_test_document_upload",
     ),
   ).toBe(true);
-  expect(h.rpcCalls[0].args.p_files).toEqual([
+  expect(commits[0].args.p_files).toEqual([
     expect.objectContaining({ sourceType: "bank" }),
   ]);
-  expect(h.rpcCalls[1].args.p_files).toEqual([
+  expect(commits[1].args.p_files).toEqual([
     expect.not.objectContaining({ sourceType: expect.anything() }),
   ]);
 });
