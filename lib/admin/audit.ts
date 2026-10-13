@@ -125,7 +125,8 @@ export type AuditAction =
   | "ai_test_case_created"
   | "ai_test_documents_uploaded"
   | "ai_test_run_started"
-  | "ai_prompt_draft_saved";
+  | "ai_prompt_draft_saved"
+  | "ai_prompt_published";
 
 /** What kind of thing was acted on. Mirrors the `subject_type` column comment. */
 export type AuditSubjectType =

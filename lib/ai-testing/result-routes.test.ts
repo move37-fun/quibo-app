@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   prompts: vi.fn(),
   draft: vi.fn(),
   audit: vi.fn(),
+  open: vi.fn(),
+  acknowledge: vi.fn(),
+  publish: vi.fn(),
 }));
 vi.mock("@/lib/admin/api-guard", () => ({ requireAdminApi: mocks.gate }));
 vi.mock("@/lib/admin/audit", () => ({ logAdminAction: mocks.audit }));
@@ -21,12 +24,21 @@ vi.mock("./drafts", () => ({
   listPromptVersions: mocks.prompts,
   savePromptDraft: mocks.draft,
 }));
+vi.mock("./publish", () => ({
+  openComparison: mocks.open,
+  acknowledgeComparison: mocks.acknowledge,
+  publishPrompt: mocks.publish,
+}));
 
-import { POST as comparePost } from "@/app/api/admin/ai-testing/comparisons/route";
+import {
+  PATCH as comparePatch,
+  POST as comparePost,
+} from "@/app/api/admin/ai-testing/comparisons/route";
 import {
   GET as promptsGet,
   POST as promptsPost,
 } from "@/app/api/admin/ai-testing/prompts/route";
+import { POST as publishPost } from "@/app/api/admin/ai-testing/publish/route";
 import {
   GET as runGet,
   PATCH as runPatch,
@@ -50,6 +62,9 @@ beforeEach(() => {
     content_sha256: "hash",
   });
   mocks.audit.mockResolvedValue(true);
+  mocks.open.mockResolvedValue({ comparison: {}, receipt: { action: "view" } });
+  mocks.acknowledge.mockResolvedValue({ action: "acknowledge" });
+  mocks.publish.mockResolvedValue({ action: "published" });
 });
 
 it("gates results, comparison and prompt editing before any data call", async () => {
@@ -129,4 +144,67 @@ it("compares saved run IDs and records an immutable draft by ID/hash", async () 
       }),
     }),
   );
+});
+
+it("gates comparison receipt, acknowledgment, and publication on the admin session", async () => {
+  const body = {
+    draftId: "draft-id",
+    draftRunId: "draft-run",
+    baselineRunId: "baseline-run",
+  };
+  expect(
+    (
+      await comparePost(
+        new Request("http://localhost", {
+          method: "POST",
+          body: JSON.stringify({
+            draftId: body.draftId,
+            leftRunId: body.baselineRunId,
+            rightRunId: body.draftRunId,
+          }),
+        }),
+      )
+    ).status,
+  ).toBe(200);
+  expect(mocks.open).toHaveBeenCalledWith(
+    {},
+    expect.objectContaining({ ...body, actor }),
+  );
+  expect(
+    (
+      await comparePatch(
+        new Request("http://localhost", {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        }),
+      )
+    ).status,
+  ).toBe(200);
+  expect(mocks.acknowledge).toHaveBeenCalledWith({}, { ...body, actor });
+  expect(
+    (
+      await publishPost(
+        new Request("http://localhost", {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      )
+    ).status,
+  ).toBe(200);
+  expect(mocks.publish).toHaveBeenCalledWith({}, { ...body, actor });
+  mocks.gate.mockResolvedValue({
+    ok: false,
+    response: new Response("forbidden", { status: 403 }),
+  });
+  expect(
+    (
+      await publishPost(
+        new Request("http://localhost", {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+      )
+    ).status,
+  ).toBe(403);
+  expect(mocks.publish).toHaveBeenCalledTimes(1);
 });

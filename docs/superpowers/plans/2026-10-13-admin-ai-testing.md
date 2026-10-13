@@ -167,9 +167,9 @@
 
 **Interfaces:** `openComparison({draftRunId,baselineRunId,actorId})` records a server-side view receipt after returning the comparison; `acknowledgeComparison({draftRunId,baselineRunId,actorId})` requires that receipt and persists acknowledgment; `publishPrompt({draftId,draftRunId,baselineRunId,actorId})` transacts the active-pointer swap, stale-baseline check and audit/publication evidence. Rollback creates a new publication of old immutable text under the same rule.
 
-- [ ] Add failing tests for acknowledgment without a server-side comparison view receipt, missing acknowledgment, mismatched IDs/hashes, tax year/settings/schema/other versions, failed edited-kind validation, unreconciled categorization, stale active version, concurrent publish and absent audit.
-- [ ] Implement comparison validation in the transaction; require a change note and a successful edited-kind result in both runs. Preserve pinned in-flight versions and prior prompt text.
-- [ ] Run publication and isolated SQL tests; expect pass. Commit `feat: gate prompt publication on comparison`.
+- [x] Add focused service, route and isolated SQL tests for view/acknowledgment, mismatched manifest, tax year, schema and other versions, changed documents, stale baseline, duplicate publish and missing audit. The SQL contract also checks edited-kind reconciliation and categorization proposals; a dedicated category fixture remains useful when the UI is exercised.
+- [x] Implement comparison validation in the transaction; require a change note and a successful edited-kind result in both runs. Preserve pinned in-flight versions and prior prompt text.
+- [x] Run publication and isolated SQL tests; expect pass. Commit `feat: gate prompt publication on comparison`.
 
 ### Task 14: Admin AI testing interface and rules panel
 
