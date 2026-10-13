@@ -75,9 +75,9 @@
 
 **Interfaces:** Pipeline claim and resume inputs use canonical `document_batches.id` and `documents.id`; leases retain their existing exclusivity and retry limits. Missing/unreadable canonical records produce operator-visible failure, never an empty success.
 
-- [ ] Add failing tests for concurrent claim, expired lease, crash/retry, paid lock, no duplicate parse after a reconciled attempt, and an unreadable batch.
-- [ ] Switch claim, cap and recovery selectors and RPCs to canonical IDs. Preserve existing auto/manual admin triggers when Task 5 switches their batch readers.
-- [ ] Run pipeline lease/runner/resume tests and isolated migration tests; expect pass. Commit `refactor: claim canonical document work`.
+- [x] Add failing tests for concurrent claim, expired lease, crash/retry, paid lock, no duplicate parse after a reconciled attempt, and an unreadable batch.
+- [x] Switch claim, cap and recovery selectors and RPCs to canonical IDs. Preserve existing auto/manual admin triggers when Task 5 switches their batch readers.
+- [x] Run pipeline lease/runner/resume tests and isolated migration tests; expect pass. Commit `refactor: claim canonical document work`.
 
 ### Task 5: Bank, card, and CIS processing cutover
 
