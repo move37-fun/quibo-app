@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
+import { seedPromptTemplate } from "@/lib/ai-testing/prompt-template";
+import { PROMPT_KINDS } from "@/lib/ai-testing/types";
 import { migrationSql } from "./helpers/migration-db";
 
 const foundation =
@@ -90,6 +93,47 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
         AND EXISTS(SELECT 1 FROM pg_constraint WHERE conname='categorize_proposals_test_run_id_fkey');
       ROLLBACK;`);
     expect(output.match(/^t$/gm)).toHaveLength(7);
+  },
+);
+
+it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
+  "seeds byte-equivalent prompts and pins a live batch across publication",
+  () => {
+    const hashes = PROMPT_KINDS.map(
+      (kind) =>
+        `('${kind}','${createHash("sha256").update(seedPromptTemplate(kind)).digest("hex")}')`,
+    ).join(",");
+    const output = migrationSql(`BEGIN;
+      INSERT INTO public.leads(id,product,source,name,email,mobile,consent,tax_year)
+      VALUES ('aaaaaaaa-0000-4000-8000-000000000001','other','fixture','Customer','customer@example.invalid','+447700900001',true,'2025/26');
+      ${readFileSync("supabase/migrations/20261007170000_shared_document_inventory.sql", "utf8")}
+      ${readFileSync(foundation, "utf8")}
+      ${readFileSync("supabase/migrations/20261013200000_ai_prompt_seed_and_pin.sql", "utf8")}
+      INSERT INTO public.document_batches(id,lead_id,intake_kind)
+      VALUES ('bbbbbbbb-0000-4000-8000-000000000001','aaaaaaaa-0000-4000-8000-000000000001','statement');
+      SELECT count(*)=4 FROM public.ai_prompt_versions v JOIN (VALUES ${hashes}) expected(kind,hash)
+        ON v.kind=expected.kind AND v.content_sha256=expected.hash
+        WHERE v.version=1 AND v.is_active=true;
+      CREATE TEMP TABLE first_pin AS SELECT public.pin_live_prompt_versions('bbbbbbbb-0000-4000-8000-000000000001') AS ids;
+      UPDATE public.ai_prompt_versions SET is_active=false WHERE kind='bank_parse';
+      INSERT INTO public.ai_prompt_versions(kind,version,status,is_active,prompt_text,content_sha256,created_by)
+      VALUES ('bank_parse',2,'published',true,'Updated','bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb','admin');
+      SELECT (SELECT ids FROM first_pin)=public.pin_live_prompt_versions('bbbbbbbb-0000-4000-8000-000000000001');
+      SELECT prompt_version_ids=(SELECT ids FROM first_pin) FROM public.document_batches
+        WHERE id='bbbbbbbb-0000-4000-8000-000000000001';
+      UPDATE public.ai_prompt_versions SET is_active=false WHERE kind='cis_parse';
+      INSERT INTO public.document_batches(id,lead_id,intake_kind)
+      VALUES ('cccccccc-0000-4000-8000-000000000001','aaaaaaaa-0000-4000-8000-000000000001','cis');
+      DO $$ BEGIN
+        BEGIN
+          PERFORM public.pin_live_prompt_versions('cccccccc-0000-4000-8000-000000000001');
+          RAISE EXCEPTION 'incomplete active set accepted';
+        EXCEPTION WHEN raise_exception THEN
+          IF SQLERRM='incomplete active set accepted' THEN RAISE; END IF;
+        END;
+      END $$;
+      ROLLBACK;`);
+    expect(output.match(/^t$/gm)).toHaveLength(3);
   },
 );
 

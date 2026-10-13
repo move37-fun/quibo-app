@@ -19,11 +19,9 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
-import {
-  buildCategorizePrompt,
-  CATEGORIZE_RESPONSE_SCHEMA,
-  renderGroupsForPrompt,
-} from "@/lib/expense-categorize/protocol";
+import type { ResolvedPromptVersion } from "@/lib/ai-testing/prompts";
+import { assembleRequest } from "@/lib/ai-testing/request-snapshot";
+import { CATEGORIZE_RESPONSE_SCHEMA } from "@/lib/expense-categorize/protocol";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
 
 /** Pinned model, matching PARSE_MODEL — Opus-tier is what a ZDR org requires. */
@@ -73,6 +71,10 @@ export type CategorizeTransportResult =
 interface SendInput {
   groups: readonly MerchantGroup[];
   apiKey: string;
+  promptVersion?: ResolvedPromptVersion;
+  onRequestPrepared?: (
+    snapshot: Awaited<ReturnType<typeof assembleRequest>>["snapshot"],
+  ) => Promise<boolean>;
   /** Injected in tests; production uses the SDK. */
   client?: MessageCreator;
 }
@@ -103,6 +105,28 @@ function defaultClient(apiKey: string): MessageCreator {
 export async function sendGroupsForCategorize(
   input: SendInput,
 ): Promise<CategorizeTransportResult> {
+  if (!input.promptVersion || input.promptVersion.kind !== "merchant_category")
+    return { ok: false, error: "Pinned AI prompt unavailable" };
+  let request: Awaited<ReturnType<typeof assembleRequest>>;
+  try {
+    request = await assembleRequest({
+      kind: "merchant_category",
+      promptVersionId: input.promptVersion.id,
+      promptText: input.promptVersion.text,
+      groups: input.groups,
+      schema: CATEGORIZE_RESPONSE_SCHEMA,
+      model: CATEGORIZE_MODEL,
+      maxTokens: MAX_TOKENS,
+      effort: EFFORT,
+    });
+    if (
+      input.onRequestPrepared &&
+      !(await input.onRequestPrepared(request.snapshot))
+    )
+      return { ok: false, error: "Request snapshot unavailable" };
+  } catch {
+    return { ok: false, error: "Request snapshot unavailable" };
+  }
   const create = input.client ?? defaultClient(input.apiKey);
 
   let message: FinalMessage;
@@ -120,19 +144,7 @@ export async function sendGroupsForCategorize(
       messages: [
         {
           role: "user",
-          content: [
-            // TWO BLOCKS, AND THE ORDER IS LOAD-BEARING. The instruction is the
-            // cacheable prefix — one unchanging taxonomy read across many
-            // batches — so the breakpoint goes after it and the varying merchant
-            // list follows. Collapsing these into one block loses the cache on
-            // every request, and nothing about the output looks wrong.
-            {
-              type: "text",
-              text: buildCategorizePrompt(),
-              cache_control: { type: "ephemeral" },
-            },
-            { type: "text", text: renderGroupsForPrompt(input.groups) },
-          ],
+          content: request.sdkBlocks,
         },
       ],
       // NO temperature / top_p / top_k. See the file header.

@@ -188,6 +188,8 @@ export interface BatchRow {
   bankAccount?: { id: string; label: string } | null;
   cardAccount?: { id: string; label: string } | null;
   files: {
+    id?: string;
+    sha256?: string | null;
     name: string;
     type: string;
     size: number;
@@ -877,7 +879,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       const { data: documentRows, error: documentError } = await this.client
         .from("documents")
         .select(
-          "id,file_index,document_type,storage_bucket,storage_path,name,mime_type,size_bytes",
+          "id,file_index,document_type,storage_bucket,storage_path,name,mime_type,size_bytes,sha256",
         )
         .eq("batch_id", uploadId)
         .is("removed_at", null)
@@ -918,6 +920,8 @@ export class SupabaseBankStatementStore implements BankStatementStore {
           bankAccount: data.bankAccount as unknown as BatchRow["bankAccount"],
           cardAccount: data.cardAccount as unknown as BatchRow["cardAccount"],
           files: ordered.map((file) => ({
+            id: file.id,
+            sha256: file.sha256,
             name: String(file.name),
             type: file.mime_type ?? "",
             size: Number(file.size_bytes ?? 0),

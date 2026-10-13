@@ -94,6 +94,8 @@ function messageFor(code: string | undefined, status: number): string {
       return "Already categorised (another tab got there first)";
     case "audit_unavailable":
       return "Can't log this. Retry";
+    case "prompt_unavailable":
+      return "The AI prompt is unavailable. Retry or ask an administrator";
     case "transport_failed":
       return "Could not reach Anthropic. Retry";
     case "invalid_response":

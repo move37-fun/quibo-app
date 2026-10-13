@@ -52,6 +52,7 @@ export interface ProposalRow {
   matched: string | null;
   model: string;
   usage: { inputTokens: number; outputTokens: number } | null;
+  promptText?: string;
   /**
    * Email of the admin who overrode this proposal, or null when the MODEL produced
    * it — which is every row the categorise route writes.
@@ -71,7 +72,9 @@ export interface ProposalRow {
 
 /** Map the domain shape to the table's columns. Pure, so the mapping is testable. */
 export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
-  const evidence = row.proposedBy ? null : aiEvidenceFor("categorize");
+  const evidence = row.proposedBy
+    ? null
+    : aiEvidenceFor("categorize", row.promptText);
   return {
     batch_id: row.batchId,
     lead_id: row.leadId,

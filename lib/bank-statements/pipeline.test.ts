@@ -57,6 +57,11 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const logAdminAction = vi.fn();
+const resolveLivePromptVersion = vi.fn();
+vi.mock("@/lib/ai-testing/prompts", () => ({
+  resolveLivePromptVersion: (kind: string, batchId: string) =>
+    resolveLivePromptVersion(kind, batchId),
+}));
 vi.mock("@/lib/admin/audit", () => ({
   logAdminAction: (entry: unknown) => logAdminAction(entry),
 }));
@@ -353,6 +358,13 @@ function cardModelResponse(over: Record<string, unknown> = {}): string {
 const CARD_RECONCILING_JSON = cardModelResponse();
 
 beforeEach(() => {
+  resolveLivePromptVersion.mockReset();
+  resolveLivePromptVersion.mockImplementation(async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "synthetic prompt",
+    status: "published",
+  }));
   state.aiParseEnabled = true;
   state.categoriseEnabled = true;
   state.taxonomySignedOff = true;

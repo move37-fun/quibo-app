@@ -1,8 +1,29 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { describe, expect, it } from "vitest";
+import {
+  renderPromptTemplate,
+  seedPromptTemplate,
+} from "@/lib/ai-testing/prompt-template";
+import type { ResolvedPromptVersion } from "@/lib/ai-testing/prompts";
 import { CATEGORIZE_LEAK_MARKERS } from "@/lib/expense-categorize/protocol";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
-import { CATEGORIZE_MODEL, sendGroupsForCategorize } from "./categorize-groups";
+import {
+  CATEGORIZE_MODEL,
+  sendGroupsForCategorize as sendRaw,
+} from "./categorize-groups";
+
+const template = seedPromptTemplate("merchant_category");
+const promptVersion: ResolvedPromptVersion = {
+  id: "merchant-category",
+  kind: "merchant_category",
+  version: 1,
+  status: "published",
+  template,
+  text: renderPromptTemplate("merchant_category", template),
+  contentSha256: "fixture",
+};
+const sendGroupsForCategorize = (input: Parameters<typeof sendRaw>[0]) =>
+  sendRaw({ promptVersion, ...input });
 
 const groups: readonly MerchantGroup[] = [
   {
@@ -36,6 +57,34 @@ const okReply = {
 };
 
 describe("sendGroupsForCategorize", () => {
+  it("saves the exact two text blocks before sending and refuses on snapshot error", async () => {
+    const { calls, client } = spy(okReply);
+    const snapshots: { blocks: { text: string }[] }[] = [];
+    await sendGroupsForCategorize({
+      groups,
+      apiKey: "k",
+      client,
+      onRequestPrepared: async (value) => {
+        snapshots.push(value as { blocks: { text: string }[] });
+        return true;
+      },
+    });
+    const sent = calls[0].messages[0].content as { text: string }[];
+    expect(snapshots[0].blocks.map((block) => block.text)).toEqual(
+      sent.map((block) => block.text),
+    );
+    const refused = await sendGroupsForCategorize({
+      groups,
+      apiKey: "k",
+      client,
+      onRequestPrepared: async () => false,
+    });
+    expect(refused).toEqual({
+      ok: false,
+      error: "Request snapshot unavailable",
+    });
+    expect(calls).toHaveLength(1);
+  });
   it("sends NO sampling parameter — any of the three is a 400 on Opus 5", async () => {
     const { calls, client } = spy(okReply);
     await sendGroupsForCategorize({ groups, apiKey: "k", client });

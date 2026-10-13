@@ -3,6 +3,10 @@ import { getAdminSupabase } from "@/lib/admin/data";
 import { listParseDocumentsForUploadLink } from "@/lib/documents/parse-store";
 
 export interface CisParseFileTarget {
+  id?: string;
+  batchId?: string;
+  sha256?: string | null;
+  sizeBytes?: number | null;
   path: string;
   name: string;
   type: string;
@@ -38,6 +42,10 @@ export async function getCisParseTarget(
         leadId: data.lead_id,
         uploadToken: data.upload_token,
         files: files.map((file) => ({
+          id: file.id,
+          batchId: file.batchId,
+          sha256: file.sha256,
+          sizeBytes: file.sizeBytes,
           path: file.storagePath,
           name: file.name,
           type: file.mimeType ?? "",

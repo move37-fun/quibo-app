@@ -25,6 +25,8 @@ export interface ParsedStatementRow {
   parsed: ParsedBankStatement | ParsedCardStatement | null;
   model: string;
   usage: { inputTokens: number; outputTokens: number } | null;
+  /** Exact rendered instruction sent; null means no model call occurred. */
+  promptText?: string | null;
 }
 
 export interface ParsedStatementRecord
@@ -42,6 +44,7 @@ export async function recordParsedStatement(
     if (!file || file.documentType !== row.sourceType) return false;
     const evidence = aiEvidenceFor(
       row.sourceType === "bank" ? "bank_parse" : "card_parse",
+      row.promptText,
     );
     await recordDocumentParseAttempt({
       documentId: file.id,

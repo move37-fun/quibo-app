@@ -19,6 +19,7 @@ export interface ParsedCisStatementRow {
   parsed: ParsedCisStatement | null;
   model: string;
   usage: { inputTokens: number; outputTokens: number } | null;
+  promptText?: string | null;
 }
 export interface ParsedCisStatementRecord extends ParsedCisStatementRow {
   parsedAt: string;
@@ -31,7 +32,7 @@ export async function recordParsedCisStatement(
   try {
     const file = await findParseDocumentByPath("cis-statements", row.filePath);
     if (file?.documentType !== "cis") return false;
-    const evidence = aiEvidenceFor("cis_parse");
+    const evidence = aiEvidenceFor("cis_parse", row.promptText);
     await recordDocumentParseAttempt({
       documentId: file.id,
       documentType: "cis",

@@ -137,9 +137,9 @@
 
 **Interfaces:** `resolvePromptVersion(input: {kind: PromptKind; scope: {kind:'live'; batchId:string} | {kind:'admin_test'; runId:string; draftId?:string}})` accepts a trusted server-side scope, allows drafts only for admin runs and fails closed; `assembleRequest(input): {sdkBlocks,snapshot,schemaHash,settingsHash}` feeds both transport and preview, with bytes omitted from snapshot. Live batches pin active IDs before their first call. Seed four published versions with byte-equivalent current instructions.
 
-- [ ] Add failing tests for seeded text parity, invalid/blank/oversized or rule-leaking drafts, malformed placeholders, missing active version, mid-batch publish, static cache block separation, and snapshot equality to sent SDK text order.
-- [ ] Move editable instructions behind immutable versions; render the category menu from `config/expense-categories.ts` into a required code-owned placeholder so a taxonomy change cannot leave a saved menu stale. The seeded versions must assemble byte-equivalent requests. Return snapshots for Task 11 to persist before test-run sends, with no API keys or document bytes.
-- [ ] Run parser, categorizer and request assembly tests; expect pass. Commit `feat: version and snapshot AI prompts`.
+- [x] Add failing tests for seeded text parity, invalid/blank/oversized or rule-leaking drafts, malformed placeholders, missing active version, mid-batch publish, static cache block separation, and snapshot equality to sent SDK text order.
+- [x] Move editable instructions behind immutable versions; render the category menu from `config/expense-categories.ts` into a required code-owned placeholder so a taxonomy change cannot leave a saved menu stale. The seeded versions must assemble byte-equivalent requests. Return snapshots for Task 11 to persist before test-run sends, with no API keys or document bytes.
+- [x] Run parser, categorizer and request assembly tests; expect pass. Commit `feat: version and snapshot AI prompts`.
 
 ### Task 11: Saved, run-scoped execution
 

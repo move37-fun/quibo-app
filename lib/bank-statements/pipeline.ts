@@ -27,6 +27,7 @@ import type { AuditActor } from "@/lib/admin/audit";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
 import type { FileReport } from "@/lib/admin/parse-view";
+import { resolveLivePromptVersion } from "@/lib/ai-testing/prompts";
 import {
   CATEGORIZE_MODEL,
   sendGroupsForCategorize,
@@ -89,6 +90,7 @@ export type ParseRefusalCode =
   | "index_out_of_range"
   | "read_failed"
   | "already_reconciled"
+  | "prompt_unavailable"
   | "audit_unavailable";
 
 /**
@@ -158,6 +160,7 @@ async function parseAndReconcile<
   batchId: string;
   leadId: string | null;
   usage: { inputTokens: number; outputTokens: number };
+  promptText: string;
 }): Promise<FileReport> {
   const parsed = args.parse(args.raw);
   if (!parsed.ok) {
@@ -185,6 +188,7 @@ async function parseAndReconcile<
       parsed: outcome.statement,
       model: PARSE_MODEL,
       usage: args.usage,
+      promptText: args.promptText,
     });
     return {
       path: args.filePath,
@@ -206,6 +210,7 @@ async function parseAndReconcile<
     parsed: outcome.statement,
     model: PARSE_MODEL,
     usage: args.usage,
+    promptText: args.promptText,
   });
 
   return {
@@ -475,6 +480,7 @@ export async function runParseFile(
   // this takes an index rather than a path.
   const url = await store.createSignedUrl(batchId, index);
 
+  let promptText: string | null = null;
   /** Record and report a failure for the requested file. */
   const fail = async (
     reconCode: string,
@@ -493,6 +499,7 @@ export async function runParseFile(
       parsed: null,
       model: PARSE_MODEL,
       usage: null,
+      promptText,
     });
     return { path: file.path, outcome: "failed", reconCode, detail, stored };
   };
@@ -512,6 +519,18 @@ export async function runParseFile(
     };
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
+
+  const promptVersion = await resolveLivePromptVersion(
+    sourceType === "credit_card" ? "card_parse" : "bank_parse",
+    batchId,
+  );
+  if (!promptVersion) {
+    return {
+      kind: "ok",
+      report: await fail("prompt_unavailable", "Pinned AI prompt unavailable"),
+    };
+  }
+  promptText = promptVersion.text;
 
   // Log BEFORE transmitting, and fail closed. See the header.
   const recorded = await logAdminAction({
@@ -547,7 +566,19 @@ export async function runParseFile(
   // every transport door shares the same `SendInput → Promise<TransportResult>`
   // shape.
   const family = PARSE_FAMILY[sourceType];
-  const sent = await family.send({ bytes, mime: file.type, apiKey });
+  const sent = await family.send({
+    bytes,
+    mime: file.type,
+    apiKey,
+    promptVersion,
+    document: {
+      id: file.id ?? "",
+      name: file.name,
+      mime: file.type,
+      sizeBytes: bytes.byteLength,
+      sha256: file.sha256 ?? "",
+    },
+  });
   if (!sent.ok) {
     await logAdminAction({
       action: "statements_parsed",
@@ -590,6 +621,7 @@ export async function runParseFile(
           batchId,
           leadId: batch.leadId,
           usage: sent.usage,
+          promptText: promptVersion.text,
         })
       : await parseAndReconcile({
           sourceType: family.sourceType,
@@ -601,6 +633,7 @@ export async function runParseFile(
           batchId,
           leadId: batch.leadId,
           usage: sent.usage,
+          promptText: promptVersion.text,
         });
 
   return { kind: "ok", report };
@@ -645,6 +678,7 @@ export type CategorizeRefusalCode =
   | "no_money_out"
   | "proposals_read_failed"
   | "already_categorised"
+  | "prompt_unavailable"
   | "audit_unavailable"
   | "transport_failed"
   | "invalid_response";
@@ -964,6 +998,13 @@ export async function runCategorize(
     groups = groups.filter((group) => missing.has(group.merchantKey));
   }
 
+  const promptVersion = await resolveLivePromptVersion(
+    "merchant_category",
+    batchId,
+  );
+  if (!promptVersion)
+    return { kind: "refused", code: "prompt_unavailable", status: 503 };
+
   // Step 10: audit BEFORE transmitting, and fail closed. See the doc comment.
   const recorded = await logAdminAction({
     action: "categorise_proposed",
@@ -985,7 +1026,7 @@ export async function runCategorize(
     return { kind: "refused", code: "audit_unavailable", status: 503 };
   }
 
-  const sent = await sendGroupsForCategorize({ groups, apiKey });
+  const sent = await sendGroupsForCategorize({ groups, apiKey, promptVersion });
   if (!sent.ok) {
     // The transmission already happened (or was attempted) by the time this
     // branch runs, so the audit row above stands; this second row records that
@@ -1037,6 +1078,7 @@ export async function runCategorize(
       merchantKey: group.merchantKey,
       model: CATEGORIZE_MODEL,
       usage: sent.usage,
+      promptText: promptVersion.text,
     };
     if (outcome.kind === "proposed") {
       return {

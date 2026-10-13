@@ -16,10 +16,12 @@ export interface ParseDocumentIdentity {
   storagePath: string;
   name: string;
   mimeType: string | null;
+  sha256?: string | null;
+  sizeBytes?: number | null;
 }
 
 const documentColumns =
-  "id,batch_id,lead_id,document_type,file_index,storage_path,name,mime_type";
+  "id,batch_id,lead_id,document_type,file_index,storage_path,name,mime_type,sha256,size_bytes";
 function document(row: Record<string, unknown>): ParseDocumentIdentity {
   return {
     id: String(row.id),
@@ -30,6 +32,8 @@ function document(row: Record<string, unknown>): ParseDocumentIdentity {
     storagePath: String(row.storage_path),
     name: String(row.name),
     mimeType: typeof row.mime_type === "string" ? row.mime_type : null,
+    sha256: typeof row.sha256 === "string" ? row.sha256 : null,
+    sizeBytes: typeof row.size_bytes === "number" ? row.size_bytes : null,
   };
 }
 
