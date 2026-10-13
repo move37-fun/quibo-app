@@ -1,0 +1,23 @@
+# AI testing implementation preflight
+
+13 October 2026. Worktree: `/private/tmp/quibo-ai-test-design`, branch `docs/ai-parser-test-bench-design`.
+
+## Branch and baseline
+
+- Merged `origin/develop` at `097574f5` before code changes. This includes `20261012160000_paid_case_document_lock.sql` and its customer upload guards.
+- `npm test`: 485 files passed, 4 skipped; 5,971 tests passed, 23 skipped. Existing Vitest config warning and jsdom navigation messages did not fail the run.
+- The worktree is linked and isolated from the main checkout. Existing generated inventory and backfill migrations are present.
+
+## Canonical and legacy inventory
+
+- Canonical: `upload_links`, `document_batches`, `documents`, `document_parse_attempts` from `20261007170000_shared_document_inventory.sql`.
+- Migration-only: `document_migration_map`, `document_migration_issues`, mirror triggers, `backfill_document_inventory()`, `check_document_inventory()`, `document_inventory_compatibility`, and `list_documents_page()` from `20261007180000_document_inventory_backfill.sql`.
+- Legacy storage: `cis_documents`, `bank_statement_uploads`, `parsed_cis_statements`, `parsed_statements`. Current runtime references remain in 38 `app/` and `lib/` files, including token upload, bank/CIS stores, pipeline, review, admin/AI review, dashboard, removal, duplicates and case status. The exact `rg` inventory is the cutover checklist; historical migrations remain untouched.
+- Later SQL still refers to legacy parent IDs: `20261008110000_reuse_document_readings.sql` and `20261012160000_paid_case_document_lock.sql`. Canonical replacement RPCs must retain their behavior before old tables can be dropped.
+- Leads use a generic capped client-side table today. `is_test` must be applied before search, count, sort and pagination. Overview, journey and export queries need independent review.
+
+## Schema verification status
+
+- Docker Desktop was started. The default `supabase start` ports were occupied by an unrelated project, so its containers were left untouched. The existing isolated `supabase_db_quibo-admin-records` fixture database on loopback port 55439 is available through the repository's guarded `test/helpers/migration-db.ts`; all five `test/documents-migrations.test.ts` rollback fixtures passed against it. No destructive SQL has been applied.
+- No Supabase MCP is available in this worktree's tool set. The shared test and production schemas have not been inspected in this implementation turn. Do not treat an unverified local model as deployed schema evidence.
+- Before contraction, start an isolated database, test backfill and parity with representative retained records, inspect `document_migration_issues`, audit current SQL dependencies and confirm the canonical Worker has deployed. Production stays read-only.

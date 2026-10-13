@@ -585,7 +585,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
 
     // Lifecycle metadata only; no encrypted identity fields are read.
     const { data, error } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .select("token_expires_at, identity_claimed, revoked_at")
       .eq("upload_token", token)
       .maybeSingle();
@@ -611,7 +611,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // same as resolveToken — the caller needs a lead to file a batch against, nothing
     // more.
     const { data, error } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .select("lead_id, token_expires_at, revoked_at")
       .eq("upload_token", token)
       .maybeSingle();
@@ -642,9 +642,11 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     if (!leadId) return null;
 
     const { data, error } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .select("upload_token, token_expires_at, revoked_at")
       .eq("lead_id", leadId)
+      .is("revoked_at", null)
+      .gt("token_expires_at", new Date().toISOString())
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();

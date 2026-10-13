@@ -39,23 +39,23 @@
 
 ## Phase A: Finish the canonical document flow
 
-### Task 1: Canonical token and identity lifecycle
+### Task 1: Canonical token readers during compatibility
 
-**Files:** Modify `lib/documents/upload-links.ts`, `lib/cis-documents/store.ts`, their tests; add an additive migration for any canonical token RPC gap and update `test/documents-migrations.test.ts`.
+**Files:** Modify `lib/cis-documents/store.ts` and its tests; verify the existing mirror with `test/documents-migrations.test.ts`.
 
-**Interfaces:** `getUploadLinkStore()` owns mint, resolve, revoke, expiry, receipt, encrypted identity, and single-use claim over `upload_links`; existing route result types remain stable.
+**Interfaces:** CIS token status, lead lookup and returning-lead lookup read `upload_links`; legacy mint, revoke, identity claim and file commit remain compatible only until Task 2 moves them together. Existing route result types remain stable.
 
-- [ ] Add failing tests for expired/revoked links, repeatable statement uploads, one-time identity claim, encrypted field parity, and a link with no files.
-- [ ] Make token operations canonical; preserve server-side lead resolution and the existing route proofs.
-- [ ] Run `npm test -- lib/documents/upload-links.test.ts lib/cis-documents/store.test.ts test/documents-migrations.test.ts`; expect pass. Commit `refactor: use canonical upload links`.
+- [x] Add failing tests for canonical-only token status, claimed but repeatable lead lookup, latest live link after a newer revoked link, and a link with no file row. Keep existing expiry/revocation tests.
+- [x] Switch those readers to `upload_links`; preserve server-side lead resolution and existing route proofs. Record that the mirror keeps legacy writer state in sync until Task 2.
+- [x] Run `npm test -- lib/documents/upload-links.test.ts lib/cis-documents/store.test.ts test/documents-migrations.test.ts`; expect pass. Commit `refactor: use canonical upload links`.
 
-### Task 2: Shared canonical upload commit
+### Task 2: Shared canonical upload and identity commit
 
-**Files:** Modify `lib/documents/store.ts`, `lib/bank-statements/store.ts`, `lib/cis-documents/store.ts`, `lib/uploads/duplicates.ts` and their tests; add a migration for canonical `commit_document_upload` if needed.
+**Files:** Modify `lib/documents/{store,upload-links}.ts`, `lib/bank-statements/store.ts`, `lib/cis-documents/store.ts`, `lib/uploads/duplicates.ts` and their tests; add an additive migration for canonical upload commit and encrypted, single-use identity claim.
 
-**Interfaces:** Add `commitDocumentUpload(input: VerifiedCustomerUpload): Promise<UploadReceipt>` with a server-trusted customer proof and ordered `DocumentRecord` rows. Task 9 extends this primitive with an admin-test variant after `leads.is_test` exists.
+**Interfaces:** Add `commitDocumentUpload(input: VerifiedCustomerUpload): Promise<UploadReceipt>` with a server-trusted customer proof and ordered `DocumentRecord` rows. `getUploadLinkStore()` owns canonical mint, resolve, revoke, receipt and encrypted single-use identity claim. Task 9 extends the commit primitive with an admin-test variant after `leads.is_test` exists.
 
-- [ ] Add failing tests for every session/token/verified-case door, mixed bank/card batches, CIS repeats, duplicate fingerprints, object cleanup after failed metadata commit, and the paid-case lock from the target branch.
+- [ ] Add failing tests for every session/token/verified-case door, mixed bank/card batches, CIS repeats, duplicate fingerprints, object cleanup after failed metadata commit, paid-case lock, expired/revoked token claim, encrypted identity parity and one-time claim.
 - [ ] Write batches/files directly to canonical tables through one transactional metadata path; storage upload remains private with compensation. Keep current route validation and ownership checks.
 - [ ] Run focused store and submit-route tests plus `test/documents-migrations.test.ts`; expect pass. Commit `refactor: commit uploads to canonical documents`.
 

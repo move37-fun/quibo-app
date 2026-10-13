@@ -199,6 +199,141 @@ describe("MemoryCisDocumentStore.revokeUploadLink", () => {
   });
 });
 
+it("resolves a customer token from canonical upload links when no legacy CIS row exists", async () => {
+  const client = {
+    from(table: string) {
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data:
+                table === "upload_links"
+                  ? {
+                      token_expires_at: "2099-01-01T00:00:00Z",
+                      identity_claimed: false,
+                      revoked_at: null,
+                    }
+                  : null,
+              error: null,
+            }),
+          }),
+        }),
+      };
+    },
+  } as unknown as SupabaseClient;
+
+  expect(
+    await new SupabaseCisDocumentStore(client).resolveToken("token"),
+  ).toEqual({ status: "valid" });
+});
+
+it("finds the lead from a claimed canonical link for repeatable uploads", async () => {
+  const client = {
+    from(table: string) {
+      return {
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({
+              data:
+                table === "upload_links"
+                  ? {
+                      lead_id: "lead-1",
+                      token_expires_at: "2099-01-01T00:00:00Z",
+                      revoked_at: null,
+                      identity_claimed: true,
+                    }
+                  : null,
+              error: null,
+            }),
+          }),
+        }),
+      };
+    },
+  } as unknown as SupabaseClient;
+
+  expect(
+    await new SupabaseCisDocumentStore(client).findLeadForUnexpiredToken(
+      "token",
+    ),
+  ).toBe("lead-1");
+});
+
+it("finds the latest active token from canonical links for a returning lead", async () => {
+  const client = {
+    from(table: string) {
+      const query = {
+        eq: () => query,
+        is: () => query,
+        gt: () => query,
+        order: () => query,
+        limit: () => query,
+        maybeSingle: async () => ({
+          data:
+            table === "upload_links"
+              ? {
+                  upload_token: "new-token",
+                  token_expires_at: "2099-01-01T00:00:00Z",
+                  revoked_at: null,
+                }
+              : null,
+          error: null,
+        }),
+      };
+      return { select: () => query };
+    },
+  } as unknown as SupabaseClient;
+
+  expect(
+    await new SupabaseCisDocumentStore(client).findActiveTokenForLead("lead-1"),
+  ).toBe("new-token");
+});
+
+it("uses an older live link when the newest link was revoked", async () => {
+  const rows = [
+    {
+      upload_token: "new-revoked",
+      token_expires_at: "2099-01-01T00:00:00Z",
+      revoked_at: "2026-10-13T00:00:00Z",
+    },
+    {
+      upload_token: "older-live",
+      token_expires_at: "2099-01-01T00:00:00Z",
+      revoked_at: null,
+    },
+  ];
+  let onlyUnrevoked = false;
+  let expiresAfter = "";
+  const query = {
+    eq: () => query,
+    is: () => {
+      onlyUnrevoked = true;
+      return query;
+    },
+    gt: (_column: string, value: string) => {
+      expiresAfter = value;
+      return query;
+    },
+    order: () => query,
+    limit: () => query,
+    maybeSingle: async () => ({
+      data:
+        rows.find(
+          (row) =>
+            (!onlyUnrevoked || row.revoked_at === null) &&
+            (!expiresAfter || row.token_expires_at > expiresAfter),
+        ) ?? null,
+      error: null,
+    }),
+  };
+  const client = {
+    from: () => ({ select: () => query }),
+  } as unknown as SupabaseClient;
+
+  expect(
+    await new SupabaseCisDocumentStore(client).findActiveTokenForLead("lead-1"),
+  ).toBe("older-live");
+});
+
 describe("findActiveTokenForLead", () => {
   it("returns the token minted for the lead", async () => {
     const store = new MemoryCisDocumentStore();

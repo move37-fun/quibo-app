@@ -498,7 +498,7 @@ describe("SupabaseBankStatementStore — duplicate filename across the two uploa
 });
 
 /**
- * Fake client for the TOKEN door: a `cis_documents` lookup instead of a `leads` one,
+ * Fake client for the TOKEN door: an `upload_links` lookup instead of a `leads` one,
  * plus capture of the inserted row so the tests can assert what was actually written.
  */
 function tokenFakeClient(opts: {
@@ -528,7 +528,7 @@ function tokenFakeClient(opts: {
       return commitResult(args);
     },
     from(table: string) {
-      if (table === "cis_documents") {
+      if (table === "upload_links") {
         return {
           select: () => ({
             eq: () => ({
@@ -576,7 +576,7 @@ describe("SupabaseBankStatementStore.submitStatementsByToken", () => {
     );
     const res = await store.submitStatementsByToken(tokenInput());
     expect(res.ok).toBe(true);
-    // The lead came from the cis_documents row, not from anything the caller passed.
+    // The lead came from the upload_links row, not from anything the caller passed.
     expect(captured.row?.lead_id).toBe("lead-from-token");
   });
 
@@ -1010,7 +1010,7 @@ function doorFakeClient(): SupabaseClient {
           }),
         };
       }
-      if (table === "cis_documents") {
+      if (table === "upload_links") {
         return {
           select: () => ({
             eq: () => ({
