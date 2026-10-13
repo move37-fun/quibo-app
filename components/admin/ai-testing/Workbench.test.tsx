@@ -1,0 +1,330 @@
+// @vitest-environment jsdom
+
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import "@/test/dom-stubs";
+import { CasesTab } from "./CasesTab";
+import { PromptsTab } from "./PromptsTab";
+import { RunDetail } from "./RunDetail";
+import type { PromptSummary, TestCaseDetail } from "./types";
+
+const draft = {
+  id: "draft-1",
+  kind: "bank_parse",
+  version: 2,
+  status: "draft",
+  isActive: false,
+  template: "Read the bank statement",
+  renderedText: "Read the bank statement",
+  contentSha256: "d".repeat(64),
+  changeNote: "Clarify extraction",
+  publishedAt: null,
+} satisfies PromptSummary;
+const active = {
+  ...draft,
+  id: "active-1",
+  version: 1,
+  status: "published",
+  isActive: true,
+  contentSha256: "a".repeat(64),
+} satisfies PromptSummary;
+const detail: TestCaseDetail = {
+  testCase: {
+    id: "case-1",
+    name: "Fixture",
+    taxYear: "2025/26",
+    createdAt: "now",
+  },
+  documents: [
+    {
+      id: "file-1",
+      batchId: "batch-1",
+      type: "bank",
+      index: 0,
+      name: "Bank.pdf",
+      sha256: "a".repeat(64),
+      sizeBytes: 10,
+      uploadedAt: "now",
+    },
+  ],
+  runs: [
+    {
+      id: "baseline-1",
+      status: "completed",
+      createdAt: "now",
+      finishedAt: "now",
+      promptVersionIds: { bank_parse: "active-1" },
+      documentIds: ["file-1"],
+      note: null,
+    },
+    {
+      id: "draft-run-1",
+      status: "completed",
+      createdAt: "now",
+      finishedAt: "now",
+      promptVersionIds: { bank_parse: "draft-1" },
+      documentIds: ["file-1"],
+      note: null,
+    },
+  ],
+};
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+it("labels each upload file type and keeps run actions keyboard reachable", () => {
+  const upload = vi.fn().mockResolvedValue(true);
+  const run = vi.fn().mockResolvedValue(undefined);
+  render(
+    <CasesTab
+      cases={[detail.testCase]}
+      total={1}
+      page={0}
+      detail={detail}
+      selectedRunId={null}
+      busy={false}
+      onPage={vi.fn()}
+      onSelectCase={vi.fn()}
+      onCreate={vi.fn().mockResolvedValue(true)}
+      onUpload={upload}
+      onRun={run}
+      onResume={vi.fn()}
+      onSelectRun={vi.fn()}
+    />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Run published prompts" }),
+  ).toBeTruthy();
+  fireEvent.keyDown(
+    screen.getByRole("button", { name: "Run published prompts" }),
+    { key: "Enter" },
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Run published prompts" }),
+  );
+  expect(run).toHaveBeenCalledTimes(1);
+  const file = new File(["%PDF-1.7"], "sample.pdf", {
+    type: "application/pdf",
+  });
+  fireEvent.change(screen.getByLabelText("Add PDF copies"), {
+    target: { files: [file] },
+  });
+  expect(
+    screen.getByRole("combobox", { name: "Document type for sample.pdf" }),
+  ).toBeTruthy();
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "Document type for sample.pdf" }),
+    { target: { value: "cis" } },
+  );
+  const uploadForm = screen
+    .getByRole("button", { name: "Upload 1 PDF" })
+    .closest("form");
+  if (!uploadForm) throw new Error("Upload form missing");
+  fireEvent.submit(uploadForm);
+  return waitFor(() =>
+    expect(upload).toHaveBeenCalledWith([
+      expect.objectContaining({ type: "cis", file }),
+    ]),
+  );
+});
+
+it("shows a failed file beside a successful one and separates model reason from code override", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          run: {
+            id: "run-1",
+            status: "failed",
+            requestSnapshots: [
+              {
+                kind: "bank_parse",
+                documentId: "file-1",
+                blocks: [{ type: "text", text: "prompt" }],
+              },
+            ],
+          },
+          files: [
+            {
+              document: {
+                documentId: "file-1",
+                name: "Good.pdf",
+                documentType: "bank",
+              },
+              outcome: "reconciled",
+              attempts: 1,
+              parsed: { closingBalancePence: 100 },
+              code: null,
+              promptSha256: "hash",
+            },
+            {
+              document: {
+                documentId: "file-2",
+                name: "Bad.pdf",
+                documentType: "bank",
+              },
+              outcome: "failed",
+              attempts: 1,
+              parsed: null,
+              code: "balance_mismatch",
+              promptSha256: null,
+            },
+          ],
+          proposals: [
+            {
+              batchId: "batch-1",
+              merchantKey: "shop",
+              outcome: "proposed",
+              modelCategory: "travel",
+              modelConfidence: "medium",
+              modelReason: "Travel merchant",
+              codeOverride: "deny list",
+              category: null,
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+  render(<RunDetail runId="run-1" />);
+  expect(await screen.findByText("Good.pdf")).toBeTruthy();
+  expect(screen.getByText("Bad.pdf")).toBeTruthy();
+  expect(screen.getByText("Reason: balance_mismatch")).toBeTruthy();
+  expect(screen.getByText("Model reason: Travel merchant")).toBeTruthy();
+  expect(screen.getByText("Code override: deny list")).toBeTruthy();
+  expect(screen.getByText("Exact saved requests")).toBeTruthy();
+  const popup = { location: { href: "" }, close: vi.fn() };
+  vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
+  const signedFetch = vi.fn(async (_url: string, options?: RequestInit) => {
+    expect(options?.method).toBe("POST");
+    expect(JSON.parse(String(options?.body))).toEqual({ documentId: "file-1" });
+    return new Response(
+      JSON.stringify({ url: "https://example.invalid/signed" }),
+    );
+  });
+  vi.stubGlobal("fetch", signedFetch);
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "Open source PDF" })[0],
+  );
+  await waitFor(() =>
+    expect(popup.location.href).toBe("https://example.invalid/signed"),
+  );
+  expect(signedFetch).toHaveBeenCalledTimes(1);
+});
+
+it("requires a viewed comparison and explicit acknowledgment before publication", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, options?: RequestInit) => {
+      requests.push(`${options?.method ?? "GET"} ${url}`);
+      if (url.endsWith("/contract"))
+        return new Response(
+          JSON.stringify({
+            settings: {
+              bank_parse: { model: "fixture", maxTokens: 1, effort: "high" },
+            },
+            schemaHashes: { bank_parse: "schema" },
+            schemas: { bank_parse: {} },
+          }),
+        );
+      if (url.endsWith("/comparisons") && options?.method === "POST")
+        return new Response(
+          JSON.stringify({
+            comparison: {
+              files: [
+                {
+                  documentId: "file-1",
+                  beforeOutcome: "reconciled",
+                  afterOutcome: "reconciled",
+                  fields: [
+                    { path: "balance", before: 1, after: 2, changed: true },
+                  ],
+                },
+              ],
+              proposals: [],
+              summary: {
+                changedFields: 1,
+                comparedFiles: 1,
+                comparedGroups: 0,
+              },
+            },
+            receipt: {
+              draftId: "draft-1",
+              draftRunId: "draft-run-1",
+              baselineRunId: "baseline-1",
+              baselineVersionId: "active-1",
+              baselineHash: "a",
+              draftHash: "d",
+              kind: "bank_parse",
+            },
+          }),
+        );
+      if (url.endsWith("/comparisons") && options?.method === "PATCH")
+        return new Response(JSON.stringify({ action: "acknowledge" }));
+      if (url.endsWith("/publish"))
+        return new Response(JSON.stringify({ action: "published" }));
+      throw new Error(`Unexpected ${url}`);
+    }),
+  );
+  render(
+    <PromptsTab
+      prompts={[active, draft]}
+      detail={detail}
+      onRefresh={vi.fn().mockResolvedValue(undefined)}
+      onStartDraft={vi.fn().mockResolvedValue(undefined)}
+    />,
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Version" }), {
+    target: { value: "draft-1" },
+  });
+  fireEvent.change(
+    screen.getByRole("combobox", { name: "Published baseline run" }),
+    { target: { value: "baseline-1" } },
+  );
+  fireEvent.change(screen.getByRole("combobox", { name: "Draft run" }), {
+    target: { value: "draft-run-1" },
+  });
+  expect(screen.queryByRole("button", { name: "Publish draft" })).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Open saved comparison" }),
+  );
+  expect(await screen.findByText("Behavioral comparison")).toBeTruthy();
+  expect(
+    (screen.getByRole("button", { name: "Publish draft" }) as HTMLButtonElement)
+      .disabled,
+  ).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "I reviewed this comparison" }),
+  );
+  await waitFor(() =>
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Publish draft",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false),
+  );
+  expect(requests).toContain("PATCH /api/admin/ai-testing/comparisons");
+  expect(requests).not.toContain("POST /api/admin/ai-testing/publish");
+  fireEvent.click(screen.getByRole("button", { name: "Publish draft" }));
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm publication" }));
+  await waitFor(() =>
+    expect(requests).toContain("POST /api/admin/ai-testing/publish"),
+  );
+});

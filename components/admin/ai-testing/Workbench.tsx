@@ -1,0 +1,252 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
+  MAX_STATEMENT_FILES,
+} from "@/config/uploads";
+import {
+  validateCombinedTotalSize,
+  validateStatementFiles,
+} from "@/lib/uploads/files";
+import { CasesTab, type TypedFile } from "./CasesTab";
+import { PromptsTab } from "./PromptsTab";
+import { RulesTab } from "./RulesTab";
+import type { PromptSummary, TestCaseDetail, TestCaseSummary } from "./types";
+
+async function readJson<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw new Error(
+      typeof body.error === "string" ? body.error : "Request failed.",
+    );
+  return body as T;
+}
+
+async function jsonPost<T>(path: string, body: unknown): Promise<T> {
+  return readJson<T>(
+    await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export function Workbench() {
+  const [tab, setTab] = useState("cases");
+  const [cases, setCases] = useState<TestCaseSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [detail, setDetail] = useState<TestCaseDetail | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [prompts, setPrompts] = useState<PromptSummary[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadCases = useCallback(async (nextPage: number) => {
+    const response = await fetch(
+      `/api/admin/ai-testing/cases?offset=${nextPage * 50}&limit=50`,
+    );
+    const result = await readJson<{ cases: TestCaseSummary[]; total: number }>(
+      response,
+    );
+    setCases(result.cases);
+    setTotal(result.total);
+    setPage(nextPage);
+  }, []);
+  const loadPrompts = useCallback(async () => {
+    setPrompts(
+      await readJson<PromptSummary[]>(
+        await fetch("/api/admin/ai-testing/prompts"),
+      ),
+    );
+  }, []);
+  const loadDetail = useCallback(async (id: string) => {
+    const loaded = await readJson<TestCaseDetail>(
+      await fetch(`/api/admin/ai-testing/cases/${id}`),
+    );
+    setDetail(loaded);
+  }, []);
+
+  useEffect(() => {
+    Promise.all([loadCases(0), loadPrompts()]).catch((cause: unknown) =>
+      setError(
+        cause instanceof Error ? cause.message : "AI testing unavailable.",
+      ),
+    );
+  }, [loadCases, loadPrompts]);
+
+  async function safe(action: () => Promise<void>): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Action unavailable.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function selectCase(id: string) {
+    setSelectedRunId(null);
+    await safe(() => loadDetail(id));
+  }
+
+  async function createCase(name: string, taxYear: string): Promise<boolean> {
+    return safe(async () => {
+      const created = await jsonPost<TestCaseSummary>(
+        "/api/admin/ai-testing/cases",
+        { name, taxYear },
+      );
+      await loadCases(0);
+      await loadDetail(created.id);
+      setSelectedRunId(null);
+    });
+  }
+
+  async function uploadFiles(files: TypedFile[]): Promise<boolean> {
+    return safe(async () => {
+      if (!detail || !files.length)
+        throw new Error("Choose a test case and PDFs.");
+      if (validateCombinedTotalSize(files.map((item) => item.file)))
+        throw new Error("The combined PDF size exceeds the upload limit.");
+      for (const [kind, limit] of [
+        ["bank", MAX_BANK_STATEMENT_FILES],
+        ["credit_card", MAX_CARD_STATEMENT_FILES],
+        ["cis", MAX_STATEMENT_FILES],
+      ] as const) {
+        const selected = files
+          .filter((item) => item.type === kind)
+          .map((item) => item.file);
+        if (selected.length && validateStatementFiles(selected, limit))
+          throw new Error(
+            `${kind.replace("_", " ")} files must be PDFs within the upload limit.`,
+          );
+      }
+      const form = new FormData();
+      for (const item of files) form.append("files", item.file);
+      form.append(
+        "documentTypes",
+        JSON.stringify(files.map((item) => item.type)),
+      );
+      await readJson(
+        await fetch(
+          `/api/admin/ai-testing/cases/${detail.testCase.id}/documents`,
+          { method: "POST", body: form },
+        ),
+      );
+      await loadDetail(detail.testCase.id);
+    });
+  }
+
+  async function driveRun(runId: string) {
+    for (let step = 0; step < 60; step++) {
+      const progress = await jsonPost<{ status: string }>(
+        `/api/admin/ai-testing/runs/${runId}/advance`,
+        {},
+      );
+      if (progress.status === "completed" || progress.status === "failed")
+        return;
+    }
+    throw new Error("Run paused after 60 steps. Use Resume to continue.");
+  }
+
+  async function startRun(draftId?: string) {
+    if (!detail?.documents.length)
+      throw new Error("Upload documents before running.");
+    const started = await jsonPost<{ id: string }>(
+      `/api/admin/ai-testing/cases/${detail.testCase.id}/runs`,
+      {
+        documentIds: detail.documents.map((document) => document.id),
+        ...(draftId ? { draftId } : {}),
+      },
+    );
+    try {
+      await driveRun(started.id);
+    } finally {
+      await loadDetail(detail.testCase.id);
+      setSelectedRunId(started.id);
+      setTab("cases");
+    }
+  }
+
+  async function runPublished() {
+    await safe(() => startRun());
+  }
+  async function resumeRun(id: string) {
+    await safe(async () => {
+      await driveRun(id);
+      if (detail) await loadDetail(detail.testCase.id);
+      setSelectedRunId(id);
+    });
+  }
+  async function runDraft(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await startRun(id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Run unavailable.");
+      throw cause;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>AI testing action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList variant="line" className="max-w-full overflow-x-auto">
+          <TabsTrigger value="cases">Cases and runs</TabsTrigger>
+          <TabsTrigger value="prompts">Prompts</TabsTrigger>
+          <TabsTrigger value="rules">Rules</TabsTrigger>
+        </TabsList>
+        <TabsContent value="cases" className="pt-4">
+          <CasesTab
+            cases={cases}
+            total={total}
+            page={page}
+            detail={detail}
+            selectedRunId={selectedRunId}
+            busy={busy}
+            onPage={(next) => {
+              void safe(() => loadCases(next));
+            }}
+            onSelectCase={(id) => {
+              void selectCase(id);
+            }}
+            onCreate={createCase}
+            onUpload={uploadFiles}
+            onRun={runPublished}
+            onResume={resumeRun}
+            onSelectRun={setSelectedRunId}
+          />
+        </TabsContent>
+        <TabsContent value="prompts" className="pt-4">
+          <PromptsTab
+            prompts={prompts}
+            detail={detail}
+            onRefresh={loadPrompts}
+            onStartDraft={runDraft}
+          />
+        </TabsContent>
+        <TabsContent value="rules" className="pt-4">
+          <RulesTab />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

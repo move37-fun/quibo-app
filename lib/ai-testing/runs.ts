@@ -83,7 +83,7 @@ export async function currentRunContract() {
       ]),
     ),
   );
-  return { settings, schemaHashes };
+  return { settings, schemaHashes, schemas };
 }
 
 export async function startTestRun(

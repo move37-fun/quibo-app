@@ -10,6 +10,7 @@ vi.mock("@/lib/uploads/duplicates", () => ({
 import {
   createTestCase,
   listTestCases,
+  loadTestCase,
   TestCaseError,
   uploadTestDocuments,
 } from "./cases";
@@ -83,6 +84,14 @@ it("filters and pages test cases in the database", async () => {
       calls.push(["eq", ...args]);
       return query;
     },
+    in: (...args: unknown[]) => {
+      calls.push(["in", ...args]);
+      return query;
+    },
+    is: (...args: unknown[]) => {
+      calls.push(["is", ...args]);
+      return query;
+    },
     order: (...args: unknown[]) => {
       calls.push(["order", ...args]);
       return query;
@@ -97,13 +106,109 @@ it("filters and pages test cases in the database", async () => {
         error: null,
       };
     },
+    // biome-ignore lint/suspicious/noThenProperty: Supabase query builders are intentionally thenable.
+    then: (resolve: (value: unknown) => void) =>
+      resolve({
+        data: [
+          {
+            lead_id: "case",
+            test_lead_id: "case",
+            status: "completed",
+            prompt_version_ids: { bank_parse: "prompt" },
+          },
+        ],
+        error: null,
+      }),
   };
   const client = { from: () => query } as unknown as SupabaseClient;
   expect(
     await listTestCases(client, admin, { offset: 50, limit: 50 }),
-  ).toMatchObject({ total: 101, cases: [{ id: "case" }] });
+  ).toMatchObject({
+    total: 101,
+    cases: [{ id: "case", documentCount: 1, latestRunStatus: "completed" }],
+  });
   expect(calls).toContainEqual(["eq", "is_test", true]);
   expect(calls).toContainEqual(["range", 50, 99]);
+});
+
+it("loads only a flagged case's canonical files and saved runs", async () => {
+  const calls: { table: string; filters: unknown[][] }[] = [];
+  const client = {
+    from: (table: string) => {
+      const filters: unknown[][] = [];
+      calls.push({ table, filters });
+      const query = {
+        select: () => query,
+        eq: (...args: unknown[]) => {
+          filters.push(["eq", ...args]);
+          return query;
+        },
+        is: (...args: unknown[]) => {
+          filters.push(["is", ...args]);
+          return query;
+        },
+        order: () => query,
+        limit: async () => ({
+          data: [
+            {
+              id: "run",
+              status: "completed",
+              manifest: [{ documentId: "file" }],
+              prompt_version_ids: {},
+              created_at: "now",
+              finished_at: "now",
+              note: null,
+            },
+          ],
+          error: null,
+        }),
+        maybeSingle: async () => ({
+          data: { id: "case", is_test: true },
+          error: null,
+        }),
+        single: async () => ({
+          data: {
+            id: "case",
+            name: "Fixture",
+            tax_year: "2025/26",
+            created_at: "now",
+          },
+          error: null,
+        }),
+        // biome-ignore lint/suspicious/noThenProperty: Supabase query builders are intentionally thenable.
+        then: (resolve: (value: unknown) => void) =>
+          resolve({
+            data: [
+              {
+                id: "file",
+                batch_id: "batch",
+                document_type: "bank",
+                file_index: 0,
+                name: "Bank.pdf",
+                sha256: "a".repeat(64),
+                size_bytes: 10,
+                uploaded_at: "now",
+              },
+            ],
+            error: null,
+          }),
+      };
+      return query;
+    },
+  } as unknown as SupabaseClient;
+  expect(await loadTestCase(client, "case", admin)).toMatchObject({
+    documents: [{ id: "file" }],
+    runs: [{ id: "run", documentIds: ["file"] }],
+  });
+  expect(
+    calls.find((call) => call.table === "documents")?.filters,
+  ).toContainEqual(["eq", "lead_id", "case"]);
+  expect(
+    calls.find((call) => call.table === "documents")?.filters,
+  ).toContainEqual(["is", "removed_at", null]);
+  expect(
+    calls.find((call) => call.table === "ai_test_runs")?.filters,
+  ).toContainEqual(["eq", "test_lead_id", "case"]);
 });
 
 function uploadClient(

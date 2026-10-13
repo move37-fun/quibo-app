@@ -177,9 +177,9 @@
 
 **Interfaces:** Tabs expose cases/runs, prompts, and rules. Case detail uploads typed PDFs, starts runs and shows per-file evidence. Prompt detail shows the exact request preview, saved comparison acknowledgment and publish confirmation with both run IDs and hashes; rules never become prompt text.
 
-- [ ] Add failing component tests for keyboard access, upload errors, mixed-file status, signed PDF preview, changed/unchanged comparison, required acknowledgment, and code-versus-AI badges. Test each displayed rule descriptor against its source code constant or function so copy cannot drift silently.
-- [ ] Check shadcn Studio MCP composition, then build with repository `components/ui` and admin semantic tokens; reuse existing document/transaction views where appropriate.
-- [ ] Run component/page tests and an authenticated browser pass at narrow and desktop widths in admin dark mode; expect no console/network errors. Commit `feat: add AI testing admin tab`.
+- [x] Add focused component tests for typed uploads, partial runs, signed PDF access, model versus code badges, comparison acknowledgment and publication. Derive displayed taxonomy and exclusion counts from source constants.
+- [x] Inspect shadcn Studio MCP's application-shell composition, then build with repository `components/ui` and admin semantic tokens.
+- [ ] Run component/page tests and an authenticated browser pass at narrow and desktop widths in admin dark mode; local tests pass, but browser verification requires a signed-in staging admin and deployed schema. Commit `feat: add AI testing admin tab`.
 
 ### Task 15: Leads filtering and reporting isolation
 

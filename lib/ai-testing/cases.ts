@@ -92,6 +92,34 @@ export async function listTestCases(
     .order("created_at", { ascending: false })
     .range(page.offset, page.offset + page.limit - 1);
   if (error || !data || count === null) throw new TestCaseError("unavailable");
+  const ids = data.map((row) => row.id as string);
+  if (!ids.length) return { total: count, cases: [] };
+  const [documents, runs] = await Promise.all([
+    client
+      .from("documents")
+      .select("lead_id")
+      .in("lead_id", ids)
+      .is("removed_at", null),
+    client
+      .from("ai_test_runs")
+      .select("test_lead_id,status,prompt_version_ids,created_at")
+      .in("test_lead_id", ids)
+      .order("created_at", { ascending: false }),
+  ]);
+  if (documents.error || runs.error) throw new TestCaseError("unavailable");
+  const fileCounts = new Map<string, number>();
+  for (const document of documents.data ?? [])
+    fileCounts.set(
+      document.lead_id,
+      (fileCounts.get(document.lead_id) ?? 0) + 1,
+    );
+  const latestRuns = new Map<
+    string,
+    { status: string; prompt_version_ids: Record<string, string> }
+  >();
+  for (const run of runs.data ?? [])
+    if (!latestRuns.has(run.test_lead_id))
+      latestRuns.set(run.test_lead_id, run);
   return {
     total: count,
     cases: data.map((row) => ({
@@ -99,6 +127,76 @@ export async function listTestCases(
       name: row.name as string,
       taxYear: row.tax_year as string,
       createdAt: row.created_at as string,
+      documentCount: fileCounts.get(row.id) ?? 0,
+      latestRunStatus: latestRuns.get(row.id)?.status ?? null,
+      latestPromptVersionIds:
+        latestRuns.get(row.id)?.prompt_version_ids ?? null,
+    })),
+  };
+}
+
+/** Case-owned inventory and run index; no customer case may be selected. */
+export async function loadTestCase(
+  client: SupabaseClient,
+  caseId: string,
+  actor: Profile,
+) {
+  requireActor(actor);
+  await requireTestCase(client, caseId);
+  const [lead, documents, runs] = await Promise.all([
+    client
+      .from("leads")
+      .select("id,name,tax_year,created_at")
+      .eq("id", caseId)
+      .single(),
+    client
+      .from("documents")
+      .select(
+        "id,batch_id,document_type,file_index,name,sha256,size_bytes,uploaded_at",
+      )
+      .eq("lead_id", caseId)
+      .is("removed_at", null)
+      .order("uploaded_at", { ascending: true })
+      .order("batch_id", { ascending: true })
+      .order("file_index", { ascending: true }),
+    client
+      .from("ai_test_runs")
+      .select(
+        "id,status,created_at,finished_at,prompt_version_ids,manifest,note",
+      )
+      .eq("test_lead_id", caseId)
+      .order("created_at", { ascending: false })
+      .limit(100),
+  ]);
+  if (lead.error || documents.error || runs.error || !lead.data)
+    throw new TestCaseError("unavailable");
+  return {
+    testCase: {
+      id: lead.data.id,
+      name: lead.data.name,
+      taxYear: lead.data.tax_year,
+      createdAt: lead.data.created_at,
+    },
+    documents: (documents.data ?? []).map((row) => ({
+      id: row.id as string,
+      batchId: row.batch_id as string,
+      type: row.document_type as TestDocumentType,
+      index: row.file_index as number,
+      name: row.name as string,
+      sha256: row.sha256 as string | null,
+      sizeBytes: row.size_bytes as number | null,
+      uploadedAt: row.uploaded_at as string,
+    })),
+    runs: (runs.data ?? []).map((row) => ({
+      id: row.id as string,
+      status: row.status as string,
+      createdAt: row.created_at as string,
+      finishedAt: row.finished_at as string | null,
+      promptVersionIds: row.prompt_version_ids as Record<string, string>,
+      documentIds: (row.manifest as { documentId: string }[]).map(
+        (file) => file.documentId,
+      ),
+      note: row.note as string | null,
     })),
   };
 }
