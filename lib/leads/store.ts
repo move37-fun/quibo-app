@@ -837,6 +837,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .select("cohort")
       .eq("id", leadId)
+      .eq("is_test", false)
       .maybeSingle();
 
     if (error) {
@@ -859,6 +860,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .select("email")
       .eq("id", leadId)
+      .eq("is_test", false)
       .maybeSingle();
 
     if (error) {
@@ -1069,6 +1071,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .select("id, mobile")
       .ilike("email", escapeForIlike(normalized))
+      .eq("is_test", false)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -1111,6 +1114,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .update({ cohort })
       .eq("id", leadId)
+      .eq("is_test", false)
       .is("cohort", null)
       .select("cohort")
       .maybeSingle();
@@ -1134,6 +1138,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .select("mobile")
       .eq("id", leadId)
+      .eq("is_test", false)
       .maybeSingle();
 
     if (error) {

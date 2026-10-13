@@ -66,12 +66,19 @@ export async function POST(request: NextRequest) {
   ) {
     return NextResponse.json({ error: "bad_request" }, { status: 400 });
   }
+  // Test copies must resolve by canonical ID so their durable audit facts never
+  // retain a private file path after the case and file are deleted.
+  if (path.startsWith("test/") && typeof body?.documentId !== "string")
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
 
   // Both admin buckets prefix objects with the lead id, so the trail gets its lead
   // reference from the path itself — no extra query, no new trust in client input.
   const leadId =
     documentLeadId === undefined ? leadIdFromStoragePath(path) : documentLeadId;
-  const subjectId = `${bucket}/${path}`;
+  const subjectId =
+    typeof body?.documentId === "string"
+      ? body.documentId
+      : `${bucket}/${path}`;
 
   const url = await createSignedUrl(bucket, path, 60);
   if (!url) {

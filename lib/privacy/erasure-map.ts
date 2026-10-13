@@ -68,6 +68,55 @@ export interface ErasureTarget {
  */
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   {
+    name: "ai_test_runs",
+    kind: "table",
+    linkedBy: "test_lead_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Saved private test manifests, request snapshots and errors remain until scoped admin deletion; purge run evidence before removing the test case.",
+  },
+  {
+    name: "ai_prompt_versions",
+    kind: "table",
+    linkedBy: "publication_evidence run IDs and hashes",
+    disposition: "retain",
+    why: "Immutable instructions and content-free publication facts survive test deletion; the scoped purge appends deleted-run tombstones without retaining document paths or examples.",
+  },
+  {
+    name: "document_pipeline_steps",
+    kind: "table",
+    linkedBy: "lead_id and batch_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Processing history carries private file paths and failure details; remove through a deliberately scoped erasure path before canonical batches.",
+  },
+  {
+    name: "document_pipeline_queue",
+    kind: "table",
+    linkedBy: "batch_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Pending processing state belongs to a canonical batch; remove it before deleting that batch so no work resumes on an erased case.",
+  },
+  {
+    name: "document_parse_retries",
+    kind: "table",
+    linkedBy: "document_id and batch_id (restrictive FKs)",
+    disposition: "explicit",
+    why: "Retry budgets belong to canonical documents and batches and must be removed before those file identities are erased.",
+  },
+  {
+    name: "document_fingerprints",
+    kind: "table",
+    linkedBy: "lead_id (CASCADE)",
+    disposition: "cascade",
+    why: "Duplicate evidence includes private storage paths and filenames; its lead FK removes those rows while Storage copies require separate cleanup.",
+  },
+  {
+    name: "statement_accounts",
+    kind: "table",
+    linkedBy: "lead_id (CASCADE)",
+    disposition: "cascade",
+    why: "Case-owned account labels and stable IDs are deleted by the lead cascade after canonical batch account references are removed.",
+  },
+  {
     name: "prepared_return_rendering_profiles",
     kind: "table",
     linkedBy: "lead_id (no FK)",

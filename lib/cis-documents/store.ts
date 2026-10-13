@@ -10,7 +10,7 @@
  * This module handles tax-identity PII. It must run server-side only (it reads the
  * service-role client and the encryption key) and must NEVER log UTR, NI, file
  * contents, or the encryption key. Encryption runs inside Postgres via the
- * save_cis_document_identity RPC (pgp_sym_encrypt) — see the migration.
+ * claim_canonical_upload_identity RPC (pgp_sym_encrypt) — see the migration.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -25,11 +25,14 @@ import {
   sanitizeFilename,
   validateStatementFiles,
 } from "@/lib/cis-documents/validation";
+import {
+  commitDocumentUpload,
+  type VerifiedCustomerUpload,
+} from "@/lib/documents/store";
 import { readEnv } from "@/lib/env";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { UploadReceipt } from "@/lib/uploads/duplicate-types";
 import {
-  type CommittedUpload,
   prepareUniqueFiles,
   removeRejectedFiles,
 } from "@/lib/uploads/duplicates";
@@ -562,7 +565,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     ).toISOString();
 
     const { error: insertError } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .insert({
         lead_id: leadId,
         upload_token: token,
@@ -585,7 +588,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
 
     // Lifecycle metadata only; no encrypted identity fields are read.
     const { data, error } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .select("token_expires_at, identity_claimed, revoked_at")
       .eq("upload_token", token)
       .maybeSingle();
@@ -611,7 +614,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // same as resolveToken — the caller needs a lead to file a batch against, nothing
     // more.
     const { data, error } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .select("lead_id, token_expires_at, revoked_at")
       .eq("upload_token", token)
       .maybeSingle();
@@ -642,9 +645,11 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     if (!leadId) return null;
 
     const { data, error } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .select("upload_token, token_expires_at, revoked_at")
       .eq("lead_id", leadId)
+      .is("revoked_at", null)
+      .gt("token_expires_at", new Date().toISOString())
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -668,7 +673,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // its original revoked_at, and this makes the count meaningful (it reports
     // rows newly revoked by THIS call, not every revoked row for the lead).
     const { data, error } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .update({ revoked_at: new Date().toISOString() })
       .eq("lead_id", leadId)
       .is("revoked_at", null)
@@ -705,8 +710,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // does mean the read-then-write window spans the uploads — the same non-atomic
     // window recordStatements has, documented as a known limit there.
     const { data: row, error: lookupError } = await this.client
-      .from("cis_documents")
-      .select("lead_id, token_expires_at, identity_claimed, revoked_at, files")
+      .from("upload_links")
+      .select("lead_id, token_expires_at, identity_claimed, revoked_at")
       .eq("upload_token", input.token)
       .maybeSingle();
     if (lookupError) {
@@ -732,6 +737,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       token: input.token,
       consentAt: new Date().toISOString(),
       files: input.files,
+      flow: "customer_token",
     });
     if (!written.ok) return written;
 
@@ -748,7 +754,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // keeps the schema quiet and stores nothing. Drop it in a dedicated migration if the
     // column is ever tidied up.
     const { error: rpcError } = await this.client.rpc(
-      "save_cis_document_identity",
+      "claim_canonical_upload_identity",
       {
         p_token: input.token,
         p_full_name: input.fullName.trim(),
@@ -766,7 +772,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       if (rpcError.message.includes("cis_upload_invalid_token")) {
         return { ok: false, error: INVALID_TOKEN_MESSAGE };
       }
-      console.error("[cis] save_cis_document_identity failed");
+      console.error("[cis] identity claim failed");
       return {
         ok: false,
         error: "Could not save your details. Please try again.",
@@ -805,11 +811,18 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       };
     }
 
-    return this.recordStatementsForVerifiedCase(input);
+    return this.recordStatementsForOwnedCase(input, "customer_session");
   }
 
   async recordStatementsForVerifiedCase(
     input: RecordStatementsForVerifiedCaseInput,
+  ): Promise<RecordStatementsResult> {
+    return this.recordStatementsForOwnedCase(input, "customer_verified");
+  }
+
+  private async recordStatementsForOwnedCase(
+    input: RecordStatementsForVerifiedCaseInput,
+    flow: VerifiedCustomerUpload["flow"],
   ): Promise<RecordStatementsResult> {
     const validationError = validateStatementsOnly({
       ...input,
@@ -822,7 +835,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // web-captured lead has exactly one, minted by provisionCapturedLead.
     const nowIso = new Date().toISOString();
     const { data: rows, error: rowError } = await this.client
-      .from("cis_documents")
+      .from("upload_links")
       .select("upload_token")
       .eq("lead_id", input.leadId)
       .is("revoked_at", null)
@@ -864,6 +877,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       token,
       consentAt: input.consentAt,
       files: input.files,
+      flow,
     });
     if (result.ok && result.acceptedCount !== 0)
       await this.kickoffForToken(token);
@@ -912,6 +926,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       token: input.token,
       consentAt: input.consentAt,
       files: input.files,
+      flow: "customer_token",
     });
     if (written.ok && written.acceptedCount !== 0)
       await this.kickoffForToken(input.token);
@@ -922,7 +937,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
 
   private async kickoffForToken(token: string): Promise<void> {
     const query = this.client
-      .from("cis_documents")
+      .from("upload_links")
       .select("id")
       .eq("upload_token", token) as unknown as {
       maybeSingle?: () => Promise<{
@@ -962,25 +977,27 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     token: string;
     consentAt: string;
     files: UploadFile[];
+    flow: VerifiedCustomerUpload["flow"];
   }): Promise<RecordStatementsResult> {
     const { leadId, token } = args;
     const prepared = await prepareUniqueFiles(this.client, leadId, args.files);
     if (!prepared.ok) return prepared;
     if (prepared.files.length === 0)
       return { ok: true, acceptedCount: 0, duplicates: prepared.duplicates };
-    const { data: target, error: targetError } = await this.client
-      .from("cis_documents")
-      .select("id")
-      .eq("lead_id", leadId)
-      .eq("upload_token", token)
-      .maybeSingle();
-    if (targetError || !target)
-      return {
-        ok: false,
-        error: "Could not process your upload. Please try again.",
-      };
-
-    const uploaded = [];
+    const uploaded: (ReturnType<typeof cisFileMetadata> & {
+      sha256: string;
+    })[] = [];
+    const cleanUploaded = async () => {
+      if (!uploaded.length) return;
+      try {
+        const { error } = await this.client.storage
+          .from(BUCKET)
+          .remove(uploaded.map((file) => file.path));
+        if (error) console.error("[cis] orphan cleanup failed");
+      } catch {
+        console.error("[cis] orphan cleanup failed");
+      }
+    };
     const uploadId = crypto.randomUUID();
     for (const [index, file] of prepared.files.entries()) {
       // A new immutable path prevents a same-name, different-content PDF from
@@ -989,29 +1006,33 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       const { error } = await this.client.storage
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: false });
-      if (error)
+      if (error) {
+        await cleanUploaded();
         return {
           ok: false,
           error: "Couldn't upload one of your files. Please try again.",
         };
+      }
       uploaded.push({ ...cisFileMetadata(file, path), sha256: file.sha256 });
     }
-    const { data, error } = await this.client.rpc("commit_document_upload", {
-      p_lead_id: leadId,
-      p_bucket: BUCKET,
-      p_target_id: target.id,
-      p_files: uploaded,
-      p_metadata: {
-        consent_at: args.consentAt,
-        account_label: "CIS statements",
-      },
-    });
-    if (error || !data)
+    let receipt: Awaited<ReturnType<typeof commitDocumentUpload>>;
+    try {
+      receipt = await commitDocumentUpload(this.client, {
+        flow: args.flow,
+        leadId,
+        bucket: BUCKET,
+        batchId: uploadId,
+        uploadToken: token,
+        files: uploaded,
+        metadata: { consentAt: args.consentAt, accountLabel: "CIS statements" },
+      });
+    } catch {
+      await cleanUploaded();
       return {
         ok: false,
         error: "Could not save your upload. Please try again.",
       };
-    const receipt = data as CommittedUpload;
+    }
     await removeRejectedFiles(
       this.client,
       BUCKET,

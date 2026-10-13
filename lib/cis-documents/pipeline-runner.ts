@@ -5,6 +5,7 @@ import {
 } from "@/config/auto-pipeline";
 import { logAdminAction } from "@/lib/admin/audit";
 import { createSignedUrl } from "@/lib/admin/files";
+import { resolveLivePromptVersion } from "@/lib/ai-testing/prompts";
 import {
   PARSE_MODEL,
   sendCisStatementForParse,
@@ -130,6 +131,7 @@ export async function advanceCisPipeline(input: {
   });
   if (claim.kind !== "claimed") return;
 
+  let promptText: string | null = null;
   const stop = async (
     reason: string,
     report?: {
@@ -146,6 +148,7 @@ export async function advanceCisPipeline(input: {
         leadId: target.leadId,
         filePath: file.path,
         model: PARSE_MODEL,
+        promptText,
         ...report,
       });
       if (!stored) {
@@ -193,6 +196,20 @@ export async function advanceCisPipeline(input: {
   const bytes = new Uint8Array(await response.arrayBuffer());
   const mime =
     file.type || response.headers.get("content-type")?.split(";")[0] || "";
+  const promptVersion = file.batchId
+    ? await resolveLivePromptVersion("cis_parse", file.batchId)
+    : null;
+  if (!promptVersion) {
+    await stop("prompt_unavailable", {
+      outcome: "failed",
+      reconCode: "prompt_unavailable",
+      detail: "Pinned AI prompt unavailable",
+      parsed: null,
+      usage: null,
+    });
+    return;
+  }
+  promptText = promptVersion.text;
   const audited = await logAdminAction({
     action: "statements_parsed",
     actor: null,
@@ -213,6 +230,14 @@ export async function advanceCisPipeline(input: {
     bytes,
     mime,
     apiKey: readEnv("ANTHROPIC_API_KEY") ?? "",
+    promptVersion,
+    document: {
+      id: file.id ?? "",
+      name: file.name,
+      mime,
+      sizeBytes: bytes.byteLength,
+      sha256: file.sha256 ?? "",
+    },
   });
   if (!sent.ok) {
     await stop("transport_failed", {

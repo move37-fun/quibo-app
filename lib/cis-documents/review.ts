@@ -45,10 +45,10 @@ export async function getCisReviewDraft(
       claimMaterials: false,
     };
   const { data, error } = await svc
-    .from("cis_documents")
-    .select("id, files, manifest_locked, removal_version")
+    .from("document_batches")
+    .select("id, upload_link_id, removal_version")
     .eq("lead_id", leadId)
-    .not("statements_received_at", "is", null);
+    .eq("intake_kind", "cis");
   if (error)
     return {
       status: "unavailable",
@@ -61,14 +61,15 @@ export async function getCisReviewDraft(
       confirmed: false,
       claimMaterials: false,
     };
-  // Once the final file is removed, the old arrival timestamp is history,
-  // not evidence that this return still has CIS statements to review.
-  const activeRows = (data ?? []).filter(
-    (row) =>
-      !row.manifest_locked ||
-      (Array.isArray(row.files) && row.files.length > 0),
-  );
-  if (!activeRows.length)
+  const batches = data ?? [];
+  const linkIds = [
+    ...new Set(
+      batches
+        .map((batch) => batch.upload_link_id)
+        .filter((id): id is string => typeof id === "string"),
+    ),
+  ];
+  if (!linkIds.length)
     return {
       status: "not_required",
       grossPence: 0,
@@ -88,11 +89,12 @@ export async function getCisReviewDraft(
   let failedFiles = 0;
   let waiting = false;
   let evidenceVersion: string | null = null;
+  let activeLinks = 0;
 
-  for (const row of activeRows) {
-    const target = await getCisParseTarget(String(row.id));
-    const parsed = await getParsedCisStatementsForDocument(String(row.id));
-    const activity = await readCisPipelineActivity(String(row.id));
+  for (const linkId of linkIds) {
+    const target = await getCisParseTarget(linkId);
+    const parsed = await getParsedCisStatementsForDocument(linkId);
+    const activity = await readCisPipelineActivity(linkId);
     if (!target.ok || !parsed || !activity)
       return {
         status: "unavailable",
@@ -105,6 +107,8 @@ export async function getCisReviewDraft(
         claimMaterials: false,
         confirmed: false,
       };
+    if (target.target.files.length === 0) continue;
+    activeLinks += 1;
     const statuses = summarizeCisFiles(
       target.target.files.map((file) => ({ name: file.name, path: file.path })),
       parsed.map((item) => ({
@@ -135,7 +139,19 @@ export async function getCisReviewDraft(
       reconciledFiles += 1;
     }
   }
-  const removalVersions = activeRows
+  if (activeLinks === 0)
+    return {
+      status: "not_required",
+      grossPence: 0,
+      deductedPence: 0,
+      materialsPence: 0,
+      reconciledFiles: 0,
+      failedFiles: 0,
+      evidenceVersion: null,
+      confirmed: false,
+      claimMaterials: false,
+    };
+  const removalVersions = batches
     .filter((row) => Number(row.removal_version) > 0)
     .map((row) => `${row.id}:${row.removal_version}`)
     .sort()

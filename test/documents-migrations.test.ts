@@ -174,3 +174,32 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
     expect(output.match(/^t$/gm)).toHaveLength(5);
   },
 );
+
+it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
+  "keeps canonical-only late uploads readable when legacy document tables are inaccessible",
+  () => {
+    const output = migrationSql(`BEGIN;
+      INSERT INTO public.leads(id,product,source,name,email,mobile,consent,tax_year)
+      VALUES ('cccccccc-0000-4000-8000-000000000001','other','fixture','Fixture','canonical-parity@example.invalid','+447700900003',true,'2025/26');
+      ${readFileSync(schemaPath, "utf8")}
+      ${readFileSync("supabase/migrations/20261007180000_document_inventory_backfill.sql", "utf8")}
+      ${readFileSync("supabase/migrations/20261013150000_canonical_document_upload.sql", "utf8")}
+      ${readFileSync("supabase/migrations/20261013160000_canonical_document_pipeline.sql", "utf8")}
+      ${readFileSync("supabase/migrations/20261013170000_canonical_document_mutations.sql", "utf8")}
+      SELECT public.commit_canonical_document_upload('customer_session',
+        'cccccccc-0000-4000-8000-000000000001','bank-statements',
+        'bbbbbbbb-0000-4000-8000-000000000001',null,
+        '[{"name":"Bank.pdf","path":"lead/canonical-bank.pdf","type":"application/pdf","size":42,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sourceType":"bank"}]',
+        '{"consent_at":"2026-10-13T12:00:00Z"}');
+      SELECT public.backfill_document_inventory();
+      SELECT count(*)=1 FROM public.documents WHERE storage_path='lead/canonical-bank.pdf';
+      REVOKE ALL ON public.cis_documents,public.bank_statement_uploads,
+        public.parsed_cis_statements,public.parsed_statements FROM service_role;
+      SET ROLE service_role;
+      SELECT count(*)=1 FROM public.documents WHERE storage_path='lead/canonical-bank.pdf';
+      SELECT (public.list_documents_page(null,'bank','Bank.pdf','name',true,0,10)->>'total')::integer=1;
+      RESET ROLE;
+      ROLLBACK;`);
+    expect(output.match(/^t$/gm)).toHaveLength(3);
+  },
+);

@@ -338,7 +338,12 @@ type EmailLookupRow = {
 function emailLookupClient(
   row: EmailLookupRow | null,
   error: PgError | null,
-  spy?: { ilikePattern?: string; orderArgs?: unknown[]; limitArg?: number },
+  spy?: {
+    ilikePattern?: string;
+    orderArgs?: unknown[];
+    limitArg?: number;
+    testFilter?: unknown;
+  },
 ) {
   return {
     rpc: async () => ({ data: row?.declared_monthly_pay ?? null, error: null }),
@@ -347,13 +352,18 @@ function emailLookupClient(
         ilike: (_column: string, pattern: string) => {
           if (spy) spy.ilikePattern = pattern;
           return {
-            order: (...orderArgs: unknown[]) => {
-              if (spy) spy.orderArgs = orderArgs;
+            eq: (column: string, value: unknown) => {
+              if (column === "is_test" && spy) spy.testFilter = value;
               return {
-                limit: (limitArg: number) => {
-                  if (spy) spy.limitArg = limitArg;
+                order: (...orderArgs: unknown[]) => {
+                  if (spy) spy.orderArgs = orderArgs;
                   return {
-                    maybeSingle: async () => ({ data: row, error }),
+                    limit: (limitArg: number) => {
+                      if (spy) spy.limitArg = limitArg;
+                      return {
+                        maybeSingle: async () => ({ data: row, error }),
+                      };
+                    },
                   };
                 },
               };
@@ -366,6 +376,12 @@ function emailLookupClient(
 }
 
 describe("SupabaseLeadStore.findLeadByEmail", () => {
+  it("excludes test cases before returning a contact destination", async () => {
+    const spy: { testFilter?: unknown } = {};
+    const store = new SupabaseLeadStore(emailLookupClient(null, null, spy));
+    await store.findLeadByEmail("ai-test@example.invalid");
+    expect(spy.testFilter).toBe(false);
+  });
   // Only the cohort importer lower-cases; /api/leads and the lead-form path merely
   // trim, so stored casing is inconsistent by construction. `ilike` is what folds it.
   it("matches an address whose stored casing differs", async () => {
@@ -689,11 +705,13 @@ describe("SupabaseLeadStore authorise code", () => {
   ) {
     return {
       from: () => ({
-        select: () => ({
-          eq: () => ({
+        select: () => {
+          const query = {
+            eq: () => query,
             maybeSingle: async () => readResult,
-          }),
-        }),
+          };
+          return query;
+        },
         update: (arg: Record<string, unknown>) => {
           if (spy) spy.updateArg = arg;
           return { eq: async () => ({ error: updateError }) };

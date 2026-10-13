@@ -60,8 +60,8 @@ export async function loadCisArrival(
 
   // Every upload door stamps the same document receipt field.
   const { data, error } = await client
-    .from("cis_documents")
-    .select("id, upload_token, statements_received_at, files, manifest_locked")
+    .from("upload_links")
+    .select("id, upload_token, statements_received_at")
     .eq("lead_id", leadId)
     .not("statements_received_at", "is", null)
     .order("created_at", { ascending: false });
@@ -69,11 +69,7 @@ export async function loadCisArrival(
   if (error || !data)
     return { files: [], receivedAt: null, stateReadFailed: true };
   if (data.length === 0) return null;
-  const activeRows = data.filter(
-    (row) =>
-      !row.manifest_locked ||
-      (Array.isArray(row.files) && row.files.length > 0),
-  );
+  const activeRows = data;
   if (activeRows.length === 0) return null;
 
   const files: CisArrivalInput["files"][number][] = [];
@@ -96,12 +92,7 @@ export async function loadCisArrival(
       continue;
     }
     const removeRefFor = (path: string | undefined) =>
-      path &&
-      ((Array.isArray(row.files) &&
-        row.files.some((entry: { path?: string }) => entry.path === path)) ||
-        (!row.manifest_locked &&
-          Array.isArray(row.files) &&
-          row.files.length === 0))
+      path
         ? documentRemovalReference(viewerToken, String(row.id), path)
         : undefined;
     // Older test doubles and pre-pipeline deployments may not return the id
@@ -215,6 +206,7 @@ export async function loadCisArrival(
     }
   }
 
+  if (files.length === 0 && !stateReadFailed) return null;
   return {
     files,
     uploads,

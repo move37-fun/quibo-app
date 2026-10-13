@@ -1,0 +1,310 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  MAX_BANK_STATEMENT_FILES,
+  MAX_CARD_STATEMENT_FILES,
+  MAX_STATEMENT_FILES,
+} from "@/config/uploads";
+import {
+  validateCombinedTotalSize,
+  validateStatementFiles,
+} from "@/lib/uploads/files";
+import { CasesTab, type TypedFile } from "./CasesTab";
+import { PromptsTab } from "./PromptsTab";
+import { RulesTab } from "./RulesTab";
+import type { PromptSummary, TestCaseDetail, TestCaseSummary } from "./types";
+
+async function readJson<T>(response: Response): Promise<T> {
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok)
+    throw new Error(
+      typeof body.error === "string" ? body.error : "Request failed.",
+    );
+  return body as T;
+}
+
+async function jsonPost<T>(path: string, body: unknown): Promise<T> {
+  return readJson<T>(
+    await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export function Workbench() {
+  const [tab, setTab] = useState("cases");
+  const [cases, setCases] = useState<TestCaseSummary[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(0);
+  const [detail, setDetail] = useState<TestCaseDetail | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [prompts, setPrompts] = useState<PromptSummary[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Null selects all uploads; an explicit selection always contains whole batches.
+  const [selectedBatchIds, setSelectedBatchIds] = useState<string[] | null>(
+    null,
+  );
+
+  const loadCases = useCallback(async (nextPage: number) => {
+    const response = await fetch(
+      `/api/admin/ai-testing/cases?offset=${nextPage * 50}&limit=50`,
+    );
+    const result = await readJson<{ cases: TestCaseSummary[]; total: number }>(
+      response,
+    );
+    setCases(result.cases);
+    setTotal(result.total);
+    setPage(nextPage);
+  }, []);
+  const loadPrompts = useCallback(async () => {
+    setPrompts(
+      await readJson<PromptSummary[]>(
+        await fetch("/api/admin/ai-testing/prompts"),
+      ),
+    );
+  }, []);
+  const loadDetail = useCallback(async (id: string) => {
+    const loaded = await readJson<TestCaseDetail>(
+      await fetch(`/api/admin/ai-testing/cases/${id}`),
+    );
+    setDetail(loaded);
+  }, []);
+
+  useEffect(() => {
+    Promise.all([loadCases(0), loadPrompts()]).catch((cause: unknown) =>
+      setError(
+        cause instanceof Error ? cause.message : "AI testing unavailable.",
+      ),
+    );
+  }, [loadCases, loadPrompts]);
+
+  async function safe(action: () => Promise<void>): Promise<boolean> {
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Action unavailable.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function selectCase(id: string) {
+    setSelectedBatchIds(null);
+    setSelectedRunId(null);
+    await safe(() => loadDetail(id));
+  }
+
+  async function createCase(name: string, taxYear: string): Promise<boolean> {
+    return safe(async () => {
+      const created = await jsonPost<TestCaseSummary>(
+        "/api/admin/ai-testing/cases",
+        { name, taxYear },
+      );
+      await loadCases(0);
+      await loadDetail(created.id);
+      setSelectedBatchIds(null);
+      setSelectedRunId(null);
+    });
+  }
+
+  async function uploadFiles(files: TypedFile[]): Promise<boolean> {
+    return safe(async () => {
+      if (!detail || !files.length)
+        throw new Error("Choose a test case and PDFs.");
+      if (validateCombinedTotalSize(files.map((item) => item.file)))
+        throw new Error("The combined PDF size exceeds the upload limit.");
+      for (const [kind, limit] of [
+        ["bank", MAX_BANK_STATEMENT_FILES],
+        ["credit_card", MAX_CARD_STATEMENT_FILES],
+        ["cis", MAX_STATEMENT_FILES],
+      ] as const) {
+        const selected = files
+          .filter((item) => item.type === kind)
+          .map((item) => item.file);
+        if (selected.length && validateStatementFiles(selected, limit))
+          throw new Error(
+            `${kind.replace("_", " ")} files must be PDFs within the upload limit.`,
+          );
+      }
+      const form = new FormData();
+      for (const item of files) form.append("files", item.file);
+      form.append(
+        "documentTypes",
+        JSON.stringify(files.map((item) => item.type)),
+      );
+      await readJson(
+        await fetch(
+          `/api/admin/ai-testing/cases/${detail.testCase.id}/documents`,
+          { method: "POST", body: form },
+        ),
+      );
+      await loadDetail(detail.testCase.id);
+    });
+  }
+
+  async function driveRun(runId: string) {
+    for (let step = 0; step < 60; step++) {
+      const progress = await jsonPost<{ status: string }>(
+        `/api/admin/ai-testing/runs/${runId}/advance`,
+        {},
+      );
+      if (progress.status === "completed" || progress.status === "failed")
+        return;
+    }
+    throw new Error("Run paused after 60 steps. Use Resume to continue.");
+  }
+
+  async function startRun(draftId?: string) {
+    if (!detail?.documents.length)
+      throw new Error("Upload documents before running.");
+    const documentIds = detail.documents
+      .filter(
+        (document) =>
+          selectedBatchIds === null ||
+          selectedBatchIds.includes(document.batchId),
+      )
+      .map((document) => document.id);
+    if (!documentIds.length || documentIds.length > 100)
+      throw new Error("Select complete batches totaling 1 to 100 PDFs.");
+    const started = await jsonPost<{ id: string }>(
+      `/api/admin/ai-testing/cases/${detail.testCase.id}/runs`,
+      {
+        documentIds,
+        ...(draftId ? { draftId } : {}),
+      },
+    );
+    try {
+      await driveRun(started.id);
+    } finally {
+      await loadDetail(detail.testCase.id);
+      setSelectedRunId(started.id);
+      setTab("cases");
+    }
+  }
+
+  async function runPublished() {
+    await safe(() => startRun());
+  }
+  async function resumeRun(id: string) {
+    await safe(async () => {
+      await driveRun(id);
+      if (detail) await loadDetail(detail.testCase.id);
+      setSelectedRunId(id);
+    });
+  }
+  async function runDraft(id: string) {
+    setBusy(true);
+    setError(null);
+    try {
+      await startRun(id);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Run unavailable.");
+      throw cause;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteCase(): Promise<boolean> {
+    return safe(async () => {
+      if (!detail) throw new Error("Select a test case.");
+      const response = await fetch(
+        `/api/admin/ai-testing/cases/${detail.testCase.id}`,
+        { method: "DELETE" },
+      );
+      const result = await response.json().catch(() => null);
+      if (response.ok && result?.status === "deleted") {
+        setDetail(null);
+        setSelectedRunId(null);
+        await Promise.all([loadCases(page), loadPrompts()]);
+        return;
+      }
+      if (result?.status === "retry_required") {
+        await loadDetail(detail.testCase.id);
+        throw new Error(
+          "Deletion needs retry. Private files or saved results still need cleanup.",
+        );
+      }
+      throw new Error(
+        response.status === 409
+          ? "This case is processing. Retry deletion when its upload or run finishes."
+          : "Could not delete this test case.",
+      );
+    });
+  }
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <Alert variant="destructive">
+          <AlertTitle>AI testing action failed</AlertTitle>
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      <Tabs value={tab} onValueChange={setTab}>
+        <TabsList variant="line" className="max-w-full overflow-x-auto">
+          <TabsTrigger value="cases">Cases and runs</TabsTrigger>
+          <TabsTrigger value="prompts">Prompts</TabsTrigger>
+          <TabsTrigger value="rules">Rules</TabsTrigger>
+        </TabsList>
+        <TabsContent value="cases" className="pt-4">
+          <CasesTab
+            key={detail?.testCase.id ?? "empty"}
+            cases={cases}
+            total={total}
+            page={page}
+            detail={detail}
+            selectedRunId={selectedRunId}
+            busy={busy}
+            onPage={(next) => {
+              void safe(() => loadCases(next));
+            }}
+            onSelectCase={(id) => {
+              void selectCase(id);
+            }}
+            onCreate={createCase}
+            onUpload={uploadFiles}
+            onRun={runPublished}
+            onResume={resumeRun}
+            onSelectRun={setSelectedRunId}
+            onDelete={deleteCase}
+            selectedBatchIds={selectedBatchIds ?? undefined}
+            onToggleBatch={(batchId) =>
+              setSelectedBatchIds((current) => {
+                const selected = current ?? [
+                  ...new Set(
+                    detail?.documents.map((document) => document.batchId) ?? [],
+                  ),
+                ];
+                return selected.includes(batchId)
+                  ? selected.filter((id) => id !== batchId)
+                  : [...selected, batchId];
+              })
+            }
+          />
+        </TabsContent>
+        <TabsContent value="prompts" className="pt-4">
+          <PromptsTab
+            prompts={prompts}
+            detail={detail}
+            onRefresh={loadPrompts}
+            onStartDraft={runDraft}
+          />
+        </TabsContent>
+        <TabsContent value="rules" className="pt-4">
+          <RulesTab />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}

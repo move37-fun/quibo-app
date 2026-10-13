@@ -18,10 +18,12 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import type { ResolvedPromptVersion } from "@/lib/ai-testing/prompts";
+import {
+  assembleRequest,
+  type RequestDocumentMetadata,
+} from "@/lib/ai-testing/request-snapshot";
 import { buildStatementBlock } from "@/lib/anthropic/document-block";
-import { buildBankStatementPrompt } from "@/lib/statement-parse/bank-statement";
-import { buildCardStatementPrompt } from "@/lib/statement-parse/card-statement";
-import { buildCisStatementPrompt } from "@/lib/statement-parse/cis-statement";
 import {
   BANK_RESPONSE_JSON_SCHEMA,
   CARD_RESPONSE_JSON_SCHEMA,
@@ -36,7 +38,7 @@ export const PARSE_MODEL = "claude-opus-5" as const;
  * max_tokens caps thinking PLUS response text together, so a statement with a couple
  * of hundred transactions needs real headroom or it truncates mid-array.
  */
-const MAX_TOKENS = 64000;
+export const PARSE_MAX_TOKENS = 64000;
 
 /**
  * Effort. Starting at the API default and swept downward empirically — this is a rare
@@ -44,7 +46,9 @@ const MAX_TOKENS = 64000;
  * corpus of real statements still reconciles at a lower level, the cheaper setting is
  * demonstrably safe rather than merely plausible. Record the corpus when you change it.
  */
-const EFFORT = "high" as const;
+export const PARSE_EFFORT = "high" as const;
+const MAX_TOKENS = PARSE_MAX_TOKENS;
+const EFFORT = PARSE_EFFORT;
 
 /**
  * The seam tests inject in place of the SDK.
@@ -76,6 +80,12 @@ interface SendInput {
   bytes: Uint8Array;
   mime: string;
   apiKey: string;
+  /** Server-resolved and batch-pinned. Never read a version id from a customer body. */
+  promptVersion?: ResolvedPromptVersion;
+  document?: RequestDocumentMetadata;
+  onRequestPrepared?: (
+    snapshot: Awaited<ReturnType<typeof assembleRequest>>["snapshot"],
+  ) => Promise<boolean>;
   /** Injected in tests; production uses the SDK. */
   client?: MessageCreator;
 }
@@ -102,7 +112,7 @@ function defaultClient(apiKey: string): MessageCreator {
 
 /** A document type's own instruction and response constraint, paired at one call site. */
 interface ParseRequest extends SendInput {
-  prompt: string;
+  kind: "bank_parse" | "card_parse" | "cis_parse";
   schema: Record<string, unknown>;
 }
 
@@ -117,8 +127,38 @@ interface ParseRequest extends SendInput {
  * contents, the encoded payload, or any transcribed figure.
  */
 async function sendForParse(input: ParseRequest): Promise<TransportResult> {
+  if (!input.promptVersion || input.promptVersion.kind !== input.kind)
+    return { ok: false, error: "Pinned AI prompt unavailable" };
   const block = buildStatementBlock(input.bytes, input.mime);
   if (!block.ok) return { ok: false, error: block.error };
+
+  let request: Awaited<ReturnType<typeof assembleRequest>>;
+  try {
+    request = await assembleRequest({
+      kind: input.kind,
+      promptVersionId: input.promptVersion.id,
+      promptText: input.promptVersion.text,
+      documentBlock: block.block,
+      document: input.document ?? {
+        id: "",
+        name: "",
+        mime: input.mime,
+        sizeBytes: input.bytes.byteLength,
+        sha256: "",
+      },
+      schema: input.schema,
+      model: PARSE_MODEL,
+      maxTokens: MAX_TOKENS,
+      effort: EFFORT,
+    });
+    if (
+      input.onRequestPrepared &&
+      !(await input.onRequestPrepared(request.snapshot))
+    )
+      return { ok: false, error: "Request snapshot unavailable" };
+  } catch {
+    return { ok: false, error: "Request snapshot unavailable" };
+  }
 
   const create = input.client ?? defaultClient(input.apiKey);
 
@@ -139,8 +179,7 @@ async function sendForParse(input: ParseRequest): Promise<TransportResult> {
           role: "user",
           content: [
             // Document first, instruction second — the documented ordering.
-            block.block,
-            { type: "text", text: input.prompt },
+            ...request.sdkBlocks,
           ],
         },
       ],
@@ -211,7 +250,7 @@ export async function sendStatementForParse(
 ): Promise<TransportResult> {
   return sendForParse({
     ...input,
-    prompt: buildBankStatementPrompt(),
+    kind: "bank_parse",
     schema: BANK_RESPONSE_JSON_SCHEMA,
   });
 }
@@ -229,7 +268,7 @@ export async function sendCisStatementForParse(
 ): Promise<TransportResult> {
   return sendForParse({
     ...input,
-    prompt: buildCisStatementPrompt(),
+    kind: "cis_parse",
     schema: CIS_RESPONSE_JSON_SCHEMA,
   });
 }
@@ -246,7 +285,7 @@ export async function sendCardStatementForParse(
 ): Promise<TransportResult> {
   return sendForParse({
     ...input,
-    prompt: buildCardStatementPrompt(),
+    kind: "card_parse",
     schema: CARD_RESPONSE_JSON_SCHEMA,
   });
 }

@@ -25,7 +25,7 @@ it("keeps the merged document transaction review attached to its original proces
     {
       id: "doc",
       batchId: "canonical",
-      legacyBatchId: "legacy",
+      processingGroupId: "legacy",
       documentType: "bank",
       fileIndex: 3,
       storagePath: "lead/file.pdf",

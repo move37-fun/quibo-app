@@ -24,7 +24,11 @@ const select = vi.fn();
 // "Supabase not configured" branch of all four exported functions was untestable —
 // see the per-`describe` "when Supabase is unconfigured" cases below.
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
+vi.mock("@/lib/documents/parse-store", () => ({
+  listParseDocumentsForBatch: vi.fn(),
+}));
 
+import { listParseDocumentsForBatch } from "@/lib/documents/parse-store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import {
   BATCH_WIDE_FILE_INDEX,
@@ -45,7 +49,10 @@ const fakeClient = {
   rpc: (...args: unknown[]) => rpc(...args),
   from: () => ({
     update: (patch: unknown) => update(patch),
-    select: (columns: unknown, opts?: unknown) => select(columns, opts),
+    select: (columns: unknown, opts?: unknown) => {
+      const result = select(columns, opts);
+      return { ...result, in: () => result };
+    },
   }),
 } as unknown as SupabaseClient;
 
@@ -54,6 +61,19 @@ beforeEach(() => {
   update.mockReset();
   select.mockReset();
   mockGetClient.mockReset();
+  vi.mocked(listParseDocumentsForBatch).mockReset();
+  vi.mocked(listParseDocumentsForBatch).mockResolvedValue([
+    {
+      id: "file-1",
+      batchId: parseClaim.batchId,
+      leadId: parseClaim.leadId,
+      documentType: "bank",
+      fileIndex: 0,
+      storagePath: "lead/bank.pdf",
+      name: "bank.pdf",
+      mimeType: "application/pdf",
+    },
+  ]);
   // Configured by default; each "unconfigured" test overrides this to null.
   mockGetClient.mockReturnValue(fakeClient);
 });
@@ -77,6 +97,27 @@ describe("claimPipelineStep", () => {
       kind: "claimed",
       id: "claim-1",
     });
+    expect(rpc).toHaveBeenCalledWith("claim_canonical_bank_pipeline_step", {
+      p_batch_id: parseClaim.batchId,
+      p_step: "parse",
+      p_document_id: "file-1",
+      p_file_index: 0,
+      p_hop: 0,
+    });
+  });
+
+  it("refuses an unreadable or mismatched canonical file before claiming", async () => {
+    vi.mocked(listParseDocumentsForBatch).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    expect(await claimPipelineStep(parseClaim)).toEqual({
+      kind: "unavailable",
+    });
+    vi.mocked(listParseDocumentsForBatch).mockResolvedValueOnce([]);
+    expect(await claimPipelineStep(parseClaim)).toEqual({
+      kind: "unavailable",
+    });
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("reports a live claim held elsewhere rather than throwing", async () => {
@@ -113,8 +154,12 @@ describe("claimPipelineStep", () => {
     });
 
     expect(rpc).toHaveBeenCalledWith(
-      "claim_bank_pipeline_step",
-      expect.objectContaining({ p_step: "categorise", p_file_index: -1 }),
+      "claim_canonical_bank_pipeline_step",
+      expect.objectContaining({
+        p_step: "categorise",
+        p_file_index: -1,
+        p_document_id: null,
+      }),
     );
     expect(BATCH_WIDE_FILE_INDEX).toBe(-1);
   });
@@ -174,7 +219,7 @@ describe("expireStalePipelineClaims", () => {
     // column all still passed.
     const lt = vi.fn().mockResolvedValue({ error: null });
     const eq2 = vi.fn().mockReturnValue({ lt });
-    const eq1 = vi.fn().mockReturnValue({ eq: eq2 });
+    const eq1 = vi.fn().mockReturnValue({ in: () => ({ eq: eq2 }) });
     update.mockReturnValue({ eq: eq1 });
 
     const before = Date.now();

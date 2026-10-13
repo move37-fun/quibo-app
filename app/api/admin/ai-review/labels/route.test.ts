@@ -65,7 +65,7 @@ it("stores a reviewed value from an existing parsed field without changing the p
   const db = fakeDb({
     id: ID,
     lead_id: "lead-1",
-    source_type: "bank",
+    document_type: "bank",
     model: "document-model-v1",
     prompt_sha256: "prompt-hash",
     schema_sha256: "schema-hash",
@@ -96,17 +96,15 @@ it("stores a reviewed value from an existing parsed field without changing the p
       rule_version: "rules-v1",
     }),
   );
-  expect(db.from).not.toHaveBeenCalledWith(
-    "parsed_statements",
-    expect.anything(),
-  );
+  expect(db.from).toHaveBeenCalledWith("document_parse_attempts");
+  expect(db.from).not.toHaveBeenCalledWith("parsed_statements");
 });
 
 it("rejects an invented field path", async () => {
   const db = fakeDb({
     id: ID,
     lead_id: "lead-1",
-    source_type: "bank",
+    document_type: "bank",
     parsed: { transactions: [] },
   });
   const response = await POST(
