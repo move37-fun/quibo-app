@@ -139,6 +139,13 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "Receipt, consent and account metadata. Remove associated file references before deleting the batch.",
   },
   {
+    name: "return_revision_sources",
+    kind: "table",
+    linkedBy: "lead_id (restrictive FK)",
+    disposition: "explicit",
+    why: "Derived source-version counter. Delete it after document/proposal sources, whose triggers can recreate it, before deleting an eligible lead. Purchased revision and payment evidence has its own retention rules.",
+  },
+  {
     name: "upload_links",
     kind: "table",
     linkedBy: "lead_id (restrictive FK)",

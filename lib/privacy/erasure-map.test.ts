@@ -34,6 +34,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "cis_documents",
   "documents",
   "document_batches",
+  "return_revision_sources",
   "upload_links",
   "document_parse_attempts",
   "bank_statement_uploads",
