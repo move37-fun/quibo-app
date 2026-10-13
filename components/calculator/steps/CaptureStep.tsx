@@ -23,13 +23,25 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { CAPTURE_TRADE_OPTIONS } from "@/config/capture-trades";
 import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { Trade } from "@/config/trades";
 import { track } from "@/lib/analytics/track";
 import { useConsent } from "@/lib/consent/context";
+import {
+  captureTradeName,
+  captureTradeSchema,
+} from "@/lib/leads/capture-trade";
 import { getOrCreateFunctionalSessionId } from "@/lib/session";
 
 /**
@@ -41,31 +53,30 @@ import { getOrCreateFunctionalSessionId } from "@/lib/session";
  * do not hoist either into the container or ahead of the fetch.
  */
 
-const captureSchema = z.object({
-  name: z.string().trim().min(1, "Please enter your name."),
-  mobile: z
-    .string()
-    .trim()
-    .min(1, "Please enter your mobile number.")
-    // Allow digits + the usual separators, but require at least 7 actual digits.
-    .refine(
-      (v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, "").length >= 7,
-      { message: "Please enter a valid mobile number: digits only." },
-    ),
-  email: z
-    .string()
-    .trim()
-    .min(1, "Please enter your email.")
-    .refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
-      message: "Please enter a valid email address.",
+const captureSchema = z
+  .object({
+    name: z.string().trim().min(1, "Please enter your name."),
+    mobile: z
+      .string()
+      .trim()
+      .min(1, "Please enter your mobile number.")
+      // Allow digits + the usual separators, but require at least 7 actual digits.
+      .refine(
+        (v) => /^[\d\s()+-]+$/.test(v) && v.replace(/\D/g, "").length >= 7,
+        { message: "Please enter a valid mobile number: digits only." },
+      ),
+    email: z
+      .string()
+      .trim()
+      .min(1, "Please enter your email.")
+      .refine((v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
+        message: "Please enter a valid email address.",
+      }),
+    consent: z.boolean().refine((v) => v === true, {
+      message: "Please tick the box so we can get back to you.",
     }),
-  consent: z.boolean().refine((v) => v === true, {
-    message: "Please tick the box so we can get back to you.",
-  }),
-  // Optional free-text trade, shown only on the Other calculator. Follow-up
-  // metadata only — never blocks submit and never feeds the calculation.
-  selfDescribedTrade: z.string().trim().max(80).optional(),
-});
+  })
+  .and(captureTradeSchema);
 
 type CaptureValues = z.infer<typeof captureSchema>;
 
@@ -189,6 +200,7 @@ function CaptureStep({
       email: "",
       consent: false,
       selfDescribedTrade: "",
+      tradeSelection: trade.id === "other" ? "" : trade.id,
     },
   });
   // Server/network failures aren't field-level — surfaced above the button.
@@ -200,6 +212,7 @@ function CaptureStep({
   // and the consent action must be deliberate). zod also re-validates consent on
   // submit, so bypassing the disabled state still can't post without consent.
   const consentGiven = form.watch("consent");
+  const selectedTrade = form.watch("tradeSelection");
 
   async function onSubmit(values: CaptureValues) {
     setServerError(null);
@@ -243,8 +256,9 @@ function CaptureStep({
           ref: refValue,
           // Stamped onto the lead so anonymous calc_done events join back to it.
           sessionId,
-          // Only ever set on the Other calculator (field hidden elsewhere); optional.
-          selfDescribedTrade: values.selfDescribedTrade,
+          // Capture metadata does not change the estimate's trade profile.
+          tradeSelection: values.tradeSelection,
+          selfDescribedTrade: captureTradeName(values),
           // The monthly figure the input step's estimate was computed from, as
           // typed. /api/leads parses it through the same helper the lead-form
           // route uses (parsedMonthlyPay) and persists it as
@@ -306,8 +320,8 @@ function CaptureStep({
         source: trade.slug,
         town,
         ref: refValue,
-        // Present only for Other leads who typed a trade; omitted otherwise.
-        selfDescribedTrade: values.selfDescribedTrade || undefined,
+        tradeSelection: values.tradeSelection,
+        selfDescribedTrade: captureTradeName(values),
         // Which tax year the subbie is claiming for (capture-only metadata).
         taxYear,
         // Which income tax regime the estimate used, so Scottish and rUK cohorts
@@ -351,7 +365,7 @@ function CaptureStep({
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(onSubmit)}>
+      <form noValidate onSubmit={form.handleSubmit(onSubmit)}>
         <FormErrorSummary className="mb-4" />
 
         {/* "Your" figure, not "the" figure — this is the moment the subbie hands
@@ -399,21 +413,43 @@ function CaptureStep({
             inputMode="email"
             autoComplete="email"
           />
-          {/* Other calculator only: capture what the subbie actually does so we
-              know their real trade for follow-up. Optional; never affects the
-              calculation. Named trades already know the trade, so it's hidden.
-              Its placeholder names a trade we do NOT have a page for, on purpose:
-              this field renders only on the "other" calculator, so suggesting one of
-              the five named trades would point the subbie back at a journey they
-              have already left. */}
-          {trade.id === "other" && (
+          <FormField
+            control={form.control}
+            name="tradeSelection"
+            render={({ field }) => (
+              <FormItem>
+                <FormLabel>What's your trade?</FormLabel>
+                <Select
+                  value={field.value}
+                  items={CAPTURE_TRADE_OPTIONS}
+                  onValueChange={field.onChange}
+                >
+                  <FormControl>
+                    <SelectTrigger className="w-full" aria-required>
+                      <SelectValue placeholder="Select your trade" />
+                    </SelectTrigger>
+                  </FormControl>
+                  <SelectContent>
+                    {CAPTURE_TRADE_OPTIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+          {selectedTrade === "other" && (
             <TextField
               control={form.control}
               name="selfDescribedTrade"
-              label="What's your trade? (optional)"
-              placeholder="e.g. scaffolder"
+              label="Tell us your trade"
+              placeholder="e.g. stone mason"
               autoComplete="off"
               maxLength={80}
+              required
             />
           )}
         </FieldGroup>

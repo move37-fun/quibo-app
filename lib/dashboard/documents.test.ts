@@ -127,12 +127,14 @@ describe("loadCaseDocuments", () => {
     expect(docs.statements[0]?.files).toEqual([
       {
         name: "oct.pdf",
+        sourceType: "bank",
         sizeBytes: 2048,
         index: 0,
         removeRef: expect.any(String),
       },
       {
         name: "nov.pdf",
+        sourceType: "bank",
         sizeBytes: 4096,
         index: 1,
         removeRef: expect.any(String),
@@ -219,4 +221,25 @@ describe("loadCaseDocuments", () => {
 
     expect(docs).toEqual({ statements: [], cis: [], readFailed: true });
   });
+});
+
+it("retains credit-card family metadata and original batch indices", async () => {
+  state.batches.data = [
+    {
+      id: "mixed",
+      account_label: null,
+      uploaded_at: null,
+      files: [
+        { name: "bank.pdf", sourceType: "bank" },
+        { name: "card.pdf", sourceType: "credit_card" },
+      ],
+    },
+  ];
+  const docs = await loadCaseDocuments("lead-1");
+  expect(
+    docs.statements[0].files.map((file) => [file.sourceType, file.index]),
+  ).toEqual([
+    ["bank", 0],
+    ["credit_card", 1],
+  ]);
 });

@@ -202,11 +202,15 @@ beforeEach(() => {
     };
   });
   vi.stubGlobal("fetch", fetchMock);
-  vi.stubGlobal("URL", {
-    ...URL,
-    createObjectURL: () => "blob:preview",
-    revokeObjectURL: () => {},
-  });
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL() {
+        return "blob:preview";
+      }
+      static revokeObjectURL() {}
+    },
+  );
 });
 afterEach(() => {
   cleanup();

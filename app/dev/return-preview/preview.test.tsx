@@ -23,11 +23,13 @@ it("simulates payment locally and downloads only after confirmation", async () =
     async () => new Response(new Blob(["%PDF"], { type: "application/pdf" })),
   );
   vi.stubGlobal("fetch", transport);
-  vi.stubGlobal("URL", {
-    ...URL,
-    createObjectURL: () => "blob:paid",
-    revokeObjectURL: vi.fn(),
-  });
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static createObjectURL = () => "blob:paid";
+      static revokeObjectURL = vi.fn();
+    },
+  );
   render(<ReturnPreviewFixture />);
   expect(screen.getByText(/no real payment/i)).toBeTruthy();
   expect(transport).not.toHaveBeenCalled();

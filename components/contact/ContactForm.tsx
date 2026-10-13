@@ -85,7 +85,13 @@ const TRADE_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "other", label: "Other / not sure" },
 ];
 
-export function ContactForm() {
+export function ContactForm({
+  context,
+  framed = true,
+}: {
+  context?: "questions" | "paid-return";
+  framed?: boolean;
+} = {}) {
   const form = useForm<ContactValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
     // focus to the first invalid field at the same moment and race it.
@@ -121,7 +127,10 @@ export function ContactForm() {
           email: values.email,
           phone: values.phone || undefined,
           trade: values.trade || undefined,
-          message: values.message,
+          // Fixed labels carry no private journey URL or token into the support record.
+          message: context
+            ? `${context === "questions" ? "Questions feedback" : "Paid form change request"}\n\n${values.message}`
+            : values.message,
           consent: values.consent,
         }),
       });
@@ -158,7 +167,11 @@ export function ContactForm() {
     <Form {...form}>
       <form
         onSubmit={form.handleSubmit(onSubmit)}
-        className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
+        className={
+          framed
+            ? "border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
+            : "space-y-4"
+        }
       >
         <FormErrorSummary className="mb-4" />
 

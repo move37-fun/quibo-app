@@ -1712,6 +1712,25 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect(gated.status).toBe(404);
   });
 
+  it("allows only a confirmed paid PDF download when the stepped journey is disabled", async () => {
+    tokenWithAuthorization();
+    journeyState.stepped = false;
+    entitlementState.kind = "ready";
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ownership: { kind: "token", token: "tok_live" },
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(
+      new TextDecoder().decode((await response.arrayBuffer()).slice(0, 5)),
+    ).toBe("%PDF-");
+  });
+
   it("⛔ leaves the SESSION branch preparing a return with the stepped journey off", async () => {
     // Production has this flag unset and a live paper-post dashboard. Gating the
     // whole route, or the shared snapshot read, would have stopped it dead.

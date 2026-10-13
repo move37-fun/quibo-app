@@ -1,3 +1,7 @@
+import { SupportDialog } from "@/components/contact/SupportDialog";
+import { QuestionSection } from "@/components/dashboard/QuestionSection";
+import { FormValidationField } from "@/components/dashboard/QuestionsFormNavigation";
+import { redirectPaidCase } from "@/lib/upload/paid-case";
 /**
  * The customer's page of cards — the screen that shows the outstanding
  * questions for one case as Rich's cards, and hands each answer to
@@ -51,7 +55,6 @@ import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsN
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyRail } from "@/components/journey/JourneyRail";
-import { revisionQuestionsPage } from "@/components/return-revisions/QuestionsRevisionBoundary";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
 import { QuestionsReviewGate } from "@/components/upload/QuestionsReviewGate";
@@ -233,6 +236,11 @@ async function QuestionsPageContent(
   // overview, which owns picking one (AdoptionInterstitial / case picker).
   // This page has no second copy of that UI.
   if (!selectedCase) redirect("/dashboard");
+
+  await redirectPaidCase(
+    selectedCase.leadId,
+    `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`,
+  );
 
   const artifacts = await loadCaseArtefacts(selectedCase.leadId);
   if (artifacts?.aiReviewComplete !== true) {
@@ -531,6 +539,10 @@ async function QuestionsPageContent(
           reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
         >
           <main className={PAGE_SHELL}>
+            <header className="space-y-2">
+              <h1 className="text-3xl font-bold">Check what we found</h1>
+              <SupportDialog context="questions" />
+            </header>
             {stations && <JourneyRail stations={stations} />}
             <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
             <BlockedDocumentsNotice
@@ -605,6 +617,10 @@ async function QuestionsPageContent(
           reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
         >
           <main className={PAGE_SHELL}>
+            <header className="space-y-2">
+              <h1 className="text-3xl font-bold">Check what we found</h1>
+              <SupportDialog context="questions" />
+            </header>
             {stations && <JourneyRail stations={stations} />}
             <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
             <BlockedDocumentsNotice
@@ -655,6 +671,10 @@ async function QuestionsPageContent(
         reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
       >
         <main className={PAGE_SHELL}>
+          <header className="space-y-2">
+            <h1 className="text-3xl font-bold">Check what we found</h1>
+            <SupportDialog context="questions" />
+          </header>
           {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
           <BlockedDocumentsNotice
@@ -705,6 +725,10 @@ async function QuestionsPageContent(
       reviewHref={`/dashboard?case=${encodeURIComponent(selectedCase.leadId)}`}
     >
       <main className={PAGE_SHELL}>
+        <header className="space-y-2">
+          <h1 className="text-3xl font-bold">Check what we found</h1>
+          <SupportDialog context="questions" />
+        </header>
         {stations && <JourneyRail stations={stations} />}
         <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
         <BlockedDocumentsNotice
@@ -773,10 +797,14 @@ async function QuestionsPageContent(
             outstanding — most visibly once a later task teaches
             buildExpenseForm one of the kinds this still hands to the runner. */}
           {runnerQuestions.length > 0 ? (
-            <LiveQuestionsFlow
-              ownership={sessionOwnership}
-              initialQuestions={runnerQuestions}
-            />
+            <QuestionSection title="A few more things about your return">
+              <FormValidationField id="return-questions">
+                <LiveQuestionsFlow
+                  ownership={sessionOwnership}
+                  initialQuestions={runnerQuestions}
+                />
+              </FormValidationField>
+            </QuestionSection>
           ) : null}
         </StatementOpenerProvider>
       </main>
@@ -787,11 +815,5 @@ async function QuestionsPageContent(
 export default async function QuestionsPage(
   props: Parameters<typeof QuestionsPageContent>[0],
 ) {
-  const search = await props.searchParams;
-  if (!search.case) return QuestionsPageContent(props);
-  return revisionQuestionsPage(
-    { kind: "session", leadId: search.case },
-    search.revision,
-    (active) => QuestionsPageContent(props, active),
-  );
+  return QuestionsPageContent(props);
 }

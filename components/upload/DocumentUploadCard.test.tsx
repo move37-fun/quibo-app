@@ -3,7 +3,7 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderComponent,
   screen,
   waitFor,
 } from "@testing-library/react";
@@ -11,6 +11,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import { pdf, pick } from "../../test/stubs/file-picker";
 import { DocumentUploadCard } from "./DocumentUploadCard";
+
+/** Upload-detail fixtures explicitly open each family; default disclosure tests live in CollapsedFlow. */
+function render(...args: Parameters<typeof renderComponent>) {
+  const result = renderComponent(...args);
+  for (const trigger of screen.queryAllByRole("button", {
+    name: /^Toggle (Bank statements|CIS statements|Credit card statements)$/,
+  }))
+    fireEvent.click(trigger);
+  return result;
+}
 
 afterEach(() => {
   cleanup();

@@ -63,6 +63,7 @@ function InputStep({
         <MoneyField
           control={form.control}
           name="monthlyPay"
+          currencyPrefix
           // MONTHLY, and the money actually received — Rich, 2026-09-02: "You only
           // need one question here… What do you usually get paid monthly? Something
           // simple word and they'll put three grand." The year's pay before

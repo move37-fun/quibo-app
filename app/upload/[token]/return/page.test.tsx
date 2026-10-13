@@ -121,6 +121,7 @@ const ONE_ANSWER: JourneyArtifacts = {
 
 const state = vi.hoisted(() => ({
   stepped: true,
+  paid: false,
   paperPost: true,
   taxonomy: true,
   status: "valid" as "valid" | "expired" | "used" | "not_found",
@@ -201,6 +202,7 @@ vi.mock("@/lib/billing/cohort", () => ({
 }));
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
+    successfulPaymentForLead: async () => (state.paid ? { id: "paid" } : null),
     pendingPaymentForLead: async () => null,
     latestMandateForLead: async () => state.mandate,
   }),
@@ -230,6 +232,7 @@ const fetchMock = vi.fn();
 
 beforeEach(() => {
   state.stepped = true;
+  state.paid = false;
   state.paperPost = true;
   state.taxonomy = true;
   state.status = "valid";
@@ -445,6 +448,31 @@ describe("/upload/[token]/return — what the close renders", () => {
     ).toBeNull();
   });
   it("keeps an already paid return downloadable without declaration or a second charge", async () => {
+    resolveCohortForLead.mockResolvedValue(PAID_COHORT);
+    state.mandate = { amountPence: 4900 };
+    state.authorization = {
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 30000,
+      box10: 0,
+      box20: 5000,
+      box38: 6000,
+      box25: null,
+      box24_1: null,
+      overpaidPence: 450000,
+      taxDuePence: 150000,
+    };
+    const ui = await renderPage("tok");
+    expect(
+      within(ui).getByRole("button", { name: "Download my PDF" }),
+    ).toBeTruthy();
+    expect(within(ui).queryByTestId("card-form")).toBeNull();
+    expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
+  });
+
+  it("keeps a paid private download available when the stepped journey is disabled", async () => {
+    state.stepped = false;
+    state.paid = true;
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     state.mandate = { amountPence: 4900 };
     state.authorization = {

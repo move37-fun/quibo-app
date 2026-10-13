@@ -42,6 +42,7 @@ export interface RevisionCandidate {
   flags: readonly SecondCheckFlag[];
 }
 export type RevisionErrorCode =
+  | "contact_support"
   | "inputs_outstanding"
   | "cis_review_required"
   | "statements_awaiting_processing"

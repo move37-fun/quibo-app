@@ -16,7 +16,6 @@
  * and do save a card — it is billing being off, or a cohort we have not priced.
  */
 import {
-  act,
   cleanup,
   fireEvent,
   render,
@@ -24,11 +23,9 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { RecomputeResult } from "@/lib/recompute/types";
-import { chooseSelectOption } from "@/test/select-option";
 import { AuthorizationFlow } from "./AuthorizationFlow";
 
 const refresh = vi.hoisted(() => vi.fn());
@@ -110,19 +107,6 @@ const APPLIED: AppliedAnswers = {
   // ledger, and an empty set declines every per-line control (fail-closed).
   lineEditableMerchantKeys: new Set<string>(),
   groupWorkShareByMerchantKey: new Map(),
-};
-
-const LEDGER_ROW: LedgerRow = {
-  lineKey: "screwfix:2025-05-19:1200",
-  merchantKey: "screwfix",
-  date: "2025-05-19",
-  description: "SCREWFIX DIRECT",
-  amountPence: 1200,
-  category: "materials",
-  workUsePercent: 100,
-  source: "line",
-  sourceFileIndex: 0,
-  notEditableReason: null,
 };
 
 /** Stub the authorise route with the body it would return. */
@@ -632,263 +616,30 @@ describe("AuthorizationFlow — token authorise code", () => {
     expect(await screen.findByText(/3 tries left/i)).toBeTruthy();
     expect(screen.getByLabelText(/6-digit code/i)).toHaveProperty("value", "");
   });
-
-  it("carries the valid code through a second-check confirmation", async () => {
-    const flags = [
-      {
-        code: "expense_ratio_high",
-        message: "Your expenses are high compared with what you were paid.",
-        merchantKey: null,
-      },
-    ];
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(response(409, { error: "code_required" }))
-      .mockResolvedValueOnce(
-        response(409, { error: "second_check_flags", flags }),
-      )
-      .mockResolvedValueOnce(
-        response(201, { ok: true, charge: "none", feePence: null }),
-      );
-    vi.stubGlobal("fetch", fetchMock);
-    renderFlow({ ownership: TOKEN_OWNERSHIP });
-
-    fireEvent.click(screen.getByRole("button", { name: /authorise/i }));
-    fireEvent.change(await screen.findByLabelText(/6-digit code/i), {
-      target: { value: "123456" },
-    });
-    fireEvent.click(
-      screen.getByRole("button", { name: /confirm and authorise/i }),
-    );
-    fireEvent.click(
-      await screen.findByRole("button", { name: /I've checked these/i }),
-    );
-
-    await screen.findByText(/we've recorded that you're happy/i);
-    expect(JSON.parse(String(fetchMock.mock.calls[2][1]?.body))).toEqual({
-      ownership: TOKEN_OWNERSHIP,
-      acknowledgedFlagCodes: ["expense_ratio_high"],
-      code: "123456",
-    });
-  });
 });
 
-describe("AuthorizationFlow — a second check that ASKS rather than refuses", () => {
-  // Aaron, 2026-08-18: "If one fires — yes, ask them to double-check and confirm
-  // it." His option (a), not (b) halt-for-a-human. PR #265 had implemented the
-  // stricter reading, so a 409 is now answerable on screen instead of terminal.
-  const FLAGS = [
-    {
-      code: "expense_ratio_high",
-      message: "Your expenses are high compared with what you were paid.",
-      merchantKey: null,
-    },
-  ];
-
-  /** 409 with flags on the first POST, success on the second. */
-  function stubFlaggedThenOk() {
-    let call = 0;
-    // Params are DECLARED so `mock.calls[1]` is indexable — a no-arg vi.fn infers a
-    // zero-length tuple and every assertion on the second request fails to compile
-    // rather than failing to pass. Same reason the refusal-store mock in
-    // app/api/prepared-return/route.test.ts spells its input out.
-    const fetchMock = vi.fn(async (_url?: unknown, _init?: RequestInit) => {
-      call += 1;
-      return call === 1
-        ? new Response(
-            JSON.stringify({ error: "second_check_flags", flags: FLAGS }),
-            { status: 409 },
-          )
-        : new Response(
-            JSON.stringify({ ok: true, charge: "none", feePence: null }),
-            { status: 201 },
-          );
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    return fetchMock;
-  }
-
-  /**
-   * The first attempt. Deliberately NOT the file's `authorize()` helper, which
-   * waits for the success screen — the whole point here is that it does not appear.
-   */
-  async function attemptAuthorize() {
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Authorise this figure$/i }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByText(/double-check these before you confirm/i),
-      ).toBeTruthy(),
-    );
-  }
-
-  async function reconfirm() {
-    fireEvent.click(
-      screen.getByRole("button", { name: /I've checked these/i }),
-    );
-    await waitFor(() =>
-      expect(
-        screen.getByText(/we've recorded that you're happy/i),
-      ).toBeTruthy(),
-    );
-  }
-
-  it("shows the flagged points instead of a bare failure", async () => {
-    // The screen a customer sees is the one that has to be trustworthy: a total the
-    // rules think looks aggressive must not read as "something went wrong".
-    stubFlaggedThenOk();
-    const { container } = renderFlow();
-    await attemptAuthorize();
-
-    expect(
-      container.querySelector('[data-slot="second-check-prompt"]'),
-    ).not.toBeNull();
-    expect(container.querySelector('[data-slot="authorise-error"]')).toBeNull();
-    expect(
-      screen.getByText(/expenses are high compared with what you were paid/i),
-    ).toBeTruthy();
+it("takes payment once without showing a high-figures warning", async () => {
+  const fetchMock = stubAuthorize({ charge: "succeeded", feePence: 9900 });
+  const { container } = renderFlow({
+    compact: true,
+    savedFeePence: 9900,
+    payToDownload: true,
+    flags: [
+      {
+        code: "expense_ratio_high",
+        message: "High expenses",
+        merchantKey: null,
+      },
+    ],
   });
-
-  it("names the fee on the final confirmation after a second check", async () => {
-    stubFlaggedThenOk();
-    renderFlow({ savedFeePence: 4900, payToDownload: true });
-
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Pay £49.00 and download my return",
-      }),
-    );
-
-    expect(
-      await screen.findByRole("button", {
-        name: "I've checked these. Pay £49.00 and download my return",
-      }),
-    ).toBeTruthy();
-  });
-
-  it("says they are approving the WHOLE return, not only the flagged points", async () => {
-    // Aaron has made this point TWICE — 2026-08-13 ("so long as that doesn't then
-    // imply the rest of the information doesn't need their approval") and again on
-    // 2026-08-18. It is the thing he cares most about here, and exactly the framing
-    // that erodes as screens get tightened, so it is pinned.
-    stubFlaggedThenOk();
-    renderFlow();
-    await attemptAuthorize();
-
-    expect(screen.getByText(/whole return/i)).toBeTruthy();
-  });
-
-  it("does not present the threshold as an HMRC limit", async () => {
-    // His framing is part of the sign-off: "These are review prompts only, not HMRC
-    // limits or an indication that anything below them is automatically correct."
-    stubFlaggedThenOk();
-    renderFlow();
-    await attemptAuthorize();
-
-    expect(screen.getByText(/not HMRC limits/i)).toBeTruthy();
-  });
-
-  it("re-POSTs naming the flag codes the customer was shown", async () => {
-    // The codes, not a boolean: the route checks them against the flags it
-    // recomputes, which is what stops a direct POST waving the check through.
-    const fetchMock = stubFlaggedThenOk();
-    renderFlow();
-    await attemptAuthorize();
-    await reconfirm();
-
-    const init = fetchMock.mock.calls[1]?.[1];
-    expect(JSON.parse(String(init?.body))).toEqual({
-      ownership: { kind: "session", leadId: "lead-1" },
-      acknowledgedFlagCodes: ["expense_ratio_high"],
-    });
-  });
-
-  it("confirms the authorisation after the customer re-confirms", async () => {
-    stubFlaggedThenOk();
-    const { container } = renderFlow();
-    await attemptAuthorize();
-    await reconfirm();
-
-    expect(
-      container.querySelector('[data-slot="authorised-notice"]'),
-    ).not.toBeNull();
-  });
-
-  it("withholds flagged authorisation until an inline edit lands and refreshes", async () => {
-    let authorizeCalls = 0;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        if (String(input).includes("/dispositions")) {
-          return new Response(null, { status: 200 });
-        }
-        authorizeCalls += 1;
-        return authorizeCalls === 1
-          ? new Response(
-              JSON.stringify({
-                error: "second_check_flags",
-                flags: FLAGS,
-              }),
-              { status: 409 },
-            )
-          : new Response(JSON.stringify({ charge: "none", feePence: null }), {
-              status: 201,
-            });
-      }),
-    );
-    renderFlow({ ledgerRows: [LEDGER_ROW] });
-    await attemptAuthorize();
-    vi.useFakeTimers();
-
-    fireEvent.click(screen.getByRole("button", { name: /materials/i }));
-    // ⚠️ ONE GESTURE NOW, NOT THREE. The row's controls are always open
-    // (22 Sep 2026), so changing the category IS the correction: there is no
-    // "Change this" to reveal it and no "Save" to commit it.
-    chooseSelectOption(
-      screen.getByRole("combobox", { name: /^Select category for / }),
-      "Other",
-    );
-
-    expect(
-      screen.queryByRole("button", { name: /I've checked these/i }),
-    ).toBeNull();
-    expect(screen.getAllByText(/saving your changes/i)).toHaveLength(2);
-
-    await act(async () => {
-      vi.advanceTimersByTime(10_000);
-      await Promise.resolve();
-    });
-
-    expect(refresh).toHaveBeenCalledOnce();
-    expect(
-      screen.getByRole("button", { name: /I've checked these/i }),
-    ).toBeTruthy();
-  });
-
-  it("still shows a plain failure for a real error, not the flag prompt", async () => {
-    // A 500 — or a 409 that is not a second check — must not be dressed up as
-    // something the customer can simply click past.
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        async () =>
-          new Response(JSON.stringify({ error: "not_saved" }), { status: 500 }),
-      ),
-    );
-    const { container } = renderFlow();
-    fireEvent.click(
-      screen.getByRole("button", { name: /^Authorise this figure$/i }),
-    );
-    await waitFor(() =>
-      expect(
-        container.querySelector('[data-slot="authorise-error"]'),
-      ).not.toBeNull(),
-    );
-    expect(
-      container.querySelector('[data-slot="second-check-prompt"]'),
-    ).toBeNull();
-  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
+  );
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+  expect(
+    container.querySelector('[data-slot="second-check-prompt"]'),
+  ).toBeNull();
+  expect(screen.queryByText(/double-check/i)).toBeNull();
 });
 
 it("renders only the priced download control in the compact final card", async () => {

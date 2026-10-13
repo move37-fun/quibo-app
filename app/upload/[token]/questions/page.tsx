@@ -1,3 +1,6 @@
+import { SupportDialog } from "@/components/contact/SupportDialog";
+import { QuestionSection } from "@/components/dashboard/QuestionSection";
+import { redirectPaidCase } from "@/lib/upload/paid-case";
 /**
  * The review surface, reachable with the upload token alone — no sign-in.
  *
@@ -53,7 +56,6 @@ import {
 } from "@/components/dashboard/QuestionsFormNavigation";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
-import { revisionQuestionsPage } from "@/components/return-revisions/QuestionsRevisionBoundary";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -169,6 +171,8 @@ async function TokenQuestionsPageContent({
   // Unknown, expired and bogus collapse into one null upstream, and a 404 keeps
   // them indistinguishable here.
   if (!leadId) notFound();
+
+  await redirectPaidCase(leadId, `/upload/${encodeURIComponent(token)}/return`);
 
   // The rail's own read, independent of everything below: a failed answers/
   // proposals read must not also blank out where the subbie stands.
@@ -428,6 +432,7 @@ async function TokenQuestionsPageContent({
               header={header}
               stations={stations}
               step="Questions"
+              actions={<SupportDialog context="questions" />}
               title="Check what we found"
               description="Nothing is lost if you stop. Come back to this link any time."
               detail={
@@ -456,7 +461,9 @@ async function TokenQuestionsPageContent({
               <>
                 {cisDraft ? <CisFiguresSummary draft={cisDraft} /> : null}
                 <FormValidationField id="cis-review-validation">
-                  <CisTaxReview token={token} />
+                  <QuestionSection title="Check your CIS figures">
+                    <CisTaxReview token={token} />
+                  </QuestionSection>
                 </FormValidationField>
                 <MissingMerchantsNotice
                   missingMerchantKeys={
@@ -561,20 +568,19 @@ async function TokenQuestionsPageContent({
 
                   {staleManualVanCost ? <ManualVanCorrectionNotice /> : null}
                   {visibleRunnerQuestions.length > 0 ? (
-                    <FormValidationField id="return-questions">
-                      <section
-                        className="mt-8 space-y-3"
-                        aria-label="Other questions about your return"
-                      >
-                        <h2 className="text-xl font-semibold">
-                          A few more things about your return
-                        </h2>
-                        <LiveQuestionsFlow
-                          ownership={ownership}
-                          initialQuestions={visibleRunnerQuestions}
-                        />
-                      </section>
-                    </FormValidationField>
+                    <section
+                      className="mt-8 space-y-3"
+                      aria-label="Other questions about your return"
+                    >
+                      <QuestionSection title="A few more things about your return">
+                        <FormValidationField id="return-questions">
+                          <LiveQuestionsFlow
+                            ownership={ownership}
+                            initialQuestions={visibleRunnerQuestions}
+                          />
+                        </FormValidationField>
+                      </QuestionSection>
+                    </section>
                   ) : null}
                 </StatementOpenerProvider>
 
@@ -602,9 +608,5 @@ async function TokenQuestionsPageContent({
 export default async function TokenQuestionsPage(
   props: Parameters<typeof TokenQuestionsPageContent>[0],
 ) {
-  const { token } = await props.params;
-  const selector = (await props.searchParams)?.revision;
-  return revisionQuestionsPage({ kind: "token", token }, selector, () =>
-    TokenQuestionsPageContent(props),
-  );
+  return TokenQuestionsPageContent(props);
 }

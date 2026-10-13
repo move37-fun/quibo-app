@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { CaseDocuments } from "./CaseDocuments";
 
@@ -23,6 +23,9 @@ const documents = {
 describe("CaseDocuments", () => {
   it("offers removal for an editable return", () => {
     render(<CaseDocuments leadId="mine" documents={documents} allowRemoval />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle Bank statements" }),
+    );
     expect(
       screen.getByRole("button", { name: "Remove from this return" }),
     ).toBeTruthy();

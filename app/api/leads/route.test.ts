@@ -152,6 +152,7 @@ import { POST } from "./route";
 function body(overrides: Record<string, unknown> = {}) {
   return {
     product: "plumber",
+    tradeSelection: "plumber",
     source: "plumber-tax-calculator",
     name: "Dave Smith",
     mobile: "07700 900123",
@@ -751,5 +752,32 @@ describe("POST /api/leads — WhatsApps the journey link at capture", () => {
 
     expect(res.status).toBe(201);
     expect(saved.leads).toHaveLength(1);
+  });
+});
+
+describe("required capture trade", () => {
+  it.each([undefined, "", "unknown"])(
+    "rejects selection %s before saving",
+    async (tradeSelection) => {
+      const res = await POST(post(body({ tradeSelection })));
+      expect(res.status).toBe(400);
+      expect(saved.leads).toHaveLength(0);
+    },
+  );
+  it("requires the Other description", async () => {
+    const res = await POST(
+      post(body({ tradeSelection: "other", selfDescribedTrade: " " })),
+    );
+    expect(res.status).toBe(400);
+    expect(saved.leads).toHaveLength(0);
+  });
+  it("saves the listed trade label and ignores hidden Other text", async () => {
+    const res = await POST(
+      post(
+        body({ tradeSelection: "carpenter", selfDescribedTrade: "Old text" }),
+      ),
+    );
+    expect(res.status).toBe(201);
+    expect(saved.leads[0].selfDescribedTrade).toBe("Carpenter");
   });
 });

@@ -18,6 +18,7 @@ import {
 } from "@/lib/journey/stations";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import { redirectPaidCase } from "@/lib/upload/paid-case";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,10 @@ export default async function DocumentsPage({
   if (!selected) redirect("/dashboard");
 
   const leadId = selected.leadId;
+  await redirectPaidCase(
+    leadId,
+    `/dashboard/return?case=${encodeURIComponent(leadId)}`,
+  );
   const [documents, artifacts, authorization] = await Promise.all([
     loadCaseDocuments(leadId),
     loadCaseArtefacts(leadId),

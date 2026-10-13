@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  paid: false,
   profile: { email: "mine@example.com" } as { email: string } | null,
   cases: [{ leadId: "lead-1" }] as { leadId: string }[],
   leadForToken: vi.fn(),
@@ -64,6 +65,7 @@ const request = (fileRef: string, token = "valid-token") =>
   });
 
 beforeEach(() => {
+  h.paid = false;
   vi.clearAllMocks();
   h.profile = { email: "mine@example.com" };
   h.cases = [{ leadId: "lead-1" }];
@@ -224,3 +226,9 @@ describe("customer document removal", () => {
     expect(h.kickoff).not.toHaveBeenCalled();
   });
 });
+
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    successfulPaymentForLead: async () => (h.paid ? { id: "paid" } : null),
+  }),
+}));

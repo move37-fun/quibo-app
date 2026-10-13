@@ -1183,26 +1183,7 @@ type ParseProgressNext = {
   showBlocked?: boolean;
   /** Enables the shared inline upload manager on Documents and AI Review. */
   showAddMore?: boolean;
-  /**
-   * Whether the bank, credit card and CIS groups land OPEN. Defaults to
-   * `true`, which is `DocumentFamilyGroup`'s own default and the right resting
-   * state on every step whose subject IS the documents.
-   *
-   * *"Please collapse the bank, credit card and CIS statements by default on
-   * this step to reduce scrolling."* (Gabriel, staging, 21 Sep 2026.)
-   *
-   * `false` on the questions-step mount ONLY, and the reason it is a per-mount
-   * prop rather than a new default is in `DocumentFamilyGroup`'s own doc:
-   * collapsing is a relief valve, never the resting state a subbie lands on.
-   * On this one step the documents are not the subject — the questions are,
-   * and they sit below three lists of ten filenames the subbie has already
-   * watched being read twice. Everywhere else the list IS the screen, and
-   * landing on three collapsed headings there would hide the very thing the
-   * step exists to show.
-   *
-   * ⚠️ It moves the RESTING state and nothing else: every group stays
-   * expandable, so no content becomes unreachable on any mount.
-   */
+  /** Document families start closed on every step; an explicit override remains available. */
   familiesDefaultOpen?: boolean;
 };
 
@@ -1644,8 +1625,8 @@ export function ParseProgressList(
     showCis = true,
     showBlocked = true,
     showAddMore = false,
-    // Open everywhere but the questions step — see the prop's own doc.
-    familiesDefaultOpen = true,
+    // Customers expand only the document families they want to inspect.
+    familiesDefaultOpen = false,
     taxYear = null,
     documentUploadHref = `/upload/${encodeURIComponent(token)}/bank`,
     explainCheckAgain = false,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
+import { SupportDialog } from "@/components/contact/SupportDialog";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -14,6 +15,7 @@ import type { TaxRegion } from "@/config/tax-rates";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
 import type { FilingFigures } from "@/lib/filing/sa103s-return";
+import { rememberPaidCase } from "@/lib/journey/paid-navigation";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
@@ -90,6 +92,11 @@ export function ReturnCloseBody({
   const [downloaded, setDownloaded] = useState(false);
   const [automaticDownload, setAutomaticDownload] = useState(false);
   const paid = paymentState === "ready";
+  useEffect(() => {
+    // Protection lasts for this browser document, even after navigating away from
+    // Form. A reload discards client caches and uses the server ownership guards.
+    if (paid) rememberPaidCase(proof);
+  }, [paid, proof]);
   const calculatedRefundPence = refundPence ?? result?.overpaidPence ?? 0;
 
   const download = useCallback(async () => {
@@ -199,12 +206,14 @@ export function ReturnCloseBody({
           your personal details and the remaining blank fields, check the
           return, then sign and file it with HMRC yourself.
         </p>
-        <a
-          href={questionsHref}
-          className="w-fit text-sm font-medium underline underline-offset-4"
-        >
-          Review your answers
-        </a>
+        {!paid && (
+          <a
+            href={questionsHref}
+            className="w-fit text-sm font-medium underline underline-offset-4"
+          >
+            Review your answers
+          </a>
+        )}
         {paid ? (
           <div className="space-y-3">
             <Button
@@ -214,6 +223,11 @@ export function ReturnCloseBody({
             >
               {downloading ? "Downloading…" : "Download my PDF"}
             </Button>
+            <p className="text-sm text-muted-foreground">
+              If you need to change your generated form after payment, contact
+              support.
+            </p>
+            <SupportDialog context="paid-return" label="Contact support" />
             {downloaded && (
               <p role="status" className="text-sm text-muted-foreground">
                 Your PDF download has started. Complete the blank fields before
