@@ -81,13 +81,13 @@
 
 ### Task 5: Bank, card, and CIS processing cutover
 
-**Files:** Modify `lib/bank-statements/pipeline.ts`, `lib/cis-documents/pipeline-runner.ts`, `lib/bank-statements/proposal-store.ts`, `lib/cis-documents/review.ts` and their tests.
+**Files:** Modify the bank statement store's shared batch/signed-URL readers, `customer-processing.ts`, CIS review, and pipeline tests. The bank/card/CIS runners and proposal store consume those shared adapters already, so their runtime call sites need no duplicate selector.
 
 **Interfaces:** Processing resolves ordered active manifests and signed URLs from `documents`, reads attempts through Task 3, and writes proposals against canonical batch/document IDs. Its existing reconciliation and categorization functions remain authoritative.
 
-- [ ] Add failing mixed-family tests: matching names/hashes retain separate identities; failed bank does not hide good card/CIS results; an unreconciled family never reaches categorization.
-- [ ] Replace legacy batch/file/result lookups, preserving file order, account grouping, validation, and per-family status.
-- [ ] Run pipeline/review/proposal suites; expect pass. Commit `refactor: process canonical document manifests`.
+- [x] Add mixed-family tests: identical display names with distinct file hashes keep separate identities; identical hashes follow the existing duplicate policy; a failed bank does not hide a good card, and an unreconciled family does not reach categorization.
+- [x] Replace legacy batch/file/result lookups, preserving file order, account grouping, validation, and per-family status.
+- [x] Run pipeline/review/proposal suites; expect pass. Commit `refactor: process canonical document manifests`.
 
 ### Task 6: Document mutation and downstream read cutover
 

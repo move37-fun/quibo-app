@@ -497,6 +497,89 @@ describe("SupabaseBankStatementStore — duplicate filename across the two uploa
   });
 });
 
+it("reads and signs a canonical-only mixed bank/card batch in file-index order", async () => {
+  const tables: string[] = [];
+  const signedPaths: string[] = [];
+  const batch = {
+    id: "batch-1",
+    lead_id: "lead-1",
+    uploaded_at: "2026-10-13T10:00:00Z",
+    account_label: "Current",
+    bankAccount: null,
+    cardAccount: null,
+  };
+  const files = [
+    {
+      id: "card-1",
+      file_index: 1,
+      document_type: "credit_card",
+      storage_bucket: "bank-statements",
+      storage_path: "lead/card.pdf",
+      name: "statement.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 20,
+    },
+    {
+      id: "bank-1",
+      file_index: 0,
+      document_type: "bank",
+      storage_bucket: "bank-statements",
+      storage_path: "lead/bank.pdf",
+      name: "statement.pdf",
+      mime_type: "application/pdf",
+      size_bytes: 10,
+    },
+  ];
+  const client = {
+    from: (table: string) => {
+      tables.push(table);
+      if (table === "document_batches") {
+        const query: Record<string, unknown> = {};
+        query.eq = () => query;
+        query.is = () => query;
+        query.maybeSingle = async () => ({ data: batch, error: null });
+        return { select: () => query };
+      }
+      if (table === "documents")
+        return {
+          select: () => ({
+            eq: () => ({
+              is: () => ({ order: async () => ({ data: files, error: null }) }),
+            }),
+          }),
+        };
+      throw new Error(`Unexpected table ${table}`);
+    },
+    storage: {
+      from: () => ({
+        createSignedUrl: async (path: string) => {
+          signedPaths.push(path);
+          return { data: { signedUrl: `signed:${path}` }, error: null };
+        },
+      }),
+    },
+  } as unknown as SupabaseClient;
+  const store = new SupabaseBankStatementStore(client);
+  expect(await store.readBatch("batch-1")).toMatchObject({
+    kind: "found",
+    batch: {
+      files: [
+        { name: "statement.pdf", path: "lead/bank.pdf", sourceType: "bank" },
+        {
+          name: "statement.pdf",
+          path: "lead/card.pdf",
+          sourceType: "credit_card",
+        },
+      ],
+    },
+  });
+  expect(await store.createSignedUrl("batch-1", 1)).toBe(
+    "signed:lead/card.pdf",
+  );
+  expect(signedPaths).toEqual(["lead/card.pdf"]);
+  expect(tables).not.toContain("bank_statement_uploads");
+});
+
 /**
  * Fake client for the TOKEN door: an `upload_links` lookup instead of a `leads` one,
  * plus capture of the inserted row so the tests can assert what was actually written.
@@ -668,16 +751,35 @@ function signedUrlsFakeClient(opts: {
 }): SupabaseClient {
   const failPaths = new Set(opts.failPaths ?? []);
   return {
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          maybeSingle: async () => ({
-            data: { files: opts.paths.map((path) => ({ path })) },
-            error: null,
-          }),
-        }),
-      }),
-    }),
+    from: (table: string) => {
+      const query: Record<string, unknown> = {};
+      query.eq = () => query;
+      query.is = () => query;
+      query.maybeSingle = async () => ({
+        data: {
+          id: "batch-1",
+          lead_id: "lead-1",
+          uploaded_at: "2026-10-13T10:00:00Z",
+        },
+        error: null,
+      });
+      query.order = async () => ({
+        data: opts.paths.map((path, index) => ({
+          id: `file-${index}`,
+          file_index: index,
+          document_type: "bank",
+          storage_bucket: "bank-statements",
+          storage_path: path,
+          name: `file-${index}.pdf`,
+          mime_type: "application/pdf",
+          size_bytes: 10,
+        })),
+        error: null,
+      });
+      if (!["document_batches", "documents"].includes(table))
+        throw new Error(`Unexpected table ${table}`);
+      return { select: () => query };
+    },
     storage: {
       from: () => ({
         createSignedUrl: async (path: string) =>
@@ -730,11 +832,31 @@ describe("createSignedUrl (per index)", () => {
   /** Minimal fake of the two Supabase surfaces the store touches. */
   function fakeClient(files: { path: string }[]) {
     return {
-      from: () => ({
-        select: () => ({
-          eq: () => ({ maybeSingle: async () => ({ data: { files } }) }),
-        }),
-      }),
+      from: (table: string) => {
+        const query: Record<string, unknown> = {};
+        query.eq = () => query;
+        query.is = () => query;
+        query.maybeSingle = async () => ({
+          data: { id: "b1", uploaded_at: "2026-10-13T10:00:00Z" },
+          error: null,
+        });
+        query.order = async () => ({
+          data: files.map((file, index) => ({
+            id: `file-${index}`,
+            file_index: index,
+            document_type: "bank",
+            storage_bucket: "bank-statements",
+            storage_path: file.path,
+            name: `file-${index}.pdf`,
+            mime_type: "application/pdf",
+            size_bytes: 10,
+          })),
+          error: null,
+        });
+        if (!["document_batches", "documents"].includes(table))
+          throw new Error(`Unexpected table ${table}`);
+        return { select: () => query };
+      },
       storage: {
         from: () => ({
           createSignedUrl: async (path: string) => ({
@@ -777,20 +899,21 @@ function listBatchIdsFakeClient(opts: {
 }): SupabaseClient {
   return {
     from: () => ({
-      select: () => ({
-        eq: () => ({
-          is: (column: string, value: null) => ({
-            order: (_column: string, orderOpts: { ascending: boolean }) => {
-              expect([column, value]).toEqual(["superseded_at", null]);
-              if (opts.error) return { data: null, error: opts.error };
-              // The fake holds rows oldest first; the method must request descending.
-              const sorted = [...(opts.rows ?? [])];
-              if (!orderOpts.ascending) sorted.reverse();
-              return { data: sorted, error: null };
-            },
-          }),
-        }),
-      }),
+      select: () => {
+        const query: Record<string, unknown> = {};
+        query.eq = () => query;
+        query.is = (column: string, value: null) => ({
+          order: (_column: string, orderOpts: { ascending: boolean }) => {
+            expect([column, value]).toEqual(["superseded_at", null]);
+            if (opts.error) return { data: null, error: opts.error };
+            // The fake holds rows oldest first; the method must request descending.
+            const sorted = [...(opts.rows ?? [])];
+            if (!orderOpts.ascending) sorted.reverse();
+            return { data: sorted, error: null };
+          },
+        });
+        return query;
+      },
     }),
   } as unknown as SupabaseClient;
 }
@@ -834,39 +957,19 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
     // through loadCaseProposals (lib/live-questions/case-proposals.ts), which
     // is now a CUSTOMER-facing caller, past its `unavailable` contract and
     // onto Next's generic error boundary instead of a retry state.
-    const throwingClient = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            is: () => ({
-              maybeSingle: async () => {
-                throw new Error("network unreachable");
-              },
-            }),
-          }),
-        }),
-      }),
-    } as unknown as SupabaseClient;
+    const throwingClient = canonicalBatchReadFakeClient(
+      new Error("network unreachable"),
+    );
     const store = new SupabaseBankStatementStore(throwingClient);
 
     await expect(store.getBatch("batch-1")).resolves.toBeNull();
   });
 
   it("returns null (never a row) when the query errors normally", async () => {
-    const erroringClient = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            is: () => ({
-              maybeSingle: async () => ({
-                data: null,
-                error: { message: "boom" },
-              }),
-            }),
-          }),
-        }),
-      }),
-    } as unknown as SupabaseClient;
+    const erroringClient = canonicalBatchReadFakeClient({
+      data: null,
+      error: { message: "boom" },
+    });
     const store = new SupabaseBankStatementStore(erroringClient);
 
     expect(await store.getBatch("batch-1")).toBeNull();
@@ -876,25 +979,14 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
     // `resumeBatch` needs a reference time for "how long has nothing happened",
     // and a batch with no claim rows — the kickoff-never-ran case — has no
     // activity to measure from. This is the only other date the row carries.
-    const client = {
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            is: () => ({
-              maybeSingle: async () => ({
-                data: {
-                  id: "batch-1",
-                  lead_id: "lead-1",
-                  uploaded_at: "2026-09-09T10:00:00.000Z",
-                  files: [{ name: "march.pdf", path: "batch-1/march.pdf" }],
-                },
-                error: null,
-              }),
-            }),
-          }),
-        }),
-      }),
-    } as unknown as SupabaseClient;
+    const client = canonicalBatchReadFakeClient({
+      data: {
+        id: "batch-1",
+        lead_id: "lead-1",
+        uploaded_at: "2026-09-09T10:00:00.000Z",
+      },
+      error: null,
+    });
     const store = new SupabaseBankStatementStore(client);
 
     await expect(store.getBatch("batch-1")).resolves.toMatchObject({
@@ -905,20 +997,36 @@ describe("SupabaseBankStatementStore.getBatch (never throws)", () => {
   });
 });
 
+function canonicalBatchReadFakeClient(
+  result: { data: unknown; error: { message: string } | null } | Error,
+): SupabaseClient {
+  return {
+    from: (table: string) => {
+      const query: Record<string, unknown> = {};
+      query.eq = () => query;
+      query.is = () => query;
+      query.maybeSingle = async () => {
+        if (result instanceof Error) throw result;
+        return result;
+      };
+      query.order = async () => ({ data: [], error: null });
+      if (!["document_batches", "documents"].includes(table))
+        throw new Error(`Unexpected table ${table}`);
+      return { select: () => query };
+    },
+  } as unknown as SupabaseClient;
+}
+
 describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () => {
   // `getBatch` collapses "no such batch" and "the read failed" into one null, and
   // `advancePipeline` renders that as `batch_missing` — which is how five staging
   // batches reported a row that was present and readable the whole time as missing.
   // `readBatch` is the same query with the two outcomes kept apart; `getBatch` stays
   // as it is for the ten callers that genuinely do not care which it was.
-  const clientReturning = (result: unknown) =>
-    ({
-      from: () => ({
-        select: () => ({
-          eq: () => ({ is: () => ({ maybeSingle: async () => result }) }),
-        }),
-      }),
-    }) as unknown as SupabaseClient;
+  const clientReturning = (result: {
+    data: unknown;
+    error: { message: string } | null;
+  }) => canonicalBatchReadFakeClient(result);
 
   it("reports a query error as unreadable, carrying the message", async () => {
     const store = new SupabaseBankStatementStore(
@@ -934,19 +1042,9 @@ describe("SupabaseBankStatementStore.readBatch (absent is NOT unreadable)", () =
   it("reports a rejected promise as unreadable, carrying the thrown message", async () => {
     // The network-level throw — the shape the hop-14 failure is suspected to take,
     // and the one that must not be reported as a missing batch.
-    const store = new SupabaseBankStatementStore({
-      from: () => ({
-        select: () => ({
-          eq: () => ({
-            is: () => ({
-              maybeSingle: async () => {
-                throw new Error("network unreachable");
-              },
-            }),
-          }),
-        }),
-      }),
-    } as unknown as SupabaseClient);
+    const store = new SupabaseBankStatementStore(
+      canonicalBatchReadFakeClient(new Error("network unreachable")),
+    );
 
     await expect(store.readBatch("batch-1")).resolves.toEqual({
       kind: "unreadable",
