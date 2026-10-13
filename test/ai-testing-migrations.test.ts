@@ -207,6 +207,7 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       ${readFileSync(foundation, "utf8")}
       ${readFileSync("supabase/migrations/20261013200000_ai_prompt_seed_and_pin.sql", "utf8")}
       ${readFileSync("supabase/migrations/20261013210000_ai_test_run_execution.sql", "utf8")}
+      ${readFileSync("supabase/migrations/20261013220000_ai_test_results.sql", "utf8")}
       INSERT INTO public.leads(id,product,source,name,email,mobile,consent,consent_method,tax_year,is_test)
       VALUES ('bbbbbbbb-0000-4000-8000-000000000001','other','admin_test','Fixture','test@example.invalid','+447700900002',false,'admin_test','2025/26',true);
       INSERT INTO public.document_batches(id,lead_id,intake_kind)
@@ -252,6 +253,11 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
           THEN RAISE EXCEPTION 'snapshot failed'; END IF;
         INSERT INTO public.document_parse_attempts(document_id,document_type,outcome,model,test_run_id)
         VALUES ('dddddddd-0000-4000-8000-000000000001','bank','failed','fixture',v_run);
+        INSERT INTO public.categorize_proposals(batch_id,lead_id,tax_year,merchant_key,outcome,model,
+          test_run_id,model_category,model_confidence,model_reason,code_override)
+        VALUES ('cccccccc-0000-4000-8000-000000000001','bbbbbbbb-0000-4000-8000-000000000001',
+          '2025/26','parking fine','never_allowable','fixture',v_run,
+          'tools_and_equipment','high','Trade tool merchant.','never_allowable');
         IF NOT public.finish_admin_ai_test_step(v_run,v_token,
           '{"kind":"parse","documentId":"dddddddd-0000-4000-8000-000000000001","outcome":"failed"}',
           'completed') THEN RAISE EXCEPTION 'finish failed'; END IF;
@@ -259,12 +265,14 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       SELECT jsonb_array_length(request_snapshots)=1 AND jsonb_array_length(step_results)=1
         AND worker_lease_token IS NULL AND status='completed'
         FROM public.ai_test_runs WHERE test_lead_id='bbbbbbbb-0000-4000-8000-000000000001';
+      SELECT model_category='tools_and_equipment' AND code_override='never_allowable'
+        FROM public.categorize_proposals WHERE test_run_id IS NOT NULL;
       SELECT public.start_admin_ai_test_run('bbbbbbbb-0000-4000-8000-000000000001',
         array['dddddddd-0000-4000-8000-000000000001'::uuid,'eeeeeeee-0000-4000-8000-000000000001'::uuid],
         null,'admin','{}','{}') IS NOT NULL;
       SELECT NOT has_function_privilege('authenticated',
         'public.start_admin_ai_test_run(uuid,uuid[],uuid,text,jsonb,jsonb)','EXECUTE');
       ROLLBACK;`);
-    expect(output.match(/^t$/gm)).toHaveLength(5);
+    expect(output.match(/^t$/gm)).toHaveLength(6);
   },
 );

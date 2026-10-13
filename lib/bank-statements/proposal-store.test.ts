@@ -45,6 +45,11 @@ describe("buildProposalInsert", () => {
       personal_reason: null,
       matched: null,
       model: "claude-opus-5",
+      model_category: null,
+      model_confidence: null,
+      model_reason: null,
+      model_personal_reason: null,
+      code_override: null,
       usage: { inputTokens: 10, outputTokens: 20 },
       // NULL means the MODEL proposed this — the resting state, and not the same
       // as an unknown human. An admin override sets it to their email.

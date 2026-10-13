@@ -54,6 +54,11 @@ export interface ProposalRow {
   usage: { inputTokens: number; outputTokens: number } | null;
   promptText?: string;
   testRunId?: string;
+  modelCategory?: string | null;
+  modelConfidence?: ConfidenceBand | null;
+  modelReason?: string | null;
+  modelPersonalReason?: string | null;
+  codeOverride?: string | null;
   /**
    * Email of the admin who overrode this proposal, or null when the MODEL produced
    * it — which is every row the categorise route writes.
@@ -96,6 +101,11 @@ export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
     schema_sha256: evidence?.schemaSha256 ?? null,
     rule_version: evidence?.ruleVersion ?? null,
     test_run_id: row.testRunId ?? null,
+    model_category: row.modelCategory ?? null,
+    model_confidence: row.modelConfidence ?? null,
+    model_reason: row.modelReason ?? null,
+    model_personal_reason: row.modelPersonalReason ?? null,
+    code_override: row.codeOverride ?? null,
     source_proposal_id: row.sourceProposalId ?? null,
     model_proposal_id: row.modelProposalId ?? null,
     review_error_type: row.reviewErrorType ?? null,

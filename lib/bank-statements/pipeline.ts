@@ -1138,10 +1138,28 @@ export async function runCategorize(
     return { kind: "refused", code: "invalid_response", status: 502 };
   }
   const proposals = parsed.value;
+  const assignments = new Map(
+    parsed.modelAssignments.map((assignment) => [
+      assignment.merchantKey,
+      assignment,
+    ]),
+  );
 
   // Step 12: persist one row per merchant, then report the counts.
   const rowsToStore: ProposalRow[] = proposals.map((proposal) => {
     const { group, outcome } = proposal;
+    const assignment = assignments.get(group.merchantKey);
+    const codeOverride =
+      outcome.kind === "never_allowable"
+        ? "never_allowable"
+        : !assignment
+          ? "missing_assignment"
+          : outcome.kind === "unplaceable" && assignment.category === "personal"
+            ? "low_confidence_personal"
+            : outcome.kind === "unplaceable" &&
+                assignment.category !== "unknown"
+              ? "unrecognized_category"
+              : null;
     const common = {
       batchId,
       leadId: batch.leadId,
@@ -1151,6 +1169,11 @@ export async function runCategorize(
       usage: sent.usage,
       promptText: promptVersion.text,
       testRunId: testRun?.id,
+      modelCategory: assignment?.category ?? null,
+      modelConfidence: assignment?.confidence ?? null,
+      modelReason: assignment?.reason ?? null,
+      modelPersonalReason: assignment?.personalReason ?? null,
+      codeOverride,
     };
     if (outcome.kind === "proposed") {
       return {

@@ -157,9 +157,9 @@
 
 **Interfaces:** `loadRunResults(runId)` joins only pinned files, attempts and proposals; `compareRuns(leftId,rightId)` aligns document ID, line identity/position and merchant group, returns changed/unchanged fields and failures, never an accuracy score. Prompt draft save creates immutable revisions once a version was used.
 
-- [ ] Add failing tests for partial runs, same-case-only comparison, changed extracted values, category/confidence/reason, rule override versus model proposal, file failure, editable internal run note, historical request snapshots, and non-admin/customer-case access.
-- [ ] Implement admin-only projections and draft APIs; show model's short group reason separately from deterministic rule changes and confirmed customer choices.
-- [ ] Run results/compare/route tests; expect pass. Commit `feat: inspect and compare saved AI runs`.
+- [x] Add failing tests for partial runs, same-case-only comparison, changed extracted values, category/confidence/reason, rule override versus model proposal, file failure, editable internal run note, historical request snapshots, and non-admin/customer-case access.
+- [x] Implement admin-only projections and draft APIs; show model's short group reason separately from deterministic rule changes and confirmed customer choices.
+- [x] Run results/compare/route tests; expect pass. Commit `feat: inspect and compare saved AI runs`.
 
 ### Task 13: Comparison-gated publication
 

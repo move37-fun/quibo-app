@@ -134,8 +134,33 @@ vi.mock("@/lib/expense-categorize/merchant", () => ({
 
 const categorizeGroups = vi.fn();
 vi.mock("@/lib/expense-categorize/categorize", () => ({
-  categorizeGroups: (groups: unknown, raw: string) =>
-    categorizeGroups(groups, raw),
+  categorizeGroups: (groups: unknown, raw: string) => {
+    const result = categorizeGroups(groups, raw);
+    if (!result?.ok || result.modelAssignments) return result;
+    return {
+      ...result,
+      modelAssignments: result.value.map(
+        (proposal: {
+          group: { merchantKey: string };
+          outcome: {
+            kind: string;
+            category?: string;
+            confidence?: string;
+            reason?: string;
+            personalReason?: string | null;
+          };
+        }) => ({
+          merchantKey: proposal.group.merchantKey,
+          category:
+            proposal.outcome.category ??
+            (proposal.outcome.kind === "personal" ? "personal" : "unknown"),
+          confidence: proposal.outcome.confidence ?? "low",
+          reason: proposal.outcome.reason ?? "",
+          personalReason: proposal.outcome.personalReason ?? null,
+        }),
+      ),
+    };
+  },
 }));
 
 const sendGroupsForCategorize = vi.fn();
