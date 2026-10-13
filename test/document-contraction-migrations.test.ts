@@ -51,6 +51,7 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
     SELECT NOT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name IN
       ('cis_documents','bank_statement_uploads','parsed_statements','parsed_cis_statements','document_migration_map','document_migration_issues','bank_statement_pipeline_steps','bank_statement_pipeline_queue','bank_statement_parse_retries','cis_statement_pipeline_steps'));
     SELECT NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='upload_links' AND column_name='employer_ref_encrypted');
+    SELECT NOT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='document_batches' AND column_name='manifest_locked');
     SELECT public.claim_canonical_upload_identity('contract-token','Fixture Customer','1990-05-14','12 Example Street','LS1 4DY','07123456789','fixture-key') IS NOT NULL;
     INSERT INTO public.document_parse_attempts(document_id,document_type,lead_id,outcome,recon_code,parsed,model)
       SELECT id,document_type,lead_id,'failed','invalid_response','{}','fixture' FROM public.documents WHERE storage_path='contract/late.pdf';
@@ -74,7 +75,7 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
     SELECT NOT has_function_privilege('anon','public.list_documents_page(uuid,text,text,text,boolean,integer,integer)','EXECUTE')
       AND NOT has_function_privilege('authenticated','public.claim_canonical_upload_identity(text,text,text,text,text,text,text)','EXECUTE');
     ROLLBACK;`);
-    expect(output.match(/^t$/gm)).toHaveLength(15);
+    expect(output.match(/^t$/gm)).toHaveLength(16);
   },
 );
 

@@ -108,7 +108,7 @@ Ruling: deploy the reduced identity caller before destructive cleanup. Cost if w
 | Store | Retained column groups and purpose |
 | --- | --- |
 | `upload_links` | IDs/lead binding/token/expiry/revocation authenticate and resolve links; created/consent/receipt/skip timestamps and identity claim enforce lifecycle; encrypted name/DOB/address/postcode/phone have identity submission/decryption readers. Employer reference has neither retained values nor a current collector and is dropped. |
-| `document_batches` | Ownership/link/session/intake identify authorized sources; account IDs/label preserve account boundaries; consent/receipt record submission evidence; supersession/manifest lock/removal version preserve removal and prepared-return integrity. |
+| `document_batches` | Ownership/link/session/intake identify authorized sources; account IDs/label preserve account boundaries; consent/receipt record submission evidence; supersession/removal version preserve removal and prepared-return integrity. The write-only manifest flag has no canonical reader and is dropped after replacing its obsolete removal writes. |
 | `documents` | IDs/ownership/batch/type/order drive all readers/runners; private bucket/path/name/MIME/size/hash drive upload, signed access, duplicate detection and run manifests; upload/removal timestamps retain receipt and tombstones. |
 | `document_parse_attempts` | IDs/document/type/lead and outcome/reconciliation/detail/parsed carry immutable extraction evidence; model/usage/time/prompt/schema/rule hashes and test-run linkage carry provenance, accounting and run isolation. |
 | Canonical pipeline steps/queue/retries | Claim identity, ordering/hops, lease/token/time/outcome/detail and resume scheduling fields enforce ownership, bounded retries and recovery. `historical` preserves terminal legacy evidence whose mutable bank indices cannot supply reliable file identity. |
@@ -121,3 +121,5 @@ Ruling: use the existing target-local audit trail to gate contraction instead of
 - Deployed staging paid-upload guard verified using an exception-rolled-back synthetic payment within SQL: upload refused with the support/409 guard and no payment persisted.
 
 - Authenticated admin dark-mode form checks passed at 1,440px and 390px: editable case form, no horizontal overflow and zero page errors.
+
+- Final per-column audit additionally retires write-only `document_batches.manifest_locked`. Canonical removal versions, tombstones and paid/authorization guards provide the live integrity checks. Column-absence regression failed before the drop; the replaced canonical removal function and contraction pass afterward.

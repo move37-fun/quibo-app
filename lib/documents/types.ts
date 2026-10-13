@@ -39,7 +39,6 @@ export interface DocumentBatch {
   consentAt: string | null;
   uploadedAt: string;
   supersededAt: string | null;
-  manifestLocked: boolean;
   removalVersion: number;
 }
 

@@ -147,3 +147,87 @@ do $$ declare previous text; begin
   execute format('comment on column public.admin_audit_log.action is %L',
     coalesce(previous,'')||' document_schema_cutover_verified: target canonical Worker/reduced identity contract deployment evidence.');
 end $$;
+
+-- Canonical removal versions replace the old mutable-manifest flag. No canonical
+-- reader uses this write-only column; remove its obsolete writes before contraction.
+create or replace function public.remove_canonical_customer_document(
+  p_lead_id uuid, p_bucket text, p_target_id uuid, p_path text
+) returns jsonb
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_batch public.document_batches%rowtype;
+  v_document public.documents%rowtype;
+  v_replacement uuid;
+  v_index integer := 0;
+  v_remaining public.documents%rowtype;
+begin
+  if p_lead_id is null or p_target_id is null or nullif(p_path,'') is null
+    or p_bucket not in ('cis-statements','bank-statements') then
+    raise exception 'Invalid document removal';
+  end if;
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_lead_id::text,1));
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_lead_id::text,9172026));
+  perform 1 from public.payments where lead_id=p_lead_id for update;
+  if exists(select 1 from public.payments where lead_id=p_lead_id and status='succeeded')
+    or exists(select 1 from public.return_authorizations where lead_id=p_lead_id) then
+    raise exception 'Return already authorised';
+  end if;
+  select d.* into v_document from public.documents d
+    join public.document_batches b on b.id=d.batch_id
+    where d.lead_id=p_lead_id and d.storage_bucket=p_bucket and d.storage_path=p_path
+      and d.removed_at is null
+      and (case when p_bucket='bank-statements' then b.id=p_target_id
+        else b.upload_link_id=p_target_id end)
+      and b.superseded_at is null for update of d;
+  if not found then raise exception 'Document not found'; end if;
+  select * into v_batch from public.document_batches
+    where id=v_document.batch_id and lead_id=p_lead_id for update;
+  if not found then raise exception 'Document not found'; end if;
+  update public.documents set removed_at=now() where id=v_document.id;
+  if p_bucket='bank-statements' then
+    update public.document_batches set superseded_at=now(),removal_version=removal_version+1
+      where id=v_batch.id;
+    insert into public.document_pipeline_queue(batch_id,state,reason)
+      values(v_batch.id,'blocked','batch_superseded')
+      on conflict(batch_id) do update set state='blocked',reason='batch_superseded';
+    if exists(select 1 from public.documents where batch_id=v_batch.id and removed_at is null) then
+      insert into public.document_batches(
+        lead_id,upload_link_id,intake_kind,session_id,account_label,bank_account_id,
+        card_account_id,consent,consent_at,uploaded_at,removal_version
+      ) values (
+        v_batch.lead_id,v_batch.upload_link_id,v_batch.intake_kind,v_batch.session_id,
+        v_batch.account_label,v_batch.bank_account_id,v_batch.card_account_id,
+        v_batch.consent,v_batch.consent_at,now(),v_batch.removal_version+1
+      ) returning id into v_replacement;
+      for v_remaining in select * from public.documents
+        where batch_id=v_batch.id and removed_at is null order by file_index,id
+      loop
+        update public.documents set batch_id=v_replacement,file_index=v_index
+          where id=v_remaining.id;
+        insert into public.statement_file_decisions(
+          lead_id,batch_id,file_index,file_path,source_type,action,decided_at
+        ) select p_lead_id,v_replacement,v_index,decision.file_path,
+            decision.source_type,decision.action,decision.decided_at
+          from public.statement_file_decisions decision
+          where decision.batch_id=v_batch.id and decision.lead_id=p_lead_id
+            and decision.file_path=v_remaining.storage_path and decision.action='hold';
+        v_index:=v_index+1;
+      end loop;
+    end if;
+  else
+    update public.document_batches set removal_version=removal_version+1
+      where id=v_batch.id;
+  end if;
+  delete from public.document_fingerprints
+    where lead_id=p_lead_id and bucket=p_bucket and path=p_path;
+  insert into public.customer_document_removals(
+    lead_id,bucket,target_id,file_path,replacement_batch_id
+  ) values (p_lead_id,p_bucket,p_target_id,p_path,v_replacement);
+  return jsonb_build_object('replacementBatchId',v_replacement);
+end $$;
+
+alter table public.document_batches drop column manifest_locked;
+revoke all on function public.remove_canonical_customer_document(uuid,text,uuid,text)
+  from public,anon,authenticated;
+grant execute on function public.remove_canonical_customer_document(uuid,text,uuid,text)
+  to service_role;
