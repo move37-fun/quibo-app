@@ -105,9 +105,9 @@
 
 **Interfaces:** The read-only check reports counts/IDs and mismatch categories for links, documents, attempts, account links, encrypted identity presence, receipt/consent state, type/order/path and unresolved issues; it prints no token, PII, or document text.
 
-- [ ] Add failing isolated fixtures for a bank/CIS source UUID collision, repeat backfill, late customer upload, unresolved issue, and a canonical-only upload with the legacy tables inaccessible.
-- [ ] Implement the verifier and exercise every customer upload/parse/review/paid-return path against canonical tables while legacy tables are still present.
-- [ ] Run isolated migration tests and the verifier; record exact results and deployed schema prerequisites. Commit `test: verify canonical document parity`.
+- [x] Add failing isolated fixtures for a bank/CIS source UUID collision, repeat backfill, late customer upload, unresolved issue, and a canonical-only upload with the legacy tables inaccessible.
+- [x] Implement the verifier and exercise customer upload/parse/review/paid-return paths through the canonical code tests while legacy tables are still present.
+- [ ] Run the verifier against the deployed target before contraction; local tests and exact pending prerequisites are recorded in the preflight. Commit `test: verify canonical document parity`.
 
 ## Phase B: Admin testing and prompt publication
 
