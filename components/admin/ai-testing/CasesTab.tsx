@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { FileDropzone } from "@/components/upload/FileDropzone";
 import { TAX_YEAR_OPTIONS } from "@/config/tax-rates";
 import type { TestDocumentType } from "@/lib/ai-testing/cases";
 import { RunDetail } from "./RunDetail";
@@ -240,27 +241,38 @@ export function CasesTab({
                 </div>
               )}
               <form onSubmit={upload} className="space-y-3 border-t pt-3">
-                <label className="block space-y-1 text-sm">
-                  Add PDF copies
-                  <input
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    multiple
-                    required
-                    className="block w-full text-sm file:mr-3 file:rounded-md file:border file:bg-muted file:px-3 file:py-1"
-                    onChange={(event) =>
-                      setFiles(
-                        Array.from(event.target.files ?? [], (file) => ({
+                <FileDropzone
+                  aria-label="Add PDF copies"
+                  prompt="Add PDF copies"
+                  accept="application/pdf,.pdf"
+                  multiple
+                  disabled={busy}
+                  onFiles={(selected) => {
+                    const additions = Array.from(selected ?? []);
+                    setFiles((current) => {
+                      const key = (file: File) =>
+                        `${file.name}:${file.size}:${file.lastModified}`;
+                      const seen = new Set(
+                        current.map((item) => key(item.file)),
+                      );
+                      const unique = additions.filter((file) => {
+                        if (seen.has(key(file))) return false;
+                        seen.add(key(file));
+                        return true;
+                      });
+                      return [
+                        ...current,
+                        ...unique.map((file) => ({
                           id: crypto.randomUUID(),
                           file,
                           type: "bank" as const,
                         })),
-                      )
-                    }
-                  />
-                </label>
+                      ];
+                    });
+                  }}
+                />
                 {files.map((item, index) => (
-                  <label
+                  <div
                     key={item.id}
                     className="flex items-center justify-between gap-2 text-sm"
                   >
@@ -286,7 +298,20 @@ export function CasesTab({
                       <option value="credit_card">Credit card</option>
                       <option value="cis">CIS</option>
                     </select>
-                  </label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Remove ${item.file.name}`}
+                      onClick={() =>
+                        setFiles((current) =>
+                          current.filter((file) => file.id !== item.id),
+                        )
+                      }
+                    >
+                      Remove
+                    </Button>
+                  </div>
                 ))}
                 <Button
                   type="submit"
