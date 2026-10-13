@@ -1,8 +1,95 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({ client: null as unknown, find: vi.fn() }));
+vi.mock("@/lib/supabase/server", () => ({
+  getServiceSupabase: () => state.client,
+}));
+vi.mock("@/lib/documents/parse-store", () => ({
+  findParseDocumentByPath: state.find,
+}));
+
 import {
+  claimCisPipelineFile,
   nextCisPipelineChainDepth,
   withinCisPipelineCaps,
 } from "./pipeline-lease";
+
+const claimInput = {
+  documentId: "link-1",
+  leadId: "lead-1",
+  filePath: "lead/tok/cis.pdf",
+  fileIndex: 0,
+  hop: 0,
+};
+beforeEach(() => {
+  state.client = null;
+  state.find.mockReset();
+  state.find.mockResolvedValue({
+    id: "file-1",
+    documentType: "cis",
+    leadId: "lead-1",
+    storagePath: claimInput.filePath,
+  });
+});
+
+it("claims the exact canonical CIS file through the atomic RPC", async () => {
+  const rpc = vi.fn().mockResolvedValue({
+    data: {
+      kind: "claimed",
+      id: "claim-1",
+      documentId: "file-1",
+      leadId: "lead-1",
+      filePath: claimInput.filePath,
+      fileIndex: 0,
+    },
+    error: null,
+  });
+  state.client = { rpc };
+  expect(await claimCisPipelineFile(claimInput)).toEqual({
+    kind: "claimed",
+    claim: {
+      id: "claim-1",
+      documentId: "file-1",
+      leadId: "lead-1",
+      filePath: claimInput.filePath,
+      fileIndex: 0,
+    },
+  });
+  expect(state.find).toHaveBeenCalledWith(
+    "cis-statements",
+    claimInput.filePath,
+    state.client,
+  );
+  expect(rpc).toHaveBeenCalledWith("claim_canonical_cis_pipeline_file", {
+    p_upload_link_id: "link-1",
+    p_document_id: "file-1",
+    p_file_index: 0,
+    p_hop: 0,
+  });
+});
+
+it("does not claim a mismatched family or an unreadable canonical file", async () => {
+  const rpc = vi.fn();
+  state.client = { rpc };
+  state.find.mockResolvedValue({
+    id: "file-1",
+    documentType: "bank",
+    leadId: "lead-1",
+  });
+  expect(await claimCisPipelineFile(claimInput)).toEqual({
+    kind: "unavailable",
+  });
+  state.find.mockRejectedValue(new Error("offline"));
+  expect(await claimCisPipelineFile(claimInput)).toEqual({
+    kind: "unavailable",
+  });
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it("reports an existing live claim without inventing a second lease", async () => {
+  state.client = { rpc: async () => ({ data: { kind: "busy" }, error: null }) };
+  expect(await claimCisPipelineFile(claimInput)).toEqual({ kind: "busy" });
+});
 
 describe("CIS pipeline caps", () => {
   it("continues a local-development chain after ten files without needing a cron sweep", () => {

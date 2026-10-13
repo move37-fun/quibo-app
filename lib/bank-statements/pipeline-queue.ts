@@ -1,7 +1,7 @@
 import "server-only";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
-const TABLE = "bank_statement_pipeline_queue";
+const TABLE = "document_pipeline_queue";
 /** Enroll only an upload or a token-authorized recovery, never historical files. */
 export async function preparePipelineDispatch(
   batchId: string,

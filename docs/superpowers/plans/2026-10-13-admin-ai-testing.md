@@ -71,12 +71,12 @@
 
 ### Task 4: Canonical pipeline claims and recovery
 
-**Files:** Modify `lib/bank-statements/pipeline-{lease,steps,runner,resume}.ts`, `lib/cis-documents/pipeline-{lease,runner}.ts`, their tests, and a new migration for legacy-keyed claim/budget/retry RPCs.
+**Files:** Modify bank/CIS pipeline lease and bank queue adapters, their tests, and add canonical claim, budget and queue SQL. Task 5 switches runners/resume together with canonical batch readers; Task 6 replaces the customer retry RPC with canonical file IDs.
 
 **Interfaces:** Pipeline claim and resume inputs use canonical `document_batches.id` and `documents.id`; leases retain their existing exclusivity and retry limits. Missing/unreadable canonical records produce operator-visible failure, never an empty success.
 
 - [ ] Add failing tests for concurrent claim, expired lease, crash/retry, paid lock, no duplicate parse after a reconciled attempt, and an unreadable batch.
-- [ ] Switch selectors and RPCs to canonical IDs and preserve existing auto/manual admin triggers.
+- [ ] Switch claim, cap and recovery selectors and RPCs to canonical IDs. Preserve existing auto/manual admin triggers when Task 5 switches their batch readers.
 - [ ] Run pipeline lease/runner/resume tests and isolated migration tests; expect pass. Commit `refactor: claim canonical document work`.
 
 ### Task 5: Bank, card, and CIS processing cutover

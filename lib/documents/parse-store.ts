@@ -83,7 +83,8 @@ export async function listParseDocumentsForUploadLink(
     .eq("document_type", "cis")
     .is("removed_at", null)
     .order("uploaded_at", { ascending: true })
-    .order("file_index", { ascending: true });
+    .order("file_index", { ascending: true })
+    .order("id", { ascending: true });
   if (error) throw new Error("Could not read CIS parse documents");
   return (data ?? []).map(document);
 }
