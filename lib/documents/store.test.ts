@@ -1,6 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
-import { MemoryDocumentStore, SupabaseDocumentStore } from "./store";
+import {
+  commitDocumentUpload,
+  MemoryDocumentStore,
+  SupabaseDocumentStore,
+} from "./store";
 import type { DocumentRecord } from "./types";
 
 const records: DocumentRecord[] = ["cis", "bank", "credit_card"].map(
@@ -20,6 +24,76 @@ const records: DocumentRecord[] = ["cis", "bank", "credit_card"].map(
     removedAt: null,
   }),
 );
+
+it("commits a verified token batch through the canonical RPC with ordered typed files", async () => {
+  const calls: { name: string; args: Record<string, unknown> }[] = [];
+  const client = {
+    rpc: async (name: string, args: Record<string, unknown>) => {
+      calls.push({ name, args });
+      return {
+        data: {
+          id: "batch-1",
+          acceptedCount: 2,
+          acceptedPaths: ["lead/bank.pdf", "lead/card.pdf"],
+          duplicates: [],
+        },
+        error: null,
+      };
+    },
+  } as unknown as SupabaseClient;
+  const files = [
+    {
+      name: "statement.pdf",
+      path: "lead/bank.pdf",
+      type: "application/pdf",
+      size: 42,
+      sha256: "a".repeat(64),
+      sourceType: "bank" as const,
+    },
+    {
+      name: "statement.pdf",
+      path: "lead/card.pdf",
+      type: "application/pdf",
+      size: 43,
+      sha256: "b".repeat(64),
+      sourceType: "credit_card" as const,
+    },
+  ];
+
+  const receipt = await commitDocumentUpload(client, {
+    flow: "customer_token",
+    leadId: "lead-1",
+    bucket: "bank-statements",
+    batchId: "batch-1",
+    uploadToken: "secret",
+    files,
+    metadata: { consentAt: "2026-10-13T12:00:00Z", accountLabel: "Current" },
+  });
+
+  expect(receipt).toEqual({
+    id: "batch-1",
+    acceptedCount: 2,
+    acceptedPaths: ["lead/bank.pdf", "lead/card.pdf"],
+    duplicates: [],
+  });
+  expect(calls).toEqual([
+    {
+      name: "commit_canonical_document_upload",
+      args: {
+        p_flow: "customer_token",
+        p_lead_id: "lead-1",
+        p_bucket: "bank-statements",
+        p_batch_id: "batch-1",
+        p_upload_token: "secret",
+        p_files: files,
+        p_metadata: {
+          consent_at: "2026-10-13T12:00:00Z",
+          account_label: "Current",
+        },
+      },
+    },
+  ]);
+});
 
 describe("DocumentStore", () => {
   it("searches the full inventory before paginating and sorts without changing processing indices", async () => {

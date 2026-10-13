@@ -1,7 +1,77 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
-import type { DocumentRecord, DocumentSort, DocumentType } from "./types";
+import type { CommittedUpload } from "@/lib/uploads/duplicates";
+import type {
+  DocumentBucket,
+  DocumentRecord,
+  DocumentSort,
+  DocumentType,
+} from "./types";
+
+export interface VerifiedCustomerUpload {
+  flow: "customer_session" | "customer_token" | "customer_verified";
+  leadId: string;
+  bucket: DocumentBucket;
+  batchId: string;
+  uploadToken?: string | null;
+  files: readonly {
+    name: string;
+    path: string;
+    type: string;
+    size: number;
+    sha256: string;
+    sourceType?: "bank" | "credit_card";
+  }[];
+  metadata: {
+    consentAt: string;
+    sessionId?: string | null;
+    accountLabel?: string | null;
+    bankAccountId?: string | null;
+    cardAccountId?: string | null;
+  };
+}
+
+/** App-proven customer uploads enter one atomic canonical metadata transaction. */
+export async function commitDocumentUpload(
+  client: SupabaseClient,
+  input: VerifiedCustomerUpload,
+): Promise<CommittedUpload> {
+  const { data, error } = await client.rpc("commit_canonical_document_upload", {
+    p_flow: input.flow,
+    p_lead_id: input.leadId,
+    p_bucket: input.bucket,
+    p_batch_id: input.batchId,
+    p_upload_token: input.uploadToken ?? null,
+    p_files: input.files,
+    p_metadata: {
+      consent_at: input.metadata.consentAt,
+      ...(input.metadata.sessionId !== undefined
+        ? { session_id: input.metadata.sessionId }
+        : {}),
+      ...(input.metadata.accountLabel !== undefined
+        ? { account_label: input.metadata.accountLabel }
+        : {}),
+      ...(input.metadata.bankAccountId !== undefined
+        ? { bank_account_id: input.metadata.bankAccountId }
+        : {}),
+      ...(input.metadata.cardAccountId !== undefined
+        ? { card_account_id: input.metadata.cardAccountId }
+        : {}),
+    },
+  });
+  if (
+    error ||
+    !data ||
+    typeof data.id !== "string" ||
+    typeof data.acceptedCount !== "number" ||
+    !Array.isArray(data.acceptedPaths) ||
+    !Array.isArray(data.duplicates)
+  ) {
+    throw new Error("Could not save upload");
+  }
+  return data as CommittedUpload;
+}
 
 export interface DocumentPageInput {
   leadId?: string;

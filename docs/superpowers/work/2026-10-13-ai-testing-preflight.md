@@ -19,5 +19,6 @@
 ## Schema verification status
 
 - Docker Desktop was started. The default `supabase start` ports were occupied by an unrelated project, so its containers were left untouched. The existing isolated `supabase_db_quibo-admin-records` fixture database on loopback port 55439 is available through the repository's guarded `test/helpers/migration-db.ts`; all five `test/documents-migrations.test.ts` rollback fixtures passed against it. No destructive SQL has been applied.
+- Migration test files that apply DDL to this one fixture database must run with Vitest `--no-file-parallelism`; concurrent files deadlocked against each other's rolled-back catalog writes. The serial run passed.
 - No Supabase MCP is available in this worktree's tool set. The shared test and production schemas have not been inspected in this implementation turn. Do not treat an unverified local model as deployed schema evidence.
 - Before contraction, start an isolated database, test backfill and parity with representative retained records, inspect `document_migration_issues`, audit current SQL dependencies and confirm the canonical Worker has deployed. Production stays read-only.

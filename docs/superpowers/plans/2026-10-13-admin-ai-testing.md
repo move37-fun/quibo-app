@@ -49,15 +49,15 @@
 - [x] Switch those readers to `upload_links`; preserve server-side lead resolution and existing route proofs. Record that the mirror keeps legacy writer state in sync until Task 2.
 - [x] Run `npm test -- lib/documents/upload-links.test.ts lib/cis-documents/store.test.ts test/documents-migrations.test.ts`; expect pass. Commit `refactor: use canonical upload links`.
 
-### Task 2: Shared canonical upload and identity commit
+### Task 2: Additive canonical upload primitives
 
-**Files:** Modify `lib/documents/{store,upload-links}.ts`, `lib/bank-statements/store.ts`, `lib/cis-documents/store.ts`, `lib/uploads/duplicates.ts` and their tests; add an additive migration for canonical upload commit and encrypted, single-use identity claim.
+**Files:** Modify `lib/documents/store.ts` and its tests; add `supabase/migrations/20261013150000_canonical_document_upload.sql` and `test/canonical-document-upload.test.ts`. Keep customer writers on the legacy compatible RPC until Tasks 3–6 have moved processors and readers.
 
-**Interfaces:** Add `commitDocumentUpload(input: VerifiedCustomerUpload): Promise<UploadReceipt>` with a server-trusted customer proof and ordered `DocumentRecord` rows. `getUploadLinkStore()` owns canonical mint, resolve, revoke, receipt and encrypted single-use identity claim. Task 9 extends the commit primitive with an admin-test variant after `leads.is_test` exists.
+**Interfaces:** Add `commitDocumentUpload(client, input: VerifiedCustomerUpload): Promise<CommittedUpload>` and service-role-only `commit_canonical_document_upload(flow,leadId,bucket,batchId,token,files,metadata)` plus `claim_canonical_upload_identity(...)`. These are additive and unused until Task 6; Task 9 extends the commit primitive with an admin-test variant after `leads.is_test` exists.
 
-- [ ] Add failing tests for every session/token/verified-case door, mixed bank/card batches, CIS repeats, duplicate fingerprints, object cleanup after failed metadata commit, paid-case lock, expired/revoked token claim, encrypted identity parity and one-time claim.
-- [ ] Write batches/files directly to canonical tables through one transactional metadata path; storage upload remains private with compensation. Keep current route validation and ownership checks.
-- [ ] Run focused store and submit-route tests plus `test/documents-migrations.test.ts`; expect pass. Commit `refactor: commit uploads to canonical documents`.
+- [x] Add failing isolated SQL tests for mixed bank/card identities without a legacy row and an encrypted, single-use canonical identity claim. Add an adapter test for the exact RPC request/receipt contract.
+- [x] Implement additive atomic batch/file/fingerprint commit with the paid-case lock and canonical identity RPC. Leave old RPC and writers intact for the deployed Worker.
+- [x] Run `npm test -- lib/documents/store.test.ts test/canonical-document-upload.test.ts test/documents-migrations.test.ts` with the guarded local migration database; expect pass. Commit `feat: add canonical upload primitives`.
 
 ### Task 3: Canonical parse evidence and selection
 
@@ -91,12 +91,12 @@
 
 ### Task 6: Document mutation and downstream read cutover
 
-**Files:** Modify `lib/bank-statements/{document-removal,proposal-reuse,file-decision-store}.ts`, `lib/dashboard/documents.ts`, `lib/admin/{documents,lead-detail,overview,journey-counts,files,bank-parse-view,cis-parse-view}.ts`, `lib/case-status/store.ts`, `lib/upload/cis-arrival.ts`, `lib/live-questions/case-proposals.ts`, `app/admin/ai-review/page.tsx`, `app/api/admin/ai-review/labels/route.ts`, `app/api/dashboard/documents/file-url/route.ts`, `app/api/upload/document-files/remove/route.ts`, associated tests, and canonical replacement/reuse/remove/retry/paid-lock SQL functions. Include all further callers from preflight.
+**Files:** Modify `lib/bank-statements/{store,document-removal,proposal-reuse,file-decision-store}.ts`, `lib/cis-documents/store.ts`, `lib/documents/upload-links.ts`, `lib/uploads/duplicates.ts`, `lib/dashboard/documents.ts`, `lib/admin/{documents,lead-detail,overview,journey-counts,files,bank-parse-view,cis-parse-view}.ts`, `lib/case-status/store.ts`, `lib/upload/cis-arrival.ts`, `lib/live-questions/case-proposals.ts`, `app/admin/ai-review/page.tsx`, `app/api/admin/ai-review/labels/route.ts`, `app/api/dashboard/documents/file-url/route.ts`, `app/api/upload/document-files/remove/route.ts`, associated tests, and canonical replacement/reuse/remove/retry/paid-lock SQL functions. Include all further callers from preflight.
 
-**Interfaces:** Every file link, hold, remove, replacement, retry, proposal reuse, journey status, AI review/label, and count resolves canonical IDs. Keep existing route contracts; status read failure is unavailable, never unparsed.
+**Interfaces:** After Tasks 3–5 can process canonical documents, every customer door mints and claims canonical links, commits through Task 2's RPC, and starts its existing pipeline with canonical IDs. Every file link, hold, remove, replacement, retry, proposal reuse, journey status, AI review/label, and count resolves canonical IDs. Keep existing route contracts; status read failure is unavailable, never unparsed.
 
-- [ ] Add failing tests for authorized signed URLs, held files, removal/reindexing, proposal reuse, retry, paid lock, status read failure, and both customer/admin page loaders.
-- [ ] Switch the remaining runtime readers and SQL functions found in preflight; rewrite `list_documents_page` over canonical records while preserving its interface.
+- [ ] Add failing tests for all customer session/token/verified-case doors, CIS repeats, duplicate files, storage cleanup on commit failure, encrypted one-time identity, authorized signed URLs, held files, removal/reindexing, proposal reuse, retry, paid lock, status read failure, and both customer/admin page loaders.
+- [ ] Switch writers, duplicate indexing, remaining readers and SQL functions found in preflight; rewrite `list_documents_page` over canonical records while preserving its interface. Preserve automatic kickoff and route ownership checks.
 - [ ] Run affected tests and `rg` on runtime `app/`, `lib/`, current SQL definitions for the four legacy names; expect no live read/write dependency. Commit `refactor: cut document readers and mutations over`.
 
 ### Task 7: Canonical parity gate before AI testing
