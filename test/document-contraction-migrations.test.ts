@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { migrationSql } from "./helpers/migration-db";
@@ -90,5 +92,52 @@ it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
       ${contraction()}
       ROLLBACK;`),
     ).toThrow(/Verify canonical identity-v2 Worker before contraction/);
+  },
+);
+
+it.skipIf(!process.env.MIGRATION_TEST_DATABASE_URL)(
+  "applies contraction atomically without a caller transaction block",
+  () => {
+    const database = `quibo_contract_${randomUUID().replaceAll("-", "")}`;
+    migrationSql(`CREATE DATABASE ${database} TEMPLATE template0;`);
+    try {
+      const baseline = execFileSync(
+        "docker",
+        [
+          "exec",
+          "supabase_db_quibo-admin-records",
+          "pg_dump",
+          "-U",
+          "postgres",
+          "-d",
+          "postgres",
+          "--no-owner",
+          "--no-privileges",
+          "--schema=public",
+          "--schema=auth",
+          "--schema=storage",
+          "--schema=extensions",
+        ],
+        { encoding: "utf8" },
+      );
+      const output = migrationSql(String.raw`\connect ${database}
+        DROP SCHEMA public CASCADE;
+        ${baseline}
+        ${sql("20261008110000_reuse_document_readings")}
+        ${sql("20261007170000_shared_document_inventory")}
+        ${sql("20261007180000_document_inventory_backfill")}
+        ${sql("20261008160000_paid_return_revisions")}
+        ${releaseA()}
+        ${sql("20261014090000_canonical_return_revision_sources")}
+        INSERT INTO public.admin_audit_log(actor_id,action,subject_type,subject_id,metadata)
+          VALUES ('ffffffff-1111-4111-8111-000000000001','document_schema_cutover_verified','table','document_inventory',
+            '{"identityContract":"v2","workerCommit":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}');
+        ${contraction()}
+        SELECT to_regclass('public.bank_statement_uploads') IS NULL;
+      `);
+      expect(output.trim().endsWith("t")).toBe(true);
+    } finally {
+      migrationSql(`DROP DATABASE ${database} WITH (FORCE);`);
+    }
   },
 );

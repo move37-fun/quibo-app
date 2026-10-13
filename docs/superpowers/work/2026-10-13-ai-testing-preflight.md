@@ -123,3 +123,10 @@ Ruling: use the existing target-local audit trail to gate contraction instead of
 - Authenticated admin dark-mode form checks passed at 1,440px and 390px: editable case form, no horizontal overflow and zero page errors.
 
 - Final per-column audit additionally retires write-only `document_batches.manifest_locked`. Canonical removal versions, tombstones and paid/authorization guards provide the live integrity checks. Column-absence regression failed before the drop; the replaced canonical removal function and contraction pass afterward.
+
+
+### Contraction runner recovery
+
+PR #697 merged as `fb2a96f65942767d668511a646e1457f600f9dc3`; CI `38432736912` passed all jobs. Deployment `38434168551` passed its verification job but the current CLI pipeline rejected the bare `LOCK TABLE`. Only the additive revision-source migration applied; target inspection verified all legacy tables remain and no historical archive column exists. The unrecorded contraction is therefore safe to amend without rewriting applied history.
+
+The migration now runs as a single atomic `DO` statement, holding gates/locks/archive/drop operations together independently of caller protocol. An autocommit disposable-database regression reproduced the exact lock error before this change and passes afterward. Serial PostgreSQL verification passes 9/9. Recovery deployment and final target evidence are recorded on the follow-up PR.

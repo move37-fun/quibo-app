@@ -1,3 +1,8 @@
+-- Execute the verified contraction as one atomic statement. CLI pipelines do
+-- not establish a transaction block for a bare LOCK TABLE; a DO body does.
+do $document_contract_migration$
+begin
+  execute $document_contract_sql$
 -- Release C. A privileged operator records target-specific Worker verification
 -- in the existing durable audit log. A main promotion cannot contract ahead of B.
 do $$ begin
@@ -231,3 +236,7 @@ revoke all on function public.remove_canonical_customer_document(uuid,text,uuid,
   from public,anon,authenticated;
 grant execute on function public.remove_canonical_customer_document(uuid,text,uuid,text)
   to service_role;
+
+$document_contract_sql$;
+end
+$document_contract_migration$;

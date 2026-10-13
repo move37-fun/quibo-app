@@ -372,3 +372,10 @@ Published downloads now use a retained, signed-off template registry independent
 ## 9 October 2026: prototype PDF backgrounds omitted during integration
 
 Gabriel noticed that the integrated Gotenberg PDF lost the prototype’s tinted sections. The client already enabled `printBackground` and the template retained print color adjustment, but the production CSS omitted the prototype’s background declarations. Restored the existing warm neutral fill on notices, calculation working blocks and table headings. A raster check failed against the unfilled PDF before the fix and now checks actual cover/appendix pixels, alongside the existing pagination, full-text and official-form comparisons.
+
+
+## 13 Oct 2026: Document contraction failed in the CLI pipeline
+
+Staging deployment `38434168551` passed verification but failed applying the document contraction with `LOCK TABLE can only be used in transaction blocks`. The prior isolated fixture explicitly began a transaction, hiding the runner difference. This matches the [upstream CLI pipeline regression](https://github.com/supabase/cli/issues/6347). Target inspection confirmed the additive canonical revision triggers applied, while the contraction remained unrecorded and all legacy tables remained intact.
+
+The unapplied contraction now executes its unchanged gates, archive and DDL as one atomic `DO` statement. A separate database cloned from the guarded local fixture schema executes the full migration without a caller `BEGIN`: it reproduced the deployment error before the wrapper and passes afterward. Its database is dropped afterward without disconnecting sessions on the original fixture. Previously applied migrations are unchanged. The scoped trap is in `.claude/rules/migrations.md`.
