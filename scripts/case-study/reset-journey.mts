@@ -1,12 +1,12 @@
 /**
- * Remove document batches for the hero lead, so a seed run can start clean.
+ * Remove active documents for the hero lead, so a seed run can start clean.
  *
  * Scoped to the hero fixture lead and nothing else: the staging project is shared, and a
  * delete that took a lead id from argv would be one typo away from destroying a
  * colleague's test case.
  *
- *   reset-journey.mts --all            remove every batch for the hero
- *   reset-journey.mts <batchId> …      remove only the named batches
+ *   reset-journey.mts --all            remove every active document for the hero
+ *   reset-journey.mts <batchId> …      remove documents in the named batches
  */
 import { HERO, serviceClient } from "./cohort.mjs";
 import { loadEnv } from "./env.mjs";
@@ -36,41 +36,57 @@ if (rejected.length) {
   );
 }
 
-/**
- * Child tables that reference a document, deleted before it.
- *
- * Postgres enforces these with foreign keys that are deliberately NOT cascading: the
- * pipeline's history is meant to outlive a careless delete. The harness therefore has to
- * name them, and an unknown one surfaces as a loud FK error rather than silent data loss.
- */
-const DOCUMENT_CHILDREN = ["document_parse_attempts", "parsed_statements"];
-
+/** Keep append-only readings and use the same canonical removal as customers. */
+let removed = 0;
 for (const id of targets) {
-  const { data: docs } = await sb
+  const { data: docs, error: readError } = await sb
     .from("documents")
     .select("id")
-    .eq("batch_id", id);
-  const docIds = (docs ?? []).map((d) => d.id);
-
-  for (const child of DOCUMENT_CHILDREN) {
-    if (!docIds.length) break;
-    const { error } = await sb.from(child).delete().in("document_id", docIds);
-    // A table this schema version does not have is not an error worth stopping for.
-    if (error && !/does not exist|schema cache|column/i.test(error.message)) {
-      throw new Error(`${child} of ${id}: ${error.message}`);
+    .eq("batch_id", id)
+    .eq("lead_id", lead.id);
+  if (readError) throw new Error(`inventory of ${id}: ${readError.message}`);
+  for (const document of docs ?? []) {
+    // Earlier removals can move the remaining files into a replacement batch.
+    const { data: current, error } = await sb
+      .from("documents")
+      .select(
+        "batch_id,storage_bucket,storage_path,removed_at,batch:document_batches!documents_batch_id_fkey(upload_link_id)",
+      )
+      .eq("id", document.id)
+      .eq("lead_id", lead.id)
+      .single();
+    if (error || !current)
+      throw new Error(`document ${document.id} is unavailable`);
+    if (!current.removed_at) {
+      const batch = Array.isArray(current.batch)
+        ? current.batch[0]
+        : current.batch;
+      const targetId =
+        current.storage_bucket === "cis-statements"
+          ? batch?.upload_link_id
+          : current.batch_id;
+      if (!targetId)
+        throw new Error(`document ${document.id} has no removal target`);
+      const result = await sb.rpc("remove_canonical_customer_document", {
+        p_lead_id: lead.id,
+        p_bucket: current.storage_bucket,
+        p_target_id: targetId,
+        p_path: current.storage_path,
+      });
+      if (result.error)
+        throw new Error(`removal of ${document.id}: ${result.error.message}`);
     }
+    // Retrying also cleans tombstoned objects after an earlier Storage failure.
+    const cleanup = await sb.storage
+      .from(current.storage_bucket)
+      .remove([current.storage_path]);
+    if (cleanup.error)
+      throw new Error(
+        `storage cleanup of ${document.id}: ${cleanup.error.message}`,
+      );
+    removed++;
   }
-
-  const { error: docErr } = await sb
-    .from("documents")
-    .delete()
-    .eq("batch_id", id);
-  if (docErr) throw new Error(`documents of ${id}: ${docErr.message}`);
-  const { error: batchErr } = await sb
-    .from("document_batches")
-    .delete()
-    .eq("id", id);
-  if (batchErr) throw new Error(`batch ${id}: ${batchErr.message}`);
-  console.log(`removed batch ${id}`);
 }
-console.log(`${targets.length} batch(es) removed`);
+console.log(
+  `${removed} fixture document(s) removed; historical readings retained`,
+);

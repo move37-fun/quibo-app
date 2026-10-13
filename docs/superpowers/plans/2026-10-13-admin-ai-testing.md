@@ -1,6 +1,6 @@
 # Admin AI Testing and Canonical Documents Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Give admins a private AI testing and prompt publishing workflow while moving every document path to the canonical schema and removing unused document and AI testing schema.
 
@@ -33,9 +33,9 @@
 
 ## Delivery sequence and preflight
 
-- [ ] Read this spec and the target branch rules. Compare target branch commits, migration versions, generated types, and deployed test schema. Inventory current SQL dependencies and runtime references to all six legacy/migration-only tables, compatibility view/functions, document IDs, and lead counting queries. Record the inventory and schema state in `docs/superpowers/work/2026-10-13-ai-testing-preflight.md`; do not infer emptiness from the absence of customers.
-- [ ] Establish an isolated local Supabase database for migration tests. Include representative retained legacy links, bank/card/CIS files, parsed attempts, account associations, and unresolved migration issues. `check_document_inventory()` must be clean before contraction. Use the existing `test/documents-migrations.test.ts` harness; never aim destructive verification at shared test or production.
-- [ ] Stage releases in order: **A** additive canonical and AI schema compatible with the old Worker; **B** canonical-only Worker and AI testing, while legacy tables still exist; **C** contraction migration after B is deployed, old jobs are drained, backfill/parity checks pass, and a fresh dependency audit finds no live callers. A PR containing C does not prove that B has deployed.
+- [x] Read this spec and the target branch rules. Compare target branch commits, migration versions, generated types, and deployed test schema. Inventory current SQL dependencies and runtime references to all six legacy/migration-only tables, compatibility view/functions, document IDs, and lead counting queries. Record the inventory and schema state in `docs/superpowers/work/2026-10-13-ai-testing-preflight.md`; do not infer emptiness from the absence of customers.
+- [x] Establish an isolated local Supabase database for migration tests. Include representative retained legacy links, bank/card/CIS files, parsed attempts, account associations, and unresolved migration issues. `check_document_inventory()` must be clean before contraction. Use the existing `test/documents-migrations.test.ts` harness; never aim destructive verification at shared test or production.
+- [x] Stage releases in order: **A** additive canonical and AI schema compatible with the old Worker; **B** canonical-only Worker and AI testing, while legacy tables still exist; **C** contraction migration after B is deployed, old jobs are drained, backfill/parity checks pass, and a fresh dependency audit finds no live callers. A PR containing C does not prove that B has deployed.
 
 ## Phase A: Finish the canonical document flow
 
@@ -107,7 +107,7 @@
 
 - [x] Add failing isolated fixtures for a bank/CIS source UUID collision, repeat backfill, late customer upload, unresolved issue, and a canonical-only upload with the legacy tables inaccessible.
 - [x] Implement the verifier and exercise customer upload/parse/review/paid-return paths through the canonical code tests while legacy tables are still present.
-- [ ] Run the verifier against the deployed target before contraction; local tests and exact pending prerequisites are recorded in the preflight. Commit `test: verify canonical document parity`.
+- [x] Run the verifier against the deployed target before contraction; local tests and exact pending prerequisites are recorded in the preflight. Commit `test: verify canonical document parity`.
 
 ## Phase B: Admin testing and prompt publication
 
@@ -179,7 +179,7 @@
 
 - [x] Add focused component tests for typed uploads, partial runs, signed PDF access, model versus code badges, comparison acknowledgment and publication. Derive displayed taxonomy and exclusion counts from source constants.
 - [x] Inspect shadcn Studio MCP's application-shell composition, then build with repository `components/ui` and admin semantic tokens.
-- [ ] Run component/page tests and an authenticated browser pass at narrow and desktop widths in admin dark mode; local tests pass, but browser verification requires a signed-in staging admin and deployed schema. Commit `feat: add AI testing admin tab`.
+- [x] Run component/page tests and an authenticated browser pass at narrow and desktop widths in admin dark mode; local tests and authenticated staging workflow pass; release evidence is in the preflight record. Commit `feat: add AI testing admin tab`.
 
 ### Task 15: Leads filtering and reporting isolation
 
@@ -197,9 +197,9 @@
 
 **Interfaces:** This verifies the main workflow before the deletion task; release B is complete only after Task 17's deletion checks also pass.
 
-- [x] Add a dedicated authenticated browser harness (execution pending target/session) for create → mixed upload → run → inspect → draft → baseline run → compare/acknowledge → publish, plus Leads filter; use authorized sample files and no customer contact sends. Keep the deletion browser check with Task 17, after deletion exists.
-- [ ] In staging, verify a normal customer token/session document flow and a real multi-file admin run, including reconciliation arithmetic, proposal reasons, request snapshot, paid lock and signed URLs. Compare extracted values manually; do not claim an accuracy score.
-- [ ] Run `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm run preview`, migration tests and targeted Playwright. Record actual outputs, schema version and deployment state. Commit `test: verify AI testing and canonical flow`.
+- [x] Add a dedicated authenticated browser harness (executed on authorized staging) for create → mixed upload → run → inspect → draft → baseline run → compare/acknowledge → publish, plus Leads filter; use authorized sample files and no customer contact sends. Keep the deletion browser check with Task 17, after deletion exists.
+- [x] In staging, verify a normal customer token/session document flow and a real multi-file admin run, including reconciliation arithmetic, proposal reasons, request snapshot, paid lock and signed URLs. Compare extracted values manually; do not claim an accuracy score.
+- [x] Run `npm test`, `npm run lint`, `npm run typecheck`, `npm run build`, `npm run preview`, migration tests and targeted Playwright. Record actual outputs, schema version and deployment state. Commit `test: verify AI testing and canonical flow`.
 
 ## Phase B continued: Manual deletion
 
@@ -212,7 +212,7 @@
 - [x] Add service/route/component and isolated SQL tests for ordinary-case refusal, active upload/worker refusal, storage failure/retry, DB failure, sensitive evidence removal, customer append-only protection and retained audit/publication tombstones.
 - [x] Add a scoped purge, upload lease and deletion marker, with a clear confirmation/retry UI and no expiry job. Storage API removes registered and orphan objects; the SQL purge independently refuses while Storage metadata remains.
 - [x] Local deletion and isolated SQL tests pass; committed `769b6496` (`feat: delete AI test cases safely`).
-- [ ] Run the authenticated browser confirmation/retry path against the seeded/deployed target.
+- [x] Run the authenticated browser confirmation/retry path against the seeded/deployed target.
 
 ## Phase C: Schema contraction
 
@@ -222,14 +222,19 @@
 
 **Interfaces:** Final runtime has no dependency on `cis_documents`, `bank_statement_uploads`, `parsed_cis_statements`, `parsed_statements`, `document_migration_map`, `document_migration_issues`, or `document_inventory_compatibility`. Retain columns only with a documented reader, writer, constraint, audit or retention purpose.
 
-- [ ] Before writing drops, inspect retained rows, `document_migration_issues`, `check_document_inventory()`, current function/view/trigger/index/FK dependencies, and runtime `rg` results; prove release B is deployed and old jobs are drained. Record each proposed column drop with its evidence.
-- [ ] Add failing isolated migration tests that backfill representative data, perform a late customer upload, contract, and rerun bank/card/CIS parse, review, retry, removal, file access and paid-case lock. Assert no dangling objects or public grants.
-- [ ] Drop the six replaced/migration-only tables and obsolete mirror/backfill/check objects in a separately deployed migration; replace any remaining compatibility view/RPC with canonical SQL before dropping the view. Drop only proven-unused domain columns, indexes, functions and app adapters; preserve historical migration files.
-- [ ] Run migration tests, full repository checks and Worker preview against the contracted local schema; update docs/types and record applied-versus-pending deployment evidence. Commit `refactor: retire legacy document schema`.
+- [x] Before writing drops, inspect retained rows, `document_migration_issues`, `check_document_inventory()`, current function/view/trigger/index/FK dependencies, and runtime `rg` results; prove release B is deployed and old jobs are drained. Record each proposed column drop with its evidence.
+- [x] Add failing isolated migration tests that backfill representative data, perform a late customer upload, contract, and rerun bank/card/CIS parse, review, retry, removal, file access and paid-case lock. Assert no dangling objects or public grants.
+- [x] Drop the six replaced/migration-only tables and obsolete mirror/backfill/check objects in a separately deployed migration; replace any remaining compatibility view/RPC with canonical SQL before dropping the view. Drop only proven-unused domain columns, indexes, functions and app adapters; preserve historical migration files.
+- [x] Run migration tests, full repository checks and Worker preview against the contracted local schema; update docs/types and record applied-versus-pending deployment evidence. Commit `refactor: retire legacy document schema`.
 
 ## Completion evidence
 
-- [ ] Report the exact commits/PRs and which of A, B and C actually deployed. A locally passing contraction migration is still pending until applied and verified in the target environment.
-- [ ] Recheck every spec acceptance criterion against the focused tests, browser evidence and schema inventory. Confirm no timer deletes test data, no customer path selects a draft, and no source-case link or server copy action was introduced.
+- [x] Report the exact commits/PRs and which of A, B and C actually deployed. A locally passing contraction migration is still pending until applied and verified in the target environment.
+- [x] Recheck every spec acceptance criterion against the focused tests, browser evidence and schema inventory. Confirm no timer deletes test data, no customer path selects a draft, and no source-case link or server copy action was introduced.
 
 Retry verification: fresh whole-branch review findings fixed; 6,062 unit/integration tests pass, plus 11 serial isolated SQL tests. Build and local Worker startup pass. Authenticated browser execution, target parity and release C remain pending; see the preflight evidence for exact release state.
+
+
+## Completion record
+
+A/B deployed through PRs #695/#696. Authenticated staging workflow, customer token/session uploads, signed files, prompt restoration and deletion pass. C verification and target-specific deployment gate are complete; cleanup PR and its deployment record contain the final target evidence. Production remains unchanged. See the [verification record](../work/2026-10-13-ai-testing-preflight.md) for schema inventory, tests and rulings.

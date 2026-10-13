@@ -19,7 +19,7 @@ beforeAll(async () => {
     .sort()
     .filter((name) =>
       readFileSync(`supabase/migrations/${name}`, "utf8").includes(
-        "function public.commit_document_upload(",
+        "create or replace function public.commit_document_upload(",
       ),
     );
   const sql = readFileSync(`supabase/migrations/${files.at(-1)}`, "utf8");

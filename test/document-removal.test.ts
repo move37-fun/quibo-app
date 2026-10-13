@@ -62,7 +62,7 @@ beforeAll(async () => {
   const latest = files
     .filter((name) =>
       readFileSync(`${migrations}/${name}`, "utf8").includes(
-        "function public.remove_customer_document(",
+        "create or replace function public.remove_customer_document(",
       ),
     )
     .at(-1);

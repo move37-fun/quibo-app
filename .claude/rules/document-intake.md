@@ -57,10 +57,8 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     — the session's own verified email, re-checked server-side against the request body's
     `leadId` before anything is stored, exactly as `POST /api/dashboard/answers` does. It is
     the **strongest** of the three proofs (a verified, signed-in identity, not a bearer token
-    or an anonymous session id), gated behind `CUSTOMER_DASHBOARD_ENABLED`. ⚠️ **This is the
-    one bank-only door** — its route reads no `cardFiles`, so everything it writes falls back
-    to `sourceType: "bank"`.
-  - All three write a batch to `bank_statement_uploads` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL marks either the token or the dashboard door**, not missing data; never add NOT NULL (see [20260812140000](../../supabase/migrations/20260812140000_bank_statement_uploads_token_door.sql)).
+    or an anonymous session id), gated behind `CUSTOMER_DASHBOARD_ENABLED`. It accepts both `files` and `cardFiles`, retaining explicit bank/card types through the shared canonical writer.
+  - All three write canonical `document_batches` and typed `documents` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL marks either the token or the dashboard door**, not missing data; never add NOT NULL. Legacy tables and mirror/backfill functions are retired by the gated release C migration; immutable canonical attempts and historical processing evidence remain.
   - **Why the token door exists — reach, not strength.** On live, 28 of 31 leads are Meta/cohort imports with no `session_id`, so the session door rejected ~90% of the real customer base **in the store**, not merely in the UI, and the table held **zero rows**. It reuses the CIS flow's existing link rather than minting a parallel one because 46 of 47 minted links expired unused: a second web journey for this cohort would multiply the drop-off rather than fix the gap.
 - **CIS-document upload** — **TWO doors now**, corrected from "a standalone tokenised page", which was the whole story until the in-flow step shipped:
   - **In-calculator door (files only)** — the `"cis"` step in
