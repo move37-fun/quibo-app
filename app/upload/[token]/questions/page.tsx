@@ -432,7 +432,7 @@ async function TokenQuestionsPageContent({
               header={header}
               stations={stations}
               step="Questions"
-              actions={<SupportDialog context="questions" />}
+              actions={<SupportDialog entryPoint="step-header" />}
               title="Check what we found"
               description="Nothing is lost if you stop. Come back to this link any time."
               detail={

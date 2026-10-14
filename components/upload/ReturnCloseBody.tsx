@@ -227,7 +227,7 @@ export function ReturnCloseBody({
               If you need to change your generated form after payment, contact
               support.
             </p>
-            <SupportDialog context="paid-return" label="Contact support" />
+            <SupportDialog entryPoint="paid-return" label="Contact support" />
             {downloaded && (
               <p role="status" className="text-sm text-muted-foreground">
                 Your PDF download has started. Complete the blank fields before

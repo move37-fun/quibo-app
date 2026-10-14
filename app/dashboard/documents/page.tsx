@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { SupportDialog } from "@/components/contact/SupportDialog";
 import { CaseDocuments } from "@/components/dashboard/CaseDocuments";
 import { DashboardDocumentsUpload } from "@/components/dashboard/DashboardDocumentsUpload";
 import { JourneyRail } from "@/components/journey/JourneyRail";
@@ -66,6 +67,7 @@ export default async function DocumentsPage({
         <p className="text-muted-foreground text-sm">
           Add statements for this return. You can come back to add more later.
         </p>
+        <SupportDialog entryPoint="step-header" />
       </header>
       <CaseDocuments
         leadId={leadId}
