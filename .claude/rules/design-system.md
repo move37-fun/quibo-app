@@ -88,3 +88,5 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 - **Defaulting an excluded van card to `claimed_elsewhere`** — an unticked payment table also has excluded status, so the fallback invents a restriction and disables legitimate van payments. **Do instead:** return no exclusion reason unless a real reason exists; keep the removed van-cost alert out of the payment card.
 
 - **Restoring Working from home through an old question, category, or PDF helper** — the feature was removed on 6 Oct 2026. Keep retired answers readable for history only; reject new submissions and exclude them from new calculations and filing records.
+
+- **Using native `<details>/<summary>` for admin disclosures** produces controls that differ from the shared shadcn UI. Use `CollapsibleSection` for independent disclosures, with `defaultOpen={false}` when content starts hidden. Keep existing evidence mounted when replacing a native disclosure. Incident: [corrections log](../../docs/corrections-log.md).
