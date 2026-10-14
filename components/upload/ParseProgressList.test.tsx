@@ -1536,7 +1536,7 @@ describe("the Next gate (nextHref)", () => {
     const next = await screen.findByRole("button", {
       name: "Continue to Questions",
     });
-    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(next.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.queryByRole("link", { name: "Continue to Questions" }),
     ).toBeNull();
@@ -1588,7 +1588,7 @@ describe("the Next gate (nextHref)", () => {
     const next = await screen.findByRole("button", {
       name: "Continue to Questions",
     });
-    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(next.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.queryByRole("link", { name: "Continue to Questions" }),
     ).toBeNull();
@@ -2179,12 +2179,23 @@ it("waits for CIS completion despite finished sorting, then refreshes the steppe
   const disabled = await screen.findByRole("button", {
     name: "Continue to Questions",
   });
-  expect((disabled as HTMLButtonElement).disabled).toBe(true);
+  expect(disabled.getAttribute("aria-disabled")).toBe("true");
   expect(
     screen.queryByRole("link", { name: "Continue to Questions" }),
   ).toBeNull();
+  fireEvent.click(disabled);
+  expect(
+    screen.getByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Check again" }));
   await screen.findByRole("link", { name: "Continue to Questions" });
+  expect(
+    screen.queryByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeNull();
   expect(navigation.refresh).toHaveBeenCalledTimes(1);
 });
 
@@ -2288,12 +2299,12 @@ it.each([false, true])(
       ).toBe("/upload/tok/questions");
     } else {
       expect(
-        (
-          screen.getByRole("button", {
+        screen
+          .getByRole("button", {
             name: "Continue to Questions",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(true);
+          })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
       expect(
         screen.queryByRole("link", { name: "Continue to Questions" }),
       ).toBeNull();
@@ -2325,24 +2336,23 @@ it("requires a bank statement even when credit card and CIS review is complete",
   );
   await screen.findByText("card.pdf");
   expect(
-    (
-      screen.getByRole("button", {
+    screen
+      .getByRole("button", {
         name: "Continue to Questions",
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(true);
+      })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
   expect(
     screen.queryByText(/send your bank and cis statements to continue/i),
   ).toBeNull();
-  const trigger = screen.getByRole("group", {
+  const next = screen.getByRole("button", { name: "Continue to Questions" });
+  await userEvent.click(next);
+  const warning = screen.getByRole("status", {
     name: "Requirements to continue to Questions",
   });
-  await userEvent.hover(trigger);
-  const tooltip = await screen.findByRole("tooltip");
-  expect(tooltip.textContent).toBe(
-    "Send your bank and CIS statements to continue. Credit card statements are optional.",
-  );
-  expect(document.getElementById("ai-review")?.contains(tooltip)).toBe(false);
+  expect(warning.textContent).toMatch(/upload at least one bank statement/i);
+  expect(warning.textContent).not.toMatch(/upload at least one CIS statement/i);
+  expect(warning.querySelector("svg")).toBeTruthy();
 });
 
 it("puts refresh before removal on bank and CIS rows and refreshes the existing status poll", async () => {
@@ -2399,4 +2409,42 @@ it("puts refresh before removal on bank and CIS rows and refreshes the existing 
       ([url]) => url === "/api/upload/document-files/remove",
     ),
   ).toBe(false);
+});
+
+it("shows all missing required documents on a blocked click and keyboard activation", async () => {
+  answer(
+    progress({
+      files: [{ name: "card.pdf", family: "credit_card", state: "read" }],
+      read: 1,
+      total: 1,
+      categorised: "done",
+      reviewComplete: false,
+      cis: null,
+    }),
+  );
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      nextHref="/upload/tok/questions"
+    />,
+  );
+  const next = await screen.findByRole("button", {
+    name: "Continue to Questions",
+  });
+  expect(
+    screen.queryByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeNull();
+  next.focus();
+  await userEvent.keyboard("{Enter}");
+  const warning = screen.getByRole("status", {
+    name: "Requirements to continue to Questions",
+  });
+  expect(warning.textContent).toMatch(/upload at least one bank statement/i);
+  expect(warning.textContent).toMatch(/upload at least one CIS statement/i);
+  expect(
+    screen.queryByRole("link", { name: "Continue to Questions" }),
+  ).toBeNull();
 });
