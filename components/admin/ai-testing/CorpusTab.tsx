@@ -113,10 +113,10 @@ export function CorpusTab({
                       {Object.values(row.report.sourceHashes)[0]?.slice(
                         0,
                         12,
-                      ) ?? "—"}
+                      ) ?? "No hash"}
                     </TableCell>
                     <TableCell className="max-w-64 truncate">
-                      {row.report.diffs[0]?.path ?? "—"}
+                      {row.report.diffs[0]?.path ?? "No differences"}
                     </TableCell>
                     <TableCell>{row.report.modelCalls}</TableCell>
                   </TableRow>

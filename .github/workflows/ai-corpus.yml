@@ -77,7 +77,7 @@ jobs:
           git add test/fixtures/ai-intake-corpus
           git commit -m 'test: propose derived AI corpus baseline updates'
           git push origin "$branch"
-          gh pr create --base develop --head "$branch" --title 'Review derived AI corpus baseline updates' --body 'Calculator outputs changed. Review each financial difference and the retained human source facts before merging. The corpus runner never accepts AI output as a baseline.'
+          gh pr create --base develop --head "$branch" --title 'test: review derived AI corpus baseline updates' --body 'Calculator outputs changed. Review each financial difference and the retained human source facts before merging. The corpus runner never accepts AI output as a baseline.'
 
   staging-live:
     if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
