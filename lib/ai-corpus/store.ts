@@ -116,6 +116,24 @@ export async function saveCorpusModelResponse(
   return data;
 }
 
+/** Raw text is available only to the scoped runner for a verified test run. */
+export async function listCorpusModelResponses(
+  client: SupabaseClient,
+  runId: string,
+): Promise<{ stage: string; rawResponse: string }[]> {
+  if (!nonempty(runId)) throw new Error("Corpus run ID is required");
+  const { data, error } = await client
+    .from("ai_corpus_model_responses")
+    .select("stage,raw_response,created_at")
+    .eq("test_run_id", runId)
+    .order("created_at", { ascending: true });
+  if (error) throw new Error("Corpus model evidence unavailable");
+  return (data ?? []).map((row) => ({
+    stage: row.stage as string,
+    rawResponse: row.raw_response as string,
+  }));
+}
+
 export async function listCorpusReports(
   client: SupabaseClient,
   options: { caseId?: string; offset: number; limit: number },

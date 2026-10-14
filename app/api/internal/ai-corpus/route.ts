@@ -7,7 +7,11 @@ import {
   type CorpusRunnerEnv,
   isCorpusCommand,
 } from "@/lib/ai-corpus/runner-guard";
-import { saveCorpusReport, upsertCorpusCase } from "@/lib/ai-corpus/store";
+import {
+  listCorpusModelResponses,
+  saveCorpusReport,
+  upsertCorpusCase,
+} from "@/lib/ai-corpus/store";
 import type { CorpusResult } from "@/lib/ai-corpus/types";
 import {
   createTestCase,
@@ -161,10 +165,13 @@ async function runCommand(
     caseId = run.testLeadId;
     if (!(await activeTestCase(client, caseId)))
       return NextResponse.json({ error: "not_found" }, { status: 404 });
-    result =
-      body.command === "advance"
-        ? await advanceTestRun(client, body.runId, actor)
-        : await loadRunResults(client, body.runId, actor);
+    if (body.command === "advance")
+      result = await advanceTestRun(client, body.runId, actor);
+    else
+      result = {
+        ...(await loadRunResults(client, body.runId, actor)),
+        modelResponses: await listCorpusModelResponses(client, body.runId),
+      };
   } else if (body.command === "link") {
     const link = body.link;
     if (!link || typeof link !== "object" || Array.isArray(link))

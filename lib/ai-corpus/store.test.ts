@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 import {
+  listCorpusModelResponses,
   listCorpusReports,
   saveCorpusModelResponse,
   saveCorpusReport,
@@ -181,4 +182,26 @@ it("lists only reports through a bounded, test-case-scoped query", async () => {
   await expect(
     listCorpusReports(client, { offset: 0, limit: 1000 }),
   ).rejects.toThrow();
+});
+
+it("loads raw responses only for a run-scoped private evidence query", async () => {
+  const calls: unknown[][] = [];
+  const query = {
+    select: () => query,
+    eq: (...args: unknown[]) => {
+      calls.push(args);
+      return query;
+    },
+    order: async () => ({
+      data: [{ stage: "bank_parse", raw_response: "{}" }],
+      error: null,
+    }),
+  };
+  const from = vi.fn(() => query);
+  const client = { from } as unknown as SupabaseClient;
+  expect(await listCorpusModelResponses(client, "run-a")).toEqual([
+    { stage: "bank_parse", rawResponse: "{}" },
+  ]);
+  expect(from).toHaveBeenCalledWith("ai_corpus_model_responses");
+  expect(calls).toContainEqual(["test_run_id", "run-a"]);
 });

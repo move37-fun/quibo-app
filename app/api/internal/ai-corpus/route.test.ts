@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   loadTestRun: vi.fn(),
   saveCorpusReport: vi.fn(),
   upsertCorpusCase: vi.fn(),
+  listCorpusModelResponses: vi.fn(),
   logAdminAction: vi.fn(),
 }));
 vi.mock("@/lib/env", () => ({ readEnv: h.readEnv }));
@@ -34,6 +35,7 @@ vi.mock("@/lib/ai-testing/results", () => ({
 vi.mock("@/lib/ai-corpus/store", () => ({
   saveCorpusReport: h.saveCorpusReport,
   upsertCorpusCase: h.upsertCorpusCase,
+  listCorpusModelResponses: h.listCorpusModelResponses,
 }));
 vi.mock("@/lib/admin/audit", () => ({ logAdminAction: h.logAdminAction }));
 
@@ -91,6 +93,7 @@ beforeEach(() => {
   h.readEnv.mockImplementation((key: string) => env[key]);
   h.getServiceSupabase.mockReturnValue(database());
   h.logAdminAction.mockResolvedValue(true);
+  h.listCorpusModelResponses.mockResolvedValue([]);
 });
 
 it("rejects missing token, production-looking target, and publication before touching the DB", async () => {
@@ -219,6 +222,10 @@ it("delegates start, advance, and results only for the verified test case", asyn
   expect(h.startTestRun).toHaveBeenCalledOnce();
   expect(h.advanceTestRun).toHaveBeenCalledOnce();
   expect(h.loadRunResults).toHaveBeenCalledOnce();
+  expect(h.listCorpusModelResponses).toHaveBeenCalledWith(
+    expect.anything(),
+    runId,
+  );
 });
 
 it("delegates link and report persistence without exposing a prompt command", async () => {
