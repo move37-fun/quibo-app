@@ -2,19 +2,10 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ADMIN_ROLE } from "@/config/admin";
 import { isTaxYearOption } from "@/config/tax-rates";
-import {
-  MAX_BANK_STATEMENT_FILES,
-  MAX_CARD_STATEMENT_FILES,
-  MAX_STATEMENT_FILES,
-} from "@/config/uploads";
 import type { Profile } from "@/lib/admin/session";
 import { prepareUniqueFiles } from "@/lib/uploads/duplicates";
-import {
-  sanitizeFilename,
-  type UploadFile,
-  validateCombinedTotalSize,
-  validateStatementFiles,
-} from "@/lib/uploads/files";
+import { sanitizeFilename, type UploadFile } from "@/lib/uploads/files";
+import { validateTestUploadFiles } from "./upload-validation";
 
 export type TestDocumentType = "bank" | "credit_card" | "cis";
 export type TestUploadFile = UploadFile & { documentType: TestDocumentType };
@@ -222,39 +213,6 @@ async function requireTestCase(
     throw new TestCaseError("conflict");
 }
 
-function validateFiles(files: readonly TestUploadFile[]): void {
-  if (!files.length) throw new TestCaseError("invalid");
-  if (
-    files.some(
-      (file) => !["bank", "credit_card", "cis"].includes(file.documentType),
-    )
-  )
-    throw new TestCaseError("invalid");
-  for (const [kind, limit] of [
-    ["bank", MAX_BANK_STATEMENT_FILES],
-    ["credit_card", MAX_CARD_STATEMENT_FILES],
-    ["cis", MAX_STATEMENT_FILES],
-  ] as const) {
-    const selected = files.filter((file) => file.documentType === kind);
-    if (selected.length && validateStatementFiles(selected, limit))
-      throw new TestCaseError("invalid");
-  }
-  if (
-    validateCombinedTotalSize(files) ||
-    files.some(
-      (file) =>
-        file.size !== file.bytes.byteLength ||
-        file.size === 0 ||
-        file.bytes[0] !== 0x25 ||
-        file.bytes[1] !== 0x50 ||
-        file.bytes[2] !== 0x44 ||
-        file.bytes[3] !== 0x46 ||
-        file.bytes[4] !== 0x2d,
-    )
-  )
-    throw new TestCaseError("invalid");
-}
-
 /** Staff upload distinct bytes into test/ paths. No token, consent or pipeline kickoff. */
 export async function uploadTestDocuments(
   client: SupabaseClient,
@@ -262,7 +220,7 @@ export async function uploadTestDocuments(
 ) {
   requireActor(input.actor);
   await requireTestCase(client, input.caseId);
-  validateFiles(input.files);
+  if (validateTestUploadFiles(input.files)) throw new TestCaseError("invalid");
   const token = crypto.randomUUID();
   const claimed = await client.rpc("claim_admin_ai_test_upload", {
     p_case_id: input.caseId,
