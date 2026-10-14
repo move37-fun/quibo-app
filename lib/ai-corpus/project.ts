@@ -69,6 +69,14 @@ export function projectRunResults(results: RunResults) {
   }
   return {
     runStatus: results.run.status,
+    modelVersions: [
+      ...new Set(
+        Object.values(results.run.settingsSnapshot ?? {})
+          .map((settings) => settings?.model)
+          .filter((model): model is string => typeof model === "string"),
+      ),
+    ].sort(),
+    promptVersions: results.run.promptVersionIds ?? {},
     documents: results.files.map((file) => ({
       sha256: file.document.sha256,
       documentType: file.document.documentType,

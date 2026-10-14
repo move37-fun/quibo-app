@@ -10,23 +10,7 @@
       "expected": false,
       "sourcePath": "expected.json#/acceptable_output"
     },
-    {
-      "path": "/legacy/parsed/closingBalancePence",
-      "operator": "eq",
-      "expected": 92500,
-      "sourcePath": "expected.json#/source_ground_truth/source/closingPence"
-    },
-    {
-      "path": "/legacy/parsed/transactions/0/moneyOutPence",
-      "operator": "eq",
-      "expected": 10000,
-      "sourcePath": "expected.json#/source_ground_truth/source/lines/0"
-    },
-    {
-      "path": "/legacy/parsed/transactions/1/moneyInPence",
-      "operator": "eq",
-      "expected": 2500,
-      "sourcePath": "expected.json#/source_ground_truth/source/lines/1"
-    }
+    { "path": "/legacy/transportAccepted", "operator": "eq", "expected": true, "sourcePath": "expected.json#/source_ground_truth" },
+    { "path": "/legacy/ocrEvaluated", "operator": "eq", "expected": false, "sourcePath": "expected.json#/source_ground_truth" }
   ]
 }

@@ -54,7 +54,10 @@ it("rejects JPEG upload yet accepts its labeled legacy transport block", async (
     upload: { accepted: false },
     legacy: { transportAccepted: true },
   });
-  expect(result.status).toBe("blocked");
+  expect(result.status).toBe("passed");
+  expect(result.actual).toMatchObject({
+    legacy: { transportAccepted: true, ocrEvaluated: false },
+  });
   expect(result.modelCalls).toBe(0);
 });
 

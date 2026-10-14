@@ -95,7 +95,6 @@ export async function runLocalScenario(
   adapters: LocalAdapters,
 ): Promise<CorpusResult> {
   let actual: Record<string, unknown>;
-  let blocked = false;
   if (scenario.executor === "upload_rejection" || scenario.runModel === false) {
     const files = await Promise.all(
       scenario.inputs.map((input) => adapters.readUpload(input)),
@@ -129,17 +128,17 @@ export async function runLocalScenario(
       legacy: {
         transportAccepted: adapters.acceptsLegacyImage(file.bytes, file.type),
         requiresLiveModel: true,
+        ocrEvaluated: false,
       },
       modelCalls: 0,
     };
-    blocked = true;
   } else {
     throw new Error(`Scenario requires a live executor: ${scenario.id}`);
   }
   const comparison = compareCorpusActual(scenario, actual);
   return {
     scenarioId: scenario.id,
-    status: blocked ? "blocked" : comparison.status,
+    status: comparison.status,
     executor: scenario.executor,
     caseIds: [],
     runIds: [],

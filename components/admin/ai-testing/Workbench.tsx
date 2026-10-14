@@ -13,9 +13,15 @@ import {
   validateStatementFiles,
 } from "@/lib/uploads/files";
 import { CasesTab, type TypedFile } from "./CasesTab";
+import { CorpusTab } from "./CorpusTab";
 import { PromptsTab } from "./PromptsTab";
 import { RulesTab } from "./RulesTab";
-import type { PromptSummary, TestCaseDetail, TestCaseSummary } from "./types";
+import type {
+  CorpusReportRow,
+  PromptSummary,
+  TestCaseDetail,
+  TestCaseSummary,
+} from "./types";
 
 async function readJson<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}));
@@ -44,6 +50,11 @@ export function Workbench() {
   const [detail, setDetail] = useState<TestCaseDetail | null>(null);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [prompts, setPrompts] = useState<PromptSummary[]>([]);
+  const [reports, setReports] = useState<CorpusReportRow[]>([]);
+  const [reportTotal, setReportTotal] = useState(0);
+  const [reportPage, setReportPage] = useState(0);
+  const [reportLoading, setReportLoading] = useState(false);
+  const [reportError, setReportError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Null selects all uploads; an explicit selection always contains whole batches.
@@ -68,6 +79,29 @@ export function Workbench() {
         await fetch("/api/admin/ai-testing/prompts"),
       ),
     );
+  }, []);
+  const loadReports = useCallback(async (nextPage: number) => {
+    setReportLoading(true);
+    setReportError(null);
+    try {
+      const result = await readJson<{
+        reports: CorpusReportRow[];
+        total: number;
+      }>(
+        await fetch(
+          `/api/admin/ai-testing/corpus?offset=${nextPage * 50}&limit=50`,
+        ),
+      );
+      setReports(result.reports);
+      setReportTotal(result.total);
+      setReportPage(nextPage);
+    } catch (cause) {
+      setReportError(
+        cause instanceof Error ? cause.message : "Corpus reports unavailable.",
+      );
+    } finally {
+      setReportLoading(false);
+    }
   }, []);
   const loadDetail = useCallback(async (id: string) => {
     const loaded = await readJson<TestCaseDetail>(
@@ -251,11 +285,18 @@ export function Workbench() {
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
-      <Tabs value={tab} onValueChange={setTab}>
+      <Tabs
+        value={tab}
+        onValueChange={(value) => {
+          setTab(value);
+          if (value === "corpus") void loadReports(0);
+        }}
+      >
         <TabsList variant="line" className="max-w-full overflow-x-auto">
           <TabsTrigger value="cases">Cases and runs</TabsTrigger>
           <TabsTrigger value="prompts">Prompts</TabsTrigger>
           <TabsTrigger value="rules">Rules</TabsTrigger>
+          <TabsTrigger value="corpus">Corpus reports</TabsTrigger>
         </TabsList>
         <TabsContent value="cases" className="pt-4">
           <CasesTab
@@ -303,6 +344,25 @@ export function Workbench() {
         </TabsContent>
         <TabsContent value="rules" className="pt-4">
           <RulesTab />
+        </TabsContent>
+        <TabsContent value="corpus" className="pt-4">
+          <CorpusTab
+            reports={reports}
+            total={reportTotal}
+            page={reportPage}
+            loading={reportLoading}
+            error={reportError}
+            onPage={(next) => {
+              void loadReports(next);
+            }}
+            onOpenCase={(caseId, runId) => {
+              void safe(async () => {
+                await loadDetail(caseId);
+                setSelectedRunId(runId);
+                setTab("cases");
+              });
+            }}
+          />
         </TabsContent>
       </Tabs>
     </div>

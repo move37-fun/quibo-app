@@ -22,7 +22,7 @@ for (const scenario of scenarios) {
   );
 }
 process.stdout.write(
-  `${results.length} local scenarios; ${results.filter((result) => result.status === "passed").length} passed; ${results.filter((result) => result.status === "blocked").length} requires a live model\n`,
+  `${results.length} local scenarios; ${results.filter((result) => result.status === "passed").length} passed; ${results.filter((result) => result.status === "blocked").length} blocked\n`,
 );
 if (
   results.some(

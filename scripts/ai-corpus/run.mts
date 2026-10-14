@@ -90,6 +90,7 @@ async function runReplacement(
   options: RunCorpusOptions,
   journal: Journal,
   save: () => Promise<void>,
+  activeKeys: ReadonlySet<string>,
 ): Promise<{
   result: CorpusResult;
   modelResponses: { stage: string; rawResponse: string }[];
@@ -102,11 +103,7 @@ async function runReplacement(
       result: blocked(scenario, { error: "replacement_needs_two_bank_pdfs" }),
       modelResponses: [],
     };
-  const key = hash([
-    scenario.id,
-    scenario.version,
-    documents.map((input) => input.sha256),
-  ]);
+  const key = scenarioJournalKey(scenario, documents);
   const progress = journal.scenarios[key] ?? { singles: {}, modelCalls: 0 };
   journal.scenarios[key] = progress;
   const state: ReplacementProgress = progress.replacement ?? {
@@ -130,8 +127,8 @@ async function runReplacement(
     };
   }
   const spent = () =>
-    Object.values(journal.scenarios).reduce(
-      (sum, item) => sum + item.modelCalls,
+    [...activeKeys].reduce(
+      (sum, key) => sum + (journal.scenarios[key]?.modelCalls ?? 0),
       0,
     );
   if (!state.caseId && spent() >= options.maxModelCalls)
@@ -341,6 +338,21 @@ function hash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+/** An oracle or customer-answer edit must invalidate a completed run as surely as a PDF edit. */
+function scenarioJournalKey(
+  scenario: CorpusScenario,
+  documents: CorpusInput[],
+): string {
+  return hash([
+    scenario.id,
+    scenario.version,
+    documents.map((input) => input.sha256),
+    scenario.assertions,
+    scenario.answers,
+    scenario.knownDefect,
+  ]);
+}
+
 async function loadJournal(path: string): Promise<Journal> {
   try {
     const value = JSON.parse(await readFile(path, "utf8")) as Journal;
@@ -429,6 +441,7 @@ async function runLive(
   options: RunCorpusOptions,
   journal: Journal,
   save: () => Promise<void>,
+  activeKeys: ReadonlySet<string>,
 ): Promise<{
   result: CorpusResult;
   modelResponses: { stage: string; rawResponse: string }[];
@@ -441,11 +454,7 @@ async function runLive(
       result: blocked(scenario, { error: "no_pdf_input" }),
       modelResponses: [],
     };
-  const key = hash([
-    scenario.id,
-    scenario.version,
-    documents.map((input) => input.sha256),
-  ]);
+  const key = scenarioJournalKey(scenario, documents);
   const progress = journal.scenarios[key] ?? { singles: {}, modelCalls: 0 };
   journal.scenarios[key] = progress;
   if (progress.result) {
@@ -458,8 +467,8 @@ async function runLive(
     };
   }
   const spent = () =>
-    Object.values(journal.scenarios).reduce(
-      (sum, item) => sum + item.modelCalls,
+    [...activeKeys].reduce(
+      (sum, key) => sum + (journal.scenarios[key]?.modelCalls ?? 0),
       0,
     );
   if (!progress.runId && spent() >= options.maxModelCalls)
@@ -710,10 +719,10 @@ async function runLive(
     status: diffs.length ? "failed" : comparison.status,
     executor: scenario.executor,
     caseIds: [
+      ...(progress.grouped?.caseId ? [progress.grouped.caseId] : []),
       ...Object.values(progress.singles).map(
         (single) => single.caseId as string,
       ),
-      ...(progress.grouped?.caseId ? [progress.grouped.caseId] : []),
     ],
     runIds: [progress.runId],
     actual,
@@ -740,6 +749,20 @@ export async function runCorpus(
   )
     throw new Error("Unknown or missing corpus scenario selection");
   const journal = await loadJournal(options.resumePath);
+  const activeKeys = new Set(
+    selected.map((scenario) =>
+      scenarioJournalKey(
+        scenario,
+        scenario.inputs.filter(
+          (input) =>
+            input.documentType &&
+            input.path.toLowerCase().endsWith(".pdf") &&
+            (scenario.executor !== "replacement" ||
+              input.documentType === "bank"),
+        ),
+      ),
+    ),
+  );
   const save = () =>
     writeAtomic(options.resumePath, `${JSON.stringify(journal, null, 2)}\n`);
   const results: CorpusResult[] = [];
@@ -762,9 +785,15 @@ export async function runCorpus(
         modelResponses: [],
       };
     else if (scenario.executor === "live")
-      evaluated = await runLive(scenario, options, journal, save);
+      evaluated = await runLive(scenario, options, journal, save, activeKeys);
     else if (scenario.executor === "replacement")
-      evaluated = await runReplacement(scenario, options, journal, save);
+      evaluated = await runReplacement(
+        scenario,
+        options,
+        journal,
+        save,
+        activeKeys,
+      );
     else
       evaluated = {
         result: blocked(scenario, { error: "unsupported_executor" }),
@@ -786,11 +815,7 @@ export async function runCorpus(
         (input) =>
           input.documentType && input.path.toLowerCase().endsWith(".pdf"),
       );
-      const key = hash([
-        scenario.id,
-        scenario.version,
-        documents.map((input) => input.sha256),
-      ]);
+      const key = scenarioJournalKey(scenario, documents);
       const progress = journal.scenarios[key];
       if (progress) {
         progress.result = evaluated.result;

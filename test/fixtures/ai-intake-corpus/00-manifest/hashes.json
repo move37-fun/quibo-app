@@ -234,8 +234,8 @@
       "sizeBytes": 265
     },
     "02-parser-formats/03-phone-photo/assertions.json": {
-      "sha256": "9b4b03f8363fe035fe18c240efd0dc520c31839ac50d0ca3cdaef033b65e01a3",
-      "sizeBytes": 855
+      "sha256": "10c6ab7fc10ec7c21acd457cefea18a30b99f6356876fd13e19f4cc332b6d010",
+      "sizeBytes": 538
     },
     "02-parser-formats/03-phone-photo/expected.json": {
       "sha256": "d02ae7663804e95c28cc15d8ec7d2e7ed6b3d806143cbed3eea91955756585b7",

@@ -368,6 +368,8 @@ it("adds one interaction case for bank/card/CIS and fails if one file fails", as
   });
   expect(fake.calls.create).toHaveBeenCalledTimes(4);
   expect(fake.calls.start).toHaveBeenCalledTimes(1);
+  expect(results[0]?.caseIds[0]).toBe("case-4");
+  expect(fake.calls.saveReport.mock.calls[0]?.[0].caseIds[0]).toBe("case-4");
   expect(results[0]?.status).toBe("failed");
   expect(results[0]?.diffs).toEqual(
     expect.arrayContaining([
@@ -546,6 +548,28 @@ it("resumes after an interrupted advance without reupload or an extra model requ
   expect(fake.calls.upload).toHaveBeenCalledTimes(1);
   expect(fake.calls.start).toHaveBeenCalledTimes(1);
   expect(fake.calls.advance).toHaveBeenCalledTimes(1);
+});
+
+it("reruns a scenario when its reviewed oracle changes despite unchanged PDFs", async () => {
+  const specimen = await fixture(["bank"]);
+  const fake = api();
+  const options = {
+    ids: [specimen.id],
+    maxModelCalls: 10,
+    resumePath: join(specimen.dir, "journal.json"),
+    artifactDir: join(specimen.dir, "reports"),
+    api: fake,
+    root: specimen.root,
+  };
+  expect((await runCorpus(options))[0]?.status).toBe("passed");
+  const oraclePath = join(specimen.root, specimen.id, "assertions.json");
+  const oracle = JSON.parse(await readFile(oraclePath, "utf8"));
+  oracle.assertions[0].expected = "different";
+  await writeFile(oraclePath, JSON.stringify(oracle));
+  const changed = (await runCorpus({ ...options, maxModelCalls: 1 }))[0];
+  expect(changed?.status).toBe("failed");
+  expect(fake.calls.create).toHaveBeenCalledTimes(2);
+  expect(fake.calls.start).toHaveBeenCalledTimes(2);
 });
 
 it("blocks before any case creation when the explicit model budget is exhausted", async () => {
