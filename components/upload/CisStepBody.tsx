@@ -1,4 +1,5 @@
 import { Check } from "lucide-react";
+import { SupportDialog } from "@/components/contact/SupportDialog";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
@@ -114,6 +115,7 @@ export function CisStepBody({
           step="Documents"
           title="Send us your paperwork"
           description={`Send what you have covering ${STATEMENT_PERIOD_LABEL}. PDFs only, and every file helps us find the costs that count.`}
+          actions={<SupportDialog entryPoint="step-header" />}
           detail={
             status !== "expired" ? (
               <p>

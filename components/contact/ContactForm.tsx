@@ -38,6 +38,7 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { TRADES } from "@/config/trades";
+import { sanitizeEntryPoint, sanitizeSourcePage } from "@/lib/contact/source";
 
 // Same shape as the server validates in app/api/contact/route.ts — kept friendly
 // and plain for a non-technical tradesperson. name/email/message required;
@@ -86,10 +87,10 @@ const TRADE_OPTIONS: readonly { value: string; label: string }[] = [
 ];
 
 export function ContactForm({
-  context,
+  entryPoint = "contact-page",
   framed = true,
 }: {
-  context?: "questions" | "paid-return";
+  entryPoint?: string;
   framed?: boolean;
 } = {}) {
   const form = useForm<ContactValues>({
@@ -127,10 +128,10 @@ export function ContactForm({
           email: values.email,
           phone: values.phone || undefined,
           trade: values.trade || undefined,
-          // Fixed labels carry no private journey URL or token into the support record.
-          message: context
-            ? `${context === "questions" ? "Questions feedback" : "Paid form change request"}\n\n${values.message}`
-            : values.message,
+          message: values.message,
+          // Only a route template leaves the browser, never the private journey URL.
+          sourcePage: sanitizeSourcePage(window.location.pathname),
+          entryPoint: sanitizeEntryPoint(entryPoint),
           consent: values.consent,
         }),
       });

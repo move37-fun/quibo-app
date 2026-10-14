@@ -9,21 +9,27 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { cn } from "@/lib/utils";
 import { ContactForm } from "./ContactForm";
 
-/** Shared support entry point; fixed step context helps staff identify recurring issues. */
+/** Shared support entry point; attribution stays separate from the customer's message. */
 export function SupportDialog({
-  context,
+  entryPoint,
   label = "Need help? Contact support",
+  className,
 }: {
-  context: "questions" | "paid-return";
+  entryPoint: string;
   label?: string;
+  className?: string;
 }) {
   return (
     <Dialog>
       <DialogTrigger
         render={<Button variant="subtle-link" type="button" />}
-        className="h-auto w-fit p-0 text-sm underline underline-offset-4"
+        className={cn(
+          "h-auto w-fit p-0 text-sm underline underline-offset-4",
+          className,
+        )}
       >
         {label}
       </DialogTrigger>
@@ -38,7 +44,7 @@ export function SupportDialog({
             experience.
           </DialogDescription>
         </DialogHeader>
-        <ContactForm context={context} framed={false} />
+        <ContactForm entryPoint={entryPoint} framed={false} />
       </DialogContent>
     </Dialog>
   );

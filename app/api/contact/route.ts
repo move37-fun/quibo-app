@@ -8,6 +8,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { sanitizeEntryPoint, sanitizeSourcePage } from "@/lib/contact/source";
 import { type ContactEnquiry, getContactStore } from "@/lib/contact/store";
 
 // Never prerender / cache — this mutates.
@@ -61,6 +62,9 @@ export async function POST(request: Request) {
     phone: isNonEmpty(body.phone) ? body.phone.trim() : undefined,
     trade: isNonEmpty(body.trade) ? body.trade.trim() : undefined,
     message: body.message.trim(),
+    // Attribution is descriptive, never an ownership proof. Sanitize again at the boundary.
+    sourcePage: sanitizeSourcePage(body.sourcePage),
+    entryPoint: sanitizeEntryPoint(body.entryPoint),
     consent: true,
     // Recorded server-side at request time — the moment we accept the consenting
     // submission (trustworthy, not dependent on the client clock).

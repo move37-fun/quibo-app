@@ -5,6 +5,7 @@
 
 import Link from "next/link";
 import { CookieSettingsLink } from "@/components/consent/CookieSettingsLink";
+import { SupportDialog } from "@/components/contact/SupportDialog";
 import { TRADES } from "@/config/trades";
 
 // "Pricing" points at /terms, NOT at a "/#pricing" anchor. The home page's
@@ -84,6 +85,13 @@ export function Footer() {
                   </Link>
                 </li>
               ))}
+              <li className="mb-3">
+                <SupportDialog
+                  entryPoint="footer"
+                  label="Contact support"
+                  className={`${linkClass} no-underline font-medium`}
+                />
+              </li>
             </ul>
           </div>
 

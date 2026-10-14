@@ -541,7 +541,7 @@ async function QuestionsPageContent(
           <main className={PAGE_SHELL}>
             <header className="space-y-2">
               <h1 className="text-3xl font-bold">Check what we found</h1>
-              <SupportDialog context="questions" />
+              <SupportDialog entryPoint="step-header" />
             </header>
             {stations && <JourneyRail stations={stations} />}
             <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
@@ -619,7 +619,7 @@ async function QuestionsPageContent(
           <main className={PAGE_SHELL}>
             <header className="space-y-2">
               <h1 className="text-3xl font-bold">Check what we found</h1>
-              <SupportDialog context="questions" />
+              <SupportDialog entryPoint="step-header" />
             </header>
             {stations && <JourneyRail stations={stations} />}
             <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
@@ -673,7 +673,7 @@ async function QuestionsPageContent(
         <main className={PAGE_SHELL}>
           <header className="space-y-2">
             <h1 className="text-3xl font-bold">Check what we found</h1>
-            <SupportDialog context="questions" />
+            <SupportDialog entryPoint="step-header" />
           </header>
           {stations && <JourneyRail stations={stations} />}
           <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
@@ -727,7 +727,7 @@ async function QuestionsPageContent(
       <main className={PAGE_SHELL}>
         <header className="space-y-2">
           <h1 className="text-3xl font-bold">Check what we found</h1>
-          <SupportDialog context="questions" />
+          <SupportDialog entryPoint="step-header" />
         </header>
         {stations && <JourneyRail stations={stations} />}
         <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
