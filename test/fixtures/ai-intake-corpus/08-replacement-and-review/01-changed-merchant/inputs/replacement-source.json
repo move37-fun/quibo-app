@@ -1,0 +1,17 @@
+{
+  "name": "replacement-corrected-bank",
+  "title": "Specimen Bank: corrected replacement statement",
+  "kind": "bank",
+  "opening": 100000,
+  "lines": [
+    [
+      "2025-09-10",
+      "SCREWFIX TOOLS",
+      0,
+      8000
+    ]
+  ],
+  "totalInPence": 0,
+  "totalOutPence": 8000,
+  "closingPence": 92000
+}

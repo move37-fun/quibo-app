@@ -24,6 +24,7 @@
     "gen:cis-statements": "node scripts/gen-cis-statements.mjs",
     "gen:card-statements": "node scripts/gen-card-statements.mjs",
     "gen:intake-fixtures": "node scripts/gen-intake-fixtures.mjs",
+    "corpus:validate": "tsx scripts/ai-corpus/validate.mts",
     "gen:whatsapp-header": "node scripts/gen-whatsapp-header.mjs",
     "submit:whatsapp-template": "node scripts/submit-whatsapp-template.mjs",
     "submit:whatsapp-estimate-template": "node scripts/submit-whatsapp-estimate-template.mjs",

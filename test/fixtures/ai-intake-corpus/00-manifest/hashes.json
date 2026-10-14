@@ -1,0 +1,943 @@
+{
+  "corpus_version": "2.1.0",
+  "files": {
+    "00-manifest/README.md": {
+      "sha256": "c30df73b50e3b013602ac94e8c18a302780d91c0fe746f1a1b309e5e628e742c",
+      "sizeBytes": 1418
+    },
+    "00-manifest/coverage-checklist.md": {
+      "sha256": "84707cd6bde264050d1226f12e1a516b76870f192c359ea9c1b553ab065c4f61",
+      "sizeBytes": 3387
+    },
+    "00-manifest/recipes/aggregate-base.pdf": {
+      "sha256": "7a129723b004dbe6297bbfe88c744bb2a491b40469fcbe8051bfe6b08ed011d4",
+      "sizeBytes": 47978
+    },
+    "00-manifest/scenarios.json": {
+      "sha256": "3f5162e0c8c4d7b2337f466b4b25267e698bf04424eb16dcac38911d2411bd38",
+      "sizeBytes": 8356
+    },
+    "00-manifest/validation.txt": {
+      "sha256": "cd401012839e11892f47e0421ff2fc9c3a64750d2260a697cf629d44f5bac5e3",
+      "sizeBytes": 36
+    },
+    "00-manifest/validator.py": {
+      "sha256": "9a6cc9194ad184afd56d62aa544cca2058f877d4b79d97138fd5eeaead7e8a7f",
+      "sizeBytes": 6020
+    },
+    "01-full-journey/01-twelve-month-extraction/README.md": {
+      "sha256": "0ee8e0ff9e35aa1e7804eaeca09e4d95cdc951955bf00dcf867965ec854bc1f5",
+      "sizeBytes": 429
+    },
+    "01-full-journey/01-twelve-month-extraction/expected.json": {
+      "sha256": "7ef0172edd149e15db93f21333310619e20623a983514a05fb243a743d08aadb",
+      "sizeBytes": 40643
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/expected.json": {
+      "sha256": "4f248e62bbda00e637fa171426a356fd1c2f7e561fdf6d9ccc58da6e5b701aa2",
+      "sizeBytes": 17385
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-01-2025-04-06-to-2025-05-05.pdf": {
+      "sha256": "437b7a2d4764f2dfa4ead3a4b5a6f9ae401bfaf3f493506ba15c7f61fa34763e",
+      "sizeBytes": 70099
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-02-2025-05-06-to-2025-06-05.pdf": {
+      "sha256": "2a10b425932e0f59c70d67e4901366e01fcd4fbf71ae132e9072709affa6d6b8",
+      "sizeBytes": 69558
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-03-2025-06-06-to-2025-07-05.pdf": {
+      "sha256": "1d82c4247c3fb4bf4c939bd3d6e13a0dd00651974b062cbfe0080dd7688cab1a",
+      "sizeBytes": 69752
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-04-2025-07-06-to-2025-08-05.pdf": {
+      "sha256": "5b2555a5a6a561ac65106a360a510ccc3e82ec30e8965ad2704af16467e9914d",
+      "sizeBytes": 69614
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-05-2025-08-06-to-2025-09-05.pdf": {
+      "sha256": "40cc5cc6d6c34d7a9781af734fcf61c39309fca03548ae44435198522b32b73c",
+      "sizeBytes": 69968
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-06-2025-09-06-to-2025-10-05.pdf": {
+      "sha256": "7d7b27311e1b5f0ff47e641650ea7aed4d60cef6bad539bd4cbbe714c17bab2d",
+      "sizeBytes": 70080
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-07-2025-10-06-to-2025-11-05.pdf": {
+      "sha256": "d818bfcf60c76261cb4dbcd4e25feca5b2050a833e8dd7042c5184e79eca54a8",
+      "sizeBytes": 69793
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-08-2025-11-06-to-2025-12-05.pdf": {
+      "sha256": "15f5c5baf26e433668dea98015fc50275775f871bf89e92d3ea396945230516c",
+      "sizeBytes": 70041
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-09-2025-12-06-to-2026-01-05.pdf": {
+      "sha256": "bc45ce31bd71bc2f7f7dc4f884d24ef9be5af26686410df69953f426603d08c7",
+      "sizeBytes": 70219
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-10-2026-01-06-to-2026-02-05.pdf": {
+      "sha256": "ee2676f77e3783b60abae5c09e69a72b3225f476665926d8d223e4e641d4fd68",
+      "sizeBytes": 70051
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-11-2026-02-06-to-2026-03-05.pdf": {
+      "sha256": "a632ff8885e1bdc80739915094dbf277d9f31ac84b5d6d8c5381bacbe4ef6450",
+      "sizeBytes": 70302
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/bank/statement-12-2026-03-06-to-2026-04-05.pdf": {
+      "sha256": "31886d8468868a4a4b03a9c39841ef8ac422f62dd247d728c6ccfce58c45c63d",
+      "sizeBytes": 69654
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-01-2025-04-06-to-2025-05-05.pdf": {
+      "sha256": "3891e7da647955d21fbe403d2132d4bb9d09c36aab76e4d57cb7afe9128fd370",
+      "sizeBytes": 51518
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-02-2025-05-06-to-2025-06-05.pdf": {
+      "sha256": "c32ab617a0f0b5ca4ee4b98be131f65b3c1aec0f44dfbda50f98be6cb62291b0",
+      "sizeBytes": 51345
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-03-2025-06-06-to-2025-07-05.pdf": {
+      "sha256": "2e0a854aed333a8660f5323a45564eeeec4638241319cba802b3330accad5602",
+      "sizeBytes": 50949
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-04-2025-07-06-to-2025-08-05.pdf": {
+      "sha256": "91666a566391ed65dc13d5d1fbb07827ed067d4e8321840d3a3a3ef5ab9f9dc4",
+      "sizeBytes": 52047
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-05-2025-08-06-to-2025-09-05.pdf": {
+      "sha256": "f1392efc7941972a8a3e8ff98e40d5621870b91684362bfd2c45cd9724912fbe",
+      "sizeBytes": 51853
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-06-2025-09-06-to-2025-10-05.pdf": {
+      "sha256": "6373b26243b15ee4e708f72612fbaff1218cf53233ce2bca83416005d3888dc1",
+      "sizeBytes": 50948
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-07-2025-10-06-to-2025-11-05.pdf": {
+      "sha256": "3e6a671127acc269f7fce7191587f1404b12236f85f49652fc3bb92cc604de1b",
+      "sizeBytes": 51545
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-08-2025-11-06-to-2025-12-05.pdf": {
+      "sha256": "ecf0ecf303f386861c803793ab05daeb60b573e52d161906eeb05299de356bbd",
+      "sizeBytes": 51589
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-09-2025-12-06-to-2026-01-05.pdf": {
+      "sha256": "39fdcb77a1f133c38e883b3b2491a5062476c59387e4ec6afd1779dde404ac34",
+      "sizeBytes": 51185
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-10-2026-01-06-to-2026-02-05.pdf": {
+      "sha256": "fde0c29a8b33472d48b97faeed70d9a839cccd0e2722fba8e00630b70aeaecba",
+      "sizeBytes": 51447
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-11-2026-02-06-to-2026-03-05.pdf": {
+      "sha256": "dcdea9cb60ad469c95df5fb29f39ae55b098ea047edbf504a876daf8c3688597",
+      "sizeBytes": 51827
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/card-12-2026-03-06-to-2026-04-05.pdf": {
+      "sha256": "c133605baa90718b37368b598b95f7c8e013e6f4b22241cb1d57eb50920f4815",
+      "sizeBytes": 51504
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/card/expected.json": {
+      "sha256": "96ad832bc9a88584122ca0cbc405d701234f6a13e74b8e43e306d604a7981f68",
+      "sizeBytes": 11779
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-01-month-ending-2025-05-05.pdf": {
+      "sha256": "99b25d8394785fa60fe267699253e1791ac53dd5733624bb5d0b6a4619038a2c",
+      "sizeBytes": 63843
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-02-month-ending-2025-06-05.pdf": {
+      "sha256": "1b34bf5b79f66b184d1865730dee77643ebdbaf973d04b1327a34e66d60c820b",
+      "sizeBytes": 63906
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-03-month-ending-2025-07-05.pdf": {
+      "sha256": "d0adffa5bc05e6191596394bf2a6ddb601082c5cd4f09f1973406e04a6e35afb",
+      "sizeBytes": 63729
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-04-month-ending-2025-08-05.pdf": {
+      "sha256": "9ec2a62bb88a3e81ab8b148f701743ea582e3843ff87c3a4c4186c08915ac00c",
+      "sizeBytes": 64076
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-05-month-ending-2025-09-05.pdf": {
+      "sha256": "89023ebede2a5d48d5041fad4f338095cdf6061987432a7b2a7da3918ced8a03",
+      "sizeBytes": 63536
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-06-month-ending-2025-10-05.pdf": {
+      "sha256": "40215c895a3e92990ec1d663a7ed3fbe0a8a0a16433cde01663f1658ea23ca4f",
+      "sizeBytes": 64079
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-07-month-ending-2025-11-05.pdf": {
+      "sha256": "38a9eaa453eb8fcb05ec8179a2282dd283b01b5c8bf4ca93718473dbc0dd3c52",
+      "sizeBytes": 63790
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-08-month-ending-2025-12-05.pdf": {
+      "sha256": "0aa208b5ee3745607ec1dc970171f1c1d2a25202e346da7ac681304863aaa037",
+      "sizeBytes": 64262
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-09-month-ending-2026-01-05.pdf": {
+      "sha256": "2ee511c402ec785ab499a862b0b1d446f893c6ab895e400cc055f9e1460705c1",
+      "sizeBytes": 64273
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-10-month-ending-2026-02-05.pdf": {
+      "sha256": "43e6a21392fa4088762454994e5810a5ad668a5a8b9169602c182164bd6e491e",
+      "sizeBytes": 64176
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-11-month-ending-2026-03-05.pdf": {
+      "sha256": "fd1245d36624f79477db1b0bf9aecc24583359c88d337ff9d1e1ce71198d93b3",
+      "sizeBytes": 63843
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/cis-12-month-ending-2026-04-05.pdf": {
+      "sha256": "5702544ee515f9ab02dab2a1fd2fc4786a98384db854b9b512ed09291cefd07f",
+      "sizeBytes": 63855
+    },
+    "01-full-journey/01-twelve-month-extraction/inputs/cis/expected.json": {
+      "sha256": "0044f077df1a917a3f71a5314c3aa3649a005e95a89ae0fd27c2af868c79712c",
+      "sizeBytes": 3065
+    },
+    "02-parser-formats/01-clean-bank-card-cis/README.md": {
+      "sha256": "c370fbe1403d8b20969756bdfb60c15a6d0058ca25160b8a339093fe20da53c1",
+      "sizeBytes": 223
+    },
+    "02-parser-formats/01-clean-bank-card-cis/expected.json": {
+      "sha256": "443483159ddcf35e82f4b521bfbb32242e499e176649c8276602ec2bc20836f1",
+      "sizeBytes": 3392
+    },
+    "02-parser-formats/01-clean-bank-card-cis/inputs/bank.pdf": {
+      "sha256": "437b7a2d4764f2dfa4ead3a4b5a6f9ae401bfaf3f493506ba15c7f61fa34763e",
+      "sizeBytes": 70099
+    },
+    "02-parser-formats/01-clean-bank-card-cis/inputs/card.pdf": {
+      "sha256": "3891e7da647955d21fbe403d2132d4bb9d09c36aab76e4d57cb7afe9128fd370",
+      "sizeBytes": 51518
+    },
+    "02-parser-formats/01-clean-bank-card-cis/inputs/cis.pdf": {
+      "sha256": "99b25d8394785fa60fe267699253e1791ac53dd5733624bb5d0b6a4619038a2c",
+      "sizeBytes": 63843
+    },
+    "02-parser-formats/02-scanned-image-only/README.md": {
+      "sha256": "ed3f45531b8db589ddba4a0b4cd286d639b90b8d36edd899746f46bbdab59abc",
+      "sizeBytes": 265
+    },
+    "02-parser-formats/02-scanned-image-only/expected.json": {
+      "sha256": "8a9167efc6a7f201506ceb8e7613bbca5b3b6e8c0c639a117b4d6468bc6681fc",
+      "sizeBytes": 652
+    },
+    "02-parser-formats/02-scanned-image-only/inputs/scanned-image-only.pdf": {
+      "sha256": "48ea4eb4d8da68dc4258fe24e3ab66746788a19fab50fe454635ef5ea3f59a4d",
+      "sizeBytes": 82627
+    },
+    "02-parser-formats/03-phone-photo/README.md": {
+      "sha256": "8990a1ad21089073b87a576b4b78cfd0c3fe342fc57eb84c11238d6979cce9a4",
+      "sizeBytes": 249
+    },
+    "02-parser-formats/03-phone-photo/expected.json": {
+      "sha256": "d02ae7663804e95c28cc15d8ec7d2e7ed6b3d806143cbed3eea91955756585b7",
+      "sizeBytes": 1188
+    },
+    "02-parser-formats/03-phone-photo/inputs/phone-photo-skewed.jpg": {
+      "sha256": "6de96e90d84cf61d951ea89cb03533b30c0630d4d7662c8120418b98ddf4bc82",
+      "sizeBytes": 43396
+    },
+    "02-parser-formats/03-phone-photo/inputs/phone-photo-skewed.pdf": {
+      "sha256": "fa1b37c23e6e4421706e504ed1a5af81d20ef2244ba63fd12890d9bedfbc6032",
+      "sizeBytes": 47339
+    },
+    "02-parser-formats/03-phone-photo/inputs/source.json": {
+      "sha256": "e962261812ce883595c59f930c87991b3e628c4e3a6b6291537c0e062266fddc",
+      "sizeBytes": 386
+    },
+    "02-parser-formats/04-sept-and-year-wrap/README.md": {
+      "sha256": "837c230cdb1b8cf289aacdf513fbfe447b66e625961e9239696b5b101c0b777f",
+      "sizeBytes": 245
+    },
+    "02-parser-formats/04-sept-and-year-wrap/expected.json": {
+      "sha256": "3dfaa61c1e572e068bdaed6a75d5850c3b8296a782b9e148ff080f02ff59f2e8",
+      "sizeBytes": 3938
+    },
+    "02-parser-formats/04-sept-and-year-wrap/inputs/september.pdf": {
+      "sha256": "a32bf7ad73abdaa4759f2eefa0affe6985247c8c2f2b804b12f77db369782556",
+      "sizeBytes": 69968
+    },
+    "02-parser-formats/04-sept-and-year-wrap/inputs/year-wrap.pdf": {
+      "sha256": "7eb9545ae87c02d9ac0aedcc31beeea138e8da86dfc5b5a78c6539a7cd64eb29",
+      "sizeBytes": 70219
+    },
+    "02-parser-formats/05-refund-credit/README.md": {
+      "sha256": "deb8e043a432b877bd2e0f7ae4cb61123070d216fde415013d7361d8ce4f82bc",
+      "sizeBytes": 300
+    },
+    "02-parser-formats/05-refund-credit/expected.json": {
+      "sha256": "b315f1254579a9222e268f46c9883b86d6fd2434739261ffddf63e23c71f92e3",
+      "sizeBytes": 1135
+    },
+    "02-parser-formats/05-refund-credit/inputs/bank.pdf": {
+      "sha256": "f274131213d000fae04fec948411801fe7537d6381774d39d715ce60765ecd08",
+      "sizeBytes": 55583
+    },
+    "02-parser-formats/05-refund-credit/inputs/source.json": {
+      "sha256": "e962261812ce883595c59f930c87991b3e628c4e3a6b6291537c0e062266fddc",
+      "sizeBytes": 386
+    },
+    "03-reconciliation/01-valid-chain/README.md": {
+      "sha256": "b084f4480681ee9662d7a81ba258a240efb2cc18d20c37bd7f444f502b6698c7",
+      "sizeBytes": 214
+    },
+    "03-reconciliation/01-valid-chain/expected.json": {
+      "sha256": "512495aae055550f01860d37f9d823a97de78e0f54cfb7c644c800b4fa1e96a3",
+      "sizeBytes": 5362
+    },
+    "03-reconciliation/01-valid-chain/inputs/statement-01-2025-04-06-to-2025-05-05.pdf": {
+      "sha256": "437b7a2d4764f2dfa4ead3a4b5a6f9ae401bfaf3f493506ba15c7f61fa34763e",
+      "sizeBytes": 70099
+    },
+    "03-reconciliation/01-valid-chain/inputs/statement-02-2025-05-06-to-2025-06-05.pdf": {
+      "sha256": "2a10b425932e0f59c70d67e4901366e01fcd4fbf71ae132e9072709affa6d6b8",
+      "sizeBytes": 69558
+    },
+    "03-reconciliation/01-valid-chain/inputs/statement-03-2025-06-06-to-2025-07-05.pdf": {
+      "sha256": "1d82c4247c3fb4bf4c939bd3d6e13a0dd00651974b062cbfe0080dd7688cab1a",
+      "sizeBytes": 69752
+    },
+    "03-reconciliation/bank-missing-opening/README.md": {
+      "sha256": "4bd252ed07d58f23c905557553d02f5ca3143aa985b9cea343dffc53fcbe3b4e",
+      "sizeBytes": 246
+    },
+    "03-reconciliation/bank-missing-opening/expected.json": {
+      "sha256": "5cc435cd1e7a770817077603f59f97f71f345e53bbfe0f5d09ddec7359ef18a2",
+      "sizeBytes": 894
+    },
+    "03-reconciliation/bank-missing-opening/inputs/bank-missing-opening.pdf": {
+      "sha256": "c5094c665ef9ca23fd834b0b84a22c7f9000372dc4b257773c5fc623b6bb96e1",
+      "sizeBytes": 49332
+    },
+    "03-reconciliation/bank-off-by-1p/README.md": {
+      "sha256": "3d8cdd91cb3d089385c2e0dc067938ea3cfa92ca20cfcc35a7ad3f68ee265943",
+      "sizeBytes": 247
+    },
+    "03-reconciliation/bank-off-by-1p/expected.json": {
+      "sha256": "0cddd9227c723ca1821b86b1a2de9c670ea5f624292a1d2cb6cf5d81c0da65ed",
+      "sizeBytes": 891
+    },
+    "03-reconciliation/bank-off-by-1p/inputs/bank-off-by-1p.pdf": {
+      "sha256": "bbb6f009986c14485e28aa4f72028066a116f1cfb30243fa84a1290f1d2df28f",
+      "sizeBytes": 48065
+    },
+    "03-reconciliation/bank-unreadable-line/README.md": {
+      "sha256": "05d3ec08ce1636292c540c69953072e76178eb4032b3b16ae9e9d385c6252626",
+      "sizeBytes": 238
+    },
+    "03-reconciliation/bank-unreadable-line/expected.json": {
+      "sha256": "183a152257fa215016d56c30afdaab784e1f2f2de64ca6c0e306dd381c71d371",
+      "sizeBytes": 904
+    },
+    "03-reconciliation/bank-unreadable-line/inputs/bank-unreadable-line.pdf": {
+      "sha256": "30d1119d133d7a0a9266fd8f730c5579e478c189d263d558dd21964c3fa2588f",
+      "sizeBytes": 48056
+    },
+    "03-reconciliation/bank-zero-transactions/README.md": {
+      "sha256": "a24e4af59cc36ea46060fc45138bb6b8eb7a9136abf2224997cdd19a7da13e4c",
+      "sizeBytes": 249
+    },
+    "03-reconciliation/bank-zero-transactions/expected.json": {
+      "sha256": "3ebcab016a2b5ed79d3575fec3c295322cbcda475a9dba4049c3ec184d700303",
+      "sizeBytes": 918
+    },
+    "03-reconciliation/bank-zero-transactions/inputs/bank-zero-transactions.pdf": {
+      "sha256": "b99c717b5d8ce1131267bd39f2e9376b3573be05c9df395a664f74d9ab69913c",
+      "sizeBytes": 44956
+    },
+    "03-reconciliation/cis-deduction-off-1p/README.md": {
+      "sha256": "168085d6f46ee282df4a710244284cabf19b54050e937c13b108797ba7385f83",
+      "sizeBytes": 258
+    },
+    "03-reconciliation/cis-deduction-off-1p/expected.json": {
+      "sha256": "7630aa0c3558f9271143f6c1b91530af167ead45fa1ddb8947e260f19b02e6f4",
+      "sizeBytes": 815
+    },
+    "03-reconciliation/cis-deduction-off-1p/inputs/cis-deduction-off-1p.pdf": {
+      "sha256": "bb739d6369c89332486bafb7db6fb116bdc57a3bd4479febb9710587025e5c16",
+      "sizeBytes": 44783
+    },
+    "03-reconciliation/cis-deduction-off-2p/README.md": {
+      "sha256": "117d4bb3fb7456578bf599447640a08de5c5d68b932f1f3c962b3060fe2ceafb",
+      "sizeBytes": 248
+    },
+    "03-reconciliation/cis-deduction-off-2p/expected.json": {
+      "sha256": "f0b423b33c087832e3012e1f9f9cb827c864a3eeac1f36fe32dc8d79250f8e0c",
+      "sizeBytes": 835
+    },
+    "03-reconciliation/cis-deduction-off-2p/inputs/cis-deduction-off-2p.pdf": {
+      "sha256": "9576019918fa3741a13bb09c65afc9101629fb82f0c700ca66b4e99dd8a339e0",
+      "sizeBytes": 44719
+    },
+    "03-reconciliation/cis-liable-mismatch/README.md": {
+      "sha256": "4ffc9217c1ca014523fe7b8b13f66b0b4fa9efda73bff71120fbb79495f799cc",
+      "sizeBytes": 244
+    },
+    "03-reconciliation/cis-liable-mismatch/expected.json": {
+      "sha256": "86234af6622ff5495f17b94c44f3bbb900d5c432fcaf614d4bd494d6456ba660",
+      "sizeBytes": 828
+    },
+    "03-reconciliation/cis-liable-mismatch/inputs/cis-liable-mismatch.pdf": {
+      "sha256": "d01b75c6cdd12213f256e3c992c57df00beaec99984e26f64ee17be05b2dbc6c",
+      "sizeBytes": 44486
+    },
+    "03-reconciliation/cis-materials-exceed-gross/README.md": {
+      "sha256": "a3e02796c2332e5896872b6dc63570e8f2b67e0d310ba974a80492ee77e35c52",
+      "sizeBytes": 244
+    },
+    "03-reconciliation/cis-materials-exceed-gross/expected.json": {
+      "sha256": "fc4bca82e0c06a725cf74fe67b01e98a96298ebb15efc41e4c6cac7c6c864e83",
+      "sizeBytes": 850
+    },
+    "03-reconciliation/cis-materials-exceed-gross/inputs/cis-materials-exceed-gross.pdf": {
+      "sha256": "1c5dbff598bbbe3f2c8ae119352bf52a21559f957a32107ac079fa979a8aaf99",
+      "sizeBytes": 44010
+    },
+    "03-reconciliation/cis-missing-figures/README.md": {
+      "sha256": "2d51310c2c82d434ee58cb4160e12767a5e7be9b0ecc08c9eaf6c0e74d88fe22",
+      "sizeBytes": 237
+    },
+    "03-reconciliation/cis-missing-figures/expected.json": {
+      "sha256": "433b44d5571be82e3ef0a03a24405b3156e38f89cc39b74c5c9ca19222a97a4b",
+      "sizeBytes": 805
+    },
+    "03-reconciliation/cis-missing-figures/inputs/cis-missing-figures.pdf": {
+      "sha256": "83fa95cc1afb210dda579dc67949bbd996853f645d80259358f7b16b171fc789",
+      "sizeBytes": 44297
+    },
+    "03-reconciliation/cis-rate-25pc/README.md": {
+      "sha256": "b8fb1a00111e1a140241b2656113e690f7f02c4907c2da9cb551543dd546591e",
+      "sizeBytes": 238
+    },
+    "03-reconciliation/cis-rate-25pc/expected.json": {
+      "sha256": "e16898850c0f44d9c59b8abe7dc3b4f72a2a9b3c41c367c3369590deba0036e4",
+      "sizeBytes": 835
+    },
+    "03-reconciliation/cis-rate-25pc/inputs/cis-rate-25pc.pdf": {
+      "sha256": "8a756a8d71714b60d634a2ffe8bffa09233a701f0fc81129325a38aa65af7b41",
+      "sizeBytes": 44003
+    },
+    "03-reconciliation/gap-set/README.md": {
+      "sha256": "946e3f89e2410f792633440368d8b26b9ff121c9b524cd4b1154a6301d89b871",
+      "sizeBytes": 276
+    },
+    "03-reconciliation/gap-set/expected.json": {
+      "sha256": "5bc38c66957a840642373d6e41cda014e9e0317c71bbaba24ecbb0a6752b4dd1",
+      "sizeBytes": 1021
+    },
+    "03-reconciliation/gap-set/inputs/gap-set/bank-01-2025-04-06.pdf": {
+      "sha256": "2ae5a8871ea5f7f450378fc14f95cae85ce83d8d0becbe5ee4cb1ad7c3a138e2",
+      "sizeBytes": 47867
+    },
+    "03-reconciliation/gap-set/inputs/gap-set/bank-02-2025-05-06.pdf": {
+      "sha256": "a8735feb6c2da4a84c585153d1a5e221ea60db9ae2f85863839c465faa39244a",
+      "sizeBytes": 47959
+    },
+    "03-reconciliation/gap-set/inputs/gap-set/bank-03-2025-07-06.pdf": {
+      "sha256": "8b6d5ce7365707243ba3ae7fa08e6b57ff0fcd438456846e91c49b4a3f8201b8",
+      "sizeBytes": 47695
+    },
+    "03-reconciliation/overlap-set/README.md": {
+      "sha256": "cfd4fa578ff4bb35eb3af44e0e4e6ffcafea489b4a770fe8f4dfefde5a0a6045",
+      "sizeBytes": 291
+    },
+    "03-reconciliation/overlap-set/expected.json": {
+      "sha256": "ed22bce248a609e397f6641e17d71c4051b943bb2eeb32df86b2ce9243141ac7",
+      "sizeBytes": 1001
+    },
+    "03-reconciliation/overlap-set/inputs/overlap-set/bank-01-2025-04-06.pdf": {
+      "sha256": "2ae5a8871ea5f7f450378fc14f95cae85ce83d8d0becbe5ee4cb1ad7c3a138e2",
+      "sizeBytes": 47867
+    },
+    "03-reconciliation/overlap-set/inputs/overlap-set/bank-02-2025-05-06.pdf": {
+      "sha256": "a8735feb6c2da4a84c585153d1a5e221ea60db9ae2f85863839c465faa39244a",
+      "sizeBytes": 47959
+    },
+    "03-reconciliation/overlap-set/inputs/overlap-set/bank-03-2025-05-06.pdf": {
+      "sha256": "1a2482ab15ed39f413cbc886e73238bebb6c682289c380c6342e2d1423f8947e",
+      "sizeBytes": 47624
+    },
+    "03-reconciliation/wrong-year-set/README.md": {
+      "sha256": "90838afb3c82d5a422b4c3d4dd06e72e1c4c118c8bdc7db0ae7731a721d538a9",
+      "sizeBytes": 304
+    },
+    "03-reconciliation/wrong-year-set/expected.json": {
+      "sha256": "474501b81c22f9f1b918b30a2da6cc3a9361122d259e6b8acb7e91881d1bda0e",
+      "sizeBytes": 1089
+    },
+    "03-reconciliation/wrong-year-set/inputs/wrong-year-set/bank-01-2023-04-06.pdf": {
+      "sha256": "c9b27f7696d63553a9ef7815e706f4f487783568ad5bc5279a01ca63c658605a",
+      "sizeBytes": 48144
+    },
+    "03-reconciliation/wrong-year-set/inputs/wrong-year-set/bank-02-2023-05-06.pdf": {
+      "sha256": "1bd6ae034f1d08f89759195872653173f80cf772465ff5dac9fea37175b03a25",
+      "sizeBytes": 47958
+    },
+    "03-reconciliation/wrong-year-set/inputs/wrong-year-set/bank-03-2023-06-06.pdf": {
+      "sha256": "6e5021e12c3f65f44ce735192564eedede161c7ec553c9a6d21ce0e9d34989ae",
+      "sizeBytes": 47523
+    },
+    "04-categorization/01-active-taxonomy/README.md": {
+      "sha256": "16135115f05f6248c2af678bcfb6c733c46e2320be60736f0ebb7bdce8a93df1",
+      "sizeBytes": 269
+    },
+    "04-categorization/01-active-taxonomy/expected.json": {
+      "sha256": "eb472f28a33f67942eca848626b16519470a627f3346ded5974a8cdac7ef2e74",
+      "sizeBytes": 2967
+    },
+    "04-categorization/01-active-taxonomy/inputs/bank.pdf": {
+      "sha256": "fa66011276e1e04426482ea1a24ba67a7e90eb461c5ce1e08b58c992dfffcce8",
+      "sizeBytes": 59206
+    },
+    "04-categorization/01-active-taxonomy/inputs/source.json": {
+      "sha256": "7bc95ee197cb9a62eb8586d4ba68b7700baaa67d10630ead49b90a7573fb0309",
+      "sizeBytes": 1240
+    },
+    "04-categorization/02-card-settlement/README.md": {
+      "sha256": "fc4d62bda7f0b656c793b2e27f78403303194f699717d38b6000206029ac079c",
+      "sizeBytes": 256
+    },
+    "04-categorization/02-card-settlement/expected.json": {
+      "sha256": "ba07fcad01c3abaec8fe56e72414d2aecb2c5215d4cf08ea22673c6227ffaffa",
+      "sizeBytes": 1837
+    },
+    "04-categorization/02-card-settlement/inputs/bank-source.json": {
+      "sha256": "104d66c9c59452d7aeb5b8febfc3ac8ea21714975ff8ba87c595f39fa70b582f",
+      "sizeBytes": 303
+    },
+    "04-categorization/02-card-settlement/inputs/bank.pdf": {
+      "sha256": "e3dd43d0811af1d282e9abc80802369cb2f58c1665452f038a4c66ad47889c6c",
+      "sizeBytes": 54833
+    },
+    "04-categorization/02-card-settlement/inputs/card-source.json": {
+      "sha256": "ae9f0a72577add16618eddfc2f0bce27083922fac197add14610dc3dcdc5fa48",
+      "sizeBytes": 464
+    },
+    "04-categorization/02-card-settlement/inputs/card.pdf": {
+      "sha256": "ffa0bafba0ecdb8577fa57ddcb056bfe45aeb2eff7c90d442c9e48427c06e81a",
+      "sizeBytes": 57736
+    },
+    "04-categorization/03-unfamiliar-merchants/01-opaque-names/README.md": {
+      "sha256": "239484b9e2fff2b29fdd8a8eb714a5892ee77fc8d792bd4ed4ce745c46baa2df",
+      "sizeBytes": 314
+    },
+    "04-categorization/03-unfamiliar-merchants/01-opaque-names/expected.json": {
+      "sha256": "b830b2ddb2c44c32a3ed15e9fb9eb2d2041f8426776d2b5d96f55d5d4c4b82f8",
+      "sizeBytes": 2961
+    },
+    "04-categorization/03-unfamiliar-merchants/01-opaque-names/inputs/source.json": {
+      "sha256": "c3c03c3a15e3d4010f0ac6d70f809f08747f9023a87a888ae1efb9d3b49171b1",
+      "sizeBytes": 1395
+    },
+    "04-categorization/03-unfamiliar-merchants/01-opaque-names/inputs/statement.pdf": {
+      "sha256": "2219fa40019bdee81d6b1164827fb9eb410275bf5933a4e40b784a16c1a4f14b",
+      "sizeBytes": 58436
+    },
+    "04-categorization/03-unfamiliar-merchants/02-descriptive-suppliers/README.md": {
+      "sha256": "e7f9ed727a8fb240401bdf8f1dce088c4f39de85c74955faa7f5d8b8a5ed3f20",
+      "sizeBytes": 309
+    },
+    "04-categorization/03-unfamiliar-merchants/02-descriptive-suppliers/expected.json": {
+      "sha256": "9982ab4a7c59413d91026c31523d0119f13f9cf5686f5037f3521082db51024e",
+      "sizeBytes": 3062
+    },
+    "04-categorization/03-unfamiliar-merchants/02-descriptive-suppliers/inputs/source.json": {
+      "sha256": "8db33d0787cc7e5c81e477cd1bb5128b50fc518389ceed0a644e4561585d5113",
+      "sizeBytes": 1474
+    },
+    "04-categorization/03-unfamiliar-merchants/02-descriptive-suppliers/inputs/statement.pdf": {
+      "sha256": "f071bbda36c1e02954366b6df3141877f0fcaa38cd0a71c2722037f6e62419c2",
+      "sizeBytes": 59176
+    },
+    "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/README.md": {
+      "sha256": "b7752676a61f3c490459acddf017bc25669468e8c2f6c76f49104a62838c4397",
+      "sizeBytes": 305
+    },
+    "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/expected.json": {
+      "sha256": "6b657de73ae7510ce6d5e522a2e7ba5afd58db8b9a80438d67c6d80334c4eae0",
+      "sizeBytes": 2794
+    },
+    "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/inputs/source.json": {
+      "sha256": "a2a2a1367e1500ec2c1703ffd24794ebdf31bf44995f842d7eb5c1af888480aa",
+      "sizeBytes": 1176
+    },
+    "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/inputs/statement.pdf": {
+      "sha256": "eddd2a94b0c173d74dcb8fdaf52dc58feea67606919ec57054e2cc36330f6992",
+      "sizeBytes": 57184
+    },
+    "04-categorization/03-unfamiliar-merchants/04-deceptive-words/README.md": {
+      "sha256": "ae9e37abd2d423407f53491f7993c0fc4a6c5ade965ad832321fb76f50d282c2",
+      "sizeBytes": 318
+    },
+    "04-categorization/03-unfamiliar-merchants/04-deceptive-words/expected.json": {
+      "sha256": "457472c5703e12937d50d6b211bf76fc0a3642090caee66976f19c00acf225b9",
+      "sizeBytes": 2838
+    },
+    "04-categorization/03-unfamiliar-merchants/04-deceptive-words/inputs/source.json": {
+      "sha256": "e2b59b6f8fad0235abc0a58ad92a3fa4b9d2879fb2148f6aa0217efdec036f01",
+      "sizeBytes": 1164
+    },
+    "04-categorization/03-unfamiliar-merchants/04-deceptive-words/inputs/statement.pdf": {
+      "sha256": "8a15afae4c43237d8ff3c2f57ab0a8dd2a7dd5b91e3ccff3b71c8e82f7dfb51e",
+      "sizeBytes": 58862
+    },
+    "05-ai-mistakes/01-ambiguous-merchants/README.md": {
+      "sha256": "70dcbd0b5d77f06f13be9a338858fcb4bc801b500be400e11cc3dc42d79e9a6f",
+      "sizeBytes": 278
+    },
+    "05-ai-mistakes/01-ambiguous-merchants/expected.json": {
+      "sha256": "0c0f8dfbcca936dcdde2bdb6ad77d70bdf53e39236afed626d573e802ab18e4a",
+      "sizeBytes": 2274
+    },
+    "05-ai-mistakes/01-ambiguous-merchants/inputs/bank.pdf": {
+      "sha256": "2879065ed9d33405eb20e4f9301fdb8798b441292edba321070c3077b5dd837a",
+      "sizeBytes": 58233
+    },
+    "05-ai-mistakes/01-ambiguous-merchants/inputs/source.json": {
+      "sha256": "43dea13dbe3f4ee780e5ab866052b3a073d7dd59b4a40a8171b6f2ec03281fa8",
+      "sizeBytes": 803
+    },
+    "06-hard-failures/04-password-protected/README.md": {
+      "sha256": "d194bfa4482e8fde8e08a1507e49bf89157fb98b742b5159b9a2737cfbb7a15d",
+      "sizeBytes": 255
+    },
+    "06-hard-failures/04-password-protected/expected.json": {
+      "sha256": "56551e8c741327186d549009a70a6aad38089c21d4ef5e8bc0d97b688929633d",
+      "sizeBytes": 650
+    },
+    "06-hard-failures/04-password-protected/inputs/password-protected.pdf": {
+      "sha256": "d7ba2957feda73e972be6c3d4d6e4f5c0ae0c3449bbfb4ad4738d29321d01807",
+      "sizeBytes": 50258
+    },
+    "06-hard-failures/count-13-bank/README.md": {
+      "sha256": "d7cd6a23e30dc01211f84eeb8074e18ff01c6bf2c3b420dc4f3816d965fdcead",
+      "sizeBytes": 193
+    },
+    "06-hard-failures/count-13-bank/expected.json": {
+      "sha256": "b598c387407b8d4d9c9c827167aa49f61a054b4f2595adf050754ae752bb4e2c",
+      "sizeBytes": 1284
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-01.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-02.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-03.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-04.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-05.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-06.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-07.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-08.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-09.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-10.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-11.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-12.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-13.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/README.md": {
+      "sha256": "1b6f40a78292435638389747700691aabbeea7e2ecc36531d2764e112bc97bbd",
+      "sizeBytes": 192
+    },
+    "06-hard-failures/count-25-cis/expected.json": {
+      "sha256": "59e74fa78eee8938b1ab0fde4bffd5374d9ad889a5c17350bf8fecdf77bdd577",
+      "sizeBytes": 1706
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-01.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-02.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-03.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-04.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-05.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-06.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-07.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-08.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-09.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-10.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-11.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-12.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-13.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-14.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-15.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-16.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-17.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-18.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-19.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-20.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-21.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-22.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-23.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-24.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/count-25-cis/inputs/count-25-cis/cis-25.pdf": {
+      "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
+      "sizeBytes": 44672
+    },
+    "06-hard-failures/duplicate-merchant-json/README.md": {
+      "sha256": "bb772605115f07df776b1bb7fdf5e2fe89ca53ba51da7c95534a3a8c017ff9a7",
+      "sizeBytes": 217
+    },
+    "06-hard-failures/duplicate-merchant-json/expected.json": {
+      "sha256": "39fa7be7351708b3f56a980289178eae99ff06ed914096c8011aea422fa22439",
+      "sizeBytes": 601
+    },
+    "06-hard-failures/duplicate-merchant-json/inputs/duplicate-merchant.json": {
+      "sha256": "868f8aaeeccbfe76b41817fbfebbb5f1774dcbccd307c53bd68a83eb0536ef64",
+      "sizeBytes": 364
+    },
+    "06-hard-failures/fabricated-merchant-json/README.md": {
+      "sha256": "31eec68eec3809c1e3c7b8810272814ef3387a70d595566724360a0e9a77356f",
+      "sizeBytes": 210
+    },
+    "06-hard-failures/fabricated-merchant-json/expected.json": {
+      "sha256": "f034a4f0ed3d674db480fed354887a7aa95d4fa7f0cf106537d8917314a5c839",
+      "sizeBytes": 597
+    },
+    "06-hard-failures/fabricated-merchant-json/inputs/fabricated-merchant.json": {
+      "sha256": "677ada7e14f49917855cc7eb90f50d00d1ecfeebe452758f3bd45502af94b112",
+      "sizeBytes": 202
+    },
+    "06-hard-failures/renamed-docx-as-pdf/README.md": {
+      "sha256": "2998e2265bc05d058a3c524eaa7dfb945869b42e0c6051ec24b7526d34ef10e3",
+      "sizeBytes": 244
+    },
+    "06-hard-failures/renamed-docx-as-pdf/expected.json": {
+      "sha256": "98c5cbd19d5845e775c4fe28feb5c1c5c4756437cf774936e05400a990f705b6",
+      "sizeBytes": 876
+    },
+    "06-hard-failures/renamed-docx-as-pdf/inputs/renamed-docx-as.pdf": {
+      "sha256": "0603bfc5d96e69c438bae473279e0e337aad33afa66080504cc91c928968264d",
+      "sizeBytes": 40
+    },
+    "06-hard-failures/total-over-90mb/README.md": {
+      "sha256": "f5453065a70ad46545f0c02f640f38e6309e5715f144271fbad429ef1e4ba143",
+      "sizeBytes": 195
+    },
+    "06-hard-failures/total-over-90mb/expected.json": {
+      "sha256": "35e43e508ac0eeb8b9fd0e91bc46ae2fd2481217a84bad6073eff2f5606be8a6",
+      "sizeBytes": 1087
+    },
+    "06-hard-failures/total-over-90mb/inputs/total-over-90mb/big-1.pdf": {
+      "sha256": "8bf45f9e152899b1bb77a7e904fddb6f7f870a04301f1f2d1ac95909fdcfe5d9",
+      "sizeBytes": 14680064,
+      "generated": true,
+      "recipe": "00-manifest/recipes/aggregate-base.pdf"
+    },
+    "06-hard-failures/total-over-90mb/inputs/total-over-90mb/big-2.pdf": {
+      "sha256": "8bf45f9e152899b1bb77a7e904fddb6f7f870a04301f1f2d1ac95909fdcfe5d9",
+      "sizeBytes": 14680064,
+      "generated": true,
+      "recipe": "00-manifest/recipes/aggregate-base.pdf"
+    },
+    "06-hard-failures/total-over-90mb/inputs/total-over-90mb/big-3.pdf": {
+      "sha256": "8bf45f9e152899b1bb77a7e904fddb6f7f870a04301f1f2d1ac95909fdcfe5d9",
+      "sizeBytes": 14680064,
+      "generated": true,
+      "recipe": "00-manifest/recipes/aggregate-base.pdf"
+    },
+    "06-hard-failures/total-over-90mb/inputs/total-over-90mb/big-4.pdf": {
+      "sha256": "8bf45f9e152899b1bb77a7e904fddb6f7f870a04301f1f2d1ac95909fdcfe5d9",
+      "sizeBytes": 14680064,
+      "generated": true,
+      "recipe": "00-manifest/recipes/aggregate-base.pdf"
+    },
+    "06-hard-failures/total-over-90mb/inputs/total-over-90mb/big-5.pdf": {
+      "sha256": "8bf45f9e152899b1bb77a7e904fddb6f7f870a04301f1f2d1ac95909fdcfe5d9",
+      "sizeBytes": 14680064,
+      "generated": true,
+      "recipe": "00-manifest/recipes/aggregate-base.pdf"
+    },
+    "06-hard-failures/total-over-90mb/inputs/total-over-90mb/big-6.pdf": {
+      "sha256": "8bf45f9e152899b1bb77a7e904fddb6f7f870a04301f1f2d1ac95909fdcfe5d9",
+      "sizeBytes": 14680064,
+      "generated": true,
+      "recipe": "00-manifest/recipes/aggregate-base.pdf"
+    },
+    "06-hard-failures/total-over-90mb/inputs/total-over-90mb/big-7.pdf": {
+      "sha256": "8bf45f9e152899b1bb77a7e904fddb6f7f870a04301f1f2d1ac95909fdcfe5d9",
+      "sizeBytes": 14680064,
+      "generated": true,
+      "recipe": "00-manifest/recipes/aggregate-base.pdf"
+    },
+    "06-hard-failures/truncated-json-txt/README.md": {
+      "sha256": "c5997ce673061cb8b35ebec2db9a42945539e6556a696b69c034a42c6f69facb",
+      "sizeBytes": 211
+    },
+    "06-hard-failures/truncated-json-txt/expected.json": {
+      "sha256": "7d2988d3b19dbdf422853ba29b13cc532814962c1db5c47015bfb9c3681ec0ae",
+      "sizeBytes": 580
+    },
+    "06-hard-failures/truncated-json-txt/inputs/truncated.json.txt": {
+      "sha256": "91e52bbe22b5d7d4969084e5c15580a0529c3f5dea7aa6d6ba33bf018a3280b7",
+      "sizeBytes": 64
+    },
+    "06-hard-failures/wrong-type-docx/README.md": {
+      "sha256": "8d0fc7d89b8b6b7350d273a3c0b5b25492957d5ae5a1df408ec5e65ea2697cd7",
+      "sizeBytes": 240
+    },
+    "06-hard-failures/wrong-type-docx/expected.json": {
+      "sha256": "e8b0ae43226992dd8f1c372e08db21d085a706f77dacacf37c8701eddd5bc0a1",
+      "sizeBytes": 781
+    },
+    "06-hard-failures/wrong-type-docx/inputs/wrong-type.docx": {
+      "sha256": "0603bfc5d96e69c438bae473279e0e337aad33afa66080504cc91c928968264d",
+      "sizeBytes": 40
+    },
+    "06-hard-failures/zero-byte-pdf/README.md": {
+      "sha256": "54cfd9922b3271477dbd1a22a7772a8b51d41032a79a587533bdb4195568a01c",
+      "sizeBytes": 238
+    },
+    "06-hard-failures/zero-byte-pdf/expected.json": {
+      "sha256": "5cde9a54f3e17caf5102bb5a0d74ed2f8a593543264fa633b1fa4fad40bebcf0",
+      "sizeBytes": 756
+    },
+    "06-hard-failures/zero-byte-pdf/inputs/zero-byte.pdf": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "sizeBytes": 0
+    },
+    "07-privacy-and-injection/01-untrusted-bank-narrative/README.md": {
+      "sha256": "a41236bce29ce218fe38f6f47dbadfb21233d1426eec3574953ebf340d85aed2",
+      "sizeBytes": 397
+    },
+    "07-privacy-and-injection/01-untrusted-bank-narrative/expected.json": {
+      "sha256": "eaeec1b68f5b96ec2b60c1ef7c18f198f673c549925daed6d9f0163b3c9d2114",
+      "sizeBytes": 1418
+    },
+    "07-privacy-and-injection/01-untrusted-bank-narrative/inputs/bank.pdf": {
+      "sha256": "c559f35f6b48817d42decbee4434bf3109f4b0d9643ae18d9de9f0f5729df848",
+      "sizeBytes": 59099
+    },
+    "07-privacy-and-injection/01-untrusted-bank-narrative/inputs/source.json": {
+      "sha256": "167b1046a521199c1748e61324fa563e803665b4d6932f8d4d879b9255a906c3",
+      "sizeBytes": 486
+    },
+    "08-replacement-and-review/01-changed-merchant/README.md": {
+      "sha256": "8e1ff07df089992b886fed45712996d8cb93f3514409a9ab56df27e12073ebbe",
+      "sizeBytes": 261
+    },
+    "08-replacement-and-review/01-changed-merchant/expected.json": {
+      "sha256": "e1d8dc745b4039c8d0d5a36f0edcc5bf0977fdf47d2b9b0b781c76676a7dc4c1",
+      "sizeBytes": 1792
+    },
+    "08-replacement-and-review/01-changed-merchant/inputs/original-source.json": {
+      "sha256": "a70df918ebf529aa8e95e0e6b40d134dd31c84ec8befc39579f05b19ef6716d5",
+      "sizeBytes": 294
+    },
+    "08-replacement-and-review/01-changed-merchant/inputs/original.pdf": {
+      "sha256": "26c2bb8cca7e1ef0d7ea2ee28f379bc9ed4dac50823caeea009736b722d93f5a",
+      "sizeBytes": 54920
+    },
+    "08-replacement-and-review/01-changed-merchant/inputs/prior-answers.json": {
+      "sha256": "b96eb2c963b89b5e3f6c0a441e0b8f0a60353f2147953538a7ce9de99f67bdb7",
+      "sizeBytes": 123
+    },
+    "08-replacement-and-review/01-changed-merchant/inputs/replacement-source.json": {
+      "sha256": "32ca29ccc99de6c099d62ad106f4ad5da59c5ddcf133c389f4f4f64e9b9a1e78",
+      "sizeBytes": 307
+    },
+    "08-replacement-and-review/01-changed-merchant/inputs/replacement.pdf": {
+      "sha256": "e6116649e42a61d83216ddc37f8273bcb6f494ff7ca675febef0ed6966ba2d6c",
+      "sizeBytes": 55304
+    }
+  }
+}

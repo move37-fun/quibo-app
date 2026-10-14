@@ -1,0 +1,83 @@
+{
+  "name": "category-coverage-bank",
+  "title": "Specimen Bank: category coverage",
+  "kind": "bank",
+  "opening": 500000,
+  "lines": [
+    [
+      "2025-05-02",
+      "HARWOOD CONSTRUCTION CIS NET PAY",
+      300000,
+      0
+    ],
+    [
+      "2025-05-03",
+      "TRAVIS PERKINS BUILDERS MERCHANT",
+      0,
+      45000
+    ],
+    [
+      "2025-05-04",
+      "HILTI POWER TOOLS",
+      0,
+      32000
+    ],
+    [
+      "2025-05-05",
+      "SHELL FILLING STATION",
+      0,
+      8500
+    ],
+    [
+      "2025-05-06",
+      "DIRECT LINE VAN INSURANCE",
+      0,
+      11000
+    ],
+    [
+      "2025-05-07",
+      "VODAFONE MOBILE",
+      0,
+      4000
+    ],
+    [
+      "2025-05-08",
+      "ARCO SAFETY BOOTS",
+      0,
+      12500
+    ],
+    [
+      "2025-05-09",
+      "TRAIN TO CUSTOMER JOB",
+      0,
+      1850
+    ],
+    [
+      "2025-05-10",
+      "TAXASSIST ACCOUNTANT",
+      0,
+      25000
+    ],
+    [
+      "2025-05-11",
+      "BUSINESS SOFTWARE SERVICE",
+      0,
+      6500
+    ],
+    [
+      "2025-05-12",
+      "NETFLIX MONTHLY",
+      0,
+      1599
+    ],
+    [
+      "2025-05-13",
+      "LOCAL CORNER SHOP",
+      0,
+      1250
+    ]
+  ],
+  "totalInPence": 300000,
+  "totalOutPence": 149199,
+  "closingPence": 650801
+}

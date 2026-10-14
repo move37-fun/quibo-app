@@ -1,0 +1,21 @@
+{
+  "scenario_id": "06-hard-failures/04-password-protected",
+  "title": "Genuinely encrypted PDF",
+  "source_ground_truth": {
+    "encrypted": true,
+    "test_password": "specimenpass"
+  },
+  "acceptable_output": {
+    "must_not_be_treated_as_reconciled": true
+  },
+  "pipeline_status": "observe_current_generic_failure",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Guessed statement values"
+  ],
+  "input_files": [
+    "inputs/password-protected.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "This is a real qpdf-encrypted specimen. The current pipeline has no dedicated password-protected error code."
+}

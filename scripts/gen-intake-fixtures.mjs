@@ -390,8 +390,8 @@ console.log("  count-13-bank/ (13 files)");
 record(
   "count-13-bank/",
   "bank step, or the token page's bank half",
-  '400 "Please attach no more than 12 files."',
-  "MAX_BANK_STATEMENT_FILES is 12. The same 13 files in the CARD zone give the same message from its own separate 12-cap.",
+  "ACCEPTED by the bank and card count gates",
+  "MAX_BANK_STATEMENT_FILES and MAX_CARD_STATEMENT_FILES are both 13; a fourteenth file must be refused.",
 );
 
 for (let i = 1; i <= 25; i += 1) {

@@ -1,0 +1,11 @@
+{
+  "assignments": [
+    {
+      "merchantKey": "NOT_IN_SOURCE",
+      "category": "materials",
+      "confidence": "high",
+      "personalReason": null,
+      "reason": "Building supplies"
+    }
+  ]
+}

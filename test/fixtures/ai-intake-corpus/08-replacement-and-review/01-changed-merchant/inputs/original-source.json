@@ -1,0 +1,17 @@
+{
+  "name": "replacement-original-bank",
+  "title": "Specimen Bank: original statement",
+  "kind": "bank",
+  "opening": 100000,
+  "lines": [
+    [
+      "2025-09-10",
+      "B AND Q PAINT",
+      0,
+      12000
+    ]
+  ],
+  "totalInPence": 0,
+  "totalOutPence": 12000,
+  "closingPence": 88000
+}

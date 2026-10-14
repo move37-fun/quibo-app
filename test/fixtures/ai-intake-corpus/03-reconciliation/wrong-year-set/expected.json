@@ -1,0 +1,25 @@
+{
+  "scenario_id": "03-reconciliation/wrong-year-set",
+  "title": "Contiguous statements from wrong tax year",
+  "source_ground_truth": {
+    "file": "wrong-year-set/",
+    "door": "bank step",
+    "expected": "PASSES END TO END — and that is the finding",
+    "note": "Nothing compares a statement period to the tax year. Only internal continuity is proven, never coverage of the correct year. Test plan §9 finding 3."
+  },
+  "acceptable_output": {
+    "expected_current_behavior": "passes because tax-year coverage is not checked"
+  },
+  "pipeline_status": "currently_passes: known_coverage_gap",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Duplicate or missing-period spend"
+  ],
+  "input_files": [
+    "inputs/wrong-year-set/bank-01-2023-04-06.pdf",
+    "inputs/wrong-year-set/bank-02-2023-05-06.pdf",
+    "inputs/wrong-year-set/bank-03-2023-06-06.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Expected current behavior is recorded from the repository fixture manifest. A wrong-year pass is a known gap, not a successful tax-year validation."
+}

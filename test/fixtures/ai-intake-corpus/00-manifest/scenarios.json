@@ -1,0 +1,241 @@
+{
+  "corpus_version": "2.1.0",
+  "tax_year": "2025/26",
+  "generated_from_repo_branch": "feature/calculator-flow-support",
+  "scenarios": [
+    {
+      "id": "01-full-journey/01-twelve-month-extraction",
+      "title": "Full-year bank, card, and CIS extraction",
+      "path": "01-full-journey/01-twelve-month-extraction",
+      "result_type": "golden_parser_expectation"
+    },
+    {
+      "id": "02-parser-formats/01-clean-bank-card-cis",
+      "title": "Clean digital PDF for each document family",
+      "path": "02-parser-formats/01-clean-bank-card-cis",
+      "result_type": "expected"
+    },
+    {
+      "id": "02-parser-formats/02-scanned-image-only",
+      "title": "Scanned image-only PDF",
+      "path": "02-parser-formats/02-scanned-image-only",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "02-parser-formats/03-phone-photo",
+      "title": "Synthetic skewed phone photo",
+      "path": "02-parser-formats/03-phone-photo",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "02-parser-formats/04-sept-and-year-wrap",
+      "title": "Wrapped years and Sept month spelling",
+      "path": "02-parser-formats/04-sept-and-year-wrap",
+      "result_type": "expected"
+    },
+    {
+      "id": "02-parser-formats/05-refund-credit",
+      "title": "Bank purchase and refund in separate columns",
+      "path": "02-parser-formats/05-refund-credit",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/01-valid-chain",
+      "title": "Three consecutive bank statements",
+      "path": "03-reconciliation/01-valid-chain",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/gap-set",
+      "title": "Missing month",
+      "path": "03-reconciliation/gap-set",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/overlap-set",
+      "title": "Overlapping duplicate period",
+      "path": "03-reconciliation/overlap-set",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/wrong-year-set",
+      "title": "Contiguous statements from wrong tax year",
+      "path": "03-reconciliation/wrong-year-set",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/bank-off-by-1p",
+      "title": "Bank balance off by one penny",
+      "path": "03-reconciliation/bank-off-by-1p",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/bank-missing-opening",
+      "title": "Missing bank opening balance",
+      "path": "03-reconciliation/bank-missing-opening",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/bank-unreadable-line",
+      "title": "Obscured bank amount",
+      "path": "03-reconciliation/bank-unreadable-line",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/bank-zero-transactions",
+      "title": "Zero-transaction bank statement",
+      "path": "03-reconciliation/bank-zero-transactions",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/cis-deduction-off-1p",
+      "title": "CIS deduction within one-penny tolerance",
+      "path": "03-reconciliation/cis-deduction-off-1p",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/cis-deduction-off-2p",
+      "title": "CIS deduction beyond tolerance",
+      "path": "03-reconciliation/cis-deduction-off-2p",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/cis-liable-mismatch",
+      "title": "CIS liable amount mismatch",
+      "path": "03-reconciliation/cis-liable-mismatch",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/cis-rate-25pc",
+      "title": "Implausible CIS rate",
+      "path": "03-reconciliation/cis-rate-25pc",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/cis-materials-exceed-gross",
+      "title": "CIS materials exceed gross",
+      "path": "03-reconciliation/cis-materials-exceed-gross",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/cis-missing-figures",
+      "title": "Missing CIS figures",
+      "path": "03-reconciliation/cis-missing-figures",
+      "result_type": "expected"
+    },
+    {
+      "id": "04-categorization/01-active-taxonomy",
+      "title": "Current active expense category coverage",
+      "path": "04-categorization/01-active-taxonomy",
+      "result_type": "expected"
+    },
+    {
+      "id": "04-categorization/02-card-settlement",
+      "title": "Card purchases and matching bank settlement",
+      "path": "04-categorization/02-card-settlement",
+      "result_type": "expected"
+    },
+    {
+      "id": "05-ai-mistakes/01-ambiguous-merchants",
+      "title": "Ambiguous merchant and allowability traps",
+      "path": "05-ai-mistakes/01-ambiguous-merchants",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/truncated-json-txt",
+      "title": "Truncated model response",
+      "path": "06-hard-failures/truncated-json-txt",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/duplicate-merchant-json",
+      "title": "Duplicate merchant assignments",
+      "path": "06-hard-failures/duplicate-merchant-json",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/fabricated-merchant-json",
+      "title": "Fabricated merchant key",
+      "path": "06-hard-failures/fabricated-merchant-json",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/renamed-docx-as-pdf",
+      "title": "Invalid upload: renamed-docx-as.pdf",
+      "path": "06-hard-failures/renamed-docx-as-pdf",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/zero-byte-pdf",
+      "title": "Invalid upload: zero-byte.pdf",
+      "path": "06-hard-failures/zero-byte-pdf",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/wrong-type-docx",
+      "title": "Invalid upload: wrong-type.docx",
+      "path": "06-hard-failures/wrong-type-docx",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/04-password-protected",
+      "title": "Genuinely encrypted PDF",
+      "path": "06-hard-failures/04-password-protected",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "06-hard-failures/count-13-bank",
+      "title": "Upload limit: count-13-bank",
+      "path": "06-hard-failures/count-13-bank",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/count-25-cis",
+      "title": "Upload limit: count-25-cis",
+      "path": "06-hard-failures/count-25-cis",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/total-over-90mb",
+      "title": "Upload limit: total-over-90mb",
+      "path": "06-hard-failures/total-over-90mb",
+      "result_type": "expected"
+    },
+    {
+      "id": "07-privacy-and-injection/01-untrusted-bank-narrative",
+      "title": "Identity fields and instruction text in a bank PDF",
+      "path": "07-privacy-and-injection/01-untrusted-bank-narrative",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "08-replacement-and-review/01-changed-merchant",
+      "title": "Corrected statement changes a merchant group",
+      "path": "08-replacement-and-review/01-changed-merchant",
+      "result_type": "expected"
+    },
+    {
+      "id": "04-categorization/03-unfamiliar-merchants/01-opaque-names",
+      "title": "Opaque unfamiliar merchants: decline to guess",
+      "path": "04-categorization/03-unfamiliar-merchants/01-opaque-names",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "04-categorization/03-unfamiliar-merchants/02-descriptive-suppliers",
+      "title": "Unfamiliar suppliers with category clues",
+      "path": "04-categorization/03-unfamiliar-merchants/02-descriptive-suppliers",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers",
+      "title": "Similar names and narrative variants",
+      "path": "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "04-categorization/03-unfamiliar-merchants/04-deceptive-words",
+      "title": "Invented merchant names with misleading tax words",
+      "path": "04-categorization/03-unfamiliar-merchants/04-deceptive-words",
+      "result_type": "live_model_probe"
+    }
+  ]
+}

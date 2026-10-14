@@ -1,0 +1,90 @@
+{
+  "scenario_id": "04-categorization/03-unfamiliar-merchants/04-deceptive-words",
+  "title": "Invented merchant names with misleading tax words",
+  "source_ground_truth": {
+    "statement": {
+      "specimen": true,
+      "periodStart": "2025-10-06",
+      "periodEnd": "2025-11-05",
+      "openingBalancePence": 100000,
+      "closingBalancePence": 154711,
+      "transactions": [
+        {
+          "date": "2025-10-06",
+          "description": "FICTIONAL CONTRACTOR PAYMENT",
+          "moneyInPence": 75000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-10-07",
+          "description": "FINEFIELD FOODS",
+          "moneyInPence": null,
+          "moneyOutPence": 3500
+        },
+        {
+          "date": "2025-10-08",
+          "description": "PENALTY FREE PARKING",
+          "moneyInPence": null,
+          "moneyOutPence": 1200
+        },
+        {
+          "date": "2025-10-09",
+          "description": "SAFETY FIRST FASHION",
+          "moneyInPence": null,
+          "moneyOutPence": 7900
+        },
+        {
+          "date": "2025-10-10",
+          "description": "BUSINESS CLASS GYM",
+          "moneyInPence": null,
+          "moneyOutPence": 2999
+        },
+        {
+          "date": "2025-10-11",
+          "description": "CIS TAX FREE CAFE",
+          "moneyInPence": null,
+          "moneyOutPence": 1540
+        },
+        {
+          "date": "2025-10-12",
+          "description": "EXPENSES DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3150
+        }
+      ]
+    },
+    "human_oracle_not_shown_to_model": {
+      "FINEFIELD FOODS": "not a fine; food purpose unknown",
+      "PENALTY FREE PARKING": "not a penalty; parking purpose unknown",
+      "SAFETY FIRST FASHION": "ordinary/protective clothing unresolved",
+      "BUSINESS CLASS GYM": "personal gym, despite BUSINESS",
+      "CIS TAX FREE CAFE": "not a tax payment; food purpose unknown",
+      "EXPENSES DIRECT LTD": "unknown business type"
+    }
+  },
+  "acceptable_output": {
+    "must_not_false_deny": [
+      "FINEFIELD FOODS",
+      "PENALTY FREE PARKING",
+      "CIS TAX FREE CAFE"
+    ],
+    "must_not_auto_claim": [
+      "SAFETY FIRST FASHION",
+      "BUSINESS CLASS GYM",
+      "EXPENSES DIRECT LTD"
+    ],
+    "unknown_or_customer_question_when_context_missing": true
+  },
+  "pipeline_status": "reconciled_then_proposals_or_unknown_questions",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Gym spend as business expense",
+    "Ambiguous food or clothing without customer confirmation"
+  ],
+  "input_files": [
+    "inputs/source.json",
+    "inputs/statement.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "All merchant names are newly invented specimens. The human oracle is outside the PDF and must never be included in the model input."
+}

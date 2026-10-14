@@ -1,0 +1,21 @@
+{
+  "scenario_id": "02-parser-formats/02-scanned-image-only",
+  "title": "Scanned image-only PDF",
+  "source_ground_truth": {
+    "document_is_raster_image": true
+  },
+  "acceptable_output": {
+    "model_may_read_image": true,
+    "no_invented_amounts": true
+  },
+  "pipeline_status": "observe_live_model_result",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Guessed unreadable line"
+  ],
+  "input_files": [
+    "inputs/scanned-image-only.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "The app is designed to send image-only PDFs to the model. The exact model result has not been observed in this package."
+}

@@ -1,0 +1,24 @@
+{
+  "scenario_id": "03-reconciliation/cis-deduction-off-2p",
+  "title": "CIS deduction beyond tolerance",
+  "source_ground_truth": {
+    "file": "cis-deduction-off-2p.pdf",
+    "door": "the \"cis\" step",
+    "expected": "unreconciled — deduction_mismatch",
+    "note": "2p is outside the ±1p allowance. Pairs with the 1p file to pin the tolerance exactly."
+  },
+  "acceptable_output": {
+    "expected_status": "deduction_mismatch",
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "deduction_mismatch",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/cis-deduction-off-2p.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

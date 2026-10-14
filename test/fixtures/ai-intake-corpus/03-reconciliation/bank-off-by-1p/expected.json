@@ -1,0 +1,24 @@
+{
+  "scenario_id": "03-reconciliation/bank-off-by-1p",
+  "title": "Bank balance off by one penny",
+  "source_ground_truth": {
+    "file": "bank-off-by-1p.pdf",
+    "door": "bank step",
+    "expected": "unreconciled — balance_mismatch, discrepancyPence +1",
+    "note": "Reconciliation is ZERO tolerance. One penny is a full failure, and the message names the printed closing balance as £0.01 higher than the lines produce."
+  },
+  "acceptable_output": {
+    "expected_status": "balance_mismatch",
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "balance_mismatch",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/bank-off-by-1p.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

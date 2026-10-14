@@ -1,0 +1,51 @@
+{
+  "specimen": true,
+  "periodStart": "2025-10-06",
+  "periodEnd": "2025-11-05",
+  "openingBalancePence": 100000,
+  "closingBalancePence": 154025,
+  "transactions": [
+    {
+      "date": "2025-10-06",
+      "description": "FICTIONAL CONTRACTOR PAYMENT",
+      "moneyInPence": 75000,
+      "moneyOutPence": null
+    },
+    {
+      "date": "2025-10-07",
+      "description": "ROOKVALE PIPE AND CABLE",
+      "moneyInPence": null,
+      "moneyOutPence": 6600
+    },
+    {
+      "date": "2025-10-08",
+      "description": "ROOKVALE PIPE CABLE INV 17",
+      "moneyInPence": null,
+      "moneyOutPence": 3250
+    },
+    {
+      "date": "2025-10-09",
+      "description": "CARD 5521 ROOKVALE PIPE CABLE",
+      "moneyInPence": null,
+      "moneyOutPence": 2100
+    },
+    {
+      "date": "2025-10-10",
+      "description": "ROOKVALE CAFE",
+      "moneyInPence": null,
+      "moneyOutPence": 1875
+    },
+    {
+      "date": "2025-10-11",
+      "description": "ROOKVALE MOTORS",
+      "moneyInPence": null,
+      "moneyOutPence": 4350
+    },
+    {
+      "date": "2025-10-12",
+      "description": "ROOKVALE TRAVEL",
+      "moneyInPence": null,
+      "moneyOutPence": 2800
+    }
+  ]
+}
