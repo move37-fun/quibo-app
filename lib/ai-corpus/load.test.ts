@@ -17,8 +17,8 @@ afterEach(async () => {
 
 it("registers every imported scenario with an executor and a checked assertion", () => {
   const scenarios = listCorpusScenarios(root);
-  expect(scenarios).toHaveLength(39);
-  expect(new Set(scenarios.map((scenario) => scenario.id)).size).toBe(39);
+  expect(scenarios).toHaveLength(40);
+  expect(new Set(scenarios.map((scenario) => scenario.id)).size).toBe(40);
   expect(scenarios.every((scenario) => scenario.assertions.length > 0)).toBe(
     true,
   );

@@ -2,7 +2,17 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { TaxRegion } from "../../config/tax-rates.js";
 import { compareCorpusActual } from "../../lib/ai-corpus/compare.js";
+import {
+  answersForDecisions,
+  type CorpusDecision,
+  type CorpusRunEvidence,
+  proposalRowsFromRunEvidence,
+  proposalsFromRunEvidence,
+  runCustomerAssertions,
+  runReplacementSequence,
+} from "../../lib/ai-corpus/customer-flow.js";
 import { listCorpusScenarios } from "../../lib/ai-corpus/load.js";
 import {
   createLocalAdapters,
@@ -14,6 +24,9 @@ import type {
   CorpusResult,
   CorpusScenario,
 } from "../../lib/ai-corpus/types.js";
+import type { Disposition } from "../../lib/dispositions/store.js";
+import { normalizeNarrative } from "../../lib/expense-categorize/merchant.js";
+import type { Answer } from "../../lib/live-questions/types.js";
 import { CorpusApiClient } from "./api-client.mjs";
 import { writeAtomic, writeCorpusArtifacts } from "./report.mjs";
 
@@ -55,14 +68,259 @@ interface CaseProgress {
   documentId?: string;
   linked?: boolean;
 }
+interface ReplacementProgress {
+  caseId?: string;
+  documentIds?: string[];
+  linked?: boolean[];
+  runIds?: string[];
+}
 interface ScenarioProgress {
   singles: Record<string, CaseProgress>;
   grouped?: { caseId?: string; documentIds?: string[]; linked?: boolean };
+  replacement?: ReplacementProgress;
   runId?: string;
   lastStep?: unknown;
   modelCalls: number;
   result?: CorpusResult;
   reportSaved?: boolean;
+}
+
+async function runReplacement(
+  scenario: CorpusScenario,
+  options: RunCorpusOptions,
+  journal: Journal,
+  save: () => Promise<void>,
+): Promise<{
+  result: CorpusResult;
+  modelResponses: { stage: string; rawResponse: string }[];
+}> {
+  const documents = scenario.inputs.filter(
+    (input) => input.documentType === "bank" && input.path.endsWith(".pdf"),
+  );
+  if (documents.length !== 2)
+    return {
+      result: blocked(scenario, { error: "replacement_needs_two_bank_pdfs" }),
+      modelResponses: [],
+    };
+  const key = hash([
+    scenario.id,
+    scenario.version,
+    documents.map((input) => input.sha256),
+  ]);
+  const progress = journal.scenarios[key] ?? { singles: {}, modelCalls: 0 };
+  journal.scenarios[key] = progress;
+  const state: ReplacementProgress = progress.replacement ?? {
+    linked: [],
+    runIds: [],
+  };
+  progress.replacement = state;
+  if (progress.result) {
+    const previous = state.runIds?.[0]
+      ? ((await options.api.results(state.runIds[0])) as RunResponse)
+      : null;
+    const corrected = state.runIds?.[1]
+      ? ((await options.api.results(state.runIds[1])) as RunResponse)
+      : null;
+    return {
+      result: progress.result,
+      modelResponses: [
+        ...(previous?.modelResponses ?? []),
+        ...(corrected?.modelResponses ?? []),
+      ],
+    };
+  }
+  const spent = () =>
+    Object.values(journal.scenarios).reduce(
+      (sum, item) => sum + item.modelCalls,
+      0,
+    );
+  if (!state.caseId && spent() >= options.maxModelCalls)
+    return {
+      result: blocked(scenario, { error: "model_budget_exhausted" }),
+      modelResponses: [],
+    };
+  if (!state.caseId) {
+    state.caseId = (
+      await options.api.createCase(
+        `Corpus ${scenario.id} replacement`.slice(0, 80),
+        scenario.taxYear,
+      )
+    ).id;
+    await save();
+  }
+  const responses: RunResponse[] = [];
+  for (let index = 0; index < 2; index++) {
+    if (!state.runIds?.[index] && spent() >= options.maxModelCalls)
+      return {
+        result: blocked(
+          scenario,
+          { error: "model_budget_exhausted", completedStage: index },
+          [state.caseId],
+          state.runIds ?? [],
+        ),
+        modelResponses: responses.flatMap(
+          (response) => response.modelResponses ?? [],
+        ),
+      };
+    state.documentIds ??= [];
+    state.runIds ??= [];
+    state.linked ??= [];
+    if (!state.documentIds[index]) {
+      const receipt = await options.api.upload(state.caseId, [
+        await asFile(options.root, documents[index]),
+      ]);
+      state.documentIds[index] = uploadedIds(
+        [documents[index]],
+        receipt.batches,
+      )[0];
+      await save();
+    }
+    if (!state.linked[index]) {
+      await options.api.link({
+        scenarioId: scenario.id,
+        fixtureVersion: scenario.version,
+        documentSha256: documents[index].sha256,
+        role: "single",
+        caseId: state.caseId,
+        documentId: state.documentIds[index],
+      });
+      state.linked[index] = true;
+      await save();
+    }
+    if (!state.runIds[index]) {
+      state.runIds[index] = (
+        await options.api.start(state.caseId, [state.documentIds[index]])
+      ).id;
+      await save();
+    }
+    let raw = (await options.api.results(state.runIds[index])) as RunResponse;
+    for (
+      let step = 0;
+      !["completed", "failed", "cancelled"].includes(raw.run.status);
+      step++
+    ) {
+      if (step > 200 || spent() >= options.maxModelCalls)
+        return {
+          result: blocked(
+            scenario,
+            { error: "model_budget_exhausted", completedStage: index },
+            [state.caseId],
+            state.runIds,
+          ),
+          modelResponses: responses.flatMap(
+            (response) => response.modelResponses ?? [],
+          ),
+        };
+      await options.api.advance(state.runIds[index]);
+      raw = (await options.api.results(state.runIds[index])) as RunResponse;
+      progress.modelCalls =
+        responses.reduce(
+          (sum, response) => sum + response.run.requestSnapshots.length,
+          0,
+        ) + raw.run.requestSnapshots.length;
+      await save();
+    }
+    responses.push(raw);
+    progress.modelCalls = responses.reduce(
+      (sum, response) => sum + response.run.requestSnapshots.length,
+      0,
+    );
+    await save();
+    if (raw.run.status !== "completed")
+      return {
+        result: blocked(
+          scenario,
+          { error: "replacement_run_failed", stage: index },
+          [state.caseId],
+          state.runIds,
+        ),
+        modelResponses: responses.flatMap(
+          (response) => response.modelResponses ?? [],
+        ),
+      };
+  }
+  const [original, corrected] = responses;
+  const previous = proposalsFromRunEvidence(
+    original as unknown as CorpusRunEvidence,
+  );
+  const replacement = proposalsFromRunEvidence(
+    corrected as unknown as CorpusRunEvidence,
+  );
+  if (
+    previous.missingMerchantKeys.length ||
+    replacement.missingMerchantKeys.length
+  )
+    return {
+      result: blocked(
+        scenario,
+        {
+          error: "replacement_proposal_missing",
+          previous: previous.missingMerchantKeys,
+          replacement: replacement.missingMerchantKeys,
+        },
+        [state.caseId],
+        state.runIds,
+      ),
+      modelResponses: responses.flatMap(
+        (response) => response.modelResponses ?? [],
+      ),
+    };
+  const answerInput = scenario.inputs.find((input) =>
+    input.path.endsWith("prior-answers.json"),
+  );
+  if (!answerInput) throw new Error("Replacement answer fixture is missing");
+  const answerBytes = await readFile(join(options.root, answerInput.path));
+  if (
+    createHash("sha256").update(answerBytes).digest("hex") !==
+    answerInput.sha256
+  )
+    throw new Error("Replacement answer fixture changed");
+  const prior = JSON.parse(answerBytes.toString("utf8")) as {
+    merchantKey?: string;
+  };
+  if (!prior.merchantKey)
+    throw new Error("Replacement prior merchant is missing");
+  const priorAnswers: Answer[] = [
+    {
+      questionId: `confirm_batch:${normalizeNarrative(prior.merchantKey)}`,
+      kind: "confirm_batch",
+      accepted: true,
+      category: null,
+    },
+  ];
+  const previousRows = [
+    ...new Set(
+      original.files.map(
+        (file) =>
+          (file as unknown as { document: { batchId: string } }).document
+            .batchId,
+      ),
+    ),
+  ].flatMap((batchId) =>
+    proposalRowsFromRunEvidence(
+      original as unknown as CorpusRunEvidence,
+      batchId,
+    ),
+  );
+  const evaluated = runReplacementSequence({
+    scenario,
+    previousGroups: previous.groups,
+    replacementGroups: replacement.groups,
+    previousRows,
+    priorAnswers,
+    sourceActual: projectRunResults(
+      corrected as Parameters<typeof projectRunResults>[0],
+    ),
+  });
+  evaluated.caseIds = [state.caseId];
+  evaluated.runIds = state.runIds ?? [];
+  evaluated.modelCalls = progress.modelCalls;
+  return {
+    result: evaluated,
+    modelResponses: responses.flatMap(
+      (response) => response.modelResponses ?? [],
+    ),
+  };
 }
 interface Journal {
   version: 1;
@@ -323,10 +581,106 @@ async function runLive(
     );
     await save();
   }
-  const actual = projectRunResults(
+  let actual: Record<string, unknown> = projectRunResults(
     raw as Parameters<typeof projectRunResults>[0],
   );
-  const comparison = compareCorpusActual(scenario, actual);
+  let comparison = compareCorpusActual(scenario, actual);
+  if (scenario.answers !== undefined) {
+    const script = scenario.answers as {
+      answers?: unknown;
+      decisions?: unknown;
+      region?: unknown;
+      dispositions?: unknown;
+    };
+    if (
+      !script ||
+      !Array.isArray(script.answers) ||
+      script.answers.some(
+        (answer) =>
+          !answer ||
+          typeof answer.questionId !== "string" ||
+          typeof answer.kind !== "string",
+      )
+    )
+      throw new Error(`Invalid scripted answers: ${scenario.id}`);
+    if (
+      script.dispositions !== undefined &&
+      (!Array.isArray(script.dispositions) ||
+        script.dispositions.some(
+          (item) =>
+            !item ||
+            typeof item.lineKey !== "string" ||
+            typeof item.merchantKey !== "string",
+        ))
+    )
+      throw new Error(`Invalid scripted payment decisions: ${scenario.id}`);
+    if (
+      script.decisions !== undefined &&
+      (!Array.isArray(script.decisions) ||
+        script.decisions.some(
+          (item) =>
+            !item ||
+            typeof item.merchantKey !== "string" ||
+            (typeof item.category !== "string" && item.category !== null),
+        ))
+    )
+      throw new Error(`Invalid scripted merchant decisions: ${scenario.id}`);
+    const region =
+      script.region === "rest_of_uk" || script.region === "scotland"
+        ? (script.region as TaxRegion)
+        : "rest_of_uk";
+    try {
+      const rebuilt = proposalsFromRunEvidence(
+        raw as unknown as CorpusRunEvidence,
+      );
+      if (rebuilt.missingMerchantKeys.length)
+        throw new Error(
+          `Missing proposals: ${rebuilt.missingMerchantKeys.join(", ")}`,
+        );
+      const customer = runCustomerAssertions({
+        scenario,
+        proposals: rebuilt.proposals,
+        answers: [
+          ...(script.answers as Answer[]),
+          ...answersForDecisions(
+            rebuilt.proposals,
+            (script.decisions ?? []) as CorpusDecision[],
+          ),
+        ],
+        taxYear: scenario.taxYear,
+        region,
+        dispositions: new Map(
+          ((script.dispositions ?? []) as Disposition[]).map((item) => [
+            item.lineKey,
+            item,
+          ]),
+        ),
+        sourceActual: actual,
+      });
+      actual = customer.actual as Record<string, unknown>;
+      comparison = { status: customer.status, diffs: customer.diffs };
+    } catch (error) {
+      actual = {
+        ...actual,
+        customer: {
+          error: error instanceof Error ? error.message : "unavailable",
+        },
+      };
+      comparison = compareCorpusActual(scenario, actual);
+      if (!comparison.diffs.length)
+        comparison = {
+          status: "failed",
+          diffs: [
+            {
+              path: "/customer/error",
+              expected: null,
+              actual: (actual.customer as { error: string }).error,
+              kind: "extra",
+            },
+          ],
+        };
+    }
+  }
   const diffs = [...comparison.diffs];
   for (const [index, file] of raw.files.entries()) {
     if (file.outcome !== "failed") continue;
@@ -409,9 +763,11 @@ export async function runCorpus(
       };
     else if (scenario.executor === "live")
       evaluated = await runLive(scenario, options, journal, save);
+    else if (scenario.executor === "replacement")
+      evaluated = await runReplacement(scenario, options, journal, save);
     else
       evaluated = {
-        result: blocked(scenario, { error: "replacement_executor_pending" }),
+        result: blocked(scenario, { error: "unsupported_executor" }),
         modelResponses: [],
       };
     const paths = await writeCorpusArtifacts(
@@ -421,9 +777,10 @@ export async function runCorpus(
     );
     evaluated.result.artifacts = paths;
     if (
-      scenario.executor === "live" &&
+      (scenario.executor === "live" || scenario.executor === "replacement") &&
       scenario.runModel !== false &&
-      evaluated.result.runIds.length
+      evaluated.result.runIds.length &&
+      evaluated.result.status !== "blocked"
     ) {
       const documents = scenario.inputs.filter(
         (input) =>

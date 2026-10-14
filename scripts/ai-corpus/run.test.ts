@@ -77,14 +77,20 @@ function api(
     throwFirstAdvance?: boolean;
     rawResponse?: string;
     reverseReceipts?: boolean;
+    customerEvidence?: boolean;
+    replacementEvidence?: boolean;
   } = {},
 ) {
   let caseCount = 0;
   let docCount = 0;
-  let advanced = false;
+  const advanced = new Set<string>();
   const manifests = new Map<
     string,
-    { sha256: string; documentType: string }[]
+    { sha256: string; documentType: string; batchId: string }[]
+  >();
+  const runDocs = new Map<
+    string,
+    { sha256: string; documentType: string; batchId: string }[]
   >();
   const calls = {
     create: vi.fn(),
@@ -106,9 +112,11 @@ function api(
       files: { file: File; documentType: string }[],
     ) {
       calls.upload(caseId, files);
+      const batchId = `batch-${caseId}-${calls.upload.mock.calls.length}`;
       const docs = await Promise.all(
         files.map(async (item) => ({
           documentType: item.documentType,
+          batchId,
           sha256: createHash("sha256")
             .update(Buffer.from(await item.file.arrayBuffer()))
             .digest("hex"),
@@ -122,7 +130,7 @@ function api(
       return {
         batches: [
           {
-            batchId: `batch-${caseId}`,
+            batchId,
             documentIds: (options.reverseReceipts
               ? [...documents].reverse()
               : documents
@@ -143,37 +151,94 @@ function api(
     },
     async start(caseId: string, ids: string[]) {
       calls.start(caseId, ids);
-      return { id: "run-a" };
+      const id = `run-${String.fromCharCode(96 + calls.start.mock.calls.length)}`;
+      runDocs.set(id, [...(manifests.get(caseId) ?? [])]);
+      return { id };
     },
     async advance(runId: string) {
       calls.advance(runId);
       if (options.throwFirstAdvance && calls.advance.mock.calls.length === 1) {
-        advanced = true;
+        advanced.add(runId);
         throw new Error("interrupted");
       }
-      advanced = true;
+      advanced.add(runId);
       return { runId, status: "completed", step: { kind: "complete" } };
     },
     async results(runId: string) {
       calls.results(runId);
-      const docs = [...manifests.values()].at(-1) ?? [];
+      const docs = runDocs.get(runId) ?? [];
+      const replacementMerchant =
+        runId === "run-a" ? "B AND Q PAINT" : "SCREWFIX TOOLS";
+      const replacementAmount = runId === "run-a" ? 12000 : 8000;
+      const replacementKey =
+        runId === "run-a" ? "b and q paint" : "screwfix tools";
       return {
         run: {
           id: runId,
-          status: advanced ? "completed" : "queued",
+          status: advanced.has(runId) ? "completed" : "queued",
           stepResults: [],
-          requestSnapshots: advanced ? [{}] : [],
+          requestSnapshots: advanced.has(runId) ? [{}] : [],
         },
         files: docs.map((doc, index) => ({
-          document: { sha256: doc.sha256, documentType: doc.documentType },
+          document: {
+            sha256: doc.sha256,
+            documentType: doc.documentType,
+            batchId: doc.batchId,
+          },
           outcome: index === options.failedDocument ? "failed" : "reconciled",
           code: index === options.failedDocument ? "invalid_response" : null,
-          parsed: { transactions: [] },
+          parsed:
+            options.customerEvidence || options.replacementEvidence
+              ? {
+                  accountLabel: "Current",
+                  accountNumberLast4: "1234",
+                  periodStart: "2025-04-06",
+                  periodEnd: "2025-05-05",
+                  openingBalancePence: options.replacementEvidence
+                    ? 100000
+                    : 10000,
+                  closingBalancePence: options.replacementEvidence
+                    ? 100000 - replacementAmount
+                    : 9000,
+                  transactions: [
+                    {
+                      date: "2025-04-10",
+                      description: options.replacementEvidence
+                        ? replacementMerchant
+                        : "SUPPLIER",
+                      moneyInPence: null,
+                      moneyOutPence: options.replacementEvidence
+                        ? replacementAmount
+                        : 1000,
+                    },
+                  ],
+                  unreadable: [],
+                }
+              : { transactions: [] },
           promptSha256: null,
           schemaSha256: null,
           attempts: 1,
         })),
-        proposals: [],
+        proposals:
+          options.customerEvidence || options.replacementEvidence
+            ? [
+                {
+                  id: `proposal-${runId}`,
+                  batchId: docs[0]?.batchId,
+                  merchantKey: options.replacementEvidence
+                    ? replacementKey
+                    : "supplier",
+                  outcome: "proposed",
+                  category: "materials",
+                  confidence: "high",
+                  reason: "Materials",
+                  matched: null,
+                  personalReason: null,
+                  modelCategory: "materials",
+                  codeOverride: null,
+                },
+              ]
+            : [],
         modelResponses: options.rawResponse
           ? [{ stage: "bank_parse", rawResponse: options.rawResponse }]
           : [],
@@ -327,6 +392,140 @@ it("maps grouped IDs to PDF hashes when database receipts are returned out of or
     "doc-5",
     "doc-6",
   ]);
+});
+
+it("runs scripted customer answers against proposals rebuilt from the live parse", async () => {
+  const specimen = await fixture(["bank"]);
+  await writeFile(
+    join(specimen.root, specimen.id, "assertions.json"),
+    JSON.stringify({
+      executor: "live",
+      documentTypes: { [specimen.files[0].path]: "bank" },
+      answers: {
+        region: "rest_of_uk",
+        answers: [
+          {
+            questionId: "confirm_batch:supplier",
+            kind: "confirm_batch",
+            accepted: true,
+            category: "materials",
+          },
+          {
+            questionId: "turnover_declared",
+            kind: "turnover_declared",
+            turnoverPence: 3000000,
+            cisDeductedPence: 600000,
+          },
+        ],
+      },
+      assertions: [
+        {
+          path: "/customer/recompute/box20",
+          operator: "eq",
+          expected: 10,
+          sourcePath: "expected.json#/customer",
+        },
+      ],
+    }),
+  );
+  const fake = api({ customerEvidence: true });
+  const results = await runCorpus({
+    ids: [specimen.id],
+    maxModelCalls: 2,
+    resumePath: join(specimen.dir, "journal.json"),
+    artifactDir: join(specimen.dir, "reports"),
+    api: fake,
+    root: specimen.root,
+  });
+  expect(results[0]?.status).toBe("passed");
+  expect(results[0]?.actual).toMatchObject({
+    customer: { confirmedPence: 1000, recompute: { box20: 10 } },
+  });
+});
+
+it("replays original answer and corrected PDF in one test case without carrying the stale claim", async () => {
+  const specimen = await fixture(["bank", "bank"]);
+  const answerPath = "inputs/prior-answers.json";
+  const answerBytes = Buffer.from(
+    JSON.stringify({ merchantKey: "B AND Q PAINT", answer: "work expense" }),
+  );
+  await writeFile(join(specimen.root, specimen.id, answerPath), answerBytes);
+  const inventoryPath = join(specimen.root, "00-manifest/hashes.json");
+  const inventory = JSON.parse(await readFile(inventoryPath, "utf8"));
+  inventory.files[`${specimen.id}/${answerPath}`] = {
+    sha256: createHash("sha256").update(answerBytes).digest("hex"),
+    sizeBytes: answerBytes.length,
+  };
+  await writeFile(inventoryPath, JSON.stringify(inventory));
+  await writeFile(
+    join(specimen.root, specimen.id, "expected.json"),
+    JSON.stringify({
+      scenario_id: specimen.id,
+      input_files: [specimen.files[0].path, answerPath, specimen.files[1].path],
+    }),
+  );
+  await writeFile(
+    join(specimen.root, specimen.id, "assertions.json"),
+    JSON.stringify({
+      executor: "replacement",
+      documentTypes: Object.fromEntries(
+        specimen.files.map((file) => [file.path, "bank"]),
+      ),
+      assertions: [
+        {
+          path: "/replacement/activeDebitPence",
+          operator: "eq",
+          expected: 8000,
+        },
+        {
+          path: "/replacement/staleAnswerReused",
+          operator: "eq",
+          expected: false,
+        },
+        {
+          path: "/replacement/retainedAnswerIds",
+          operator: "eq",
+          expected: [],
+        },
+      ],
+    }),
+  );
+  const fake = api({ replacementEvidence: true });
+  const results = await runCorpus({
+    ids: [specimen.id],
+    maxModelCalls: 4,
+    resumePath: join(specimen.dir, "journal.json"),
+    artifactDir: join(specimen.dir, "reports"),
+    api: fake,
+    root: specimen.root,
+  });
+  expect(results[0]?.status).toBe("passed");
+  expect(results[0]?.runIds).toEqual(["run-a", "run-b"]);
+  expect(fake.calls.create).toHaveBeenCalledTimes(1);
+  expect(fake.calls.upload).toHaveBeenCalledTimes(2);
+  expect(results[0]?.actual).toMatchObject({
+    replacement: { activeDebitPence: 8000, retainedAnswerIds: [] },
+  });
+  const journalPath = join(specimen.dir, "journal.json");
+  const journal = JSON.parse(await readFile(journalPath, "utf8"));
+  const progress = Object.values(journal.scenarios)[0] as {
+    result?: unknown;
+    reportSaved?: boolean;
+  };
+  delete progress.result;
+  delete progress.reportSaved;
+  await writeFile(journalPath, JSON.stringify(journal));
+  const resumed = await runCorpus({
+    ids: [specimen.id],
+    maxModelCalls: 2,
+    resumePath: journalPath,
+    artifactDir: join(specimen.dir, "reports"),
+    api: fake,
+    root: specimen.root,
+  });
+  expect(resumed[0]?.status).toBe("passed");
+  expect(fake.calls.start).toHaveBeenCalledTimes(2);
+  expect(fake.calls.advance).toHaveBeenCalledTimes(2);
 });
 
 it("resumes after an interrupted advance without reupload or an extra model request", async () => {

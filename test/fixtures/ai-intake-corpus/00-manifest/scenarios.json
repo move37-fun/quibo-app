@@ -236,6 +236,12 @@
       "title": "Invented merchant names with misleading tax words",
       "path": "04-categorization/03-unfamiliar-merchants/04-deceptive-words",
       "result_type": "live_model_probe"
+    },
+    {
+      "id": "09-van-finance/01-bank-card-payments",
+      "title": "Specimen Business Current Account - financed van",
+      "path": "09-van-finance/01-bank-card-payments",
+      "result_type": "expected"
     }
   ]
 }
