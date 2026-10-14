@@ -1,4 +1,4 @@
-import { chooseSelectOption } from "@/test/select-option";
+import { chooseSelectOption, openSelect } from "@/test/select-option";
 // @vitest-environment jsdom
 
 /**
@@ -184,6 +184,17 @@ describe("CaptureStep", () => {
     expect(screen.queryByLabelText("Tell us your trade")).toBeNull();
   });
 
+  it("lists every trade alphabetically, including Other", () => {
+    renderStep();
+    openSelect(screen.getByRole("combobox", { name: /what.s your trade/i }));
+    const labels = screen
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(labels).toEqual(
+      [...labels].sort((a, b) => (a ?? "").localeCompare(b ?? "", "en-GB")),
+    );
+  });
+
   it("requires a selection and a description when Other is chosen", async () => {
     const other = getTradeById("other");
     if (!other) throw new Error("Missing Other trade");
@@ -194,16 +205,27 @@ describe("CaptureStep", () => {
       );
     renderStep({ trade: other });
     fillTheForm();
-    fireEvent.click(submit());
-    await screen.findAllByText("Please select your trade.");
+    expect(submit().disabled).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
     chooseSelectOption(
       screen.getByRole("combobox", { name: /what.s your trade/i }),
       "Other",
     );
-    fireEvent.click(submit());
-    await screen.findAllByText("Please tell us your trade.");
+    expect(submit().disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText("Tell us your trade"), {
+      target: { value: "   " },
+    });
+    expect(submit().disabled).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Tell us your trade"), {
+      target: { value: "Stone mason" },
+    });
+    expect(submit().disabled).toBe(false);
+    // Clearing an answer must close the gate again without needing a submit.
+    fireEvent.change(screen.getByLabelText("Tell us your trade"), {
+      target: { value: "" },
+    });
+    expect(submit().disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Tell us your trade"), {
       target: { value: "Stone mason" },
     });

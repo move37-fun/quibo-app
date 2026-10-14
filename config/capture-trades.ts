@@ -1,6 +1,6 @@
 import { TRADES } from "./trades";
 
-/** Capture choices include common CIS trades without creating new calculator pages. */
+/** Alphabetical capture choices, including Other, without creating new calculator pages. */
 export const CAPTURE_TRADE_OPTIONS = [
   ...TRADES.filter((trade) => trade.id !== "other").map((trade) => ({
     value: trade.id,
@@ -18,4 +18,4 @@ export const CAPTURE_TRADE_OPTIONS = [
   { value: "welder", label: "Welder" },
   { value: "plant-operator", label: "Plant operator" },
   { value: "other", label: "Other" },
-] as const;
+].sort((a, b) => a.label.localeCompare(b.label, "en-GB"));
