@@ -25,6 +25,7 @@ import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import { RemoveUploadedStatement } from "@/components/upload/RemoveUploadedStatement";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { parseTimeEstimateCopy } from "@/lib/journey/parse-estimate";
+import { documentRequirements } from "@/lib/upload/document-requirements";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
   BatchSortingState,
@@ -1366,6 +1367,12 @@ function AiReviewProgressCard({
   showCheckAgain?: boolean;
 }) {
   const requirementsId = useId();
+  const [showRequirements, setShowRequirements] = useState(false);
+  const ready = progress.reviewComplete === true && canContinue;
+  const requirements = documentRequirements(progress);
+  useEffect(() => {
+    if (ready) setShowRequirements(false);
+  }, [ready]);
   const showSortingDetails = showSorting && progress.total > 0;
   // Reading progress stays separate from the later payment-sorting stage.
   const percentage =
@@ -1432,54 +1439,72 @@ function AiReviewProgressCard({
           <ProgressValue />
         </Progress>
       )}
-      {showSortingDetails &&
-        (nextHref || (showCheckAgain && outstanding(progress))) && (
-          <div className="mt-4 flex flex-wrap items-center gap-3">
-            {nextHref && (
-              <Tooltip>
-                <TooltipTrigger
-                  aria-describedby={requirementsId}
-                  render={
-                    progress.reviewComplete === true && canContinue ? (
-                      <Button
-                        className="w-full sm:w-auto"
-                        render={<a href={nextHref} />}
-                      >
-                        Continue to Questions
-                      </Button>
-                    ) : (
-                      // Focusable wrapper exposes the disabled button’s tooltip.
-                      <fieldset
-                        // biome-ignore lint/a11y/noNoninteractiveTabindex: Keyboard users need access to the disabled button’s tooltip.
-                        tabIndex={0}
-                        aria-label="Requirements to continue to Questions"
-                        className="inline-flex w-full min-w-0 rounded-lg focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:w-auto"
-                      >
-                        <Button disabled className="w-full sm:w-auto">
-                          Continue to Questions
-                        </Button>
-                      </fieldset>
-                    )
-                  }
-                />
-                <TooltipContent id={requirementsId} role="tooltip">
-                  Send your bank and CIS statements to continue. Credit card
-                  statements are optional.
-                </TooltipContent>
-              </Tooltip>
-            )}
-            {showCheckAgain && outstanding(progress) && (
+      {(nextHref ||
+        (showSortingDetails && showCheckAgain && outstanding(progress))) && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          {nextHref &&
+            (ready ? (
+              <Button
+                className="w-full sm:w-auto"
+                render={<a href={nextHref} />}
+              >
+                Continue to Questions
+              </Button>
+            ) : (
+              // aria-disabled keeps the blocked action focusable and clickable
+              // so mouse, touch and keyboard users can ask why it is unavailable.
               <Button
                 type="button"
-                variant="outline"
-                onClick={onRestart}
-                disabled={checking}
+                aria-disabled="true"
+                aria-describedby={showRequirements ? requirementsId : undefined}
+                className="w-full opacity-50 sm:w-auto"
+                onClick={() => setShowRequirements(true)}
               >
-                {checking ? "Checking…" : "Check again"}
+                Continue to Questions
               </Button>
-            )}
-          </div>
-        )}
+            ))}
+          {showCheckAgain && outstanding(progress) && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onRestart}
+              disabled={checking}
+            >
+              {checking ? "Checking…" : "Check again"}
+            </Button>
+          )}
+        </div>
+      )}
+      {nextHref && showRequirements && !ready && (
+        <div
+          id={requirementsId}
+          className="mt-3 space-y-2"
+          role="status"
+          aria-label="Requirements to continue to Questions"
+        >
+          <p className="text-muted-foreground flex items-center gap-2 text-sm">
+            <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+            Before you continue to Questions:
+          </p>
+          <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm">
+            {requirements.map((requirement) => (
+              <li key={requirement} className="break-words">
+                {requirement}
+              </li>
+            ))}
+          </ul>
+          {!showCheckAgain && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onRestart}
+              disabled={checking}
+            >
+              {checking ? "Checking…" : "Check again"}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -1527,6 +1552,7 @@ function ReviewDestination({
           Our AI reads every statement you send. You check its work before
           anything goes on your return.
         </p>
+        <p className="text-muted-foreground mt-2 text-sm">PDF files only.</p>
         {progress.total > 0 && (
           <p className="mt-3 text-sm font-medium">
             {progress.read} of {progress.total} statements read

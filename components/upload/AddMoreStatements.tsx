@@ -241,6 +241,8 @@ export function AddMoreStatements({
       <CollapsibleContent className="mt-4">
         <fieldset disabled={sending} aria-busy={sending} className="min-w-0">
           <legend className="sr-only">{accountLabel ?? triggerText}</legend>
+          {/* Keep the format rule beside the picker on every account and document family. */}
+          <p className="text-muted-foreground mb-2 text-sm">PDF files only.</p>
           <FileDropzone
             onFiles={selected.add}
             prompt={
