@@ -67,7 +67,13 @@ export class CorpusApiClient {
   ) {
     const form = new FormData();
     for (const item of files) form.append("files", item.file);
-    return this.post<{ batches: { batchId: string; documentIds: string[] }[] }>(
+    return this.post<{
+      batches: {
+        batchId: string;
+        documentIds: string[];
+        documents: { id: string; sha256: string }[];
+      }[];
+    }>(
       {
         command: "upload",
         caseId,

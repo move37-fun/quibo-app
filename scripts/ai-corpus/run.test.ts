@@ -76,6 +76,7 @@ function api(
     failedDocument?: number;
     throwFirstAdvance?: boolean;
     rawResponse?: string;
+    reverseReceipts?: boolean;
   } = {},
 ) {
   let caseCount = 0;
@@ -105,18 +106,30 @@ function api(
       files: { file: File; documentType: string }[],
     ) {
       calls.upload(caseId, files);
-      const docs = files.map((item) => ({
-        documentType: item.documentType,
-        sha256: createHash("sha256")
-          .update(Buffer.from(item.file.name))
-          .digest("hex"),
-      }));
+      const docs = await Promise.all(
+        files.map(async (item) => ({
+          documentType: item.documentType,
+          sha256: createHash("sha256")
+            .update(Buffer.from(await item.file.arrayBuffer()))
+            .digest("hex"),
+        })),
+      );
       manifests.set(caseId, docs);
+      const documents = docs.map((doc) => ({
+        id: `doc-${++docCount}`,
+        sha256: doc.sha256,
+      }));
       return {
         batches: [
           {
             batchId: `batch-${caseId}`,
-            documentIds: files.map(() => `doc-${++docCount}`),
+            documentIds: (options.reverseReceipts
+              ? [...documents].reverse()
+              : documents
+            ).map((doc) => doc.id),
+            documents: options.reverseReceipts
+              ? documents.reverse()
+              : documents,
           },
         ],
       };
@@ -296,6 +309,24 @@ it("adds one interaction case for bank/card/CIS and fails if one file fails", as
       expect.objectContaining({ path: "/documents/1/outcome" }),
     ]),
   );
+});
+
+it("maps grouped IDs to PDF hashes when database receipts are returned out of order", async () => {
+  const specimen = await fixture(["bank", "credit_card", "cis"]);
+  const fake = api({ reverseReceipts: true });
+  await runCorpus({
+    ids: [specimen.id],
+    maxModelCalls: 5,
+    resumePath: join(specimen.dir, "journal.json"),
+    artifactDir: join(specimen.dir, "reports"),
+    api: fake,
+    root: specimen.root,
+  });
+  expect(fake.calls.start).toHaveBeenCalledWith("case-4", [
+    "doc-4",
+    "doc-5",
+    "doc-6",
+  ]);
 });
 
 it("resumes after an interrupted advance without reupload or an extra model request", async () => {

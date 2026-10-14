@@ -22,7 +22,13 @@ interface CorpusRunnerApi {
   upload(
     caseId: string,
     files: { file: File; documentType: "bank" | "credit_card" | "cis" }[],
-  ): Promise<{ batches: { batchId: string; documentIds: string[] }[] }>;
+  ): Promise<{
+    batches: {
+      batchId: string;
+      documentIds: string[];
+      documents: { id: string; sha256: string }[];
+    }[];
+  }>;
   link(link: {
     scenarioId: string;
     fixtureVersion: string;
@@ -138,27 +144,26 @@ async function asFile(
 
 function uploadedIds(
   inputs: CorpusInput[],
-  batches: { documentIds: string[] }[],
+  batches: { documents: { id: string; sha256: string }[] }[],
 ): string[] {
-  if (batches.length === 1 && batches[0]?.documentIds.length === inputs.length)
-    return batches[0].documentIds;
-  const regular = inputs.filter((input) => input.documentType !== "cis");
-  const cis = inputs.filter((input) => input.documentType === "cis");
-  if (batches.length !== Number(regular.length > 0) + Number(cis.length > 0))
-    throw new Error("Corpus upload did not return the expected batches");
-  const regularIds = regular.length ? (batches[0]?.documentIds ?? []) : [];
-  const cisIds = cis.length
-    ? (batches[batches.length - 1]?.documentIds ?? [])
-    : [];
-  if (regularIds.length !== regular.length || cisIds.length !== cis.length)
-    throw new Error("Corpus upload did not return every document");
-  let regularIndex = 0;
-  let cisIndex = 0;
-  return inputs.map((input) =>
-    input.documentType === "cis"
-      ? cisIds[cisIndex++]
-      : regularIds[regularIndex++],
-  );
+  const byHash = new Map<string, string>();
+  for (const batch of batches)
+    for (const document of batch.documents) {
+      if (
+        !/^[0-9a-f]{64}$/.test(document.sha256) ||
+        !document.id ||
+        byHash.has(document.sha256)
+      )
+        throw new Error("Corpus upload returned an invalid document receipt");
+      byHash.set(document.sha256, document.id);
+    }
+  const ids = inputs.map((input) => byHash.get(input.sha256));
+  if (
+    ids.some((id) => !id) ||
+    byHash.size !== new Set(inputs.map((input) => input.sha256)).size
+  )
+    throw new Error("Corpus upload did not return every distinct document");
+  return [...new Set(ids as string[])];
 }
 
 async function runLive(

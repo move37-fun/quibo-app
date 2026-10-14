@@ -249,7 +249,11 @@ async function uploadClaimedTestDocuments(
 ) {
   const unique = await prepareUniqueFiles(client, input.caseId, input.files);
   if (!unique.ok) throw new TestCaseError("unavailable");
-  const committed: { batchId: string; documentIds: string[] }[] = [];
+  const committed: {
+    batchId: string;
+    documentIds: string[];
+    documents: { id: string; sha256: string }[];
+  }[] = [];
   for (const bucket of ["bank-statements", "cis-statements"] as const) {
     const files = unique.files.filter((file) =>
       bucket === "cis-statements"
@@ -261,7 +265,14 @@ async function uploadClaimedTestDocuments(
     const staged: string[] = [];
     let commitSucceeded = false;
     try {
-      const metadata = [];
+      const metadata: {
+        name: string;
+        path: string;
+        type: string;
+        size: number;
+        sha256: string;
+        sourceType?: TestDocumentType;
+      }[] = [];
       for (const file of files) {
         const path = `test/${input.caseId}/${batchId}/${crypto.randomUUID()}-${sanitizeFilename(file.name)}`;
         const { error } = await client.storage
@@ -311,14 +322,30 @@ async function uploadClaimedTestDocuments(
       }
       const { data: documents, error: readError } = await client
         .from("documents")
-        .select("id,storage_path")
+        .select("id,storage_path,sha256")
         .eq("lead_id", input.caseId)
         .eq("batch_id", batchId);
-      if (readError || !documents || documents.length !== data.acceptedCount)
+      if (
+        readError ||
+        !documents ||
+        documents.length !== data.acceptedCount ||
+        documents.some(
+          (row) =>
+            typeof row.sha256 !== "string" ||
+            !metadata.some(
+              (file) =>
+                file.path === row.storage_path && file.sha256 === row.sha256,
+            ),
+        )
+      )
         throw new TestCaseError("partial");
       committed.push({
         batchId,
         documentIds: documents.map((row) => row.id as string),
+        documents: documents.map((row) => ({
+          id: row.id as string,
+          sha256: row.sha256 as string,
+        })),
       });
     } catch (error) {
       // A committed bucket is reported as partial; storage cleanup only touches

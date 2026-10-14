@@ -235,8 +235,25 @@ function uploadClient(
           select: () => query,
           eq: () => query,
           // biome-ignore lint/suspicious/noThenProperty: Supabase query builders are intentionally thenable.
-          then: (resolve: (value: unknown) => void) =>
-            resolve({ data: [{ id: "document-id" }], error: null }),
+          then: (resolve: (value: unknown) => void) => {
+            const committed = rpcCalls
+              .filter(
+                (call) =>
+                  call.name === "commit_leased_admin_test_document_upload",
+              )
+              .at(-1)?.args.p_files as
+              | { path: string; sha256: string }[]
+              | undefined;
+            resolve({
+              data:
+                committed?.map((file, index) => ({
+                  id: `document-${index}`,
+                  storage_path: file.path,
+                  sha256: file.sha256,
+                })) ?? [],
+              error: null,
+            });
+          },
         };
         return query;
       }
@@ -319,6 +336,9 @@ it("uploads bank and CIS as separate private copies without kickoff or customer 
     actor: admin,
   });
   expect(result.batches).toHaveLength(2);
+  expect(result.batches[0]?.documents).toEqual([
+    expect.objectContaining({ sha256: "0".repeat(64) }),
+  ]);
   expect(h.uploaded.map((item) => item.bucket)).toEqual([
     "bank-statements",
     "cis-statements",
