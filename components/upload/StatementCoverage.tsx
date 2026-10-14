@@ -310,6 +310,7 @@ export function StatementCoverage({
         Statement coverage for {taxYear}
       </h2>
       <p className="text-muted-foreground mt-1 text-sm">
+        Bank statements are required. Credit card statements are optional.{" "}
         Covered months are marked in amber. Select any month to see its
         documents.
       </p>

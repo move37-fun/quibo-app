@@ -208,11 +208,15 @@ function CaptureStep({
   // Cookie-consent for analytics/ads — gates the Meta Pixel Lead event below.
   // Distinct from the form's marketing-consent checkbox (`values.consent`).
   const { analyticsGranted } = useConsent();
-  // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
-  // and the consent action must be deliberate). zod also re-validates consent on
-  // submit, so bypassing the disabled state still can't post without consent.
+  // Require deliberate consent and a valid trade before offering the next step.
+  // Reuse submit validation so blank Other answers cannot enable the button.
   const consentGiven = form.watch("consent");
   const selectedTrade = form.watch("tradeSelection");
+  const selfDescribedTrade = form.watch("selfDescribedTrade");
+  const tradeIsValid = captureTradeSchema.safeParse({
+    tradeSelection: selectedTrade,
+    selfDescribedTrade,
+  }).success;
 
   async function onSubmit(values: CaptureValues) {
     setServerError(null);
@@ -500,7 +504,9 @@ function CaptureStep({
 
         <Button
           type="submit"
-          disabled={form.formState.isSubmitting || !consentGiven}
+          disabled={
+            form.formState.isSubmitting || !consentGiven || !tradeIsValid
+          }
           className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (
