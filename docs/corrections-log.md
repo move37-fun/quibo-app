@@ -379,3 +379,8 @@ Gabriel noticed that the integrated Gotenberg PDF lost the prototype’s tinted 
 Staging deployment `38434168551` passed verification but failed applying the document contraction with `LOCK TABLE can only be used in transaction blocks`. The prior isolated fixture explicitly began a transaction, hiding the runner difference. This matches the [upstream CLI pipeline regression](https://github.com/supabase/cli/issues/6347). Target inspection confirmed the additive canonical revision triggers applied, while the contraction remained unrecorded and all legacy tables remained intact.
 
 The unapplied contraction now executes its unchanged gates, archive and DDL as one atomic `DO` statement. A separate database cloned from the guarded local fixture schema executes the full migration without a caller `BEGIN`: it reproduced the deployment error before the wrapper and passes afterward. Its database is dropped afterward without disconnecting sessions on the original fixture. Previously applied migrations are unchanged. The scoped trap is in `.claude/rules/migrations.md`.
+
+
+## 14 Oct 2026: AI testing disclosures used native controls
+
+Gabriel requested the app’s shadcn controls for the AI testing instruction preview. Five native disclosures remained across prompts and run details. Replaced them with the shared Base UI `CollapsibleSection`, retaining closed defaults and mounted evidence while using the existing chevron, keyboard behavior and focus styling. Real Chromium checks covered all five at 320, 768, 1024 and 1440 pixels, including Enter/Space toggling, zero page errors and no horizontal overflow. The scoped trap is in `.claude/rules/design-system.md`.

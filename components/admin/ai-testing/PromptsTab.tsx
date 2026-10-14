@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import {
   Dialog,
   DialogContent,
@@ -303,21 +304,24 @@ export function PromptsTab({
                   code-owned schema and selected PDF; categorization adds a
                   separate dynamic merchant-group block.
                 </p>
-                <details>
-                  <summary className="cursor-pointer">
-                    Rendered instruction preview
-                  </summary>
+                <CollapsibleSection
+                  title="Rendered instruction preview"
+                  defaultOpen={false}
+                  keepMounted
+                >
                   <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap">
                     {selected.renderedText}
                   </pre>
-                </details>
+                </CollapsibleSection>
               </div>
             )}
             {contract && (
-              <details className="text-xs">
-                <summary className="cursor-pointer font-medium">
-                  Code-owned model settings and response schema
-                </summary>
+              <CollapsibleSection
+                title="Code-owned model settings and response schema"
+                defaultOpen={false}
+                keepMounted
+                className="text-xs"
+              >
                 <p className="mt-2">
                   Model: {contract.settings[kind].model} · Max tokens:{" "}
                   {contract.settings[kind].maxTokens} · Effort:{" "}
@@ -333,17 +337,19 @@ export function PromptsTab({
                   The exact assembled request for a selected document is saved
                   with each test run.
                 </p>
-              </details>
+              </CollapsibleSection>
             )}
             {Boolean(selected?.publicationEvidence?.length) && (
-              <details className="text-xs">
-                <summary className="cursor-pointer font-medium">
-                  Publication and comparison evidence
-                </summary>
+              <CollapsibleSection
+                title="Publication and comparison evidence"
+                defaultOpen={false}
+                keepMounted
+                className="text-xs"
+              >
                 <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap break-all">
                   {JSON.stringify(selected?.publicationEvidence, null, 2)}
                 </pre>
-              </details>
+              </CollapsibleSection>
             )}
             <label
               htmlFor="ai-prompt-change-note"
