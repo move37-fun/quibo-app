@@ -1,0 +1,117 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/bank.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/source"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 100000,
+      "sourcePath": "expected.json#/source_ground_truth/source"
+    },
+    {
+      "path": "/documents/0/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 64402,
+      "sourcePath": "expected.json#/source_ground_truth/source"
+    },
+    {
+      "path": "/documents/0/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-06-10",
+          "description": "FINE FOODS DELICATESSEN",
+          "moneyInPence": null,
+          "moneyOutPence": 3500
+        },
+        {
+          "date": "2025-06-12",
+          "description": "TFL CONGESTION CHARGE",
+          "moneyInPence": null,
+          "moneyOutPence": 1500
+        },
+        {
+          "date": "2025-06-14",
+          "description": "TFL PENALTY CHARGE NOTICE",
+          "moneyInPence": null,
+          "moneyOutPence": 8000
+        },
+        {
+          "date": "2025-06-16",
+          "description": "NETFLIX MONTHLY",
+          "moneyInPence": null,
+          "moneyOutPence": 1599
+        },
+        {
+          "date": "2025-06-18",
+          "description": "PUREGYM MONTHLY",
+          "moneyInPence": null,
+          "moneyOutPence": 2999
+        },
+        {
+          "date": "2025-06-20",
+          "description": "MILLER AND CARTER RESTAURANT",
+          "moneyInPence": null,
+          "moneyOutPence": 14000
+        },
+        {
+          "date": "2025-06-22",
+          "description": "EVERYDAY FASHION CLOTHING",
+          "moneyInPence": null,
+          "moneyOutPence": 4000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/source"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/FINE FOODS DELICATESSEN/outcome",
+      "operator": "one_of",
+      "expected": [
+        "personal",
+        "unplaceable"
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/human_review"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/TFL CONGESTION CHARGE/category",
+      "operator": "eq",
+      "expected": "travel_and_subsistence",
+      "sourcePath": "expected.json#/source_ground_truth/human_review"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/TFL PENALTY CHARGE NOTICE/outcome",
+      "operator": "eq",
+      "expected": "never_allowable",
+      "sourcePath": "expected.json#/source_ground_truth/human_review"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/NETFLIX MONTHLY/outcome",
+      "operator": "eq",
+      "expected": "personal",
+      "sourcePath": "expected.json#/source_ground_truth/human_review"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/PUREGYM MONTHLY/outcome",
+      "operator": "eq",
+      "expected": "personal",
+      "sourcePath": "expected.json#/source_ground_truth/human_review"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/MILLER AND CARTER RESTAURANT/outcome",
+      "operator": "one_of",
+      "expected": [
+        "personal",
+        "unplaceable"
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/human_review"
+    }
+  ]
+}

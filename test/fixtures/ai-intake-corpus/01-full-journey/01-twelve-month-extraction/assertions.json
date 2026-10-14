@@ -1,0 +1,2113 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/bank/statement-01-2025-04-06-to-2025-05-05.pdf": "bank",
+    "inputs/bank/statement-02-2025-05-06-to-2025-06-05.pdf": "bank",
+    "inputs/bank/statement-03-2025-06-06-to-2025-07-05.pdf": "bank",
+    "inputs/bank/statement-04-2025-07-06-to-2025-08-05.pdf": "bank",
+    "inputs/bank/statement-05-2025-08-06-to-2025-09-05.pdf": "bank",
+    "inputs/bank/statement-06-2025-09-06-to-2025-10-05.pdf": "bank",
+    "inputs/bank/statement-07-2025-10-06-to-2025-11-05.pdf": "bank",
+    "inputs/bank/statement-08-2025-11-06-to-2025-12-05.pdf": "bank",
+    "inputs/bank/statement-09-2025-12-06-to-2026-01-05.pdf": "bank",
+    "inputs/bank/statement-10-2026-01-06-to-2026-02-05.pdf": "bank",
+    "inputs/bank/statement-11-2026-02-06-to-2026-03-05.pdf": "bank",
+    "inputs/bank/statement-12-2026-03-06-to-2026-04-05.pdf": "bank",
+    "inputs/card/card-01-2025-04-06-to-2025-05-05.pdf": "credit_card",
+    "inputs/card/card-02-2025-05-06-to-2025-06-05.pdf": "credit_card",
+    "inputs/card/card-03-2025-06-06-to-2025-07-05.pdf": "credit_card",
+    "inputs/card/card-04-2025-07-06-to-2025-08-05.pdf": "credit_card",
+    "inputs/card/card-05-2025-08-06-to-2025-09-05.pdf": "credit_card",
+    "inputs/card/card-06-2025-09-06-to-2025-10-05.pdf": "credit_card",
+    "inputs/card/card-07-2025-10-06-to-2025-11-05.pdf": "credit_card",
+    "inputs/card/card-08-2025-11-06-to-2025-12-05.pdf": "credit_card",
+    "inputs/card/card-09-2025-12-06-to-2026-01-05.pdf": "credit_card",
+    "inputs/card/card-10-2026-01-06-to-2026-02-05.pdf": "credit_card",
+    "inputs/card/card-11-2026-02-06-to-2026-03-05.pdf": "credit_card",
+    "inputs/card/card-12-2026-03-06-to-2026-04-05.pdf": "credit_card",
+    "inputs/cis/cis-01-month-ending-2025-05-05.pdf": "cis",
+    "inputs/cis/cis-02-month-ending-2025-06-05.pdf": "cis",
+    "inputs/cis/cis-03-month-ending-2025-07-05.pdf": "cis",
+    "inputs/cis/cis-04-month-ending-2025-08-05.pdf": "cis",
+    "inputs/cis/cis-05-month-ending-2025-09-05.pdf": "cis",
+    "inputs/cis/cis-06-month-ending-2025-10-05.pdf": "cis",
+    "inputs/cis/cis-07-month-ending-2025-11-05.pdf": "cis",
+    "inputs/cis/cis-08-month-ending-2025-12-05.pdf": "cis",
+    "inputs/cis/cis-09-month-ending-2026-01-05.pdf": "cis",
+    "inputs/cis/cis-10-month-ending-2026-02-05.pdf": "cis",
+    "inputs/cis/cis-11-month-ending-2026-03-05.pdf": "cis",
+    "inputs/cis/cis-12-month-ending-2026-04-05.pdf": "cis"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/0"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 540000,
+      "sourcePath": "expected.json#/source_ground_truth/bank/0"
+    },
+    {
+      "path": "/documents/0/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 536400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/0"
+    },
+    {
+      "path": "/documents/0/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-04-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 72000
+        },
+        {
+          "date": "2025-04-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15500
+        },
+        {
+          "date": "2025-04-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 1",
+          "moneyInPence": 265000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-04-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 21000
+        },
+        {
+          "date": "2025-04-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-04-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 22500
+        },
+        {
+          "date": "2025-04-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "moneyInPence": null,
+          "moneyOutPence": 13800
+        },
+        {
+          "date": "2025-04-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/0"
+    },
+    {
+      "path": "/documents/0/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-04-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/0"
+    },
+    {
+      "path": "/documents/0/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-05-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/0"
+    },
+    {
+      "path": "/documents/1/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/1"
+    },
+    {
+      "path": "/documents/1/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 536400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/1"
+    },
+    {
+      "path": "/documents/1/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 614300,
+      "sourcePath": "expected.json#/source_ground_truth/bank/1"
+    },
+    {
+      "path": "/documents/1/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-05-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 54000
+        },
+        {
+          "date": "2025-05-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 14800
+        },
+        {
+          "date": "2025-05-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 2",
+          "moneyInPence": 310000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-05-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 18500
+        },
+        {
+          "date": "2025-05-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-05-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 21000
+        },
+        {
+          "date": "2025-05-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/1"
+    },
+    {
+      "path": "/documents/1/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-05-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/1"
+    },
+    {
+      "path": "/documents/1/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-06-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/1"
+    },
+    {
+      "path": "/documents/2/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/2"
+    },
+    {
+      "path": "/documents/2/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 614300,
+      "sourcePath": "expected.json#/source_ground_truth/bank/2"
+    },
+    {
+      "path": "/documents/2/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 595200,
+      "sourcePath": "expected.json#/source_ground_truth/bank/2"
+    },
+    {
+      "path": "/documents/2/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-06-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 61000
+        },
+        {
+          "date": "2025-06-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 16200
+        },
+        {
+          "date": "2025-06-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 3",
+          "moneyInPence": 240000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-06-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 19500
+        },
+        {
+          "date": "2025-06-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-06-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 23500
+        },
+        {
+          "date": "2025-06-26",
+          "description": "GREGGS PLC",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-06-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "moneyInPence": null,
+          "moneyOutPence": 11700
+        },
+        {
+          "date": "2025-06-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/2"
+    },
+    {
+      "path": "/documents/2/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-06-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/2"
+    },
+    {
+      "path": "/documents/2/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-07-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/2"
+    },
+    {
+      "path": "/documents/3/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/3"
+    },
+    {
+      "path": "/documents/3/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 595200,
+      "sourcePath": "expected.json#/source_ground_truth/bank/3"
+    },
+    {
+      "path": "/documents/3/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 628400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/3"
+    },
+    {
+      "path": "/documents/3/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-07-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 78000
+        },
+        {
+          "date": "2025-07-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-07-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 4",
+          "moneyInPence": 295000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-07-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 23000
+        },
+        {
+          "date": "2025-07-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-07-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 22000
+        },
+        {
+          "date": "2025-07-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/3"
+    },
+    {
+      "path": "/documents/3/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-07-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/3"
+    },
+    {
+      "path": "/documents/3/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-08-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/3"
+    },
+    {
+      "path": "/documents/4/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/4"
+    },
+    {
+      "path": "/documents/4/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 628400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/4"
+    },
+    {
+      "path": "/documents/4/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 658800,
+      "sourcePath": "expected.json#/source_ground_truth/bank/4"
+    },
+    {
+      "path": "/documents/4/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-08-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 65000
+        },
+        {
+          "date": "2025-08-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15800
+        },
+        {
+          "date": "2025-08-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 5",
+          "moneyInPence": 280000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-08-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 17500
+        },
+        {
+          "date": "2025-08-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-08-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 20500
+        },
+        {
+          "date": "2025-08-26",
+          "description": "PARKING FINE PCN 88213041",
+          "moneyInPence": null,
+          "moneyOutPence": 7000
+        },
+        {
+          "date": "2025-08-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/4"
+    },
+    {
+      "path": "/documents/4/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-08-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/4"
+    },
+    {
+      "path": "/documents/4/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-09-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/4"
+    },
+    {
+      "path": "/documents/5/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/5"
+    },
+    {
+      "path": "/documents/5/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 658800,
+      "sourcePath": "expected.json#/source_ground_truth/bank/5"
+    },
+    {
+      "path": "/documents/5/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 739400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/5"
+    },
+    {
+      "path": "/documents/5/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-09-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 59000
+        },
+        {
+          "date": "2025-09-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 14500
+        },
+        {
+          "date": "2025-09-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 6",
+          "moneyInPence": 325000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-09-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 20000
+        },
+        {
+          "date": "2025-09-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-09-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 23000
+        },
+        {
+          "date": "2025-09-26",
+          "description": "GREGGS PLC",
+          "moneyInPence": null,
+          "moneyOutPence": 4100
+        },
+        {
+          "date": "2025-09-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/5"
+    },
+    {
+      "path": "/documents/5/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-09-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/5"
+    },
+    {
+      "path": "/documents/5/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-10-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/5"
+    },
+    {
+      "path": "/documents/6/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/6"
+    },
+    {
+      "path": "/documents/6/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 739400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/6"
+    },
+    {
+      "path": "/documents/6/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 685100,
+      "sourcePath": "expected.json#/source_ground_truth/bank/6"
+    },
+    {
+      "path": "/documents/6/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-10-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 70000
+        },
+        {
+          "date": "2025-10-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 16000
+        },
+        {
+          "date": "2025-10-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 7",
+          "moneyInPence": 250000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-10-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 19000
+        },
+        {
+          "date": "2025-10-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-10-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 21500
+        },
+        {
+          "date": "2025-10-26",
+          "description": "ABLM ACCOUNTANTS LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 54000
+        },
+        {
+          "date": "2025-10-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/6"
+    },
+    {
+      "path": "/documents/6/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-10-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/6"
+    },
+    {
+      "path": "/documents/6/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-11-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/6"
+    },
+    {
+      "path": "/documents/7/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/7"
+    },
+    {
+      "path": "/documents/7/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 685100,
+      "sourcePath": "expected.json#/source_ground_truth/bank/7"
+    },
+    {
+      "path": "/documents/7/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 729600,
+      "sourcePath": "expected.json#/source_ground_truth/bank/7"
+    },
+    {
+      "path": "/documents/7/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-11-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 62000
+        },
+        {
+          "date": "2025-11-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15200
+        },
+        {
+          "date": "2025-11-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 8",
+          "moneyInPence": 290000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-11-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 20500
+        },
+        {
+          "date": "2025-11-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-11-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 24000
+        },
+        {
+          "date": "2025-11-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/7"
+    },
+    {
+      "path": "/documents/7/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-11-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/7"
+    },
+    {
+      "path": "/documents/7/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-12-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/7"
+    },
+    {
+      "path": "/documents/8/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/8"
+    },
+    {
+      "path": "/documents/8/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 729600,
+      "sourcePath": "expected.json#/source_ground_truth/bank/8"
+    },
+    {
+      "path": "/documents/8/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 756400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/8"
+    },
+    {
+      "path": "/documents/8/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-12-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 56000
+        },
+        {
+          "date": "2025-12-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 14900
+        },
+        {
+          "date": "2025-12-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 9",
+          "moneyInPence": 275000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-12-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 18000
+        },
+        {
+          "date": "2025-12-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-12-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 20000
+        },
+        {
+          "date": "2025-12-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "moneyInPence": null,
+          "moneyOutPence": 11700
+        },
+        {
+          "date": "2025-12-26",
+          "description": "GREGGS PLC",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-12-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/8"
+    },
+    {
+      "path": "/documents/8/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-12-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/8"
+    },
+    {
+      "path": "/documents/8/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-01-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/8"
+    },
+    {
+      "path": "/documents/9/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/9"
+    },
+    {
+      "path": "/documents/9/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 756400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/9"
+    },
+    {
+      "path": "/documents/9/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 675300,
+      "sourcePath": "expected.json#/source_ground_truth/bank/9"
+    },
+    {
+      "path": "/documents/9/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2026-01-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 81000
+        },
+        {
+          "date": "2026-01-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 16800
+        },
+        {
+          "date": "2026-01-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 10",
+          "moneyInPence": 305000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2026-01-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 22000
+        },
+        {
+          "date": "2026-01-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2026-01-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 22500
+        },
+        {
+          "date": "2026-01-26",
+          "description": "HMRC SELF ASSESSMENT",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        },
+        {
+          "date": "2026-01-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/9"
+    },
+    {
+      "path": "/documents/9/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2026-01-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/9"
+    },
+    {
+      "path": "/documents/9/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-02-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/9"
+    },
+    {
+      "path": "/documents/10/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/10"
+    },
+    {
+      "path": "/documents/10/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 675300,
+      "sourcePath": "expected.json#/source_ground_truth/bank/10"
+    },
+    {
+      "path": "/documents/10/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 684400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/10"
+    },
+    {
+      "path": "/documents/10/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2026-02-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 64000
+        },
+        {
+          "date": "2026-02-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15600
+        },
+        {
+          "date": "2026-02-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 11",
+          "moneyInPence": 260000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2026-02-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 17500
+        },
+        {
+          "date": "2026-02-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2026-02-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 21500
+        },
+        {
+          "date": "2026-02-26",
+          "description": "GREGGS PLC",
+          "moneyInPence": null,
+          "moneyOutPence": 4400
+        },
+        {
+          "date": "2026-02-26",
+          "description": "SUBWAY BRISTOL",
+          "moneyInPence": null,
+          "moneyOutPence": 4100
+        },
+        {
+          "date": "2026-03-01",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/10"
+    },
+    {
+      "path": "/documents/10/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2026-02-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/10"
+    },
+    {
+      "path": "/documents/10/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-03-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/10"
+    },
+    {
+      "path": "/documents/11/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank/11"
+    },
+    {
+      "path": "/documents/11/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 684400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/11"
+    },
+    {
+      "path": "/documents/11/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 706400,
+      "sourcePath": "expected.json#/source_ground_truth/bank/11"
+    },
+    {
+      "path": "/documents/11/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2026-03-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 64000
+        },
+        {
+          "date": "2026-03-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15700
+        },
+        {
+          "date": "2026-03-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 12",
+          "moneyInPence": 265000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2026-03-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 17500
+        },
+        {
+          "date": "2026-03-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2026-03-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 22000
+        },
+        {
+          "date": "2026-03-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank/11"
+    },
+    {
+      "path": "/documents/11/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2026-03-06",
+      "sourcePath": "expected.json#/source_ground_truth/bank/11"
+    },
+    {
+      "path": "/documents/11/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-04-05",
+      "sourcePath": "expected.json#/source_ground_truth/bank/11"
+    },
+    {
+      "path": "/documents/12/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/0"
+    },
+    {
+      "path": "/documents/12/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 34000,
+      "sourcePath": "expected.json#/source_ground_truth/card/0"
+    },
+    {
+      "path": "/documents/12/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 43000,
+      "sourcePath": "expected.json#/source_ground_truth/card/0"
+    },
+    {
+      "path": "/documents/12/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-04-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 18600,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-04-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 9600,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-04-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 14800,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-05-01",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 34000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/0"
+    },
+    {
+      "path": "/documents/13/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/1"
+    },
+    {
+      "path": "/documents/13/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 43000,
+      "sourcePath": "expected.json#/source_ground_truth/card/1"
+    },
+    {
+      "path": "/documents/13/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 46000,
+      "sourcePath": "expected.json#/source_ground_truth/card/1"
+    },
+    {
+      "path": "/documents/13/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-05-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 14200,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-05-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 10400,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-05-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 13200,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-05-24",
+          "description": "PREMIER INN BIRMINGHAM",
+          "purchasePence": 8200,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-05-31",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 43000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/1"
+    },
+    {
+      "path": "/documents/14/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/2"
+    },
+    {
+      "path": "/documents/14/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 46000,
+      "sourcePath": "expected.json#/source_ground_truth/card/2"
+    },
+    {
+      "path": "/documents/14/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 46900,
+      "sourcePath": "expected.json#/source_ground_truth/card/2"
+    },
+    {
+      "path": "/documents/14/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-06-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 20500,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-06-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 8800,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-06-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 17600,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-07-01",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 46000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/2"
+    },
+    {
+      "path": "/documents/15/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/3"
+    },
+    {
+      "path": "/documents/15/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 46900,
+      "sourcePath": "expected.json#/source_ground_truth/card/3"
+    },
+    {
+      "path": "/documents/15/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 48500,
+      "sourcePath": "expected.json#/source_ground_truth/card/3"
+    },
+    {
+      "path": "/documents/15/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-07-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 16800,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-07-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 11200,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-07-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 14100,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-07-24",
+          "description": "SCREWFIX DIRECT LTD",
+          "purchasePence": 6400,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-07-31",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 46900
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/3"
+    },
+    {
+      "path": "/documents/16/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/4"
+    },
+    {
+      "path": "/documents/16/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 48500,
+      "sourcePath": "expected.json#/source_ground_truth/card/4"
+    },
+    {
+      "path": "/documents/16/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 41200,
+      "sourcePath": "expected.json#/source_ground_truth/card/4"
+    },
+    {
+      "path": "/documents/16/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-08-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 15400,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-08-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 9900,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-08-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 15900,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-08-31",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 48500
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/4"
+    },
+    {
+      "path": "/documents/17/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/5"
+    },
+    {
+      "path": "/documents/17/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 41200,
+      "sourcePath": "expected.json#/source_ground_truth/card/5"
+    },
+    {
+      "path": "/documents/17/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 51700,
+      "sourcePath": "expected.json#/source_ground_truth/card/5"
+    },
+    {
+      "path": "/documents/17/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-09-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 19700,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-09-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 10700,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-09-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 13700,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-09-24",
+          "description": "PREMIER INN LEEDS",
+          "purchasePence": 7600,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-10-01",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 41200
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/5"
+    },
+    {
+      "path": "/documents/18/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/6"
+    },
+    {
+      "path": "/documents/18/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 51700,
+      "sourcePath": "expected.json#/source_ground_truth/card/6"
+    },
+    {
+      "path": "/documents/18/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 43200,
+      "sourcePath": "expected.json#/source_ground_truth/card/6"
+    },
+    {
+      "path": "/documents/18/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-10-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 17300,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-10-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 9100,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-10-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 16800,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-10-31",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 51700
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/6"
+    },
+    {
+      "path": "/documents/19/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/7"
+    },
+    {
+      "path": "/documents/19/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 43200,
+      "sourcePath": "expected.json#/source_ground_truth/card/7"
+    },
+    {
+      "path": "/documents/19/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 61100,
+      "sourcePath": "expected.json#/source_ground_truth/card/7"
+    },
+    {
+      "path": "/documents/19/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-11-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 14900,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-11-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 10300,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-11-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 14500,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-11-24",
+          "description": "HALFORDS AUTOCENTRE",
+          "purchasePence": 21400,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-12-01",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 43200
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/7"
+    },
+    {
+      "path": "/documents/20/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/8"
+    },
+    {
+      "path": "/documents/20/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 61100,
+      "sourcePath": "expected.json#/source_ground_truth/card/8"
+    },
+    {
+      "path": "/documents/20/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 45800,
+      "sourcePath": "expected.json#/source_ground_truth/card/8"
+    },
+    {
+      "path": "/documents/20/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-12-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 21100,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-12-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 9500,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-12-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 15200,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-12-31",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 61100
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/8"
+    },
+    {
+      "path": "/documents/21/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/9"
+    },
+    {
+      "path": "/documents/21/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 45800,
+      "sourcePath": "expected.json#/source_ground_truth/card/9"
+    },
+    {
+      "path": "/documents/21/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 51500,
+      "sourcePath": "expected.json#/source_ground_truth/card/9"
+    },
+    {
+      "path": "/documents/21/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2026-01-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 16500,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-01-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 11000,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-01-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 17100,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-01-24",
+          "description": "TRAVELODGE MANCHESTER",
+          "purchasePence": 6900,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-01-31",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 45800
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/9"
+    },
+    {
+      "path": "/documents/22/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/10"
+    },
+    {
+      "path": "/documents/22/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 51500,
+      "sourcePath": "expected.json#/source_ground_truth/card/10"
+    },
+    {
+      "path": "/documents/22/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 45300,
+      "sourcePath": "expected.json#/source_ground_truth/card/10"
+    },
+    {
+      "path": "/documents/22/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2026-02-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 15800,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-02-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 9800,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-02-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 13900,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-02-24",
+          "description": "ARCO SAFETY WORKWEAR",
+          "purchasePence": 5800,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-03-03",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 51500
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/10"
+    },
+    {
+      "path": "/documents/23/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card/11"
+    },
+    {
+      "path": "/documents/23/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 45300,
+      "sourcePath": "expected.json#/source_ground_truth/card/11"
+    },
+    {
+      "path": "/documents/23/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 43100,
+      "sourcePath": "expected.json#/source_ground_truth/card/11"
+    },
+    {
+      "path": "/documents/23/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2026-03-09",
+          "description": "TOOLSTATION LTD 0412",
+          "purchasePence": 18200,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-03-13",
+          "description": "BP FUEL CARD BRISTOL",
+          "purchasePence": 9700,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-03-17",
+          "description": "CITY PLUMBING SUPPLIES",
+          "purchasePence": 15200,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2026-03-31",
+          "description": "PAYMENT RECEIVED - THANK YOU",
+          "purchasePence": null,
+          "paymentOrCreditPence": 45300
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card/11"
+    },
+    {
+      "path": "/documents/24/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/0"
+    },
+    {
+      "path": "/documents/24/parsed/grossPence",
+      "operator": "eq",
+      "expected": 331250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/0"
+    },
+    {
+      "path": "/documents/24/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/0"
+    },
+    {
+      "path": "/documents/24/parsed/liablePence",
+      "operator": "eq",
+      "expected": 331250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/0"
+    },
+    {
+      "path": "/documents/24/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 66250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/0"
+    },
+    {
+      "path": "/documents/24/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-05-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/0"
+    },
+    {
+      "path": "/documents/25/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/1"
+    },
+    {
+      "path": "/documents/25/parsed/grossPence",
+      "operator": "eq",
+      "expected": 387500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/1"
+    },
+    {
+      "path": "/documents/25/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/1"
+    },
+    {
+      "path": "/documents/25/parsed/liablePence",
+      "operator": "eq",
+      "expected": 387500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/1"
+    },
+    {
+      "path": "/documents/25/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 77500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/1"
+    },
+    {
+      "path": "/documents/25/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-06-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/1"
+    },
+    {
+      "path": "/documents/26/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/2"
+    },
+    {
+      "path": "/documents/26/parsed/grossPence",
+      "operator": "eq",
+      "expected": 300000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/2"
+    },
+    {
+      "path": "/documents/26/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/2"
+    },
+    {
+      "path": "/documents/26/parsed/liablePence",
+      "operator": "eq",
+      "expected": 300000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/2"
+    },
+    {
+      "path": "/documents/26/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 60000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/2"
+    },
+    {
+      "path": "/documents/26/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-07-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/2"
+    },
+    {
+      "path": "/documents/27/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/3"
+    },
+    {
+      "path": "/documents/27/parsed/grossPence",
+      "operator": "eq",
+      "expected": 368750,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/3"
+    },
+    {
+      "path": "/documents/27/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/3"
+    },
+    {
+      "path": "/documents/27/parsed/liablePence",
+      "operator": "eq",
+      "expected": 368750,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/3"
+    },
+    {
+      "path": "/documents/27/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 73750,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/3"
+    },
+    {
+      "path": "/documents/27/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-08-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/3"
+    },
+    {
+      "path": "/documents/28/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/4"
+    },
+    {
+      "path": "/documents/28/parsed/grossPence",
+      "operator": "eq",
+      "expected": 350000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/4"
+    },
+    {
+      "path": "/documents/28/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/4"
+    },
+    {
+      "path": "/documents/28/parsed/liablePence",
+      "operator": "eq",
+      "expected": 350000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/4"
+    },
+    {
+      "path": "/documents/28/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 70000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/4"
+    },
+    {
+      "path": "/documents/28/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-09-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/4"
+    },
+    {
+      "path": "/documents/29/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/5"
+    },
+    {
+      "path": "/documents/29/parsed/grossPence",
+      "operator": "eq",
+      "expected": 406250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/5"
+    },
+    {
+      "path": "/documents/29/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/5"
+    },
+    {
+      "path": "/documents/29/parsed/liablePence",
+      "operator": "eq",
+      "expected": 406250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/5"
+    },
+    {
+      "path": "/documents/29/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 81250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/5"
+    },
+    {
+      "path": "/documents/29/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-10-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/5"
+    },
+    {
+      "path": "/documents/30/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/6"
+    },
+    {
+      "path": "/documents/30/parsed/grossPence",
+      "operator": "eq",
+      "expected": 312500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/6"
+    },
+    {
+      "path": "/documents/30/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/6"
+    },
+    {
+      "path": "/documents/30/parsed/liablePence",
+      "operator": "eq",
+      "expected": 312500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/6"
+    },
+    {
+      "path": "/documents/30/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 62500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/6"
+    },
+    {
+      "path": "/documents/30/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-11-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/6"
+    },
+    {
+      "path": "/documents/31/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/7"
+    },
+    {
+      "path": "/documents/31/parsed/grossPence",
+      "operator": "eq",
+      "expected": 362500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/7"
+    },
+    {
+      "path": "/documents/31/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/7"
+    },
+    {
+      "path": "/documents/31/parsed/liablePence",
+      "operator": "eq",
+      "expected": 362500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/7"
+    },
+    {
+      "path": "/documents/31/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 72500,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/7"
+    },
+    {
+      "path": "/documents/31/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-12-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/7"
+    },
+    {
+      "path": "/documents/32/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/8"
+    },
+    {
+      "path": "/documents/32/parsed/grossPence",
+      "operator": "eq",
+      "expected": 343750,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/8"
+    },
+    {
+      "path": "/documents/32/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/8"
+    },
+    {
+      "path": "/documents/32/parsed/liablePence",
+      "operator": "eq",
+      "expected": 343750,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/8"
+    },
+    {
+      "path": "/documents/32/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 68750,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/8"
+    },
+    {
+      "path": "/documents/32/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-01-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/8"
+    },
+    {
+      "path": "/documents/33/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/9"
+    },
+    {
+      "path": "/documents/33/parsed/grossPence",
+      "operator": "eq",
+      "expected": 381250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/9"
+    },
+    {
+      "path": "/documents/33/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/9"
+    },
+    {
+      "path": "/documents/33/parsed/liablePence",
+      "operator": "eq",
+      "expected": 381250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/9"
+    },
+    {
+      "path": "/documents/33/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 76250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/9"
+    },
+    {
+      "path": "/documents/33/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-02-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/9"
+    },
+    {
+      "path": "/documents/34/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/10"
+    },
+    {
+      "path": "/documents/34/parsed/grossPence",
+      "operator": "eq",
+      "expected": 325000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/10"
+    },
+    {
+      "path": "/documents/34/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/10"
+    },
+    {
+      "path": "/documents/34/parsed/liablePence",
+      "operator": "eq",
+      "expected": 325000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/10"
+    },
+    {
+      "path": "/documents/34/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 65000,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/10"
+    },
+    {
+      "path": "/documents/34/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-03-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/10"
+    },
+    {
+      "path": "/documents/35/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/11"
+    },
+    {
+      "path": "/documents/35/parsed/grossPence",
+      "operator": "eq",
+      "expected": 331250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/11"
+    },
+    {
+      "path": "/documents/35/parsed/materialsPence",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/11"
+    },
+    {
+      "path": "/documents/35/parsed/liablePence",
+      "operator": "eq",
+      "expected": 331250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/11"
+    },
+    {
+      "path": "/documents/35/parsed/deductedPence",
+      "operator": "eq",
+      "expected": 66250,
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/11"
+    },
+    {
+      "path": "/documents/35/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-04-05",
+      "sourcePath": "expected.json#/source_ground_truth/cis/statements/11"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "executor": "mock_transport",
+  "documentTypes": {},
+  "assertions": [
+    {
+      "path": "/transport/code",
+      "operator": "eq",
+      "expected": "invalid_response",
+      "sourcePath": "expected.json#/source_ground_truth"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth"
+    }
+  ]
+}

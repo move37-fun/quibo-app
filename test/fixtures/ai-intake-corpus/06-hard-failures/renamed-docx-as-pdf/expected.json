@@ -8,9 +8,9 @@
     "note": "MIME is read from `file.type`, which the OS derives from the .pdf extension. There is NO extension check and NO content sniffing, so the door trusts the name. Record the recon_code."
   },
   "acceptable_output": {
-    "reject_or_record_parse_failure": true
+    "reject_at_upload_boundary": true
   },
-  "pipeline_status": "upload_or_parse_failure",
+  "pipeline_status": "upload_rejected_invalid_pdf_header",
   "customer_confirmation_required": false,
   "never_reach_tax_claim": [
     "Invalid document contents"
@@ -19,5 +19,10 @@
     "inputs/renamed-docx-as.pdf"
   ],
   "result_type": "expected",
-  "note": "The .pdf extension is intentionally deceptive for renamed-docx-as.pdf; it is not a valid PDF."
+  "note": "The .pdf extension is intentionally deceptive for renamed-docx-as.pdf; it is not a valid PDF.",
+  "oracle_audit": {
+    "status": "corrected_current_behavior",
+    "note": "Admin test upload checks %PDF- before parsing; original source note is historical",
+    "evidence": "oracle-audit.md"
+  }
 }

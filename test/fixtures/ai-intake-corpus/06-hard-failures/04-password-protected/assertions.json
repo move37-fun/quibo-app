@@ -1,0 +1,14 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/password-protected.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "failed",
+      "sourcePath": "expected.json#/source_ground_truth/encrypted"
+    }
+  ]
+}

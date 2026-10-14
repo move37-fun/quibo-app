@@ -1,0 +1,171 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/bank.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/source"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 500000,
+      "sourcePath": "expected.json#/source_ground_truth/source"
+    },
+    {
+      "path": "/documents/0/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 650801,
+      "sourcePath": "expected.json#/source_ground_truth/source"
+    },
+    {
+      "path": "/documents/0/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-05-02",
+          "description": "HARWOOD CONSTRUCTION CIS NET PAY",
+          "moneyInPence": 300000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-05-03",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 45000
+        },
+        {
+          "date": "2025-05-04",
+          "description": "HILTI POWER TOOLS",
+          "moneyInPence": null,
+          "moneyOutPence": 32000
+        },
+        {
+          "date": "2025-05-05",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 8500
+        },
+        {
+          "date": "2025-05-06",
+          "description": "DIRECT LINE VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 11000
+        },
+        {
+          "date": "2025-05-07",
+          "description": "VODAFONE MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 4000
+        },
+        {
+          "date": "2025-05-08",
+          "description": "ARCO SAFETY BOOTS",
+          "moneyInPence": null,
+          "moneyOutPence": 12500
+        },
+        {
+          "date": "2025-05-09",
+          "description": "TRAIN TO CUSTOMER JOB",
+          "moneyInPence": null,
+          "moneyOutPence": 1850
+        },
+        {
+          "date": "2025-05-10",
+          "description": "TAXASSIST ACCOUNTANT",
+          "moneyInPence": null,
+          "moneyOutPence": 25000
+        },
+        {
+          "date": "2025-05-11",
+          "description": "BUSINESS SOFTWARE SERVICE",
+          "moneyInPence": null,
+          "moneyOutPence": 6500
+        },
+        {
+          "date": "2025-05-12",
+          "description": "NETFLIX MONTHLY",
+          "moneyInPence": null,
+          "moneyOutPence": 1599
+        },
+        {
+          "date": "2025-05-13",
+          "description": "LOCAL CORNER SHOP",
+          "moneyInPence": null,
+          "moneyOutPence": 1250
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/source"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/TRAVIS PERKINS BUILDERS MERCHANT/category",
+      "operator": "eq",
+      "expected": "materials",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/TRAVIS PERKINS"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/HILTI POWER TOOLS/category",
+      "operator": "eq",
+      "expected": "tools_and_equipment",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/HILTI"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/SHELL FILLING STATION/category",
+      "operator": "eq",
+      "expected": "motor_and_fuel",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/SHELL"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/DIRECT LINE VAN INSURANCE/category",
+      "operator": "eq",
+      "expected": "professional_fees",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/DIRECT LINE"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/VODAFONE MOBILE/category",
+      "operator": "eq",
+      "expected": "phone_and_internet",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/VODAFONE"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/ARCO SAFETY BOOTS/category",
+      "operator": "eq",
+      "expected": "protective_clothing",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/ARCO"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/TRAIN TO CUSTOMER JOB/category",
+      "operator": "eq",
+      "expected": "travel_and_subsistence",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/TRAIN"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/TAXASSIST ACCOUNTANT/category",
+      "operator": "eq",
+      "expected": "professional_fees",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/TAXASSIST"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/BUSINESS SOFTWARE SERVICE/category",
+      "operator": "eq",
+      "expected": "other",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/BUSINESS SOFTWARE"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/NETFLIX MONTHLY/outcome",
+      "operator": "eq",
+      "expected": "personal",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/NETFLIX"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/LOCAL CORNER SHOP/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/LOCAL CORNER SHOP"
+    }
+  ]
+}

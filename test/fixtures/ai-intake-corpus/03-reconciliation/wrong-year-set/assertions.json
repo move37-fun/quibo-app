@@ -1,0 +1,17 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/wrong-year-set/bank-01-2023-04-06.pdf": "bank",
+    "inputs/wrong-year-set/bank-02-2023-05-06.pdf": "bank",
+    "inputs/wrong-year-set/bank-03-2023-06-06.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/runStatus",
+      "operator": "eq",
+      "expected": "completed",
+      "sourcePath": "expected.json#/oracle_audit"
+    }
+  ],
+  "knownDefect": true
+}

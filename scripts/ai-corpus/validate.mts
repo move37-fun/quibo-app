@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadCorpusScenario } from "../../lib/ai-corpus/load.js";
 import {
   buildAggregatePdf,
   readHashInventory,
@@ -153,6 +154,14 @@ export async function validateCorpus(
       const relative = `${scenario.path}/${input}`;
       if (!inventory.files[relative])
         errors.push(`Unhashed input: ${relative}`);
+    }
+    try {
+      loadCorpusScenario(root, scenario.id);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "unknown error";
+      errors.push(
+        `Oracle invalid: ${scenario.id}: ${detail.replace(`: ${scenario.id}`, "")}`,
+      );
     }
   }
   const recipes = new Map<string, Buffer>();

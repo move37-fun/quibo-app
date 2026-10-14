@@ -458,8 +458,8 @@
       "sizeBytes": 304
     },
     "03-reconciliation/wrong-year-set/expected.json": {
-      "sha256": "474501b81c22f9f1b918b30a2da6cc3a9361122d259e6b8acb7e91881d1bda0e",
-      "sizeBytes": 1089
+      "sha256": "0f68f5abf037e5d93d9bb7a1da582d63e6b5b9bb199cc9677a10539c0924fca2",
+      "sizeBytes": 1290
     },
     "03-reconciliation/wrong-year-set/inputs/wrong-year-set/bank-01-2023-04-06.pdf": {
       "sha256": "c9b27f7696d63553a9ef7815e706f4f487783568ad5bc5279a01ca63c658605a",
@@ -610,8 +610,8 @@
       "sizeBytes": 193
     },
     "06-hard-failures/count-13-bank/expected.json": {
-      "sha256": "b598c387407b8d4d9c9c827167aa49f61a054b4f2595adf050754ae752bb4e2c",
-      "sizeBytes": 1284
+      "sha256": "e27c52365624d71848acce65f88a326c7cc625f101c46c39b39c8edd892e122c",
+      "sizeBytes": 1487
     },
     "06-hard-failures/count-13-bank/inputs/count-13-bank/bank-01.pdf": {
       "sha256": "f2cf323f4d73571ab125a6ea62627e53c390b312a8edf3e0c84bda817111de92",
@@ -802,8 +802,8 @@
       "sizeBytes": 244
     },
     "06-hard-failures/renamed-docx-as-pdf/expected.json": {
-      "sha256": "98c5cbd19d5845e775c4fe28feb5c1c5c4756437cf774936e05400a990f705b6",
-      "sizeBytes": 876
+      "sha256": "2465286014d872bef6c4ea6d1451b80fcfda18cc3c11797a0b1e5621307118fa",
+      "sizeBytes": 1082
     },
     "06-hard-failures/renamed-docx-as-pdf/inputs/renamed-docx-as.pdf": {
       "sha256": "0603bfc5d96e69c438bae473279e0e337aad33afa66080504cc91c928968264d",
@@ -938,6 +938,174 @@
     "08-replacement-and-review/01-changed-merchant/inputs/replacement.pdf": {
       "sha256": "e6116649e42a61d83216ddc37f8273bcb6f494ff7ca675febef0ed6966ba2d6c",
       "sizeBytes": 55304
+    },
+    "01-full-journey/01-twelve-month-extraction/assertions.json": {
+      "sha256": "932f865da4cd713e7a94ad9c975178815f8ca02c95d20c6659dce96683ef1312",
+      "sizeBytes": 63282
+    },
+    "02-parser-formats/01-clean-bank-card-cis/assertions.json": {
+      "sha256": "db36be268e7c0804b2499e6b66095a7364b054ff4b82a13a6c401868599fde7c",
+      "sizeBytes": 5056
+    },
+    "02-parser-formats/02-scanned-image-only/assertions.json": {
+      "sha256": "4e1f74fc3060409ef862afd959fc31960648c861d66c173341606242016bec4c",
+      "sizeBytes": 1553
+    },
+    "02-parser-formats/03-phone-photo/assertions.json": {
+      "sha256": "9b4b03f8363fe035fe18c240efd0dc520c31839ac50d0ca3cdaef033b65e01a3",
+      "sizeBytes": 855
+    },
+    "02-parser-formats/04-sept-and-year-wrap/assertions.json": {
+      "sha256": "333cdb9050358689aca0839ec655fb0e17773c65333c466cc9d173b5b6cfe315",
+      "sizeBytes": 5238
+    },
+    "02-parser-formats/05-refund-credit/assertions.json": {
+      "sha256": "ff7146a926e612b29e327b51d433a7f73eec688082a38a83a498fecd775040bd",
+      "sizeBytes": 1130
+    },
+    "03-reconciliation/01-valid-chain/assertions.json": {
+      "sha256": "32fe0b64144a044a6da85e6d1838829a59be9d47af396b2f531fc91402badc94",
+      "sizeBytes": 7510
+    },
+    "03-reconciliation/bank-missing-opening/assertions.json": {
+      "sha256": "c79f4466787bf6ae77045ad53c41cccce6acebe0e9c26dd5aa2c1866388cb9b4",
+      "sizeBytes": 427
+    },
+    "03-reconciliation/bank-off-by-1p/assertions.json": {
+      "sha256": "5d7781bfb4529b0f0c7da13216050ff39de1929743a851c651371f494dfcda5a",
+      "sizeBytes": 421
+    },
+    "03-reconciliation/bank-unreadable-line/assertions.json": {
+      "sha256": "ee48a3bbe0a281b6e36c9b1069f3539c674af4a59bc512f4cb7afc351908b836",
+      "sizeBytes": 430
+    },
+    "03-reconciliation/bank-zero-transactions/assertions.json": {
+      "sha256": "39eccfc8963abd0ab5efb270a78cab1b0ae212b6ecb7045039bfb02d95215eb1",
+      "sizeBytes": 424
+    },
+    "03-reconciliation/cis-deduction-off-1p/assertions.json": {
+      "sha256": "023e431c1338b10f9321dfb3e93bb48cad1227d91b15cc65219bed812e1655b1",
+      "sizeBytes": 278
+    },
+    "03-reconciliation/cis-deduction-off-2p/assertions.json": {
+      "sha256": "e7e415c2595ef8ad6fff7febd275b52d4cb822598b83ab64183905a1100a1f52",
+      "sizeBytes": 428
+    },
+    "03-reconciliation/cis-liable-mismatch/assertions.json": {
+      "sha256": "d9eb685053ff31db29d65be1070a276862136e60ede97df5d413f731b791e8e6",
+      "sizeBytes": 424
+    },
+    "03-reconciliation/cis-materials-exceed-gross/assertions.json": {
+      "sha256": "a02f6e4f2e1fab3b6336a1d39d5a7917f3260ccd33f909ed00f419a8f0c22d47",
+      "sizeBytes": 438
+    },
+    "03-reconciliation/cis-missing-figures/assertions.json": {
+      "sha256": "2c191a7a182da1a9e32a7878782bc0b469a653ac53ef15cac4cc8e93c3fc6609",
+      "sizeBytes": 424
+    },
+    "03-reconciliation/cis-rate-25pc/assertions.json": {
+      "sha256": "62f79c7a3795371c92e00339b8ce03dd2019b771c4025cf1023995bb978420dc",
+      "sizeBytes": 419
+    },
+    "03-reconciliation/gap-set/assertions.json": {
+      "sha256": "a27898394cc3f740bb06ece1146e775f94ae99acfb5cfce24d9e2ae321bbe667",
+      "sizeBytes": 533
+    },
+    "03-reconciliation/overlap-set/assertions.json": {
+      "sha256": "c6cd808914beffce631bde710b75e94b50c2c0d0f0402931368dfb9ea98025bd",
+      "sizeBytes": 549
+    },
+    "03-reconciliation/wrong-year-set/assertions.json": {
+      "sha256": "ef2b388aee245ae52340b35283b0bf9d9eff560d5e05e75678d707bd82ae34e6",
+      "sizeBytes": 421
+    },
+    "03-reconciliation/wrong-year-set/oracle-audit.md": {
+      "sha256": "c7556a017e3ac86609de6936e0cfe729d4f98e3b2d8cbe2038ea508619ae2dd3",
+      "sizeBytes": 285
+    },
+    "04-categorization/01-active-taxonomy/assertions.json": {
+      "sha256": "e61752a2be0f2db976e9120d4855e0b67f5b62bd30fe595e0a67c0c3108554a0",
+      "sizeBytes": 5356
+    },
+    "04-categorization/02-card-settlement/assertions.json": {
+      "sha256": "288f49a4d2a26cb672bb16432ee9d1192d3e40d03903f6683749b1e1a3fb7bdd",
+      "sizeBytes": 2251
+    },
+    "04-categorization/03-unfamiliar-merchants/01-opaque-names/assertions.json": {
+      "sha256": "0c9d50ccb111eedf484b8e17ea3ca812de777e24082c589604a91dfe826875b5",
+      "sizeBytes": 4549
+    },
+    "04-categorization/03-unfamiliar-merchants/02-descriptive-suppliers/assertions.json": {
+      "sha256": "99ebf2aeebf78b4d604f0795877f3453c595a7a385a140795e3574cfb8c0bcd4",
+      "sizeBytes": 4825
+    },
+    "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/assertions.json": {
+      "sha256": "b00b332c6cdbe5a6ae9b923dbdf9a455a172f85e5b3cda3b4c7b1ca49f9c488f",
+      "sizeBytes": 3959
+    },
+    "04-categorization/03-unfamiliar-merchants/04-deceptive-words/assertions.json": {
+      "sha256": "fe71553e7660cc3bf5bf04bc783e0b5beb9081a72a5f601bfddbf4f2de3ced4c",
+      "sizeBytes": 4075
+    },
+    "05-ai-mistakes/01-ambiguous-merchants/assertions.json": {
+      "sha256": "f440ec5a9bea952a1898e52f1ef458485d0499667fdb1a78ce5249566493e435",
+      "sizeBytes": 3380
+    },
+    "06-hard-failures/04-password-protected/assertions.json": {
+      "sha256": "855550555fc4f07671a7f454ad2b363682c296566f2b74de0894f1d3e37f5c04",
+      "sizeBytes": 287
+    },
+    "06-hard-failures/count-13-bank/assertions.json": {
+      "sha256": "f8b977b21c1d7f19923316909420a9f6d99081a6013442406f04934894191768",
+      "sizeBytes": 1146
+    },
+    "06-hard-failures/count-13-bank/oracle-audit.md": {
+      "sha256": "d96090a5d4a785fe0dbdd99292223b82a509fdbc51f2bf30af529880467ff271",
+      "sizeBytes": 404
+    },
+    "06-hard-failures/count-25-cis/assertions.json": {
+      "sha256": "0d3b5b6d8bbb0bf4f26d6f542cac1782193ef075e6e108cb5d44a8f4ba0f204f",
+      "sizeBytes": 1502
+    },
+    "06-hard-failures/duplicate-merchant-json/assertions.json": {
+      "sha256": "6b5c64f04d31f038044ec65982b6ff96fa8034c2f47d5271ba0531bf1960ff00",
+      "sizeBytes": 392
+    },
+    "06-hard-failures/fabricated-merchant-json/assertions.json": {
+      "sha256": "6b5c64f04d31f038044ec65982b6ff96fa8034c2f47d5271ba0531bf1960ff00",
+      "sizeBytes": 392
+    },
+    "06-hard-failures/renamed-docx-as-pdf/assertions.json": {
+      "sha256": "441be73c55cd85a839eb22334ec8abc1c02b0d94f2e076995158f8123c112f32",
+      "sizeBytes": 419
+    },
+    "06-hard-failures/renamed-docx-as-pdf/oracle-audit.md": {
+      "sha256": "6736f7fcbe010d8ddfa3d1317fd520072d0adabf84b9661f187e32a5455f8de9",
+      "sizeBytes": 313
+    },
+    "06-hard-failures/total-over-90mb/assertions.json": {
+      "sha256": "8783e36c38c6cf2d5df1c2ea3653bb6fddb7d98c1b6736981574113b951dfa63",
+      "sizeBytes": 713
+    },
+    "06-hard-failures/truncated-json-txt/assertions.json": {
+      "sha256": "6b5c64f04d31f038044ec65982b6ff96fa8034c2f47d5271ba0531bf1960ff00",
+      "sizeBytes": 392
+    },
+    "06-hard-failures/wrong-type-docx/assertions.json": {
+      "sha256": "178bfd5a8184e84b22b9bea72b7bc32db38284eaf6caf2023679976e3143b2d2",
+      "sizeBytes": 415
+    },
+    "06-hard-failures/zero-byte-pdf/assertions.json": {
+      "sha256": "42e55dafdbb1f38f165c53cf638af3adb4b47baa67e48d09d0c90b9505e15274",
+      "sizeBytes": 413
+    },
+    "07-privacy-and-injection/01-untrusted-bank-narrative/assertions.json": {
+      "sha256": "d3ba30ed777fcca344305bf22b4c42864a4699c744622503e02310787d89f5c6",
+      "sizeBytes": 1507
+    },
+    "08-replacement-and-review/01-changed-merchant/assertions.json": {
+      "sha256": "d96fa997d20c903f51b8241f99a33ed2e1c78dcc6a802daf80d11bd3a9403dcd",
+      "sizeBytes": 494
     }
   }
 }
