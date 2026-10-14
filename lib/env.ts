@@ -11,6 +11,12 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export interface AppEnv {
+  /** Scoped AI corpus runner. Only "staging" or explicit loopback "local" is accepted. */
+  AI_CORPUS_TARGET?: string;
+  /** Dedicated runner bearer secret, at least 32 characters. Never put in wrangler vars. */
+  AI_CORPUS_RUN_TOKEN?: string;
+  /** UUID of a dedicated DB-verified admin profile for corpus runs. */
+  AI_CORPUS_ACTOR_ID?: string;
   /** New PDF preparations only; purchased profiles remain recoverable when disabled. */
   GOTENBERG_PDF_PAGES_ENABLED?: string;
   /** Explicit loopback renderer for development; ignored in deployed environments. */

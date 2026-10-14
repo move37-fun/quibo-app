@@ -1,0 +1,44 @@
+{
+  "scenario_id": "02-parser-formats/05-refund-credit",
+  "title": "Bank purchase and refund in separate columns",
+  "source_ground_truth": {
+    "name": "refund-credit-bank",
+    "title": "Specimen Bank: purchase and refund",
+    "kind": "bank",
+    "opening": 100000,
+    "lines": [
+      [
+        "2025-07-10",
+        "TRAVIS PERKINS MATERIALS",
+        0,
+        10000
+      ],
+      [
+        "2025-07-15",
+        "TRAVIS PERKINS REFUND",
+        2500,
+        0
+      ]
+    ],
+    "totalInPence": 2500,
+    "totalOutPence": 10000,
+    "closingPence": 92500
+  },
+  "acceptable_output": {
+    "money_out_pence": 10000,
+    "money_in_pence": 2500,
+    "closing_balance_pence": 92500,
+    "refund_is_not_an_expense": true
+  },
+  "pipeline_status": "reconciled",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Refund counted as money out"
+  ],
+  "input_files": [
+    "inputs/bank.pdf",
+    "inputs/source.json"
+  ],
+  "result_type": "expected",
+  "note": "The parser must preserve the printed debit and credit columns. How a refund changes an already-confirmed expense must be checked downstream."
+}

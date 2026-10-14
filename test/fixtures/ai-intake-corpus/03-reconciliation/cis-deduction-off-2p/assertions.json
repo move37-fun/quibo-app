@@ -1,0 +1,20 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/cis-deduction-off-2p.pdf": "cis"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/code",
+      "operator": "eq",
+      "expected": "deduction_mismatch",
+      "sourcePath": "expected.json#/pipeline_status"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/acceptable_output"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+# AI intake corpus automation
+
+**Date:** 14 October 2026
+
+**Status:** Design for review
+
+**Scope:** Versioned specimen corpus, automated upload and scenario execution, result comparison, and reviewed expectation updates
+
+## Purpose and success criteria
+
+Turn the existing manual PDF exercise into a repeatable suite. A maintainer can run one scenario or the complete corpus with one command, and can inspect the same run in `/admin/ai-testing`. The suite automatically creates isolated test cases, uploads source documents where the real intake door accepts them, runs the relevant parser, reconciliation, categorization, and scripted customer-answer steps, then reports differences between actual and expected JSON. It never creates a customer claim, contacts a person, charges a card, publishes a prompt, or files a return.
+
+The first import target is `/Users/gabriel.guerin/Downloads/quibo-ai-intake-test-cases`, version 2.1.0: 39 registered scenarios, 125 PDF files, one JPEG, plus malformed model-response, source, and expectation files. This path is an import source, not a runtime dependency. The source corpus must become versioned in the repository so another checkout or CI worker can reproduce it. All 39 scenario IDs must be discovered and reported; unsupported or unreviewed cases are visible as such rather than silently skipped or counted as passing.
+
+The current `/admin/ai-testing` workbench already creates private test cases, accepts PDF uploads, runs the live parser and categorizer, saves run-scoped attempts and proposals, and displays results. This work extends it instead of creating a second document pipeline.
+
+## Corpus ownership and storage
+
+- Put the scenario manifest, expectation files, source recipes, small specimen PDFs, JPEG, and mock responses under `test/fixtures/ai-intake-corpus/`, preserving the current scenario subfolders. Record a SHA-256 hash for every binary and source recipe. A static validator verifies IDs, paths, hashes, declared document type, expected-result schema, and arithmetic without calling AI.
+- Keep the seven 14 MiB files in `06-hard-failures/total-over-90mb` reproducible from a checked-in generator and hash manifest. They account for about 103 MB of the 109 MB folder; checking those binaries into ordinary Git would make every clone pay for an upload-limit fixture. Corpus setup generates them automatically before their scenario runs. The remaining files are small enough to version as individual files, subject to a repository-size review when imported.
+- A corpus sync operation uses the existing admin-authenticated test-case upload API and private Storage buckets. It is idempotent by scenario ID, file hash, and fixture version: unchanged documents are reused, changed documents create a new test version while old run evidence remains attributable to its original bytes. Store minimal scenario/run linkage metadata, not another document table or public copy of the PDFs. Cloudflare Workers do not read the developer's Downloads folder or Git working tree at runtime.
+- Create a single-document test case for every eligible document so it can be rerun alone. Also create a grouped scenario case when continuity, bank/card settlement, a full-year chain, or replacement requires documents to interact. The default complete run executes each registered scenario once; the single-document cases remain available for diagnosis without duplicating all model calls.
+
+## Execution paths for all 39 scenarios
+
+One runner accepts a scenario ID or `--all` and produces a single report. It chooses an explicit executor from the manifest. A scenario cannot run through a different path merely because that path happens to accept its file.
+
+| Scenario families | Executor and assertion boundary |
+| --- | --- |
+| Full-year, clean formats, bank/card/CIS reconciliation, categorization, ambiguous merchants, privacy/injection, and unfamiliar merchants | Existing admin test upload and run APIs on an isolated staging/test target; compare run-scoped parse attempts, reconciliation outcomes, merchant proposals, and relevant saved request evidence. |
+| Gap, overlap, wrong-year, card settlement, and other multi-document cases | Upload related documents into one grouped case and assert batch-level continuity, proposal isolation, and no double counting. |
+| Wrong MIME, empty file, deceptive PDF name, file count, and 90 MiB aggregate | Drive the real upload-validation boundary with the declared collection of files. Assert response status/message, no accepted document or model request, and no claim artifact. Do not feed rejected files into the model. |
+| Truncated JSON, duplicate merchant assignment, and fabricated merchant key | Inject the supplied raw response at the model-transport boundary in a local integration test. Assert schema/protocol failure and absence of persisted proposals. These are not PDF upload scenarios and need no billed model call. |
+| Skewed JPEG | Assert that the current PDF-only upload door rejects it. Separately probe the existing parser's legacy-image transport using the specimen bytes in an isolated test; label the latter a transport test, not a successful new upload. Do not widen the customer upload door. |
+| Replacement and review | Run the ordered original-upload, answer, corrected-upload sequence in an isolated customer-flow integration fixture. Assert that stale answers and proposals are not reused against changed bytes. |
+| Scripted customer answers and recomputation | For scenarios declaring answers, run the same question, disposition, and recompute domain functions used by the customer route against that scenario's saved proposals; assert confirmed claims and financial outputs separately from AI proposals. Exercise a representative token/browser journey to detect wiring errors without invoking authorization, payment, or filing. |
+
+Test targets must be explicitly designated staging or disposable local test infrastructure. A production URL, live Supabase project, or missing admin credentials is a hard refusal. Live model runs have a per-run call/expense cap, sequential execution, resumable progress, and saved run IDs. Static corpus validation and mocked transport tests run on every PR; the full live suite runs on demand and on a separately budgeted schedule, never silently on every commit.
+
+## Executable expectation and diff contract
+
+The current `expected.json` files are descriptive evidence, not direct snapshots of the app's response schema. Import converts them into versioned assertions while preserving `source_ground_truth` unchanged. Each scenario declares its executor, ordered inputs, optional scripted answers, expected statuses/error codes, and stable JSON paths to compare. The evaluator projects actual run data into a canonical JSON shape and reports a JSON Pointer, expected value, actual value, and source document for every missing, extra, or changed field. It compares pence and dates exactly, accounts for repeated identical transactions using a stable occurrence index, and ignores only explicitly listed volatile fields such as UUIDs and timestamps. Raw model response, normalized `actual.json`, `diff.json`, and a human-readable summary are retained as run artifacts. A scenario with no evaluated assertions is `unreviewed`, not passed.
+
+AI proposals are checked against human-supplied category or acceptable-unknown assertions. Short model reasons and confidence can be displayed as differences without being exact pass/fail oracles unless an expectation explicitly requires them. The eight `live_model_probe` scenarios need their existing source facts and human labels converted into enforceable assertions before the complete suite is accepted; uncertain fields may remain observational, but no scenario may be entirely observational. Expected fields and labels are never included in the model request. A model result is never used as its own ground truth. Negative cases pass when the expected refusal or validation failure occurs; they do not need a successful parse.
+
+An import audit must resolve known drift before trusting a green report. In version 2.1.0, `06-hard-failures/count-13-bank` expects 13 files to be rejected at a 12-file limit, but the current bank cap is 13. `06-hard-failures/renamed-docx-as-pdf` says the renamed DOCX reaches parsing, while the current admin test upload checks the `%PDF-` header first. `03-reconciliation/wrong-year-set` documents a known tax-year coverage gap: its current pass is a recorded defect, not proof of correct coverage. The validator currently checks fixture structure and arithmetic; it does not validate these behavioral claims. Each corrected oracle keeps an audit note explaining the evidence and whether the product behavior itself still needs a fix.
+
+## Calculation changes and expected-result updates
+
+Separate immutable document facts and human labels from derived calculator outputs. A change to pure calculation logic triggers regeneration of the derived expected JSON in a CI job; the job publishes the candidate files and a field-level diff and can open a reviewable update PR. Nobody edits these figures by hand. CI does not silently accept the generated result as correct: the changed financial fields require review against the signed-off rates/rules before the new baseline is merged. Parser ground truth, user answers, and human category labels are never rewritten by this command. Fixture-source changes regenerate their PDFs, hashes, and manifest entries through the same checked-in corpus setup. A model or prompt change runs the suite and reports its differences; it does not regenerate expectations.
+
+## Van finance scenario to add
+
+The imported folder has no van-finance payment in its source data or text-extractable PDF narratives. Add a small bank statement and a credit-card statement with: a clearly named finance payment, a lender whose narrative becomes identifiable only after the customer enters its provider name, an unfamiliar lender that remains uncertain, a similar-looking non-finance merchant, ordinary fuel, and a card settlement. Keep printed balances and card equations correct. Use fictional names and record the intended narrative/amount/date for each line in source ground truth.
+
+The scripted journey answers `vehicle_roster`, van work-use percentage, `Is the van on finance?`, and `Who is the finance with?`, then checks the payment list and recompute. The question asks for the **provider**, not a manually entered list of payment names. The AI parser must transcribe the payment; the categorizer sees merchant text but does not receive the finance answer. A code-owned `isVanFinancePayment` matcher adds a Finance badge from wording or the saved provider name. The badge never ticks the payment. Assertions cover a correctly highlighted finance line, absence of a false-positive badge, all motor payments initially unticked, an explicit customer selection, the work-use share, no duplicate card settlement claim, and no second outright-purchase amount for a financed van. A mileage-method variant must exclude selected actual-cost payments. These assertions describe the current app flow; any different tax treatment requires a separate signed-off rule change before its expected claim amount is changed.
+
+## Reporting and acceptance
+
+The report gives one row per scenario with `passed`, `failed`, `unreviewed`, `blocked`, or `known_defect`, executor type, source hashes, prompt/model/settings versions where relevant, run/case links, model-call count, and the first meaningful diff. A full run exits nonzero for unexpected failures or blocked runnable scenarios. It never hides one failed document behind a successful batch. The admin result view links to the same report and existing run evidence; it does not grant test cases access to customer authorization or payment.
+
+Acceptance requires: all 39 imported scenario IDs registered with an executor and at least one enforceable assertion; no missing or silently skipped fixtures; isolated case creation and automatic upload attempts; exact stable-field JSON diffs; correct negative-case pass semantics; a live staging run demonstrating parser and categorizer comparison; a complete van-finance scripted run; and a candidate derived-expectation update with a reviewable financial diff. `unreviewed` remains an interim import status and cannot count toward completion. No accuracy percentage is reported while any model probe lacks an authoritative oracle.

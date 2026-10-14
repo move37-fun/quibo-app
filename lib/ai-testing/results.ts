@@ -15,12 +15,14 @@ export interface TestFileResult {
 }
 
 export interface TestProposalResult {
+  id: string;
   batchId: string;
   merchantKey: string;
   outcome: string;
   category: string | null;
   confidence: string | null;
   reason: string | null;
+  personalReason: string | null;
   matched: string | null;
   modelCategory: string | null;
   modelConfidence: string | null;
@@ -55,7 +57,7 @@ export async function loadRunResults(
     client
       .from("categorize_proposals")
       .select(
-        "id,batch_id,merchant_key,outcome,category,confidence,reason,matched,model_category,model_confidence,model_reason,model_personal_reason,code_override,proposed_by,proposed_at",
+        "id,batch_id,merchant_key,outcome,category,confidence,reason,personal_reason,matched,model_category,model_confidence,model_reason,model_personal_reason,code_override,proposed_by,proposed_at",
       )
       .eq("test_run_id", runId)
       .in("batch_id", batchIds)
@@ -103,12 +105,14 @@ export async function loadRunResults(
   });
   const proposals: TestProposalResult[] = (proposalResult.data ?? []).map(
     (row) => ({
+      id: row.id,
       batchId: row.batch_id,
       merchantKey: row.merchant_key,
       outcome: row.outcome,
       category: row.category,
       confidence: row.confidence,
       reason: row.reason,
+      personalReason: row.personal_reason,
       matched: row.matched,
       modelCategory: row.model_category,
       modelConfidence: row.model_confidence,

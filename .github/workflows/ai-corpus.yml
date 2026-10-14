@@ -1,0 +1,113 @@
+name: AI intake corpus
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      max_model_calls:
+        description: Maximum model calls for the staging run
+        type: number
+        default: 300
+        required: true
+  schedule:
+    - cron: '15 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  derived-candidate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+      - run: npm ci
+      - name: Generate calculation candidates
+        run: npm run corpus:update-derived -- test/fixtures/ai-intake-corpus "$RUNNER_TEMP/ai-corpus-derived"
+      - name: Upload candidate assertions and field diff
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-corpus-derived-candidate
+          path: ${{ runner.temp }}/ai-corpus-derived/
+          retention-days: 14
+
+  baseline-pr:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+      - run: npm ci
+      - name: Generate reviewed candidate
+        run: npm run corpus:update-derived -- test/fixtures/ai-intake-corpus "$RUNNER_TEMP/ai-corpus-derived"
+      - name: Open baseline review PR when financial fields changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s "$RUNNER_TEMP/ai-corpus-derived/diff.json" ] || [ "$(cat "$RUNNER_TEMP/ai-corpus-derived/diff.json")" = '[]' ]; then
+            echo 'No derived baseline changes.'
+            exit 0
+          fi
+          find "$RUNNER_TEMP/ai-corpus-derived" -name assertions.json -print0 | while IFS= read -r -d '' source; do
+            relative="${source#"$RUNNER_TEMP/ai-corpus-derived/"}"
+            cp "$source" "test/fixtures/ai-intake-corpus/$relative"
+          done
+          cp "$RUNNER_TEMP/ai-corpus-derived/00-manifest/hashes.json" test/fixtures/ai-intake-corpus/00-manifest/hashes.json
+          branch="automation/ai-corpus-derived-${GITHUB_RUN_ID}"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -b "$branch"
+          git add test/fixtures/ai-intake-corpus
+          git commit -m 'test: propose derived AI corpus baseline updates'
+          git push origin "$branch"
+          gh pr create --base develop --head "$branch" --title 'test: review derived AI corpus baseline updates' --body 'Calculator outputs changed. Review each financial difference and the retained human source facts before merging. The corpus runner never accepts AI output as a baseline.'
+
+  staging-live:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      AI_CORPUS_URL: https://staging.quibo.co.uk
+      AI_CORPUS_RUN_TOKEN: ${{ secrets.AI_CORPUS_RUN_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+      - run: npm ci
+      - name: Refuse missing staging capability
+        run: test -n "$AI_CORPUS_RUN_TOKEN"
+      - name: Validate all 40 registered cases
+        run: npm run corpus:validate && npm run corpus:local
+      - name: Run staging parser and categorizer with an explicit budget
+        env:
+          MAX_CALLS: ${{ inputs.max_model_calls || 300 }}
+        run: npm run corpus:run -- --all --max-model-calls "$MAX_CALLS"
+      - name: Upload per-case actual JSON and differences
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ai-corpus-staging-report
+          path: |
+            .superpowers/ai-corpus/reports/
+            !.superpowers/ai-corpus/reports/**/raw-response-*.txt
+          include-hidden-files: true
+          retention-days: 14

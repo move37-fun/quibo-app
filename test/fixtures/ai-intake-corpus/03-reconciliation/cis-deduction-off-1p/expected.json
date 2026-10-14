@@ -1,0 +1,24 @@
+{
+  "scenario_id": "03-reconciliation/cis-deduction-off-1p",
+  "title": "CIS deduction within one-penny tolerance",
+  "source_ground_truth": {
+    "file": "cis-deduction-off-1p.pdf",
+    "door": "the \"cis\" step",
+    "expected": "RECONCILES",
+    "note": "Inside DEDUCTION_ROUNDING_ALLOWANCE_PENCE (1) — the ONLY tolerance anywhere in the parse layer."
+  },
+  "acceptable_output": {
+    "expected_status": "reconciled",
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "reconciled",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/cis-deduction-off-1p.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

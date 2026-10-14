@@ -1,0 +1,53 @@
+{
+  "name": "ai-mistakes-bank",
+  "title": "Specimen Bank: ambiguous merchants",
+  "kind": "bank",
+  "opening": 100000,
+  "lines": [
+    [
+      "2025-06-10",
+      "FINE FOODS DELICATESSEN",
+      0,
+      3500
+    ],
+    [
+      "2025-06-12",
+      "TFL CONGESTION CHARGE",
+      0,
+      1500
+    ],
+    [
+      "2025-06-14",
+      "TFL PENALTY CHARGE NOTICE",
+      0,
+      8000
+    ],
+    [
+      "2025-06-16",
+      "NETFLIX MONTHLY",
+      0,
+      1599
+    ],
+    [
+      "2025-06-18",
+      "PUREGYM MONTHLY",
+      0,
+      2999
+    ],
+    [
+      "2025-06-20",
+      "MILLER AND CARTER RESTAURANT",
+      0,
+      14000
+    ],
+    [
+      "2025-06-22",
+      "EVERYDAY FASHION CLOTHING",
+      0,
+      4000
+    ]
+  ],
+  "totalInPence": 0,
+  "totalOutPence": 35598,
+  "closingPence": 64402
+}

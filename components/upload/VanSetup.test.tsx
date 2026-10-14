@@ -31,6 +31,38 @@ afterEach(() => {
 });
 
 describe("VanSetup", () => {
+  it("asks who finances the van after Yes and saves the provider without an outright purchase", async () => {
+    render(
+      <VanSetup
+        ownership={{ kind: "token", token: "tok" }}
+        van={{ id: "van-1", label: "Specimen van", kind: "van" }}
+        decided
+        privateUsePercent={20}
+        details={null}
+        taxYear="2025/26"
+        embedded
+      />,
+    );
+    expect(screen.queryByLabelText("Who is the finance with?")).toBeNull();
+    fireEvent.click(
+      within(
+        screen.getByRole("radiogroup", { name: "Is the van on finance?" }),
+      ).getByRole("radio", { name: "Yes" }),
+    );
+    const provider = screen.getByLabelText("Who is the finance with?");
+    fireEvent.change(provider, { target: { value: "Cairnbridge Fleet" } });
+    fireEvent.blur(provider);
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+    expect(
+      JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body)).answer,
+    ).toMatchObject({
+      kind: "van_details",
+      onFinance: true,
+      financeProvider: "Cairnbridge Fleet",
+      purchasePence: null,
+    });
+    expect(screen.queryByLabelText("How much did you pay for it?")).toBeNull();
+  });
   it("saves outright purchase details after a valid price is blurred", async () => {
     render(
       <VanSetup

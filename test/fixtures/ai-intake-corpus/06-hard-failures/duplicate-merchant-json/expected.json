@@ -1,0 +1,20 @@
+{
+  "scenario_id": "06-hard-failures/duplicate-merchant-json",
+  "title": "Duplicate merchant assignments",
+  "source_ground_truth": {
+    "raw_response_fixture": "duplicate-merchant.json"
+  },
+  "acceptable_output": {
+    "reject_or_flag_without_saving_claim": true
+  },
+  "pipeline_status": "invalid_response",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Any partial model assignment"
+  ],
+  "input_files": [
+    "inputs/duplicate-merchant.json"
+  ],
+  "result_type": "expected",
+  "note": "These are transport/validation test doubles, not statements for upload."
+}

@@ -1,0 +1,22 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/gap-set/bank-01-2025-04-06.pdf": "bank",
+    "inputs/gap-set/bank-02-2025-05-06.pdf": "bank",
+    "inputs/gap-set/bank-03-2025-07-06.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/batchCodes",
+      "operator": "contains",
+      "expected": "period_gap",
+      "sourcePath": "expected.json#/pipeline_status"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/acceptable_output"
+    }
+  ]
+}

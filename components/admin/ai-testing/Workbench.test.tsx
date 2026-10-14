@@ -13,6 +13,7 @@ import { CasesTab } from "./CasesTab";
 import { PromptsTab } from "./PromptsTab";
 import { RunDetail } from "./RunDetail";
 import type { PromptSummary, TestCaseDetail } from "./types";
+import { Workbench } from "./Workbench";
 
 it("saves an internal run note without changing saved extraction evidence", async () => {
   const fetcher = vi.fn(
@@ -123,6 +124,72 @@ afterEach(() => {
 });
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+it("loads private corpus reports on tab selection and opens the linked case run", async () => {
+  const fetcher = vi.fn(async (url: string) => {
+    if (url.includes("/corpus?"))
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          reports: [
+            {
+              id: "report-1",
+              scenario_id: "van-finance",
+              fixture_version: "v1",
+              case_id: "case-1",
+              run_id: "run-1",
+              status: "passed",
+              created_at: "now",
+              updated_at: "now",
+              report: {
+                scenarioId: "van-finance",
+                status: "passed",
+                executor: "live",
+                caseIds: ["case-1"],
+                runIds: ["run-1"],
+                sourceHashes: {},
+                modelCalls: 1,
+                artifacts: [],
+                actual: {},
+                diffs: [],
+              },
+            },
+          ],
+        }),
+      );
+    if (url.endsWith("/cases/case-1"))
+      return new Response(JSON.stringify(detail));
+    if (url.includes("/cases?"))
+      return new Response(JSON.stringify({ cases: [], total: 0 }));
+    if (url.endsWith("/prompts")) return new Response(JSON.stringify([]));
+    if (url.endsWith("/runs/run-1/results"))
+      return new Response(
+        JSON.stringify({
+          run: { id: "run-1", status: "completed", requestSnapshots: [] },
+          files: [],
+          proposals: [],
+        }),
+      );
+    return new Response(JSON.stringify({ error: "unexpected route" }), {
+      status: 404,
+    });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<Workbench />);
+  fireEvent.click(screen.getByRole("tab", { name: "Corpus reports" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Inspect van-finance" }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open linked case" }));
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("tab", { name: "Cases and runs" })
+        .getAttribute("aria-selected"),
+    ).toBe("true"),
+  );
+  expect(fetcher).toHaveBeenCalledWith("/api/admin/ai-testing/cases/case-1");
 });
 
 it("selects complete batches so retained case uploads can be tested separately", () => {

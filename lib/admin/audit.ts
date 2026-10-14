@@ -125,6 +125,7 @@ export type AuditAction =
   | "ai_test_case_created"
   | "ai_test_documents_uploaded"
   | "ai_test_run_started"
+  | "ai_corpus_runner_action"
   | "ai_prompt_draft_saved"
   | "ai_prompt_published"
   | "ai_test_case_deleted"

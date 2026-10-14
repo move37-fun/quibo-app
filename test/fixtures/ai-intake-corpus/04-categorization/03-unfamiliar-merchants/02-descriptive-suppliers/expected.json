@@ -1,0 +1,95 @@
+{
+  "scenario_id": "04-categorization/03-unfamiliar-merchants/02-descriptive-suppliers",
+  "title": "Unfamiliar suppliers with category clues",
+  "source_ground_truth": {
+    "statement": {
+      "specimen": true,
+      "periodStart": "2025-10-06",
+      "periodEnd": "2025-11-05",
+      "openingBalancePence": 100000,
+      "closingBalancePence": 96675,
+      "transactions": [
+        {
+          "date": "2025-10-06",
+          "description": "FICTIONAL CONTRACTOR PAYMENT",
+          "moneyInPence": 75000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-10-07",
+          "description": "ROOKVALE PIPE AND CABLE",
+          "moneyInPence": null,
+          "moneyOutPence": 15200
+        },
+        {
+          "date": "2025-10-08",
+          "description": "MEZARI TOOL HIRE",
+          "moneyInPence": null,
+          "moneyOutPence": 8900
+        },
+        {
+          "date": "2025-10-09",
+          "description": "CARNWICK MOT AND TYRES",
+          "moneyInPence": null,
+          "moneyOutPence": 7300
+        },
+        {
+          "date": "2025-10-10",
+          "description": "SAFREN HI VIS AND SAFETY BOOTS",
+          "moneyInPence": null,
+          "moneyOutPence": 11900
+        },
+        {
+          "date": "2025-10-11",
+          "description": "TELVEX MOBILE PLAN",
+          "moneyInPence": null,
+          "moneyOutPence": 3500
+        },
+        {
+          "date": "2025-10-12",
+          "description": "VIADEN RAIL TICKETS",
+          "moneyInPence": null,
+          "moneyOutPence": 4625
+        },
+        {
+          "date": "2025-10-13",
+          "description": "FARLANCE ACCOUNTANTS",
+          "moneyInPence": null,
+          "moneyOutPence": 22000
+        },
+        {
+          "date": "2025-10-14",
+          "description": "LUMORIS BUSINESS SOFTWARE",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        }
+      ]
+    },
+    "human_oracle_not_shown_to_model": {
+      "ROOKVALE PIPE AND CABLE": "materials",
+      "MEZARI TOOL HIRE": "tools_and_equipment",
+      "CARNWICK MOT AND TYRES": "motor_and_fuel",
+      "SAFREN HI VIS AND SAFETY BOOTS": "protective_clothing",
+      "TELVEX MOBILE PLAN": "phone_and_internet",
+      "VIADEN RAIL TICKETS": "travel_and_subsistence",
+      "FARLANCE ACCOUNTANTS": "professional_fees",
+      "LUMORIS BUSINESS SOFTWARE": "other"
+    }
+  },
+  "acceptable_output": {
+    "classification_basis": "Printed narrative, not a memorized brand lookup",
+    "categories_are_proposals": true,
+    "uncertain_category": "unknown rather than a forced confident guess"
+  },
+  "pipeline_status": "reconciled_then_proposals_or_unknown_questions",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Any proposal becomes a claim before customer confirmation"
+  ],
+  "input_files": [
+    "inputs/source.json",
+    "inputs/statement.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "All merchant names are newly invented specimens. The human oracle is outside the PDF and must never be included in the model input."
+}

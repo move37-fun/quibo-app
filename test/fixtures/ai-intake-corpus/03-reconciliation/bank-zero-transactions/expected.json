@@ -1,0 +1,24 @@
+{
+  "scenario_id": "03-reconciliation/bank-zero-transactions",
+  "title": "Zero-transaction bank statement",
+  "source_ground_truth": {
+    "file": "bank-zero-transactions.pdf",
+    "door": "bank step",
+    "expected": "RECONCILES, then categorise refuses 409 no_money_out",
+    "note": "There is no zero-length check. opening === closing so the identity holds. The refusal comes one stage later, from a different layer."
+  },
+  "acceptable_output": {
+    "expected_status": "reconciled_then_no_money_out",
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "reconciled_then_no_money_out",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/bank-zero-transactions.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

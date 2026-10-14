@@ -435,6 +435,7 @@
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
+        "AI_CORPUS_TARGET": "staging",
         // Admin dashboard ON for staging (quibo-test already has admins seeded).
         "ADMIN_DASHBOARD_ENABLED": "true",
         // Admin-dashboard login — TEST (quibo-test) non-secret publishable key.

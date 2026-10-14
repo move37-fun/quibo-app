@@ -1,0 +1,128 @@
+{
+  "scenario_id": "04-categorization/01-active-taxonomy",
+  "title": "Current active expense category coverage",
+  "source_ground_truth": {
+    "source": {
+      "name": "category-coverage-bank",
+      "title": "Specimen Bank: category coverage",
+      "kind": "bank",
+      "opening": 500000,
+      "lines": [
+        [
+          "2025-05-02",
+          "HARWOOD CONSTRUCTION CIS NET PAY",
+          300000,
+          0
+        ],
+        [
+          "2025-05-03",
+          "TRAVIS PERKINS BUILDERS MERCHANT",
+          0,
+          45000
+        ],
+        [
+          "2025-05-04",
+          "HILTI POWER TOOLS",
+          0,
+          32000
+        ],
+        [
+          "2025-05-05",
+          "SHELL FILLING STATION",
+          0,
+          8500
+        ],
+        [
+          "2025-05-06",
+          "DIRECT LINE VAN INSURANCE",
+          0,
+          11000
+        ],
+        [
+          "2025-05-07",
+          "VODAFONE MOBILE",
+          0,
+          4000
+        ],
+        [
+          "2025-05-08",
+          "ARCO SAFETY BOOTS",
+          0,
+          12500
+        ],
+        [
+          "2025-05-09",
+          "TRAIN TO CUSTOMER JOB",
+          0,
+          1850
+        ],
+        [
+          "2025-05-10",
+          "TAXASSIST ACCOUNTANT",
+          0,
+          25000
+        ],
+        [
+          "2025-05-11",
+          "BUSINESS SOFTWARE SERVICE",
+          0,
+          6500
+        ],
+        [
+          "2025-05-12",
+          "NETFLIX MONTHLY",
+          0,
+          1599
+        ],
+        [
+          "2025-05-13",
+          "LOCAL CORNER SHOP",
+          0,
+          1250
+        ]
+      ],
+      "totalInPence": 300000,
+      "totalOutPence": 149199,
+      "closingPence": 650801
+    },
+    "human_labels": {
+      "TRAVIS PERKINS": "materials",
+      "HILTI": "tools_and_equipment",
+      "SHELL": "motor_and_fuel",
+      "DIRECT LINE": "professional_fees",
+      "VODAFONE": "phone_and_internet",
+      "ARCO": "protective_clothing",
+      "TRAIN": "travel_and_subsistence",
+      "TAXASSIST": "professional_fees",
+      "BUSINESS SOFTWARE": "other",
+      "NETFLIX": "personal",
+      "LOCAL CORNER SHOP": "unknown"
+    }
+  },
+  "acceptable_output": {
+    "active_category_ids": [
+      "motor_and_fuel",
+      "tools_and_equipment",
+      "materials",
+      "protective_clothing",
+      "phone_and_internet",
+      "travel_and_subsistence",
+      "professional_fees",
+      "other"
+    ],
+    "proposals_only": true,
+    "uncertain_or_personal_spend_requires_customer_review": true
+  },
+  "pipeline_status": "reconciled_then_proposals",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Netflix as other business cost",
+    "Unknown merchant automatically claimed"
+  ],
+  "input_files": [
+    "inputs/bank.pdf",
+    "inputs/source.json"
+  ],
+  "result_type": "expected",
+  "note": "Human labels are test oracles, not guaranteed model output. Historical use_of_home is not in the active taxonomy."
+}

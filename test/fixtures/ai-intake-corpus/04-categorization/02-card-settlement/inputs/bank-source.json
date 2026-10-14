@@ -1,0 +1,17 @@
+{
+  "name": "card-settlement-bank",
+  "title": "Specimen Bank: card settlement",
+  "kind": "bank",
+  "opening": 100000,
+  "lines": [
+    [
+      "2025-05-20",
+      "BARCLAYCARD COMMERCIAL PAYMENT",
+      0,
+      50000
+    ]
+  ],
+  "totalInPence": 0,
+  "totalOutPence": 50000,
+  "closingPence": 50000
+}

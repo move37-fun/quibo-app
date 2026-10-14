@@ -1,0 +1,20 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/bank-unreadable-line.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/code",
+      "operator": "eq",
+      "expected": "declared_unreadable",
+      "sourcePath": "expected.json#/pipeline_status"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/acceptable_output"
+    }
+  ]
+}
