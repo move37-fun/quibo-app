@@ -137,6 +137,10 @@ begin
   select * into v_link from public.ai_corpus_case_links
     where scenario_id=p_scenario_id and fixture_version=p_fixture_version
       and document_sha256=p_document_sha256 and role=p_role;
+  if not exists(select 1 from public.leads where id=v_link.case_id and is_test=true
+    and test_deletion_started_at is null) then
+    raise exception 'Corpus link target is deleting' using errcode='23514';
+  end if;
   if v_link.case_id=p_case_id and v_link.document_id is null and p_document_id is not null then
     update public.ai_corpus_case_links set document_id=p_document_id where id=v_link.id
       returning * into v_link;
@@ -170,3 +174,5 @@ revoke all on function public.save_ai_corpus_model_response(uuid,uuid,text,text)
   from public,anon,authenticated;
 grant execute on function public.link_ai_corpus_case(text,text,text,text,uuid,uuid) to service_role;
 grant execute on function public.save_ai_corpus_model_response(uuid,uuid,text,text) to service_role;
+comment on column public.admin_audit_log.action is
+  'Admin actions include ai_corpus_runner_action (scoped staging test-runner mutation), alongside existing admin action vocabulary.';
