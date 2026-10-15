@@ -91,25 +91,15 @@ export default function Terms() {
           <h2 className="text-2xl font-bold sm:text-3xl">
             A fixed fee, never a percentage
           </h2>
-          {/* Aaron, 13 Aug 2026, on the first draft of this section: "The second
-              sentence contradicts the first. You say the fee doesn't grow with
-              the refund, but then say if your refund is over £999 the fee rises
-              to £99." He is right — the band is set from the claim, which IS the
-              refund being claimed, so "our fee does not grow with it" was false.
-              The honest version of that claim is the CAP: £99 is the ceiling, so
-              say that instead of denying the step exists. */}
           <p className="text-muted-foreground mt-3 max-w-xl">
             We charge a single, fixed fee for using Quibo:{" "}
             <strong>never</strong> a percentage of your refund, and never a cut
             of what you get back.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
-            There are two prices, and the size of the claim we prepare decides
-            which one you pay: <strong>£49</strong> where the claim is under
-            £999, and <strong>£99</strong> where it is £999 or more. That is the
-            whole of it: <strong>£99 is the most we ever charge</strong>,
-            however large your refund turns out to be. The price you are shown
-            before you commit is the price you pay, with no hidden extras.
+            Our fee is <strong>£99</strong>, regardless of your refund amount.
+            The price you are shown before you commit is the price you pay, with
+            no hidden extras.
           </p>
         </div>
       </section>

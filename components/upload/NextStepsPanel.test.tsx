@@ -21,12 +21,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  FEE_BAND_BOUNDARY_PENCE,
-  INTRODUCTORY_FEE_AMOUNT,
-  QUIBO_FEE_AMOUNT,
-  QUIBO_FEE_LOWER_BAND_AMOUNT,
-} from "@/config/billing";
+import { INTRODUCTORY_FEE_AMOUNT, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { NextStepsPanel } from "./NextStepsPanel";
 
 // NB: this repo has no `@testing-library/jest-dom`, so assertions use
@@ -48,19 +43,10 @@ describe("NextStepsPanel", () => {
   it("names the fee from config and its trigger, and offers one-tap sign-in", () => {
     render(<NextStepsPanel token="tok_1" accountsEnabled />);
 
-    // The fee comes from config, never a literal — so this asserts against the
-    // config values rather than hardcoded "£49"/"£99" that could drift from them
-    // silently. BOTH bands and the boundary are named: a subbie whose refund
-    // clears £999 must not meet the higher band for the first time at the card
-    // step. The boundary is inclusive, hence "or more".
-    const lower = `£${QUIBO_FEE_LOWER_BAND_AMOUNT / 100}`;
-    const upper = `£${QUIBO_FEE_AMOUNT / 100}`;
-    const boundary = `£${FEE_BAND_BOUNDARY_PENCE / 100}`;
     expect(
-      screen.getByText(
-        new RegExp(`${lower}.*${upper}.*${boundary} or more`, "s"),
-      ),
+      screen.getByText(/It costs a flat £99, regardless of your refund amount/),
     ).toBeTruthy();
+    expect(screen.queryByText(/£49|£999|from £/)).toBeNull();
     expect(
       screen.getByText(/when you confirm payment.*exact fee before you pay/i),
     ).toBeTruthy();
@@ -70,10 +56,6 @@ describe("NextStepsPanel", () => {
     expect(screen.queryByRole("link", { name: /sign in/i })).toBeNull();
   });
 
-  // ⚠️ INVERTED 29 AUG 2026. This read "does not mention the £49/£99 bands, which no
-  // new lead can be assigned" and asserted the bands were ABSENT. Ending the £10 swaps
-  // which figure is the liability: quoting the discount a new lead cannot get is now
-  // the way this panel would mislead someone into a £49 or £99 charge they never saw.
   it("does not mention the £10, which no new lead can be assigned", () => {
     // Default props (accountsEnabled omitted ⇒ false): the steps and fee are
     // unconditional, so this must hold whether or not the dashboard is lit.
@@ -114,7 +96,7 @@ describe("NextStepsPanel", () => {
     render(<NextStepsPanel token="tok_1" accountsEnabled={false} />);
 
     expect(screen.getByText(/we check your documents/i)).toBeTruthy();
-    const expectedFee = `£${QUIBO_FEE_LOWER_BAND_AMOUNT / 100}`;
+    const expectedFee = `£${QUIBO_FEE_AMOUNT / 100}`;
     expect(screen.getByText(new RegExp(expectedFee))).toBeTruthy();
   });
 
