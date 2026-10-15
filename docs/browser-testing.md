@@ -111,6 +111,30 @@ Sessions are saved in `.superpowers/browser-testing/admin-staging.json` or
 That directory also holds the dedicated Edge profile. All are ignored by Git.
 Treat them, screenshots and traces as private credentials or evidence.
 
+## Screenshot handoff
+
+The **Visual evidence before completion** rule in [CLAUDE.md](../CLAUDE.md)
+applies whenever a feature or change affects visible UI. Before the final handoff:
+
+1. Exercise the changed interaction in the dedicated Edge testing profile and
+   capture its finished state, after loading and animations settle.
+2. Capture desktop and mobile widths where relevant. Prefer focused viewport or
+   component images that make the change easy to review; add full-page originals
+   or before/after views when they help explain the result.
+3. Inspect the actual images. Use synthetic data and keep credentials, private
+   links and customer information out of anything shared.
+4. Embed the screenshots directly in the final response and link to the original
+   files with descriptive labels. For local captures, use absolute file paths,
+   for example `![Desktop result](/absolute/path/desktop-result.png)` and
+   `[Original screenshot](/absolute/path/desktop-result.png)`.
+5. Report the functional checks alongside the images. If capture is blocked,
+   explain why and state which visual checks remain unverified; do not present
+   an old screenshot as evidence of the new result.
+
+Backend-only and documentation-only changes need relevant validation evidence
+rather than screenshots. Never include session files or traces as screenshot
+attachments; keep those in the private directories described above.
+
 ## Repeatable screenshots
 
 Provision the test admin once with `browser:admin`, then use the existing
