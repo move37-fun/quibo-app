@@ -110,6 +110,9 @@ npm run deploy:staging / deploy:production · npm run cf-typegen
 
 Everything else is in `package.json`'s `scripts`. **Before a PR:** `npm test`, `npm run typecheck`, `npm run build` — plus `npm run preview` if you touched anything the Cloudflare runtime sees. **Node baseline:** [.nvmrc](.nvmrc) (≥22).
 
+**Browser QA in Microsoft Edge:** [docs/browser-testing.md](docs/browser-testing.md) covers
+DevTools MCP, `browser:edge` / `browser:admin`, private admin sessions, Edge smoke tests and mobile screenshots.
+
 ⚠️ **Three ops scripts carry contracts you cannot infer from their names:**
 - `probe:stripe` / `probe:plaid` / `probe:truelayer` prove a rail against its **SANDBOX** only. `probe:stripe` **REFUSES to run on a live key** and never touches `BILLING_ENABLED`.
 - `check:subprocessors` is READ-ONLY and exit-coded: **0** no change, **1** CHANGED (a 15-day DPA objection window may be running), **2** could not check. `-- --write` re-baselines only an **accepted** change.
