@@ -1410,7 +1410,7 @@ describe("CategoryCardGroup", () => {
     ) as HTMLElement;
     await userEvent.click(
       within(shell).getByRole("checkbox", {
-        name: "SHELL",
+        name: "Count SHELL on 2026-01-03 as a work payment",
       }),
     );
     expect(onSaveDispositions).toHaveBeenCalledWith([
