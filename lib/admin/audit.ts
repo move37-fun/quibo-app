@@ -43,6 +43,7 @@ export type AuditAction =
   | "admin_invited"
   | "admin_role_changed"
   | "profile_updated"
+  | "journey_video_updated"
   | "lead_owner_changed"
   | "lead_note_added"
   | "table_exported"

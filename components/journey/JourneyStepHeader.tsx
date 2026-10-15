@@ -48,7 +48,9 @@ export function JourneyStepHeader({
           </div>
         ) : null}
         {actions ? (
-          <div className="mx-auto mt-3 flex justify-center">{actions}</div>
+          <div className="mx-auto mt-4 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-6">
+            {actions}
+          </div>
         ) : null}
       </header>
 

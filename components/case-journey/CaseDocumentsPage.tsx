@@ -57,6 +57,7 @@ export async function CaseDocumentsPage({
       />
       <Navbar />
       <CisStepBody
+        caseId={leadId}
         ownership={ownership}
         status={expired ? "expired" : "valid"}
         stations={stations}

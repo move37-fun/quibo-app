@@ -14,6 +14,7 @@ import {
   type LucideIcon,
   Mail,
   MessageCircle,
+  PlayCircle,
   ScanText,
   ScrollText,
   ShieldCheck,
@@ -46,6 +47,7 @@ export const ADMIN_NAV_MAIN: NavLink[] = [
   { label: "Leads", href: "/admin/leads", icon: Users },
   { label: "AI testing", href: "/admin/ai-testing", icon: FlaskConical },
   { label: "Messaging", href: WHATSAPP_NAV_HREF, icon: MessageCircle },
+  { label: "Journey video", href: "/admin/journey-video", icon: PlayCircle },
 ];
 
 /** Collapsible group of read-only record tables. */

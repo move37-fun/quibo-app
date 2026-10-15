@@ -208,6 +208,7 @@ export default async function UploadPage({
           The upload manager keeps AI review visible on this page. The onward
           Questions link is enabled only after required uploads and review finish. */}
       <CisStepBody
+        caseId={progressLeadId}
         token={token}
         status={result.status}
         stations={stations}
