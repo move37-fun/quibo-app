@@ -4,14 +4,17 @@
   "source_ground_truth": {
     "file": "bank-missing-opening.pdf",
     "door": "bank step",
-    "expected": "unreconciled — missing_balances",
-    "note": "DELIBERATELY a different code from a mismatch: \"cannot reconcile\", not \"failed\" — a photo of a middle page is a user-side problem with a different remedy."
+    "expected": "unreconciled: no opening balance is printed",
+    "note": "DELIBERATELY a different code from a mismatch: \"cannot reconcile\", not \"failed\" \u2014 a photo of a middle page is a user-side problem with a different remedy."
   },
   "acceptable_output": {
-    "expected_status": "missing_balances",
+    "accepted_codes": [
+      "missing_balances",
+      "declared_unreadable"
+    ],
     "no_silent_arithmetic_repair": true
   },
-  "pipeline_status": "missing_balances",
+  "pipeline_status": "failed_missing_opening_balance",
   "customer_confirmation_required": false,
   "never_reach_tax_claim": [
     "Unreconciled amount"

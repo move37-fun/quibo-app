@@ -9,7 +9,7 @@
     {
       "path": "/batchCodes",
       "operator": "contains",
-      "expected": "period_overlap",
+      "expected": "batch_unchained",
       "sourcePath": "expected.json#/pipeline_status"
     },
     {
@@ -17,6 +17,60 @@
       "operator": "eq",
       "expected": 0,
       "sourcePath": "expected.json#/acceptable_output"
+    },
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/0"
+    },
+    {
+      "path": "/documents/0/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-04-06",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/0/start"
+    },
+    {
+      "path": "/documents/0/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-05-05",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/0/end"
+    },
+    {
+      "path": "/documents/1/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/1"
+    },
+    {
+      "path": "/documents/1/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-05-06",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/1/start"
+    },
+    {
+      "path": "/documents/1/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-06-05",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/1/end"
+    },
+    {
+      "path": "/documents/2/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/2"
+    },
+    {
+      "path": "/documents/2/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-05-06",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/2/start"
+    },
+    {
+      "path": "/documents/2/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-06-05",
+      "sourcePath": "expected.json#/source_ground_truth/statement_periods/2/end"
     }
   ]
 }

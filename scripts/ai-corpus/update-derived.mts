@@ -12,6 +12,7 @@ import {
 import { listCorpusScenarios } from "../../lib/ai-corpus/load.js";
 import type { CorpusScenario } from "../../lib/ai-corpus/types.js";
 import type { Disposition } from "../../lib/dispositions/store.js";
+import { matchCardBillPayment } from "../../lib/expense-categorize/card-bill-payment.js";
 import { normalizeNarrative } from "../../lib/expense-categorize/merchant.js";
 import { asProposal } from "../../lib/expense-categorize/types.js";
 import type { Answer } from "../../lib/live-questions/types.js";
@@ -44,18 +45,20 @@ async function financialActual(
   ) as {
     source_ground_truth: {
       bank?: {
-        transactions: {
+        transactions?: {
           date: string;
           description: string;
           moneyOutPence: number | null;
         }[];
+        lines?: [string, string, number, number][];
       };
       card?: {
-        transactions: {
+        transactions?: {
           date: string;
           description: string;
           purchasePence: number | null;
         }[];
+        lines?: [string, string, number, number][];
       };
     };
   };
@@ -78,6 +81,9 @@ async function financialActual(
         description: tx.description,
         amount: tx.moneyOutPence as number,
       })),
+    ...(expected.source_ground_truth.bank?.lines ?? [])
+      .filter(([, , , moneyOut]) => moneyOut > 0)
+      .map(([date, description, , amount]) => ({ date, description, amount })),
     ...(expected.source_ground_truth.card?.transactions ?? [])
       .filter((tx) => tx.purchasePence !== null)
       .map((tx) => ({
@@ -85,25 +91,30 @@ async function financialActual(
         description: tx.description,
         amount: tx.purchasePence as number,
       })),
+    ...(expected.source_ground_truth.card?.lines ?? [])
+      .filter(([, , purchase]) => purchase > 0)
+      .map(([date, description, amount]) => ({ date, description, amount })),
   ];
   const proposals = payments.map((tx) => {
     const merchantKey = normalizeNarrative(tx.description);
     const decision = decisions.get(merchantKey);
-    if (!decision && merchantKey !== "dd barclaycard")
+    const group = {
+      merchantKey,
+      exampleDescription: tx.description,
+      totalPence: tx.amount,
+      lines: [
+        {
+          date: tx.date,
+          description: tx.description,
+          moneyOutPence: tx.amount,
+        },
+      ],
+    };
+    const cardBillMatch = matchCardBillPayment(group);
+    if (!decision && !cardBillMatch)
       throw new Error(`No reviewed disposition for ${merchantKey}`);
     return asProposal({
-      group: {
-        merchantKey,
-        exampleDescription: tx.description,
-        totalPence: tx.amount,
-        lines: [
-          {
-            date: tx.date,
-            description: tx.description,
-            moneyOutPence: tx.amount,
-          },
-        ],
-      },
+      group,
       outcome: decision
         ? {
             kind: "proposed" as const,
@@ -113,7 +124,7 @@ async function financialActual(
           }
         : {
             kind: "never_allowable" as const,
-            matched: "barclaycard repayment",
+            matched: cardBillMatch as string,
           },
     });
   });

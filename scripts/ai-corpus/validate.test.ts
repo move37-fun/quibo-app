@@ -71,3 +71,27 @@ it("rejects a source balance that no longer matches its transactions even when r
   const result = await validateCorpus(root);
   expect(result.errors).toContain("Bank statement 1 does not reconcile");
 });
+
+it("rejects a card settlement source that differs from its reviewed ground truth", async () => {
+  const root = await mkdtemp(join(tmpdir(), "quibo-corpus-card-source-"));
+  temporaryRoots.push(root);
+  await cp(source, root, { recursive: true });
+  const relative =
+    "04-categorization/02-card-settlement/inputs/bank-source.json";
+  const path = join(root, relative);
+  const bank = JSON.parse(await readFile(path, "utf8"));
+  bank.opening += 1;
+  const revised = `${JSON.stringify(bank, null, 2)}\n`;
+  await writeFile(path, revised);
+  const inventoryPath = join(root, "00-manifest/hashes.json");
+  const inventory = JSON.parse(await readFile(inventoryPath, "utf8"));
+  inventory.files[relative].sha256 = createHash("sha256")
+    .update(revised)
+    .digest("hex");
+  inventory.files[relative].sizeBytes = Buffer.byteLength(revised);
+  await writeFile(inventoryPath, JSON.stringify(inventory, null, 2));
+  const result = await validateCorpus(root);
+  expect(result.errors).toContain(
+    "Card settlement bank source differs from reviewed ground truth",
+  );
+});

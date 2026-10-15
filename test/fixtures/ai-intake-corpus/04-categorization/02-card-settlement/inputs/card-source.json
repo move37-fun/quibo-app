@@ -1,6 +1,6 @@
 {
   "name": "card-settlement-card",
-  "title": "Specimen Card: purchases and payment",
+  "title": "SPECIMEN COMMERCIAL CREDIT CARD STATEMENT",
   "kind": "card",
   "opening": 50000,
   "lines": [
@@ -25,5 +25,8 @@
   ],
   "totalInPence": 50000,
   "totalOutPence": 50000,
-  "closingPence": 50000
+  "closingPence": 50000,
+  "accountNumberLast4": "7612",
+  "statementPeriodStart": "2025-05-01",
+  "statementPeriodEnd": "2025-05-31"
 }

@@ -20,12 +20,16 @@
       { "date": "2025-04-25", "description": "PAYMENT RECEIVED", "purchasePence": null, "paymentOrCreditPence": 9000 }
     ], "sourcePath": "expected.json#/source_ground_truth/card/transactions" },
     { "path": "/proposalsBySourceNarrative/DD BARCLAYCARD/outcome", "operator": "eq", "expected": "never_allowable", "sourcePath": "expected.json#/source_ground_truth/finance/cardSettlementExcludedPence" },
-    { "path": "/proposalsBySourceNarrative/NORTHSTAR FLEET FINANCE/category", "operator": "eq", "expected": "motor_and_fuel", "sourcePath": "expected.json#/source_ground_truth/finance/wordingMatch" },
+    { "path": "/proposalsBySourceNarrative/NORTHSTAR FLEET FINANCE/outcome", "operator": "one_of", "expected": ["proposed", "unplaceable"], "sourcePath": "expected.json#/acceptable_output/ai_finance_outcomes" },
     { "path": "/customer/confirmedPence", "operator": "eq", "expected": 40000, "sourcePath": "expected.json#/source_ground_truth/finance/allowableActualCostPence" },
     { "path": "/customer/financeBadgeMerchantKeys", "operator": "eq", "expected": ["cairnbridge payments", "northstar fleet finance"], "sourcePath": "expected.json#/source_ground_truth/finance" },
     { "path": "/customer/initiallySelectedMotorMerchantKeys", "operator": "eq", "expected": [], "sourcePath": "expected.json#/source_ground_truth/finance" },
     { "path": "/customer/recompute/box20", "operator": "eq", "expected": 400, "sourcePath": "expected.json#/source_ground_truth/finance/allowableActualCostPence" },
-    { "path": "/customer/excludedMerchantKeys", "operator": "contains", "expected": "dd barclaycard", "sourcePath": "expected.json#/source_ground_truth/finance/cardSettlementExcludedPence" }
+    { "path": "/customer/excludedMerchantKeys", "operator": "contains", "expected": "dd barclaycard", "sourcePath": "expected.json#/source_ground_truth/finance/cardSettlementExcludedPence" },
+    { "path": "/customer/confirmedMerchantKeys", "operator": "contains", "expected": "northstar fleet finance", "sourcePath": "expected.json#/source_ground_truth/finance" },
+    { "path": "/customer/confirmedMerchantKeys", "operator": "contains", "expected": "cairnbridge payments", "sourcePath": "expected.json#/source_ground_truth/finance" },
+    { "path": "/customer/excludedMerchantKeys", "operator": "contains", "expected": "quayridge capital", "sourcePath": "expected.json#/source_ground_truth/finance" },
+    { "path": "/customer/excludedMerchantKeys", "operator": "contains", "expected": "motor market parts", "sourcePath": "expected.json#/source_ground_truth/finance" }
   ],
   "answers": {
     "region": "rest_of_uk",

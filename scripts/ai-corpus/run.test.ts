@@ -378,6 +378,35 @@ it("adds one interaction case for bank/card/CIS and fails if one file fails", as
   );
 });
 
+it("accepts a failed parse when its code is one of the reviewed outcomes", async () => {
+  const specimen = await fixture(["bank"]);
+  await writeFile(
+    join(specimen.root, specimen.id, "assertions.json"),
+    JSON.stringify({
+      executor: "live",
+      documentTypes: { [specimen.files[0].path]: "bank" },
+      assertions: [
+        {
+          path: "/documents/0/code",
+          operator: "one_of",
+          expected: ["missing_balances", "invalid_response"],
+        },
+      ],
+    }),
+  );
+  const fake = api({ failedDocument: 0 });
+  const results = await runCorpus({
+    ids: [specimen.id],
+    maxModelCalls: 2,
+    resumePath: join(specimen.dir, "journal.json"),
+    artifactDir: join(specimen.dir, "reports"),
+    api: fake,
+    root: specimen.root,
+  });
+  expect(results[0]?.status).toBe("passed");
+  expect(results[0]?.diffs).toEqual([]);
+});
+
 it("maps grouped IDs to PDF hashes when database receipts are returned out of order", async () => {
   const specimen = await fixture(["bank", "credit_card", "cis"]);
   const fake = api({ reverseReceipts: true });

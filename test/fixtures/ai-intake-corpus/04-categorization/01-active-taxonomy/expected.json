@@ -89,14 +89,14 @@
       "TRAVIS PERKINS": "materials",
       "HILTI": "tools_and_equipment",
       "SHELL": "motor_and_fuel",
-      "DIRECT LINE": "professional_fees",
+      "DIRECT LINE": "motor_and_fuel",
       "VODAFONE": "phone_and_internet",
       "ARCO": "protective_clothing",
       "TRAIN": "travel_and_subsistence",
       "TAXASSIST": "professional_fees",
       "BUSINESS SOFTWARE": "other",
       "NETFLIX": "personal",
-      "LOCAL CORNER SHOP": "unknown"
+      "LOCAL CORNER SHOP": "personal_or_unplaceable"
     }
   },
   "acceptable_output": {

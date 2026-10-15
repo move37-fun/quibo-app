@@ -322,12 +322,12 @@
       "sizeBytes": 214
     },
     "03-reconciliation/bank-missing-opening/assertions.json": {
-      "sha256": "c79f4466787bf6ae77045ad53c41cccce6acebe0e9c26dd5aa2c1866388cb9b4",
-      "sizeBytes": 427
+      "sha256": "fa3d9551684baca60d9d9295b2a91e5717231c38c5390c79d56bd6bdd4442826",
+      "sizeBytes": 828
     },
     "03-reconciliation/bank-missing-opening/expected.json": {
-      "sha256": "5cc435cd1e7a770817077603f59f97f71f345e53bbfe0f5d09ddec7359ef18a2",
-      "sizeBytes": 894
+      "sha256": "2d4427393292ee53a7a24e4480fea9a51582dd35af7fba999ccae4ee1b112053",
+      "sizeBytes": 963
     },
     "03-reconciliation/bank-missing-opening/inputs/bank-missing-opening.pdf": {
       "sha256": "c5094c665ef9ca23fd834b0b84a22c7f9000372dc4b257773c5fc623b6bb96e1",
@@ -482,12 +482,12 @@
       "sizeBytes": 238
     },
     "03-reconciliation/gap-set/assertions.json": {
-      "sha256": "a27898394cc3f740bb06ece1146e775f94ae99acfb5cfce24d9e2ae321bbe667",
-      "sizeBytes": 533
+      "sha256": "993e18bfadc856b1c459299d58c7be470147d8fdd55f5a5d462f23a73e3d7f33",
+      "sizeBytes": 2284
     },
     "03-reconciliation/gap-set/expected.json": {
-      "sha256": "5bc38c66957a840642373d6e41cda014e9e0317c71bbaba24ecbb0a6752b4dd1",
-      "sizeBytes": 1021
+      "sha256": "f8e65b4e2b3ef567a72f368d90dbfe2a8081d700c3be095bdec993e492df51f1",
+      "sizeBytes": 1306
     },
     "03-reconciliation/gap-set/inputs/gap-set/bank-01-2025-04-06.pdf": {
       "sha256": "2ae5a8871ea5f7f450378fc14f95cae85ce83d8d0becbe5ee4cb1ad7c3a138e2",
@@ -506,12 +506,12 @@
       "sizeBytes": 276
     },
     "03-reconciliation/overlap-set/assertions.json": {
-      "sha256": "c6cd808914beffce631bde710b75e94b50c2c0d0f0402931368dfb9ea98025bd",
-      "sizeBytes": 549
+      "sha256": "2df218befab07df19a47340243be684ade7c908bb17a35f34f6f72417bc23261",
+      "sizeBytes": 2296
     },
     "03-reconciliation/overlap-set/expected.json": {
-      "sha256": "ed22bce248a609e397f6641e17d71c4051b943bb2eeb32df86b2ce9243141ac7",
-      "sizeBytes": 1001
+      "sha256": "6e075415c3d306b877997c9a18c7136838f491d58fc7d9783eda0f8096a654da",
+      "sizeBytes": 1283
     },
     "03-reconciliation/overlap-set/inputs/overlap-set/bank-01-2025-04-06.pdf": {
       "sha256": "2ae5a8871ea5f7f450378fc14f95cae85ce83d8d0becbe5ee4cb1ad7c3a138e2",
@@ -558,12 +558,12 @@
       "sizeBytes": 304
     },
     "04-categorization/01-active-taxonomy/assertions.json": {
-      "sha256": "e61752a2be0f2db976e9120d4855e0b67f5b62bd30fe595e0a67c0c3108554a0",
-      "sizeBytes": 5356
+      "sha256": "148e5e8c106792fbd79c16bf17b9316187d6b89da42bb42b4203f83867a8e138",
+      "sizeBytes": 5616
     },
     "04-categorization/01-active-taxonomy/expected.json": {
-      "sha256": "eb472f28a33f67942eca848626b16519470a627f3346ded5974a8cdac7ef2e74",
-      "sizeBytes": 2967
+      "sha256": "0654f78fd8a7792853907e52d86cda4c0dc4902c17987bde430951eb83713cc3",
+      "sizeBytes": 2980
     },
     "04-categorization/01-active-taxonomy/inputs/bank.pdf": {
       "sha256": "fa66011276e1e04426482ea1a24ba67a7e90eb461c5ce1e08b58c992dfffcce8",
@@ -578,32 +578,32 @@
       "sizeBytes": 269
     },
     "04-categorization/02-card-settlement/assertions.json": {
-      "sha256": "288f49a4d2a26cb672bb16432ee9d1192d3e40d03903f6683749b1e1a3fb7bdd",
-      "sizeBytes": 2251
+      "sha256": "a402283f50b1547c595025f1aa9f499fae2cb0217ee2ac8629b88b3af7f15b57",
+      "sizeBytes": 5151
     },
     "04-categorization/02-card-settlement/expected.json": {
-      "sha256": "ba07fcad01c3abaec8fe56e72414d2aecb2c5215d4cf08ea22673c6227ffaffa",
-      "sizeBytes": 1837
+      "sha256": "098a53f4e3c8dbd82f5b2d5352e8d1b8522f0f6fd329716bcec1cb16fe256db3",
+      "sizeBytes": 2150
     },
     "04-categorization/02-card-settlement/inputs/bank-source.json": {
-      "sha256": "104d66c9c59452d7aeb5b8febfc3ac8ea21714975ff8ba87c595f39fa70b582f",
-      "sizeBytes": 303
+      "sha256": "c32d2508027b3fa0f67cf7f42f4fcdddcd8b05c61f93231add63c7ceedd553d7",
+      "sizeBytes": 429
     },
     "04-categorization/02-card-settlement/inputs/bank.pdf": {
-      "sha256": "e3dd43d0811af1d282e9abc80802369cb2f58c1665452f038a4c66ad47889c6c",
-      "sizeBytes": 54833
+      "sha256": "009ec395b0f4f8179319fa59e1fb690b473d0755f9935391ab9d1e8d535fd3bc",
+      "sizeBytes": 1040
     },
     "04-categorization/02-card-settlement/inputs/card-source.json": {
-      "sha256": "ae9f0a72577add16618eddfc2f0bce27083922fac197add14610dc3dcdc5fa48",
-      "sizeBytes": 464
+      "sha256": "a8bbfa87611b911ebf8e1008e701515bde5eb0cadb02f77d8b35f3e88b14fc83",
+      "sizeBytes": 580
     },
     "04-categorization/02-card-settlement/inputs/card.pdf": {
-      "sha256": "ffa0bafba0ecdb8577fa57ddcb056bfe45aeb2eff7c90d442c9e48427c06e81a",
-      "sizeBytes": 57736
+      "sha256": "14539537a555801c0ad331d849f9639f8b83958527e03bec45d001d2621c1f10",
+      "sizeBytes": 1150
     },
     "04-categorization/02-card-settlement/README.md": {
-      "sha256": "fc4d62bda7f0b656c793b2e27f78403303194f699717d38b6000206029ac079c",
-      "sizeBytes": 256
+      "sha256": "accde53d3a16c22225dffa09a591946ef72ea9f49884460626613a3d3fb1a437",
+      "sizeBytes": 785
     },
     "04-categorization/03-unfamiliar-merchants/01-opaque-names/assertions.json": {
       "sha256": "0c9d50ccb111eedf484b8e17ea3ca812de777e24082c589604a91dfe826875b5",
@@ -1108,12 +1108,12 @@
       "sizeBytes": 261
     },
     "09-van-finance/01-bank-card-payments/assertions.json": {
-      "sha256": "390cc561bc2ea33d738f5efde2cae02e0ba61974422d98c976716d5f87e70113",
-      "sizeBytes": 5676
+      "sha256": "c756d6b70c87be1b3ee4a001f0ce33bb5d4dd1aa46d97d334cf09c10e43764dd",
+      "sizeBytes": 6367
     },
     "09-van-finance/01-bank-card-payments/expected.json": {
-      "sha256": "dda484a300da490b426c062f89c43f5e9baf3d0de6d17abcef0e96fd905a106a",
-      "sizeBytes": 2465
+      "sha256": "3d3a99cbf19f04f97f9b5a61a9bb25b5aa38e3eb7df4224e924c8a6a9a818f75",
+      "sizeBytes": 2584
     },
     "09-van-finance/01-bank-card-payments/inputs/bank.pdf": {
       "sha256": "9eca0b56e85c5e72547b34e662815b18718dbabed312b152127cdc5433c43cc3",
@@ -1128,8 +1128,8 @@
       "sizeBytes": 562
     },
     "09-van-finance/01-bank-card-payments/README.md": {
-      "sha256": "71ae1573927259f43a4f786ea9e14649b37652ec009619587cb61e2ea47bf20b",
-      "sizeBytes": 1042
+      "sha256": "8757dbf683c8d84b4af5a358501fe37fbbf6e21b803d5426cd20063744e5cb41",
+      "sizeBytes": 1130
     }
   }
 }

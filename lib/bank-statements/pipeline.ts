@@ -421,10 +421,14 @@ export async function runParseFile(
   }
 
   const store = getBankStatementStore();
-  const batch = await store.getBatch(batchId);
-  if (!batch) {
+  const batchRead = await store.readBatch(batchId);
+  if (batchRead.kind === "unreadable") {
+    return { kind: "refused", code: "read_failed", status: 503 };
+  }
+  if (batchRead.kind === "absent") {
     return { kind: "refused", code: "not_found", status: 404 };
   }
+  const batch = batchRead.batch;
 
   // A NEGATIVE OR FRACTIONAL INDEX CANNOT SELECT A FILE, and has to refuse rather
   // than reach `batch.files[index]` below — which yields `undefined` and throws a

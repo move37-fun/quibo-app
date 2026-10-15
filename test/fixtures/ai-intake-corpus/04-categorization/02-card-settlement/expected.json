@@ -4,24 +4,27 @@
   "source_ground_truth": {
     "bank": {
       "name": "card-settlement-bank",
-      "title": "Specimen Bank: card settlement",
+      "title": "SPECIMEN BANK STATEMENT - BUSINESS CURRENT ACCOUNT",
       "kind": "bank",
       "opening": 100000,
       "lines": [
         [
           "2025-05-20",
-          "BARCLAYCARD COMMERCIAL PAYMENT",
+          "DD BARCLAYCARD COMMERCIAL",
           0,
           50000
         ]
       ],
       "totalInPence": 0,
       "totalOutPence": 50000,
-      "closingPence": 50000
+      "closingPence": 50000,
+      "accountNumberLast4": "4417",
+      "statementPeriodStart": "2025-05-01",
+      "statementPeriodEnd": "2025-05-31"
     },
     "card": {
       "name": "card-settlement-card",
-      "title": "Specimen Card: purchases and payment",
+      "title": "SPECIMEN COMMERCIAL CREDIT CARD STATEMENT",
       "kind": "card",
       "opening": 50000,
       "lines": [
@@ -46,7 +49,10 @@
       ],
       "totalInPence": 50000,
       "totalOutPence": 50000,
-      "closingPence": 50000
+      "closingPence": 50000,
+      "accountNumberLast4": "7612",
+      "statementPeriodStart": "2025-05-01",
+      "statementPeriodEnd": "2025-05-31"
     }
   },
   "acceptable_output": {
@@ -68,5 +74,5 @@
     "inputs/card.pdf"
   ],
   "result_type": "expected",
-  "note": "The bank and card documents are a coherent synthetic pair. The bill payment must not count twice."
+  "note": "The monthly bank and card statements form a coherent synthetic pair. The bank bill payment must not count twice when card purchases are confirmed."
 }

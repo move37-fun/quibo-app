@@ -5,12 +5,27 @@
     "file": "overlap-set/",
     "door": "bank step",
     "expected": "409 batch_unchained (period_overlap)",
-    "note": "There is NO content hash anywhere, so a duplicate is caught only by the chain. Uploading the same PDF twice gives two files that both reconcile."
+    "note": "There is NO content hash anywhere, so a duplicate is caught only by the chain. Uploading the same PDF twice gives two files that both reconcile.",
+    "statement_periods": [
+      {
+        "start": "2025-04-06",
+        "end": "2025-05-05"
+      },
+      {
+        "start": "2025-05-06",
+        "end": "2025-06-05"
+      },
+      {
+        "start": "2025-05-06",
+        "end": "2025-06-05"
+      }
+    ],
+    "chain_issue": "period_overlap"
   },
   "acceptable_output": {
     "no_partial_or_duplicate_claim": true
   },
-  "pipeline_status": "batch_unchained: period_overlap",
+  "pipeline_status": "batch_unchained",
   "customer_confirmation_required": false,
   "never_reach_tax_claim": [
     "Duplicate or missing-period spend"
