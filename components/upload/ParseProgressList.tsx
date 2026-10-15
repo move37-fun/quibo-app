@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
+import { useJourneyVideo } from "@/components/journey/JourneyVideo";
 import { Button } from "@/components/ui/button";
 import { Progress, ProgressValue } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
@@ -1625,6 +1626,7 @@ export function ParseProgressList(
 function OwnedParseProgressList(
   props: { ownership: CaseOwnership } & ParseProgressNext,
 ) {
+  const video = useJourneyVideo();
   // Empty UI comes from the authenticated server page, not an API response that
   // would distinguish an unused valid token from an unknown one.
   const emptyProgress: WatchedProgress = {
@@ -1989,6 +1991,8 @@ function OwnedParseProgressList(
             onUploaded={
               presentation === "documents"
                 ? () => {
+                    // Upload success opens once; polling and page refreshes never do.
+                    video?.afterUpload();
                     restartRef.current?.();
                     refreshNavigation.current();
                     const card = document.getElementById("ai-review");

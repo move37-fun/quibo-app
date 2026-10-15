@@ -13,6 +13,7 @@ import {
 } from "@/components/dashboard/QuestionsFormNavigation";
 import { StatementOpenerProvider } from "@/components/dashboard/StatementOpener";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
+import { JourneyVideoTrigger } from "@/components/journey/JourneyVideo";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -357,7 +358,12 @@ export async function CaseQuestionsPage({
               header={header}
               stations={stations}
               step="Questions"
-              actions={<SupportDialog entryPoint="step-header" />}
+              actions={
+                <>
+                  <JourneyVideoTrigger />
+                  <SupportDialog entryPoint="step-header" />
+                </>
+              }
               title="Check what we found"
               description="Nothing is lost if you stop. Come back to your case any time."
               detail={

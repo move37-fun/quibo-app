@@ -1,6 +1,10 @@
 import { Check } from "lucide-react";
 import { SupportDialog } from "@/components/contact/SupportDialog";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
+import {
+  JourneyVideoProvider,
+  JourneyVideoTrigger,
+} from "@/components/journey/JourneyVideo";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import {
@@ -69,6 +73,7 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
  * `stepPathFor` exists to prevent.
  */
 export function CisStepBody({
+  caseId,
   token,
   ownership,
   status,
@@ -80,6 +85,7 @@ export function CisStepBody({
   documentUploadHref,
   header = null,
 }: {
+  caseId?: string | null;
   token?: string;
   ownership?: CaseOwnership;
   status: ResolveTokenResult["status"];
@@ -106,7 +112,7 @@ export function CisStepBody({
   documentUploadHref?: string;
 }) {
   return (
-    <>
+    <JourneyVideoProvider key={caseId} caseId={caseId}>
       {/* ⚠️ WAS `max-w-xl` UNTIL 22 SEP 2026, roughly 40% narrower than every
           other step of this journey, which is what made the Documents step
           read as a different page. It sat outside
@@ -120,7 +126,12 @@ export function CisStepBody({
           step="Documents"
           title="Send us your paperwork"
           description={`Send what you have covering ${STATEMENT_PERIOD_LABEL}. PDFs only, and every file helps us find the costs that count.`}
-          actions={<SupportDialog entryPoint="step-header" />}
+          actions={
+            <>
+              <JourneyVideoTrigger />
+              <SupportDialog entryPoint="step-header" />
+            </>
+          }
           detail={
             status !== "expired" ? (
               <p>
@@ -158,6 +169,6 @@ export function CisStepBody({
             : "Never share this link with anyone else."}
         </p>
       </section>
-    </>
+    </JourneyVideoProvider>
   );
 }

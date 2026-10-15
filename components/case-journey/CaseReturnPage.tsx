@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
+import { JourneyVideoTrigger } from "@/components/journey/JourneyVideo";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { paidRevisionBody } from "@/components/return-revisions/PaidRevisionBody";
 import { Footer } from "@/components/site/Footer";
@@ -327,6 +328,7 @@ export async function CaseReturnPage({
           stations={stations}
           step="Form"
           title="Your return"
+          actions={<JourneyVideoTrigger />}
           description={
             !expired
               ? "Nothing is lost if you stop. Come back to your case any time."

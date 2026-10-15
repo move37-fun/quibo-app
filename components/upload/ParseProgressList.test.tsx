@@ -10,6 +10,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
+import {
+  JourneyVideoProvider,
+  JourneyVideoTrigger,
+} from "@/components/journey/JourneyVideo";
 import { pdf, pick } from "../../test/stubs/file-picker";
 import { ParseProgressList } from "./ParseProgressList";
 
@@ -2199,69 +2203,94 @@ it("waits for CIS completion despite finished sorting, then refreshes the steppe
   expect(navigation.refresh).toHaveBeenCalledTimes(1);
 });
 
-it("refreshes and focuses the visible AI review card after a Documents upload", async () => {
-  const scroll = vi.fn();
-  const originalScroll = HTMLElement.prototype.scrollIntoView;
-  HTMLElement.prototype.scrollIntoView = scroll;
-  try {
-    fetchMock.mockImplementation(async (url: string) => ({
-      ok: true,
-      json: async () =>
-        url === "/api/upload/parse-status"
-          ? progress()
-          : { ok: true, id: "batch-new" },
-    }));
-    render(
-      <ParseProgressList
-        familiesDefaultOpen={true}
-        token="tok"
-        presentation="documents"
-        showAddMore
-        initiallyEmpty
-        nextHref="/upload/tok/questions"
-      />,
-    );
-    const card = await waitFor(() => {
-      const element = document.getElementById("ai-review");
-      if (!element) throw new Error("AI review card is missing");
-      return element;
-    });
-    const trigger = await screen.findByRole("button", {
-      name: /add another bank account/i,
-    });
-    if (trigger.getAttribute("aria-expanded") !== "true")
-      fireEvent.click(trigger);
-    const input = await waitFor(() => {
-      const element = screen
-        .getByRole("group", { name: "Add another bank account" })
-        .querySelector('input[type="file"]');
-      expect(element).toBeTruthy();
-      return element as HTMLInputElement;
-    });
-    pick(input, [pdf("new.pdf")]);
-    const fieldset = input.closest("fieldset");
-    if (!fieldset) throw new Error("Upload fieldset is missing");
-    const upload = within(fieldset);
-    fireEvent.click(
-      upload.getByRole("checkbox", { name: /i agree to quibo/i }),
-    );
-    fireEvent.click(upload.getByRole("button", { name: /^send/i }));
-    await waitFor(() => expect(document.activeElement).toBe(card));
-    expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
-    expect(navigation.refresh).toHaveBeenCalled();
-    expect(
-      fetchMock.mock.calls.filter(([url]) => url === "/api/upload/parse-status")
-        .length,
-    ).toBeGreaterThan(1);
-    expect(
-      fetchMock.mock.calls.some(
-        ([url]) => url === "/api/bank-statements/submit-by-token",
-      ),
-    ).toBe(true);
-  } finally {
-    HTMLElement.prototype.scrollIntoView = originalScroll;
-  }
-});
+it.each([false, true])(
+  "refreshes the AI review after upload and opens the walkthrough when enabled (%s)",
+  async (withVideo) => {
+    localStorage.clear();
+    const scroll = vi.fn();
+    const originalScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      fetchMock.mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url === "/api/upload/parse-status"
+            ? progress()
+            : url === "/api/journey-video"
+              ? { url: "https://youtu.be/4TYv2PhG89A" }
+              : { ok: true, id: "batch-new" },
+      }));
+      const manager = (
+        <ParseProgressList
+          familiesDefaultOpen={true}
+          token="tok"
+          presentation="documents"
+          showAddMore
+          initiallyEmpty
+          nextHref="/upload/tok/questions"
+        />
+      );
+      render(
+        withVideo ? (
+          <JourneyVideoProvider caseId="upload-case">
+            <JourneyVideoTrigger />
+            {manager}
+          </JourneyVideoProvider>
+        ) : (
+          manager
+        ),
+      );
+      const card = await waitFor(() => {
+        const element = document.getElementById("ai-review");
+        if (!element) throw new Error("AI review card is missing");
+        return element;
+      });
+      const trigger = await screen.findByRole("button", {
+        name: /add another bank account/i,
+      });
+      if (trigger.getAttribute("aria-expanded") !== "true")
+        fireEvent.click(trigger);
+      const input = await waitFor(() => {
+        const element = screen
+          .getByRole("group", { name: "Add another bank account" })
+          .querySelector('input[type="file"]');
+        expect(element).toBeTruthy();
+        return element as HTMLInputElement;
+      });
+      pick(input, [pdf("new.pdf")]);
+      const fieldset = input.closest("fieldset");
+      if (!fieldset) throw new Error("Upload fieldset is missing");
+      const upload = within(fieldset);
+      fireEvent.click(
+        upload.getByRole("checkbox", { name: /i agree to quibo/i }),
+      );
+      fireEvent.click(upload.getByRole("button", { name: /^send/i }));
+      if (withVideo) {
+        await screen.findByTitle("Quibo video walkthrough");
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      } else {
+        await waitFor(() => expect(document.activeElement).toBe(card));
+      }
+      expect(scroll).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      });
+      expect(navigation.refresh).toHaveBeenCalled();
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url]) => url === "/api/upload/parse-status",
+        ).length,
+      ).toBeGreaterThan(1);
+      expect(
+        fetchMock.mock.calls.some(
+          ([url]) => url === "/api/bank-statements/submit-by-token",
+        ),
+      ).toBe(true);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScroll;
+    }
+  },
+);
 
 it.each([false, true])(
   "keeps the AI status visible and requires CIS uploads before Questions (CIS present: %s)",
