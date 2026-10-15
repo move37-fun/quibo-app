@@ -220,3 +220,31 @@ describe("POST /api/dashboard/bank-statements/submit", () => {
     expect(Number.isNaN(Date.parse(input.consentAt))).toBe(false);
   });
 });
+
+it.each(["accountId", "newAccountId"])(
+  "retains %s when an account uploads more statements",
+  async (field) => {
+    const request = post("lead-1");
+    const body = await request.formData();
+    const id = "11111111-1111-4111-8111-111111111111";
+    body.set(field, id);
+    const response = await POST(
+      new Request(request.url, { method: "POST", body }),
+    );
+    expect(response.status).toBe(201);
+    expect(submitStatementsForVerifiedCase).toHaveBeenCalledWith(
+      expect.objectContaining({ [field]: id }),
+    );
+  },
+);
+it("refuses conflicting account selections before storing files", async () => {
+  const request = post("lead-1");
+  const body = await request.formData();
+  body.set("accountId", "11111111-1111-4111-8111-111111111111");
+  body.set("newAccountId", "22222222-2222-4222-8222-222222222222");
+  const response = await POST(
+    new Request(request.url, { method: "POST", body }),
+  );
+  expect(response.status).toBe(400);
+  expect(submitStatementsForVerifiedCase).not.toHaveBeenCalled();
+});

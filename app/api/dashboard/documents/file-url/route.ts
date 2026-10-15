@@ -107,11 +107,11 @@ export async function POST(request: Request) {
   // Number, not a numeric string: an index is an array position, and coercing "1e0" or
   // " 1 " into one is exactly the sort of latitude an addressing parameter should not have.
   const index = typeof body.index === "number" ? body.index : Number.NaN;
-  const tokenReference = ownership?.kind === "token" && fileRef.length > 0;
+  const opaqueReference = fileRef.length > 0;
 
   if (
     ownership === null ||
-    (!tokenReference &&
+    (!opaqueReference &&
       (groupId.length === 0 ||
         kind === null ||
         !Number.isInteger(index) ||
@@ -179,12 +179,15 @@ export async function POST(request: Request) {
     }
   }
 
-  const resolved =
-    tokenReference && ownership.kind === "token"
-      ? await resolveTokenFileReference(leadId, ownership.token, fileRef)
-      : kind === "statement"
-        ? await resolveStatementPath(leadId, groupId, index)
-        : await resolveCisPath(leadId, groupId, index);
+  const resolved = opaqueReference
+    ? await resolveTokenFileReference(
+        leadId,
+        ownership.kind === "token" ? ownership.token : leadId,
+        fileRef,
+      )
+    : kind === "statement"
+      ? await resolveStatementPath(leadId, groupId, index)
+      : await resolveCisPath(leadId, groupId, index);
   if (!resolved) return notFound();
 
   const url = await createSignedUrl(
@@ -282,7 +285,7 @@ async function resolveTokenFileReference(
     if (!documentToken || !documentId) continue;
     const files = await listCisFiles(leadId, documentToken);
     for (let index = 0; index < files.length; index++) {
-      if (holdReference(documentToken, documentId, index) !== fileRef) continue;
+      if (holdReference(token, documentId, index) !== fileRef) continue;
       const path = files[index]?.path;
       return path ? { bucket: "cis-statements", path } : null;
     }

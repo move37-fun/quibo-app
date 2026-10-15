@@ -10,6 +10,8 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { caseRequestBody } from "@/lib/journey/case-navigation";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /** Customer correction on Documents, before the return is authorised. */
 export function RemoveUploadedStatement({
@@ -23,7 +25,7 @@ export function RemoveUploadedStatement({
   refreshing = false,
 }: {
   token?: string;
-  ownership?: { kind: "session"; leadId: string };
+  ownership?: CaseOwnership;
   fileRef: string;
   name: string;
   onRemoved: () => void;
@@ -43,7 +45,9 @@ export function RemoveUploadedStatement({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(
-          ownership ? { ownership, fileRef } : { token, fileRef },
+          ownership
+            ? { ...caseRequestBody(ownership), fileRef }
+            : { token, fileRef },
         ),
       });
       const body = (await response.json().catch(() => null)) as {

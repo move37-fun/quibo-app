@@ -1132,9 +1132,21 @@ function doorFakeClient(
   return {
     rpc: async (
       name: string,
-      args: { p_batch_id: string; p_files: unknown[] },
+      args: {
+        p_batch_id: string;
+        p_files: unknown[];
+        p_account_id?: string;
+        p_new_account_id?: string;
+      },
     ) => {
       calls?.push({ name, args });
+      if (name === "resolve_statement_account")
+        return {
+          data: [
+            { id: args.p_account_id ?? args.p_new_account_id, label: "Bank 1" },
+          ],
+          error: null,
+        };
       return commitResult(args);
     },
     from(table: string) {
@@ -1252,3 +1264,33 @@ describe("writeBatch — the pipeline trigger fires from every door", () => {
     await expect(callTokenDoor()).resolves.toMatchObject({ ok: true });
   });
 });
+
+it.each(["accountId", "newAccountId"] as const)(
+  "persists the verified account's %s through the canonical document commit",
+  async (field) => {
+    const calls: { name: string; args: Record<string, unknown> }[] = [];
+    const id = "11111111-1111-4111-8111-111111111111";
+    const result = await new SupabaseBankStatementStore(
+      doorFakeClient(calls),
+    ).submitStatementsForVerifiedCase({
+      leadId: "lead-123",
+      [field]: id,
+      consent: true,
+      consentAt: "2026-10-15T12:00:00.000Z",
+      files: [pdf()],
+    });
+    expect(result.ok).toBe(true);
+    expect(calls[0]).toMatchObject({
+      name: "resolve_statement_account",
+      args: {
+        p_lead_id: "lead-123",
+        p_family: "bank",
+        [field === "accountId" ? "p_account_id" : "p_new_account_id"]: id,
+      },
+    });
+    expect(calls[1]).toMatchObject({
+      name: "commit_canonical_document_upload",
+      args: { p_metadata: { bank_account_id: id, account_label: "Bank 1" } },
+    });
+  },
+);

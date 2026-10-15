@@ -715,3 +715,39 @@ describe("POST /api/upload/parse-status", () => {
     });
   });
 });
+
+const sessionState = vi.hoisted(() => ({
+  email: "owner@example.com",
+  allowed: true,
+}));
+vi.mock("@/config/customer-dashboard", () => ({
+  CUSTOMER_DASHBOARD_ENABLED: true,
+}));
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerApiSession: async () => ({
+    status: "ok",
+    profile: { id: "profile-1", email: sessionState.email },
+  }),
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () =>
+    sessionState.allowed
+      ? [{ leadId: "66666666-6666-6666-6666-666666666666" }]
+      : [],
+}));
+it("shows the same processing files for a verified account without an upload token", async () => {
+  const response = await post({ ownership: { kind: "session", leadId: LEAD } });
+  const body = await response.json();
+  expect(
+    body.progress.files.map((file: { name: string }) => file.name),
+  ).toEqual(["march.pdf"]);
+  expect(body.progress.files[0].openRef).toBe(holdReference(LEAD, NEWEST, 0));
+  expect(mockCis().findLeadForUnexpiredToken).not.toHaveBeenCalled();
+});
+it("does not expose progress for another account's case", async () => {
+  const response = await post({
+    ownership: { kind: "session", leadId: "foreign" },
+  });
+  expect(await response.json()).toEqual({ ok: true, progress: null });
+  expect(mockBank().listBatchIdsForLead).not.toHaveBeenCalled();
+});

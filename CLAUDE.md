@@ -235,6 +235,13 @@ The token close does not establish a dashboard session and does not use TOTP. It
 
 ## Document Intake
 
+**Shared case journey (Gabriel, 15 Oct 2026):** the calculator's post-capture
+private-link flow and signed-in existing cases use the same Documents, Questions
+and Return controllers in `components/case-journey/`. Changes apply to both by
+default. Keep ownership checks, feature gates and account selection in thin route
+wrappers; introduce a flow-specific exception only with an explicit reason.
+
+
 Three upload doors hand documents over as **files + metadata only**: the tokenised journey's in-flow `"cis"` form (files-only CIS statements, token NOT spent), its bank-statement form on `/upload/[token]/bank`, and a signed-in customer's verified match via `POST /api/dashboard/bank-statements/submit`. ⚠️ **The CIS form's route depends on `TOKEN_JOURNEY_STEPPED`**, default-closed, staging-only: off, it lives at `/upload/[token]` itself; on, `/upload/[token]` becomes a redirector to whichever step the subbie's artefacts imply, and the CIS form moves to `/upload/[token]/cis`. Never quote either path without saying which world you mean.
 
 ⚠️ **Count doors from routes, not mounted forms** — `POST /api/cis-documents/submit` (identity-bearing, claims the token) is fully functional; only its UI (`CisUploadForm`) has no production mounter. Files land in **private** Supabase Storage; tables have RLS on with **no policies** (service-role only).

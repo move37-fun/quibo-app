@@ -232,3 +232,7 @@ it("passes the owned revision selector to the shared paid Form", async () => {
     "draft-a",
   );
 });
+
+vi.mock("@/lib/live-questions/promote", () => ({
+  promoteLeadArtefacts: async () => true,
+}));
