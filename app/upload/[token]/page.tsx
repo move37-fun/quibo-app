@@ -9,8 +9,8 @@ import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { resumeStation } from "@/lib/journey/case-navigation";
 import { loadJourneyHeader } from "@/lib/journey/header";
-import { positionWhileProcessing } from "@/lib/journey/processing-position";
 import {
   furthestPosition,
   journeyStationsFrom,
@@ -101,8 +101,8 @@ export default async function UploadPage({
     const artifactPosition = positionFromArtifacts(artifacts);
     const position =
       artifactPosition === "questions" || artifactPosition === "form"
-        ? positionWhileProcessing(
-            artifactPosition,
+        ? resumeStation(
+            artifacts,
             (
               await loadCaseProposals(progressLeadId).catch(() => ({
                 kind: "unavailable" as const,

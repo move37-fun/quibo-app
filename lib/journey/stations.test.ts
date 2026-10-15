@@ -417,3 +417,21 @@ it("blocks stepper Questions and Form links while a new upload is still under re
   ).toBeUndefined();
   expect(rail?.find((entry) => entry.station === "form")?.nav).toBeUndefined();
 });
+
+it("omits the public estimate when an account resumes an existing case", () => {
+  const rail = journeyStationsFrom(
+    { kind: "known", artifacts: artifacts({}) },
+    "documents",
+    {
+      stepped: true,
+      formReachable: true,
+      nav: { kind: "session", leadId: "mine", here: "documents" },
+      here: "documents",
+    },
+  );
+  expect(rail?.map((entry) => entry.station)).toEqual([
+    "documents",
+    "questions",
+    "form",
+  ]);
+});

@@ -844,9 +844,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       screen.getByText(/some of your documents could not be used/i),
     ).toBeTruthy();
     const link = screen.getByRole("link", { name: /send them to us again/i });
-    expect(link.getAttribute("href")).toBe(
-      "/upload/tok-good/documents#bank-statements",
-    );
+    expect(link.getAttribute("href")).toBe("/upload/tok-good#bank-statements");
   });
 
   it("renders exactly one blocked-documents notice", async () => {
@@ -1104,3 +1102,144 @@ it.each([undefined, "draft-a"])(
     ).rejects.toThrow("NEXT_REDIRECT:/upload/tok-good/return");
   },
 );
+
+const accountState = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/config/customer-dashboard", () => ({
+  get CUSTOMER_DASHBOARD_ENABLED() {
+    return accountState.enabled;
+  },
+}));
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerSession: async () => ({
+    id: "profile-1",
+    email: "verified@example.com",
+  }),
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () => [
+    { leadId: "lead-from-token", taxYear: "2025/26", taxRegion: "rest_of_uk" },
+  ],
+}));
+
+import AccountQuestionsPage from "@/app/dashboard/questions/page";
+
+async function renderAccount() {
+  return render(
+    await AccountQuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-from-token" }),
+    }),
+  );
+}
+describe("account and private-link Questions parity", () => {
+  it("runs the same interview using profile-owned vehicles and a session proof", async () => {
+    await renderAccount();
+    expect(screen.getByTestId("expense-form").getAttribute("data-kind")).toBe(
+      "session",
+    );
+    expect(screen.getByTestId("runner").getAttribute("data-kind")).toBe(
+      "session",
+    );
+    expect(listVehicles).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+    expect(screen.getByTestId("expense-form").getAttribute("data-token")).toBe(
+      "",
+    );
+  });
+  it("gives both flows the same question kinds from identical case facts", async () => {
+    await renderPage();
+    const tokenKinds = screen.getByTestId("runner").getAttribute("data-kinds");
+    cleanup();
+    await renderAccount();
+    expect(screen.getByTestId("runner").getAttribute("data-kinds")).toBe(
+      tokenKinds,
+    );
+  });
+  it("returns both flows to Documents when a later upload is still processing", async () => {
+    if (state.artefacts) state.artefacts.aiReviewComplete = false;
+    await expect(renderAccount()).rejects.toThrow(
+      "NEXT_REDIRECT:/dashboard/documents?case=lead-from-token#ai-review",
+    );
+    expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+  it("uses CIS confirmation to own turnover and materials on the account path too", async () => {
+    state.cisStatus = "ready";
+    await renderAccount();
+    const kinds = screen.getByTestId("runner").getAttribute("data-kinds");
+    expect(kinds).not.toContain("turnover_declared");
+    expect(kinds).not.toContain("cis_materials_declared");
+    expect(
+      screen.getByTestId("expense-form").getAttribute("data-blocked-reason"),
+    ).toBe("Check and confirm your CIS figures above.");
+  });
+  it("refuses unreadable scopes in either flow", async () => {
+    state.scopes = null;
+    await renderAccount();
+    expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+    expect(screen.queryByTestId("expense-form")).toBeNull();
+  });
+});
+
+const adoption = vi.hoisted(() => ({
+  ok: true,
+  promote: vi.fn(async () => true),
+  authorization: null as unknown,
+}));
+vi.mock("@/lib/live-questions/promote", () => ({
+  promoteLeadArtefacts: adoption.promote,
+}));
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
+    latestForLead: async () => adoption.authorization,
+  }),
+}));
+afterEach(() => {
+  adoption.authorization = null;
+  adoption.promote.mockReset().mockResolvedValue(true);
+});
+it("promotes the verified case before reading profile-owned vehicles", async () => {
+  adoption.promote.mockClear();
+  listVehicles.mockClear();
+  await renderAccount();
+  expect(adoption.promote).toHaveBeenCalledWith("lead-from-token", "profile-1");
+  expect(adoption.promote.mock.invocationCallOrder[0]).toBeLessThan(
+    listVehicles.mock.invocationCallOrder[0],
+  );
+});
+it("does not substitute an empty roster if verified adoption fails", async () => {
+  adoption.promote.mockResolvedValue(false);
+  listVehicles.mockClear();
+  await renderAccount();
+  expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+  expect(listVehicles).not.toHaveBeenCalled();
+});
+it.each(["session", "token"] as const)(
+  "sends an authorised unpaid %s case to its frozen Form before offering edits",
+  async (kind) => {
+    adoption.authorization = { id: "authorised" };
+    state.stepped = true;
+    await expect(
+      kind === "session" ? renderAccount() : renderPage(),
+    ).rejects.toThrow(
+      kind === "session"
+        ? "NEXT_REDIRECT:/dashboard/return?case=lead-from-token"
+        : "NEXT_REDIRECT:/upload/tok-good/return",
+    );
+    expect(listVehicles).not.toHaveBeenCalled();
+  },
+);
+
+it("offers account continuation for a frozen unpaid token while the token close is disabled", async () => {
+  state.stepped = false;
+  accountState.enabled = true;
+  adoption.authorization = { id: "authorised" };
+  await renderPage();
+  expect(screen.getByTestId("next-steps")).toBeTruthy();
+  expect(screen.queryByTestId("expense-form")).toBeNull();
+  expect(listVehicles).not.toHaveBeenCalled();
+});

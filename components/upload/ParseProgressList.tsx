@@ -24,7 +24,12 @@ import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import { RemoveUploadedStatement } from "@/components/upload/RemoveUploadedStatement";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
+import {
+  caseRequestBody,
+  caseStationHref,
+} from "@/lib/journey/case-navigation";
 import { parseTimeEstimateCopy } from "@/lib/journey/parse-estimate";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { documentRequirements } from "@/lib/upload/document-requirements";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
@@ -212,7 +217,7 @@ type KeyedAccountGroup = {
 };
 
 async function openPrivateDocument(
-  token: string,
+  ownership: CaseOwnership,
   fileRef: string,
 ): Promise<void> {
   // Open synchronously within the click so popup blockers allow the new tab. If
@@ -224,7 +229,7 @@ async function openPrivateDocument(
     const response = await fetch("/api/dashboard/documents/file-url", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ownership: { kind: "token", token }, fileRef }),
+      body: JSON.stringify({ ownership, fileRef }),
     });
     const body = (await response.json().catch(() => null)) as {
       url?: string;
@@ -456,16 +461,16 @@ function SortingStatus({ progress }: { progress: WatchedProgress }) {
 
 function FileRow({
   file,
-  token,
-  holdToken,
-  removeToken,
+  ownership,
+  holdOwnership,
+  removeOwnership,
   onRestart,
   checking = false,
 }: {
   file: KeyedFile;
-  token?: string;
-  holdToken?: string;
-  removeToken?: string;
+  ownership?: CaseOwnership;
+  holdOwnership?: CaseOwnership;
+  removeOwnership?: CaseOwnership;
   onRestart?: () => void;
   checking?: boolean;
 }) {
@@ -478,14 +483,17 @@ function FileRow({
   const [retryError, setRetryError] = useState<string | null>(null);
   const [retryAccepted, setRetryAccepted] = useState(false);
   const retry = async () => {
-    if (!token || !file.retryRef || retrying || retryAccepted) return;
+    if (!ownership || !file.retryRef || retrying || retryAccepted) return;
     setRetrying(true);
     setRetryError(null);
     try {
       const response = await fetch("/api/upload/statement-files/retry", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, fileRef: file.retryRef }),
+        body: JSON.stringify({
+          ...caseRequestBody(ownership),
+          fileRef: file.retryRef,
+        }),
       });
       if (!response.ok)
         throw new Error(
@@ -503,17 +511,17 @@ function FileRow({
   };
 
   const openFile = async () => {
-    if (!token || !file.openRef) return;
+    if (!ownership || !file.openRef) return;
     setOpenError(null);
     try {
-      await openPrivateDocument(token, file.openRef);
+      await openPrivateDocument(ownership, file.openRef);
     } catch {
       setOpenError("We could not open this document. Please try again.");
     }
   };
 
   const hold = async () => {
-    if (!holdToken || !file.holdRef) return;
+    if (!holdOwnership || !file.holdRef) return;
     setHolding(true);
     setHoldError(null);
     try {
@@ -521,7 +529,7 @@ function FileRow({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          token: holdToken,
+          ...caseRequestBody(holdOwnership),
           fileRef: file.holdRef,
         }),
       });
@@ -547,7 +555,7 @@ function FileRow({
       tabIndex={-1}
       className={cn(
         "border-border relative flex scroll-mt-24 flex-col gap-1 border-b pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring last:border-b-0 last:pb-0",
-        removeToken && file.removeRef && "min-h-8 pr-20",
+        removeOwnership && file.removeRef && "min-h-8 pr-20",
       )}
     >
       <span className="flex items-center gap-2">
@@ -559,7 +567,7 @@ function FileRow({
         ) : (
           <FileStateMark state={file.state} name={file.name} />
         )}
-        {token && file.openRef ? (
+        {ownership && file.openRef ? (
           <button
             type="button"
             onClick={openFile}
@@ -603,7 +611,7 @@ function FileRow({
           {REASON_COPY[file.reason]}
         </span>
       )}
-      {file.retryRef && token && (
+      {file.retryRef && ownership && (
         <div className="mt-1 space-y-2">
           <Button
             type="button"
@@ -628,7 +636,7 @@ function FileRow({
           )}
         </div>
       )}
-      {file.state === "unreadable" && holdToken && file.holdRef && (
+      {file.state === "unreadable" && holdOwnership && file.holdRef && (
         <div className="mt-1">
           <Button
             type="button"
@@ -646,9 +654,9 @@ function FileRow({
           )}
         </div>
       )}
-      {removeToken && file.removeRef && (
+      {removeOwnership && file.removeRef && (
         <RemoveUploadedStatement
-          token={removeToken}
+          ownership={removeOwnership}
           fileRef={file.removeRef}
           name={file.name}
           iconOnly
@@ -663,21 +671,21 @@ function FileRow({
 
 function UploadBatchFiles({
   groups,
-  holdToken,
-  removeToken,
+  holdOwnership,
+  removeOwnership,
   family,
   showAddMore,
-  token,
+  ownership,
   onRestart,
   checking = false,
   onUploaded,
 }: {
   groups: readonly KeyedAccountGroup[];
-  holdToken?: string;
-  removeToken?: string;
+  holdOwnership?: CaseOwnership;
+  removeOwnership?: CaseOwnership;
   family: "bank" | "credit_card";
   showAddMore: boolean;
-  token: string;
+  ownership: CaseOwnership;
   onRestart: () => void;
   checking?: boolean;
   onUploaded?: () => void;
@@ -714,9 +722,9 @@ function UploadBatchFiles({
                       <FileRow
                         key={file.key}
                         file={file}
-                        token={token}
-                        holdToken={holdToken}
-                        removeToken={removeToken}
+                        ownership={ownership}
+                        holdOwnership={holdOwnership}
+                        removeOwnership={removeOwnership}
                         onRestart={onRestart}
                         checking={checking}
                       />
@@ -729,7 +737,7 @@ function UploadBatchFiles({
           {showAddMore && group.accountLabel && (
             <div className="mt-3">
               <AddMoreStatements
-                token={token}
+                ownership={ownership}
                 family={family}
                 accountLabel={group.accountLabel}
                 accountId={group.accountId}
@@ -801,23 +809,23 @@ const CIS_STATE_COPY: Record<NonNullable<CisFileView["state"]>, string> = {
  */
 function CisFileRow({
   file,
-  token,
-  removeToken,
+  ownership,
+  removeOwnership,
   onRestart,
   checking = false,
 }: {
   file: KeyedCisFile;
-  token?: string;
-  removeToken?: string;
+  ownership?: CaseOwnership;
+  removeOwnership?: CaseOwnership;
   onRestart?: () => void;
   checking?: boolean;
 }) {
   const state = file.state ?? "waiting";
   const [openError, setOpenError] = useState(false);
   const openFile = async () => {
-    if (!token || !file.openRef) return;
+    if (!ownership || !file.openRef) return;
     try {
-      await openPrivateDocument(token, file.openRef);
+      await openPrivateDocument(ownership, file.openRef);
     } catch {
       setOpenError(true);
     }
@@ -826,12 +834,12 @@ function CisFileRow({
     <li
       className={cn(
         "border-border relative flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0",
-        removeToken && file.removeRef && "min-h-8 pr-20",
+        removeOwnership && file.removeRef && "min-h-8 pr-20",
       )}
     >
       <span className="flex items-center gap-2">
         <FileStateMark state={CIS_MARK_STATE[state]} name={file.name} />
-        {token && file.openRef ? (
+        {ownership && file.openRef ? (
           <button
             type="button"
             onClick={openFile}
@@ -860,9 +868,9 @@ function CisFileRow({
       >
         {CIS_STATE_COPY[state]}
       </span>
-      {removeToken && file.removeRef && (
+      {removeOwnership && file.removeRef && (
         <RemoveUploadedStatement
-          token={removeToken}
+          ownership={removeOwnership}
           fileRef={file.removeRef}
           name={file.name}
           iconOnly
@@ -885,21 +893,21 @@ function DocumentFamilyGroups({
   cisRows,
   cis,
   cisSent,
-  token,
+  ownership,
   showAddMore,
   familiesDefaultOpen,
   emptyUploadersOpen = false,
   onRestart,
   checking = false,
   onUploaded,
-  holdToken,
+  holdOwnership,
   allowRemoval = false,
 }: {
   uploads: readonly KeyedUploadBatch[];
   cisRows: readonly KeyedCisFile[];
   cis: CisArrivalView | null;
   cisSent: string | null;
-  token: string;
+  ownership: CaseOwnership;
   showAddMore: boolean;
   familiesDefaultOpen: boolean;
   emptyUploadersOpen?: boolean;
@@ -907,7 +915,7 @@ function DocumentFamilyGroups({
   checking?: boolean;
   onUploaded?: () => void;
   /** Present only where the hold action is wanted — the review step. */
-  holdToken?: string;
+  holdOwnership?: CaseOwnership;
   /** Only the Documents step permits corrections before authorisation. */
   allowRemoval?: boolean;
 }) {
@@ -947,7 +955,7 @@ function DocumentFamilyGroups({
           trailing={
             showAddMore ? (
               <AddMoreStatements
-                token={token}
+                ownership={ownership}
                 family="bank"
                 newAccount
                 defaultOpen={emptyUploadersOpen && bankRows.length === 0}
@@ -963,11 +971,11 @@ function DocumentFamilyGroups({
         >
           <UploadBatchFiles
             groups={bankGroups}
-            holdToken={holdToken}
-            removeToken={allowRemoval ? token : undefined}
+            holdOwnership={holdOwnership}
+            removeOwnership={allowRemoval ? ownership : undefined}
             family="bank"
             showAddMore={showAddMore}
-            token={token}
+            ownership={ownership}
             onRestart={onRestart}
             checking={checking}
             onUploaded={onUploaded}
@@ -988,7 +996,7 @@ function DocumentFamilyGroups({
           trailing={
             showAddMore ? (
               <AddMoreStatements
-                token={token}
+                ownership={ownership}
                 family="cis"
                 defaultOpen={emptyUploadersOpen && !cis}
                 onSent={onUploaded ?? onRestart}
@@ -1027,8 +1035,8 @@ function DocumentFamilyGroups({
                       <CisFileRow
                         key={file.openRef ?? file.name}
                         file={{ ...file, key: file.openRef ?? file.name }}
-                        token={token}
-                        removeToken={allowRemoval ? token : undefined}
+                        ownership={ownership}
+                        removeOwnership={allowRemoval ? ownership : undefined}
                         onRestart={onRestart}
                         checking={checking}
                       />
@@ -1060,7 +1068,7 @@ function DocumentFamilyGroups({
           trailing={
             showAddMore ? (
               <AddMoreStatements
-                token={token}
+                ownership={ownership}
                 family="credit_card"
                 newAccount
                 defaultOpen={emptyUploadersOpen && cardRows.length === 0}
@@ -1076,11 +1084,11 @@ function DocumentFamilyGroups({
         >
           <UploadBatchFiles
             groups={cardGroups}
-            holdToken={holdToken}
-            removeToken={allowRemoval ? token : undefined}
+            holdOwnership={holdOwnership}
+            removeOwnership={allowRemoval ? ownership : undefined}
             family="credit_card"
             showAddMore={showAddMore}
-            token={token}
+            ownership={ownership}
             onRestart={onRestart}
             checking={checking}
             onUploaded={onUploaded}
@@ -1129,13 +1137,17 @@ function DocumentFamilyGroups({
  * read last week says we lost them. Absent is strictly better.
  */
 /**
- * The credential this list runs on. A token and nothing else: the `leadId` arm
- * was the calculator's, and the calculator no longer has a screen past capture.
+ * Both callers provide an ownership proof. The token prop remains compatible
+ * with existing private-link mounts; account mounts pass the session proof.
  */
-export type ParseProgressCredential = { token: string };
+export type ParseProgressCredential =
+  | { token: string; ownership?: never }
+  | { ownership: CaseOwnership; token?: never };
 
 /** Destination and display options for a parsed-document progress list. */
 type ParseProgressNext = {
+  /** Authorised documents stay readable but cannot be removed or supplemented. */
+  allowEdits?: boolean;
   nextHref?: string | null;
   /** Explain the manual status check on the Questions page. */
   explainCheckAgain?: boolean;
@@ -1511,7 +1523,7 @@ function AiReviewProgressCard({
 
 function ReviewDestination({
   progress,
-  token,
+  ownership,
   uploads,
   cisRows,
   cis,
@@ -1524,9 +1536,10 @@ function ReviewDestination({
   checking = false,
   onUploaded,
   documentsStep = false,
+  allowEdits = true,
 }: {
   progress: WatchedProgress;
-  token: string;
+  ownership: CaseOwnership;
   uploads: readonly KeyedUploadBatch[];
   cisRows: readonly KeyedCisFile[];
   cis: CisArrivalView | null;
@@ -1539,6 +1552,7 @@ function ReviewDestination({
   checking?: boolean;
   onUploaded?: () => void;
   documentsStep?: boolean;
+  allowEdits?: boolean;
 }) {
   return (
     <section
@@ -1563,17 +1577,17 @@ function ReviewDestination({
           cisRows={cisRows}
           cis={cis}
           cisSent={cisSent}
-          token={token}
+          ownership={ownership}
           showAddMore={showAddMore}
           familiesDefaultOpen={familiesDefaultOpen}
           emptyUploadersOpen={documentsStep}
-          allowRemoval={documentsStep}
+          allowRemoval={documentsStep && allowEdits}
           onRestart={onRestart}
           checking={checking}
           onUploaded={onUploaded}
           // The review step is where the hold action belongs: it is the screen
           // that shows a subbie a file we could not read.
-          holdToken={token}
+          holdOwnership={ownership}
         />
         {/* ⛔ MOVED HERE WHEN THE "Checking it adds up" CARD WENT (22 Sep
             2026), NOT DROPPED WITH IT. The card was removed as explanation a
@@ -1597,8 +1611,19 @@ function ReviewDestination({
   );
 }
 
+/** Shared document manager; the proof changes, the processing experience does not. */
 export function ParseProgressList(
   props: ParseProgressCredential & ParseProgressNext,
+) {
+  const ownership: CaseOwnership = props.ownership ?? {
+    kind: "token",
+    token: props.token,
+  };
+  return <OwnedParseProgressList {...props} ownership={ownership} />;
+}
+
+function OwnedParseProgressList(
+  props: { ownership: CaseOwnership } & ParseProgressNext,
 ) {
   // Empty UI comes from the authenticated server page, not an API response that
   // would distinguish an unused valid token from an unknown one.
@@ -1643,7 +1668,7 @@ export function ParseProgressList(
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
   const {
-    token,
+    ownership,
     nextHref,
     presentation = "compact",
     statusOnly = false,
@@ -1651,13 +1676,15 @@ export function ParseProgressList(
     showCis = true,
     showBlocked = true,
     showAddMore = false,
+    allowEdits = true,
     // Customers expand only the document families they want to inspect.
     familiesDefaultOpen = false,
     taxYear = null,
-    documentUploadHref = `/upload/${encodeURIComponent(token)}/bank`,
+    documentUploadHref = caseStationHref(ownership, "documents"),
     explainCheckAgain = false,
   } = props;
 
+  const requestBody = JSON.stringify(caseRequestBody(ownership));
   useEffect(() => {
     let canceled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1672,7 +1699,7 @@ export function ParseProgressList(
           headers: { "content-type": "application/json" },
           // IN THE BODY, NEVER THE URL: a token in a query string would land in
           // edge logs and in the document URL's neighbourhood for no gain.
-          body: JSON.stringify({ token }),
+          body: requestBody,
         });
         if (!response.ok) return;
         checked = true;
@@ -1788,9 +1815,9 @@ export function ParseProgressList(
     };
     // `restartRef` is deliberately ABSENT: a ref's identity is stable for the life
     // of the component, so Biome's useExhaustiveDependencies treats listing it as an
-    // unnecessary dependency. The token is the only thing that may restart this
+    // unnecessary dependency. The serialized ownership proof is the only thing that may restart this
     // loop; a successful upload remounts this component from the containing page.
-  }, [token]);
+  }, [requestBody]);
 
   if (!progress) {
     if (!showAddMore) return null;
@@ -1943,7 +1970,7 @@ export function ParseProgressList(
               : null,
           }))}
           taxYear={taxYear}
-          ownership={{ kind: "token", token: props.token }}
+          ownership={ownership}
         />
       )}
 
@@ -1958,6 +1985,7 @@ export function ParseProgressList(
           <ReviewDestination
             checking={checking}
             documentsStep={presentation === "documents"}
+            allowEdits={allowEdits}
             onUploaded={
               presentation === "documents"
                 ? () => {
@@ -1977,7 +2005,7 @@ export function ParseProgressList(
                 : undefined
             }
             progress={progress}
-            token={token}
+            ownership={ownership}
             uploads={uploads}
             cisRows={cisRows}
             cis={cis}
@@ -2091,7 +2119,7 @@ export function ParseProgressList(
               cisRows={cisRows}
               cis={cis}
               cisSent={cisSent}
-              token={token}
+              ownership={ownership}
               showAddMore={showAddMore}
               familiesDefaultOpen={familiesDefaultOpen}
               onRestart={() => restartRef.current?.()}
@@ -2162,10 +2190,10 @@ export function ParseProgressList(
           terminal — rendered this anchor pointing at `/questions`, i.e. at the
           page the reader was already on. */}
             {progress.reviewComplete === true &&
-              token &&
+              ownership &&
               nextHref === undefined && (
                 <a
-                  href={`/upload/${encodeURIComponent(token)}/questions`}
+                  href={caseStationHref(ownership, "questions")}
                   className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
                 >
                   Check what we found

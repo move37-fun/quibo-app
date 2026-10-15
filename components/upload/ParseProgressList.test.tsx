@@ -2448,3 +2448,59 @@ it("shows all missing required documents on a blocked click and keyboard activat
     screen.queryByRole("link", { name: "Continue to Questions" }),
   ).toBeNull();
 });
+
+it("uses account ownership for polling, opening and failed-file decisions", async () => {
+  answer(
+    progress({
+      categorised: "done",
+      files: [
+        {
+          name: "failed.pdf",
+          state: "failed",
+          family: "bank",
+          reason: "unreadable",
+          openRef: "open-ref",
+          holdRef: "hold-ref",
+        },
+      ],
+    }),
+  );
+  render(
+    <ParseProgressList
+      ownership={{ kind: "session", leadId: "mine" }}
+      presentation="documents"
+      familiesDefaultOpen
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "failed.pdf" })).toBeTruthy(),
+  );
+  const poll = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/upload/parse-status",
+  );
+  expect(JSON.parse(poll?.[1].body)).toEqual({
+    ownership: { kind: "session", leadId: "mine" },
+  });
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () => ({ ok: true, url: "https://example.com/private" }),
+  });
+  const windowOpen = vi.spyOn(window, "open").mockReturnValue({
+    opener: null,
+    location: { href: "" },
+    close: vi.fn(),
+  } as unknown as Window);
+  fireEvent.click(screen.getByRole("button", { name: "failed.pdf" }));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/dashboard/documents/file-url",
+      expect.objectContaining({
+        body: JSON.stringify({
+          ownership: { kind: "session", leadId: "mine" },
+          fileRef: "open-ref",
+        }),
+      }),
+    ),
+  );
+  windowOpen.mockRestore();
+});

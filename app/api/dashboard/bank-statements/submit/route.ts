@@ -1,3 +1,4 @@
+import { parseUploadAccountSelection } from "@/lib/bank-statements/account-selection";
 /**
  * POST /api/dashboard/bank-statements/submit — a SIGNED-IN customer uploads a batch of
  * bank statements against their own case.
@@ -108,6 +109,12 @@ export async function POST(request: Request) {
   }
 
   const accountLabel = asString(form.get("accountLabel")).trim();
+  const account = parseUploadAccountSelection(form);
+  if (!account)
+    return NextResponse.json(
+      { ok: false, error: "Please choose a valid account." },
+      { status: 400 },
+    );
   const consent = asString(form.get("consent")) === "true";
 
   const fileEntries = form
@@ -150,9 +157,7 @@ export async function POST(request: Request) {
     );
 
   // Read each file sequentially to bound Worker memory (128MB), releasing as we go.
-  // This door is BANK-ONLY today (no credit-card zone on it yet) — sourceType is tagged
-  // "bank" explicitly rather than left to the store's default, so it reads the same
-  // whether or not that default ever changes.
+  // Field names retain the bank/card family through the common writer.
   const files: UploadFile[] = [];
   for (const file of fileEntries) {
     files.push({
@@ -175,6 +180,7 @@ export async function POST(request: Request) {
 
   const result = await getBankStatementStore().submitStatementsForVerifiedCase({
     leadId,
+    ...account,
     accountLabel: accountLabel || undefined,
     consent,
     // Server-stamped, never client-supplied (mirrors the other two doors).

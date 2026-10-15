@@ -26,6 +26,32 @@ paths:
 
 # Document Intake
 
+## Shared case journey
+
+`CaseDocumentsPage`, `CaseQuestionsPage` and `CaseReturnPage` own the post-capture
+experience for both `/upload/[token]` and `/dashboard`. Entry routes verify token
+validity or session/email membership and pass a server-only `CaseJourneyContext`.
+The account case picker remains outside the shared flow; choosing a case resumes
+from the same artefact/processing decision as the private-link entry. The account
+rail omits the public estimate.
+
+Default to changing both flows together. Authentication, MFA, expiry, feature
+gates and lead-versus-profile artefact ownership are explicit boundary differences,
+not reasons to fork page logic. `prepareCaseArtefacts` promotes verified adoption
+before live profile-owned vehicle/method reads; a failed promotion refuses the
+screen. Frozen authorised/paid returns do not recompute figures or promote mutable rosters.
+Questions redirects authorised cases to Form before offering edits.
+
+`resolveCaseRequest` rechecks either proof for document progress, CIS confirmation,
+retry and hold actions. A bare lead id remains insufficient. Opaque open/remove
+references use the verified viewer's scope; CIS storage prefixes stay server-only.
+Both bank/card upload routes parse `UploadAccountSelection` and persist account
+identity through the same canonical writer.
+
+The historical detail below describes earlier implementations; verify current
+imports before relying on an old screen/mounter claim.
+
+
 - **Putting `overflow-hidden` on the Questions loading shell** creates a scrolling ancestor that prevents the summary rail from sticking to page scroll. Keep the shell overflow visible. Let the rail show its full height when it fits, and scroll internally when it exceeds the available viewport; verify both behaviours in a browser. Incident: [corrections log](../../docs/corrections-log.md).
 
 **Local pipeline routing:** `lib/pipeline/base-url.ts` uses the incoming request’s

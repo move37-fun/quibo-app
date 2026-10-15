@@ -109,7 +109,7 @@ export async function loadCisArrival(
           files: listed.map((file, index) => ({
             name: file.name,
             path: file.path,
-            openRef: holdReference(token, "", index),
+            openRef: holdReference(viewerToken, "", index),
           })),
         });
       } catch {
@@ -134,7 +134,7 @@ export async function loadCisArrival(
           files: listed.map((file, index) => ({
             name: file.name,
             path: file.path,
-            openRef: holdReference(token, String(row.id), index),
+            openRef: holdReference(viewerToken, String(row.id), index),
             removeRef: removeRefFor(file.path),
           })),
         });
@@ -154,7 +154,7 @@ export async function loadCisArrival(
           files: target.target.files.map((file, index) => ({
             name: file.name,
             path: file.path,
-            openRef: holdReference(token, String(row.id), index),
+            openRef: holdReference(viewerToken, String(row.id), index),
             removeRef: removeRefFor(file.path),
           })),
         });
@@ -188,7 +188,7 @@ export async function loadCisArrival(
         files: statuses.map((file, index) => ({
           name: file.name,
           path: file.path ?? undefined,
-          openRef: holdReference(token, String(row.id), index),
+          openRef: holdReference(viewerToken, String(row.id), index),
           removeRef: removeRefFor(file.path ?? undefined),
           state: file.state,
           ...(file.reason ? { reason: file.reason } : {}),
