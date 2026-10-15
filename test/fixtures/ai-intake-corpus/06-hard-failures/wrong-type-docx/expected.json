@@ -1,0 +1,23 @@
+{
+  "scenario_id": "06-hard-failures/wrong-type-docx",
+  "title": "Invalid upload: wrong-type.docx",
+  "source_ground_truth": {
+    "file": "wrong-type.docx",
+    "door": "any",
+    "expected": "400 \"Files must be a PDF, JPG or PNG.\"",
+    "note": "MUST BE DRAG-DROPPED, not picked: `accept` filters the picker dialog only, so the picker would hide it."
+  },
+  "acceptable_output": {
+    "reject_or_record_parse_failure": true
+  },
+  "pipeline_status": "upload_or_parse_failure",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Invalid document contents"
+  ],
+  "input_files": [
+    "inputs/wrong-type.docx"
+  ],
+  "result_type": "expected",
+  "note": "The .pdf extension is intentionally deceptive for renamed-docx-as.pdf; it is not a valid PDF."
+}

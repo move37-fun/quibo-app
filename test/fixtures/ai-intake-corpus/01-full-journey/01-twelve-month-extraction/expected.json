@@ -1,0 +1,1330 @@
+{
+  "scenario_id": "01-full-journey/01-twelve-month-extraction",
+  "title": "Full-year bank, card, and CIS extraction",
+  "source_ground_truth": {
+    "bank": [
+      {
+        "periodStart": "2025-04-06",
+        "periodEnd": "2025-05-05",
+        "openingBalancePence": 540000,
+        "closingBalancePence": 536400,
+        "transactions": [
+          {
+            "date": "2025-04-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 72000
+          },
+          {
+            "date": "2025-04-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 15500
+          },
+          {
+            "date": "2025-04-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 1",
+            "moneyInPence": 265000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-04-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 21000
+          },
+          {
+            "date": "2025-04-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-04-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 22500
+          },
+          {
+            "date": "2025-04-26",
+            "description": "ARCO SAFETY WORKWEAR",
+            "moneyInPence": null,
+            "moneyOutPence": 13800
+          },
+          {
+            "date": "2025-04-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2025-05-06",
+        "periodEnd": "2025-06-05",
+        "openingBalancePence": 536400,
+        "closingBalancePence": 614300,
+        "transactions": [
+          {
+            "date": "2025-05-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 54000
+          },
+          {
+            "date": "2025-05-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 14800
+          },
+          {
+            "date": "2025-05-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 2",
+            "moneyInPence": 310000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-05-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 18500
+          },
+          {
+            "date": "2025-05-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-05-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 21000
+          },
+          {
+            "date": "2025-05-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2025-06-06",
+        "periodEnd": "2025-07-05",
+        "openingBalancePence": 614300,
+        "closingBalancePence": 595200,
+        "transactions": [
+          {
+            "date": "2025-06-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 61000
+          },
+          {
+            "date": "2025-06-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 16200
+          },
+          {
+            "date": "2025-06-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 3",
+            "moneyInPence": 240000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-06-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 19500
+          },
+          {
+            "date": "2025-06-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-06-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 23500
+          },
+          {
+            "date": "2025-06-26",
+            "description": "GREGGS PLC",
+            "moneyInPence": null,
+            "moneyOutPence": 3400
+          },
+          {
+            "date": "2025-06-26",
+            "description": "ARCO SAFETY WORKWEAR",
+            "moneyInPence": null,
+            "moneyOutPence": 11700
+          },
+          {
+            "date": "2025-06-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2025-07-06",
+        "periodEnd": "2025-08-05",
+        "openingBalancePence": 595200,
+        "closingBalancePence": 628400,
+        "transactions": [
+          {
+            "date": "2025-07-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 78000
+          },
+          {
+            "date": "2025-07-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 15000
+          },
+          {
+            "date": "2025-07-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 4",
+            "moneyInPence": 295000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-07-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 23000
+          },
+          {
+            "date": "2025-07-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-07-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 22000
+          },
+          {
+            "date": "2025-07-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2025-08-06",
+        "periodEnd": "2025-09-05",
+        "openingBalancePence": 628400,
+        "closingBalancePence": 658800,
+        "transactions": [
+          {
+            "date": "2025-08-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 65000
+          },
+          {
+            "date": "2025-08-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 15800
+          },
+          {
+            "date": "2025-08-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 5",
+            "moneyInPence": 280000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-08-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 17500
+          },
+          {
+            "date": "2025-08-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-08-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 20500
+          },
+          {
+            "date": "2025-08-26",
+            "description": "PARKING FINE PCN 88213041",
+            "moneyInPence": null,
+            "moneyOutPence": 7000
+          },
+          {
+            "date": "2025-08-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2025-09-06",
+        "periodEnd": "2025-10-05",
+        "openingBalancePence": 658800,
+        "closingBalancePence": 739400,
+        "transactions": [
+          {
+            "date": "2025-09-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 59000
+          },
+          {
+            "date": "2025-09-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 14500
+          },
+          {
+            "date": "2025-09-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 6",
+            "moneyInPence": 325000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-09-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 20000
+          },
+          {
+            "date": "2025-09-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-09-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 23000
+          },
+          {
+            "date": "2025-09-26",
+            "description": "GREGGS PLC",
+            "moneyInPence": null,
+            "moneyOutPence": 4100
+          },
+          {
+            "date": "2025-09-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2025-10-06",
+        "periodEnd": "2025-11-05",
+        "openingBalancePence": 739400,
+        "closingBalancePence": 685100,
+        "transactions": [
+          {
+            "date": "2025-10-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 70000
+          },
+          {
+            "date": "2025-10-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 16000
+          },
+          {
+            "date": "2025-10-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 7",
+            "moneyInPence": 250000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-10-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 19000
+          },
+          {
+            "date": "2025-10-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-10-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 21500
+          },
+          {
+            "date": "2025-10-26",
+            "description": "ABLM ACCOUNTANTS LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 54000
+          },
+          {
+            "date": "2025-10-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2025-11-06",
+        "periodEnd": "2025-12-05",
+        "openingBalancePence": 685100,
+        "closingBalancePence": 729600,
+        "transactions": [
+          {
+            "date": "2025-11-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 62000
+          },
+          {
+            "date": "2025-11-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 15200
+          },
+          {
+            "date": "2025-11-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 8",
+            "moneyInPence": 290000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-11-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 20500
+          },
+          {
+            "date": "2025-11-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-11-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 24000
+          },
+          {
+            "date": "2025-11-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2025-12-06",
+        "periodEnd": "2026-01-05",
+        "openingBalancePence": 729600,
+        "closingBalancePence": 756400,
+        "transactions": [
+          {
+            "date": "2025-12-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 56000
+          },
+          {
+            "date": "2025-12-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 14900
+          },
+          {
+            "date": "2025-12-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 9",
+            "moneyInPence": 275000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2025-12-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 18000
+          },
+          {
+            "date": "2025-12-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-12-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 20000
+          },
+          {
+            "date": "2025-12-26",
+            "description": "ARCO SAFETY WORKWEAR",
+            "moneyInPence": null,
+            "moneyOutPence": 11700
+          },
+          {
+            "date": "2025-12-26",
+            "description": "GREGGS PLC",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2025-12-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2026-01-06",
+        "periodEnd": "2026-02-05",
+        "openingBalancePence": 756400,
+        "closingBalancePence": 675300,
+        "transactions": [
+          {
+            "date": "2026-01-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 81000
+          },
+          {
+            "date": "2026-01-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 16800
+          },
+          {
+            "date": "2026-01-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 10",
+            "moneyInPence": 305000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2026-01-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 22000
+          },
+          {
+            "date": "2026-01-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2026-01-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 22500
+          },
+          {
+            "date": "2026-01-26",
+            "description": "HMRC SELF ASSESSMENT",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          },
+          {
+            "date": "2026-01-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2026-02-06",
+        "periodEnd": "2026-03-05",
+        "openingBalancePence": 675300,
+        "closingBalancePence": 684400,
+        "transactions": [
+          {
+            "date": "2026-02-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 64000
+          },
+          {
+            "date": "2026-02-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 15600
+          },
+          {
+            "date": "2026-02-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 11",
+            "moneyInPence": 260000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2026-02-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 17500
+          },
+          {
+            "date": "2026-02-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2026-02-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 21500
+          },
+          {
+            "date": "2026-02-26",
+            "description": "GREGGS PLC",
+            "moneyInPence": null,
+            "moneyOutPence": 4400
+          },
+          {
+            "date": "2026-02-26",
+            "description": "SUBWAY BRISTOL",
+            "moneyInPence": null,
+            "moneyOutPence": 4100
+          },
+          {
+            "date": "2026-03-01",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "periodStart": "2026-03-06",
+        "periodEnd": "2026-04-05",
+        "openingBalancePence": 684400,
+        "closingBalancePence": 706400,
+        "transactions": [
+          {
+            "date": "2026-03-09",
+            "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+            "moneyInPence": null,
+            "moneyOutPence": 64000
+          },
+          {
+            "date": "2026-03-13",
+            "description": "SHELL FILLING STATION",
+            "moneyInPence": null,
+            "moneyOutPence": 15700
+          },
+          {
+            "date": "2026-03-14",
+            "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 12",
+            "moneyInPence": 265000,
+            "moneyOutPence": null
+          },
+          {
+            "date": "2026-03-17",
+            "description": "SCREWFIX DIRECT LTD",
+            "moneyInPence": null,
+            "moneyOutPence": 17500
+          },
+          {
+            "date": "2026-03-21",
+            "description": "VODAFONE LTD MOBILE",
+            "moneyInPence": null,
+            "moneyOutPence": 3800
+          },
+          {
+            "date": "2026-03-25",
+            "description": "TESCO STORES 3241",
+            "moneyInPence": null,
+            "moneyOutPence": 22000
+          },
+          {
+            "date": "2026-03-29",
+            "description": "OWNER DRAWINGS",
+            "moneyInPence": null,
+            "moneyOutPence": 120000
+          }
+        ],
+        "unreadable": []
+      }
+    ],
+    "card": [
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-04-06",
+        "periodEnd": "2025-05-05",
+        "previousBalancePence": 34000,
+        "newBalancePence": 43000,
+        "transactions": [
+          {
+            "date": "2025-04-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 18600,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-04-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 9600,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-04-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 14800,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-05-01",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 34000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-05-06",
+        "periodEnd": "2025-06-05",
+        "previousBalancePence": 43000,
+        "newBalancePence": 46000,
+        "transactions": [
+          {
+            "date": "2025-05-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 14200,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-05-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 10400,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-05-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 13200,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-05-24",
+            "description": "PREMIER INN BIRMINGHAM",
+            "purchasePence": 8200,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-05-31",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 43000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-06-06",
+        "periodEnd": "2025-07-05",
+        "previousBalancePence": 46000,
+        "newBalancePence": 46900,
+        "transactions": [
+          {
+            "date": "2025-06-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 20500,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-06-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 8800,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-06-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 17600,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-07-01",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 46000
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-07-06",
+        "periodEnd": "2025-08-05",
+        "previousBalancePence": 46900,
+        "newBalancePence": 48500,
+        "transactions": [
+          {
+            "date": "2025-07-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 16800,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-07-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 11200,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-07-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 14100,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-07-24",
+            "description": "SCREWFIX DIRECT LTD",
+            "purchasePence": 6400,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-07-31",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 46900
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-08-06",
+        "periodEnd": "2025-09-05",
+        "previousBalancePence": 48500,
+        "newBalancePence": 41200,
+        "transactions": [
+          {
+            "date": "2025-08-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 15400,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-08-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 9900,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-08-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 15900,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-08-31",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 48500
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-09-06",
+        "periodEnd": "2025-10-05",
+        "previousBalancePence": 41200,
+        "newBalancePence": 51700,
+        "transactions": [
+          {
+            "date": "2025-09-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 19700,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-09-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 10700,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-09-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 13700,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-09-24",
+            "description": "PREMIER INN LEEDS",
+            "purchasePence": 7600,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-10-01",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 41200
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-10-06",
+        "periodEnd": "2025-11-05",
+        "previousBalancePence": 51700,
+        "newBalancePence": 43200,
+        "transactions": [
+          {
+            "date": "2025-10-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 17300,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-10-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 9100,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-10-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 16800,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-10-31",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 51700
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-11-06",
+        "periodEnd": "2025-12-05",
+        "previousBalancePence": 43200,
+        "newBalancePence": 61100,
+        "transactions": [
+          {
+            "date": "2025-11-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 14900,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-11-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 10300,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-11-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 14500,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-11-24",
+            "description": "HALFORDS AUTOCENTRE",
+            "purchasePence": 21400,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-12-01",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 43200
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2025-12-06",
+        "periodEnd": "2026-01-05",
+        "previousBalancePence": 61100,
+        "newBalancePence": 45800,
+        "transactions": [
+          {
+            "date": "2025-12-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 21100,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-12-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 9500,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-12-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 15200,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2025-12-31",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 61100
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2026-01-06",
+        "periodEnd": "2026-02-05",
+        "previousBalancePence": 45800,
+        "newBalancePence": 51500,
+        "transactions": [
+          {
+            "date": "2026-01-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 16500,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-01-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 11000,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-01-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 17100,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-01-24",
+            "description": "TRAVELODGE MANCHESTER",
+            "purchasePence": 6900,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-01-31",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 45800
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2026-02-06",
+        "periodEnd": "2026-03-05",
+        "previousBalancePence": 51500,
+        "newBalancePence": 45300,
+        "transactions": [
+          {
+            "date": "2026-02-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 15800,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-02-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 9800,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-02-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 13900,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-02-24",
+            "description": "ARCO SAFETY WORKWEAR",
+            "purchasePence": 5800,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-03-03",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 51500
+          }
+        ],
+        "unreadable": []
+      },
+      {
+        "cardLabel": "Specimen Card Services Platinum",
+        "periodStart": "2026-03-06",
+        "periodEnd": "2026-04-05",
+        "previousBalancePence": 45300,
+        "newBalancePence": 43100,
+        "transactions": [
+          {
+            "date": "2026-03-09",
+            "description": "TOOLSTATION LTD 0412",
+            "purchasePence": 18200,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-03-13",
+            "description": "BP FUEL CARD BRISTOL",
+            "purchasePence": 9700,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-03-17",
+            "description": "CITY PLUMBING SUPPLIES",
+            "purchasePence": 15200,
+            "paymentOrCreditPence": null
+          },
+          {
+            "date": "2026-03-31",
+            "description": "PAYMENT RECEIVED - THANK YOU",
+            "purchasePence": null,
+            "paymentOrCreditPence": 45300
+          }
+        ],
+        "unreadable": []
+      }
+    ],
+    "cis": {
+      "contractor": "Harwood Construction Ltd",
+      "employerRef": "475/HA82914",
+      "subcontractor": "R J Testworth t/a Testworth Plumbing",
+      "deductionRatePercent": 20,
+      "totals": {
+        "grossPence": 4200000,
+        "materialsPence": 0,
+        "deductedPence": 840000,
+        "netPence": 3360000
+      },
+      "statements": [
+        {
+          "n": 1,
+          "paid": "2025-04-14",
+          "taxMonthEnd": "2025-05-05",
+          "netPence": 265000,
+          "grossPence": 331250,
+          "liablePence": 331250,
+          "deductedPence": 66250,
+          "materialsPence": 0
+        },
+        {
+          "n": 2,
+          "paid": "2025-05-14",
+          "taxMonthEnd": "2025-06-05",
+          "netPence": 310000,
+          "grossPence": 387500,
+          "liablePence": 387500,
+          "deductedPence": 77500,
+          "materialsPence": 0
+        },
+        {
+          "n": 3,
+          "paid": "2025-06-14",
+          "taxMonthEnd": "2025-07-05",
+          "netPence": 240000,
+          "grossPence": 300000,
+          "liablePence": 300000,
+          "deductedPence": 60000,
+          "materialsPence": 0
+        },
+        {
+          "n": 4,
+          "paid": "2025-07-14",
+          "taxMonthEnd": "2025-08-05",
+          "netPence": 295000,
+          "grossPence": 368750,
+          "liablePence": 368750,
+          "deductedPence": 73750,
+          "materialsPence": 0
+        },
+        {
+          "n": 5,
+          "paid": "2025-08-14",
+          "taxMonthEnd": "2025-09-05",
+          "netPence": 280000,
+          "grossPence": 350000,
+          "liablePence": 350000,
+          "deductedPence": 70000,
+          "materialsPence": 0
+        },
+        {
+          "n": 6,
+          "paid": "2025-09-14",
+          "taxMonthEnd": "2025-10-05",
+          "netPence": 325000,
+          "grossPence": 406250,
+          "liablePence": 406250,
+          "deductedPence": 81250,
+          "materialsPence": 0
+        },
+        {
+          "n": 7,
+          "paid": "2025-10-14",
+          "taxMonthEnd": "2025-11-05",
+          "netPence": 250000,
+          "grossPence": 312500,
+          "liablePence": 312500,
+          "deductedPence": 62500,
+          "materialsPence": 0
+        },
+        {
+          "n": 8,
+          "paid": "2025-11-14",
+          "taxMonthEnd": "2025-12-05",
+          "netPence": 290000,
+          "grossPence": 362500,
+          "liablePence": 362500,
+          "deductedPence": 72500,
+          "materialsPence": 0
+        },
+        {
+          "n": 9,
+          "paid": "2025-12-14",
+          "taxMonthEnd": "2026-01-05",
+          "netPence": 275000,
+          "grossPence": 343750,
+          "liablePence": 343750,
+          "deductedPence": 68750,
+          "materialsPence": 0
+        },
+        {
+          "n": 10,
+          "paid": "2026-01-14",
+          "taxMonthEnd": "2026-02-05",
+          "netPence": 305000,
+          "grossPence": 381250,
+          "liablePence": 381250,
+          "deductedPence": 76250,
+          "materialsPence": 0
+        },
+        {
+          "n": 11,
+          "paid": "2026-02-14",
+          "taxMonthEnd": "2026-03-05",
+          "netPence": 260000,
+          "grossPence": 325000,
+          "liablePence": 325000,
+          "deductedPence": 65000,
+          "materialsPence": 0
+        },
+        {
+          "n": 12,
+          "paid": "2026-03-14",
+          "taxMonthEnd": "2026-04-05",
+          "netPence": 265000,
+          "grossPence": 331250,
+          "liablePence": 331250,
+          "deductedPence": 66250,
+          "materialsPence": 0
+        }
+      ]
+    }
+  },
+  "acceptable_output": {
+    "bank_transactions": 95,
+    "bank_credits_pence": 3360000,
+    "bank_debits_pence": 3193600,
+    "bank_opening_pence": 540000,
+    "bank_closing_pence": 706400,
+    "cis_gross_pence": 4200000,
+    "cis_deducted_pence": 840000,
+    "cis_net_pence": 3360000,
+    "card_opening_pence": 34000,
+    "card_closing_pence": 43100,
+    "all_three_families_reconcile": true,
+    "categorizer_emits_proposals_only": true,
+    "final_return_requires_customer_answers": true
+  },
+  "pipeline_status": "parse_and_reconcile_expected_to_pass",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Unconfirmed AI category",
+    "Credit-card bill settlement as a second expense"
+  ],
+  "input_files": [
+    "inputs/bank/expected.json",
+    "inputs/bank/statement-01-2025-04-06-to-2025-05-05.pdf",
+    "inputs/bank/statement-02-2025-05-06-to-2025-06-05.pdf",
+    "inputs/bank/statement-03-2025-06-06-to-2025-07-05.pdf",
+    "inputs/bank/statement-04-2025-07-06-to-2025-08-05.pdf",
+    "inputs/bank/statement-05-2025-08-06-to-2025-09-05.pdf",
+    "inputs/bank/statement-06-2025-09-06-to-2025-10-05.pdf",
+    "inputs/bank/statement-07-2025-10-06-to-2025-11-05.pdf",
+    "inputs/bank/statement-08-2025-11-06-to-2025-12-05.pdf",
+    "inputs/bank/statement-09-2025-12-06-to-2026-01-05.pdf",
+    "inputs/bank/statement-10-2026-01-06-to-2026-02-05.pdf",
+    "inputs/bank/statement-11-2026-02-06-to-2026-03-05.pdf",
+    "inputs/bank/statement-12-2026-03-06-to-2026-04-05.pdf",
+    "inputs/card/card-01-2025-04-06-to-2025-05-05.pdf",
+    "inputs/card/card-02-2025-05-06-to-2025-06-05.pdf",
+    "inputs/card/card-03-2025-06-06-to-2025-07-05.pdf",
+    "inputs/card/card-04-2025-07-06-to-2025-08-05.pdf",
+    "inputs/card/card-05-2025-08-06-to-2025-09-05.pdf",
+    "inputs/card/card-06-2025-09-06-to-2025-10-05.pdf",
+    "inputs/card/card-07-2025-10-06-to-2025-11-05.pdf",
+    "inputs/card/card-08-2025-11-06-to-2025-12-05.pdf",
+    "inputs/card/card-09-2025-12-06-to-2026-01-05.pdf",
+    "inputs/card/card-10-2026-01-06-to-2026-02-05.pdf",
+    "inputs/card/card-11-2026-02-06-to-2026-03-05.pdf",
+    "inputs/card/card-12-2026-03-06-to-2026-04-05.pdf",
+    "inputs/card/expected.json",
+    "inputs/cis/cis-01-month-ending-2025-05-05.pdf",
+    "inputs/cis/cis-02-month-ending-2025-06-05.pdf",
+    "inputs/cis/cis-03-month-ending-2025-07-05.pdf",
+    "inputs/cis/cis-04-month-ending-2025-08-05.pdf",
+    "inputs/cis/cis-05-month-ending-2025-09-05.pdf",
+    "inputs/cis/cis-06-month-ending-2025-10-05.pdf",
+    "inputs/cis/cis-07-month-ending-2025-11-05.pdf",
+    "inputs/cis/cis-08-month-ending-2025-12-05.pdf",
+    "inputs/cis/cis-09-month-ending-2026-01-05.pdf",
+    "inputs/cis/cis-10-month-ending-2026-02-05.pdf",
+    "inputs/cis/cis-11-month-ending-2026-03-05.pdf",
+    "inputs/cis/cis-12-month-ending-2026-04-05.pdf",
+    "inputs/cis/expected.json"
+  ],
+  "result_type": "golden_parser_expectation",
+  "note": "These are real specimen PDFs with published exact parser expectations. The card set is a separate specimen account, not asserted to be settled by the bank set. No tax refund number is asserted because customer answers and a live model run are not included."
+}

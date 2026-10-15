@@ -10,6 +10,13 @@ paths:
 
 # Billing (Stripe) — two prices, one per cohort
 
+## Current customer flow, 12 October 2026
+
+The final priced action follows the saved card and declaration directly. High-figure thresholds no longer gate payment or create customer warning acknowledgements. Successful payment unlocks the frozen PDF immediately. Paid customers must contact support for changes: Documents and Questions redirect to Form, answer/disposition edits and customer amendment start/publish requests are refused. Existing published versions remain downloadable. Paid token PDF downloads remain available when `TOKEN_JOURNEY_STEPPED` is off; that exception never enables a new purchase.
+
+The upload RPC also refuses new paid-case evidence. Apply `20261012160000_paid_case_document_lock.sql` before deploying, alongside the token upload routes' early paid checks.
+
+
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 > **Scoped:** the `paths` frontmatter means this file loads only when Claude works with the
@@ -180,8 +187,14 @@ paragraph — same §8.
 
 ## Paid Form download (calculator-flow, October 2026)
 
+The Form mounts all four original `DeclarationGate` statements, unchecked, before any payment controls (including replacement cards). Only a successful declaration save unlocks payment in that visit. Setup-intent, authorization and retry routes independently require complete stored evidence for the resolved lead and current declaration version. Stripe.js uses the `pure` entry point so importing the Form does not load Stripe before consent. Paid downloads and pending-payment status remain accessible without repeating a declaration.
+
 New mandates persist exactly `QUIBO_FEE_AMOUNT` (£99), including eligible launch cohorts. Historical successful purchases remain entitled at their original stored price; an old unpaid price needs a replacement £99 mandate. The legacy band helpers remain for historical consumers and do not price new Form mandates.
 
 All case-owned document formats require a confirmed stored payment. A free/unpriced cohort never unlocks a pack. Ownership-only private preflight must succeed before charging, and recovery rebuilds from the frozen authorization rather than filing-draft identity or mutable case readiness.
 
 `claim_filing_fee_charge` reserves the lead's purchase atomically under a PostgreSQL advisory transaction lock before contacting Stripe. Apply migration `20261006190000` before deploying the charge code. If the RPC is absent or fails, charging stays closed. An older pending/successful payment blocks a different replacement card. Unknown Stripe responses retain the reservation; only the same payment/idempotency key may resume, within 23 hours of the reservation (inside Stripe's retention window). Older unresolved reservations need Stripe reconciliation rather than an automatic new charge. Signed webhooks can bind a lost intent ID only when payment metadata, lead, customer, amount and currency all match the reserved mandate. Success cannot be downgraded by a delayed failure event.
+
+- **Requiring `mandate_saved` before reconciling a completed SetupIntent, or choosing a setup by insertion time alone** — inline Stripe confirmation does not update our database and concurrent development requests can insert an unused setup after the completed one. Carry the card form's payment-record selector through authorize/retry, verify it belongs to the server-resolved lead, and persist it only after Stripe reports `succeeded` with matching customer and lead metadata. Preserve existing charge reservations and the consent gate. Incident: [corrections log](../../docs/corrections-log.md).
+
+- **Verifying a payment binding with the same GET before and after a PATCH in a Server Component** — Next memoises the pre-write result within that render. **Do instead:** opt mutable verification reads out with an explicit abort signal; cover the real Supabase read/write/read sequence under render memoisation. The purchase bootstrap has the same requirement.

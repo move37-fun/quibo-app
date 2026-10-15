@@ -1,0 +1,18 @@
+{
+  "assignments": [
+    {
+      "merchantKey": "SCREWFIX",
+      "category": "materials",
+      "confidence": "high",
+      "personalReason": null,
+      "reason": "Building supplies"
+    },
+    {
+      "merchantKey": "SCREWFIX",
+      "category": "other",
+      "confidence": "high",
+      "personalReason": null,
+      "reason": "Business spending"
+    }
+  ]
+}

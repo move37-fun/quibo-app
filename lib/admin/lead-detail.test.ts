@@ -583,6 +583,12 @@ describe("getLeadDetail — CIS parse view (Fix 4)", () => {
     const result = await getLeadDetail("lead-1");
 
     expect(result?.cisDocuments).toHaveLength(1);
+    expect(fetchWhere).toHaveBeenCalledWith(
+      "document_batches",
+      "lead_id",
+      "lead-1",
+      expect.anything(),
+    );
     expect(result?.cisDocuments[0].id).toBe("doc-1");
     // Same value the resolver returned — no re-shaping between the resolver and the card.
     expect(result?.cisDocuments[0].parse).toEqual(CIS_PARSE_FIXTURE);

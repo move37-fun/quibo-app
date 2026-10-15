@@ -122,6 +122,8 @@ import type {
   ApportionmentWorkUseDraft,
   VehicleWorkUseDraft,
 } from "@/lib/live-questions/types";
+import { authorizeRevisionEdit } from "@/lib/return-revisions/edit-guard";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
 import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
 
 // Never prerender / cache — this mutates.
@@ -217,12 +219,6 @@ function isValidAnswer(value: unknown): value is Answer {
     // Their relationship is a second-check concern, not a validity one.
     case "cis_materials_declared":
       return isNonNegativeInteger(v.materialsPence);
-    // Integer pence, and NOT nullable: zero is the "no, I sold nothing" answer
-    // and must be storable, while an absent answer means the question is still
-    // outstanding. Allowing null here would collapse those two into one value
-    // and let an unanswered case reach a final figure.
-    case "disposal_proceeds":
-      return isNonNegativeInteger(v.proceedsPence);
     case "missing_vehicle_costs":
       return (
         isNonEmptyString(v.vehicleId) &&
@@ -336,14 +332,6 @@ function isValidAnswer(value: unknown): value is Answer {
           v.financeType === "pcp" ||
           v.financeType === "lease" ||
           v.financeType === "not_sure")
-      );
-    case "disposal_asset_kind":
-      // An allow-list, and note there is NO vehicleId: this is a case-level answer
-      // about one disposal figure, not a per-vehicle one, so it must not join the
-      // ownsVehicle check below — doing so would 404 every legitimate answer.
-      return (
-        v.assetKind === "expensed_kit" ||
-        v.assetKind === "capital_allowance_asset"
       );
     case "vehicle_finance_owner_option":
       // An allow-list for the same reason as the finance type above: "yes" routes
@@ -592,8 +580,6 @@ const CASE_LEVEL_ANSWER_KINDS: ReadonlySet<Answer["kind"]> = new Set<
 >([
   "turnover_declared",
   "cis_materials_declared",
-  "disposal_proceeds",
-  "disposal_asset_kind",
   "additional_expenses",
   "stays_away",
   "vehicle_roster",
@@ -987,6 +973,7 @@ export async function POST(request: Request) {
     answer?: unknown;
     /** The confirm+amount pair only — see `parseAnswerPair`. */
     answers?: unknown;
+    revisionId?: unknown;
   };
   try {
     body = await request.json();
@@ -1104,7 +1091,6 @@ export async function POST(request: Request) {
       // A failed promotion is deliberately NOT fatal: the artefacts stay
       // lead-scoped, the next request retries, and refusing the answer would
       // punish the customer for our write failure.
-      await promoteLeadArtefacts(ownedCase.leadId, profile.id);
 
       leadId = ownedCase.leadId;
       taxYear = ownedCase.taxYear;
@@ -1168,6 +1154,18 @@ export async function POST(request: Request) {
     );
   }
 
+  if (body.revisionId !== undefined && typeof body.revisionId !== "string")
+    return NextResponse.json({ error: "bad_request" }, { status: 400 });
+  const edit = await authorizeRevisionEdit(
+    { leadId, taxYear },
+    body.revisionId as string | undefined,
+  );
+  if (edit.kind === "error") return revisionErrorResponse(edit);
+  const returnRevisionId = edit.kind === "draft" ? edit.draftId : undefined;
+  // Adoption also mutates source ownership, so run it after the paid-edit guard.
+  if (answeredByProfileId)
+    await promoteLeadArtefacts(leadId, answeredByProfileId);
+
   // A stale Questions tab or direct POST must obey the same live job gate.
   if (!(await loadAiReviewCompletion(leadId))) {
     return NextResponse.json(
@@ -1230,6 +1228,7 @@ export async function POST(request: Request) {
         entry.kind,
         leadId,
         taxYear,
+        ...(returnRevisionId ? ([returnRevisionId] as const) : ([] as const)),
       );
       if (!created) {
         return NextResponse.json({ error: "save_failed" }, { status: 500 });
@@ -1553,6 +1552,7 @@ export async function POST(request: Request) {
     }
 
     const saveInput: SaveAnswerInput = {
+      ...(returnRevisionId ? { returnRevisionId } : {}),
       leadId,
       // NULL on the token path — see SaveAnswerInput.profileId. It is never
       // backfilled on a later sign-in: the table is append-only and the answer
@@ -1610,7 +1610,7 @@ export async function POST(request: Request) {
   // above already runs to decide what to scope-stamp — both derive from the
   // one `groupScopedMerchantKey` accessor, so the set fanned out here can never
   // disagree with the set treated as group-scoped elsewhere in this route. A
-  // case-level answer (turnover, disposal, every vehicle question)
+  // case-level answer (turnover, every vehicle question)
   // has no merchant-group prefix at all and is skipped outright.
   const answersById = new Map<string, Answer>(
     [...storedAnswers, ...answers].map((a) => [a.questionId, a]),
@@ -1719,6 +1719,7 @@ export async function POST(request: Request) {
     for (const lineKey of dispositionKeys(proposal.group.lines)) {
       const existing = existingDispositions.get(lineKey);
       const base = {
+        ...(returnRevisionId ? { returnRevisionId } : {}),
         leadId,
         profileId: answeredByProfileId,
         batchId: proposalsResult.batchId,

@@ -34,6 +34,7 @@ const state = vi.hoisted(() => ({
   }[],
   /** When set, the mocked `leads` select fails instead of returning leadRows. */
   leadsError: null as { message: string } | null,
+  isTestLead: false,
   /**
    * Newest-first consent events for the contact, feeding the suppression half of the
    * opt-in lookup. Empty by default: these tests cover the `leads`-backed half.
@@ -62,15 +63,25 @@ vi.mock("@/lib/admin/data", () => ({
         // `select(...)` is awaited directly (no filter — lead mobiles are free text, so
         // matching happens in code), hence a thenable rather than a plain object.
         return {
-          select: () => ({
-            // biome-ignore lint/suspicious/noThenProperty: mimics Supabase's thenable query builder, which is what the route's unfiltered select awaits.
-            then: (resolve: (v: unknown) => unknown) =>
-              resolve(
-                state.leadsError
-                  ? { data: null, error: state.leadsError }
-                  : { data: state.leadRows, error: null },
-              ),
-          }),
+          select: (columns: string) =>
+            columns === "is_test"
+              ? {
+                  eq: () => ({
+                    maybeSingle: async () => ({
+                      data: { is_test: state.isTestLead },
+                      error: state.leadsError,
+                    }),
+                  }),
+                }
+              : {
+                  // biome-ignore lint/suspicious/noThenProperty: mimics Supabase's thenable query builder, which is what the route's unfiltered select awaits.
+                  then: (resolve: (v: unknown) => unknown) =>
+                    resolve(
+                      state.leadsError
+                        ? { data: null, error: state.leadsError }
+                        : { data: state.leadRows, error: null },
+                    ),
+                },
         };
       }
       if (table === "whatsapp_consent_events") {
@@ -119,10 +130,15 @@ const sendWhatsAppMessage = vi.fn(async () => ({
   status: "queued",
   body: "typed text",
 }));
+const sendSmsMessage = vi.fn(async () => ({
+  ok: true,
+  sid: "SM2",
+  status: "queued",
+}));
 vi.mock("@/lib/whatsapp/send", () => ({
   sendWhatsAppTemplate: (...a: unknown[]) => sendWhatsAppTemplate(...(a as [])),
   sendWhatsAppMessage: (...a: unknown[]) => sendWhatsAppMessage(...(a as [])),
-  sendSmsMessage: async () => ({ ok: true, sid: "SM2", status: "queued" }),
+  sendSmsMessage: (...a: unknown[]) => sendSmsMessage(...(a as [])),
   senderE164: () => "+447728327316",
   smsSenderE164: () => "+447728327316",
 }));
@@ -153,9 +169,11 @@ beforeEach(() => {
   state.inserted = null;
   state.leadRows = [];
   state.leadsError = null;
+  state.isTestLead = false;
   logAdminAction.mockClear();
   sendWhatsAppTemplate.mockClear();
   sendWhatsAppMessage.mockClear();
+  sendSmsMessage.mockClear();
 });
 
 describe("template sends and the 24h window", () => {
@@ -292,6 +310,21 @@ describe("what gets recorded", () => {
  * an explicit decline, so every legacy lead (opt-in null) keeps working.
  */
 describe("the WhatsApp opt-in gate", () => {
+  it("never sends WhatsApp or SMS against a test lead", async () => {
+    state.isTestLead = true;
+    const leadId = "11111111-1111-4111-8111-111111111111";
+    for (const channel of ["whatsapp", "sms"]) {
+      const res = await POST(
+        req({ to: CONTACT, body: "hello", leadId, channel }),
+      );
+      expect(res.status).toBe(403);
+      expect(await res.json()).toMatchObject({
+        error: "test_case_contact_forbidden",
+      });
+    }
+    expect(sendWhatsAppMessage).not.toHaveBeenCalled();
+    expect(sendSmsMessage).not.toHaveBeenCalled();
+  });
   it("refuses a WhatsApp send to a lead who declined, and audits the denial", async () => {
     // Exercises the ID path IN ISOLATION: the matched row's mobile is deliberately a
     // DIFFERENT number from the request's `to`, so this only passes if the id branch

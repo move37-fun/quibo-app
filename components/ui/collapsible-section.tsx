@@ -37,6 +37,9 @@ export function CollapsibleSection({
   trailing,
   className,
   children,
+  open,
+  onOpenChange,
+  keepMounted = false,
 }: {
   title: string;
   count?: number;
@@ -45,12 +48,17 @@ export function CollapsibleSection({
   trailing?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  keepMounted?: boolean;
 }) {
   return (
     <Collapsible
       data-slot="collapsible-section"
       data-document-family={documentFamily}
       defaultOpen={defaultOpen}
+      open={open}
+      onOpenChange={onOpenChange}
       className={className}
     >
       <div className="flex items-center justify-between gap-2 py-1">
@@ -68,7 +76,7 @@ export function CollapsibleSection({
           />
         </CollapsibleTrigger>
       </div>
-      <CollapsibleContent className="mt-2">
+      <CollapsibleContent className="mt-2" keepMounted={keepMounted}>
         {children}
         {trailing ? <div className="mt-3">{trailing}</div> : null}
       </CollapsibleContent>

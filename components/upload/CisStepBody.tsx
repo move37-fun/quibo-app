@@ -1,5 +1,10 @@
 import { Check } from "lucide-react";
+import { SupportDialog } from "@/components/contact/SupportDialog";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
+import {
+  JourneyVideoProvider,
+  JourneyVideoTrigger,
+} from "@/components/journey/JourneyVideo";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import {
@@ -11,6 +16,7 @@ import type { ResolveTokenResult } from "@/lib/cis-documents/store";
 // erased at compile time so it never reaches the client bundle.
 import type { JourneyHeaderModel } from "@/lib/journey/header";
 import type { JourneyRailModel } from "@/lib/journey/stations";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 // Friendly, reassuring panel for an expired or already-used link (not a 404 — the link
 // was real, so we explain rather than alarm). A genuinely unknown token 404s instead.
@@ -67,16 +73,21 @@ function MessagePanel({ title, body }: { title: string; body: string }) {
  * `stepPathFor` exists to prevent.
  */
 export function CisStepBody({
+  caseId,
   token,
+  ownership,
   status,
   stations,
   taxYear = null,
   initiallyEmpty = false,
+  editable = true,
   nextHref,
   documentUploadHref,
   header = null,
 }: {
-  token: string;
+  caseId?: string | null;
+  token?: string;
+  ownership?: CaseOwnership;
   status: ResolveTokenResult["status"];
   stations: JourneyRailModel[] | null;
   /**
@@ -96,11 +107,12 @@ export function CisStepBody({
   statementBatchReceived?: boolean;
   taxYear?: string | null;
   initiallyEmpty?: boolean;
+  editable?: boolean;
   nextHref?: string | null;
   documentUploadHref?: string;
 }) {
   return (
-    <>
+    <JourneyVideoProvider key={caseId} caseId={caseId}>
       {/* ⚠️ WAS `max-w-xl` UNTIL 22 SEP 2026, roughly 40% narrower than every
           other step of this journey, which is what made the Documents step
           read as a different page. It sat outside
@@ -114,10 +126,16 @@ export function CisStepBody({
           step="Documents"
           title="Send us your paperwork"
           description={`Send what you have covering ${STATEMENT_PERIOD_LABEL}. PDFs only, and every file helps us find the costs that count.`}
+          actions={
+            <>
+              <JourneyVideoTrigger />
+              <SupportDialog entryPoint="step-header" />
+            </>
+          }
           detail={
             status !== "expired" ? (
               <p>
-                Nothing is lost if you stop. Come back to this link any time.
+                Nothing is lost if you stop. Come back to your case any time.
               </p>
             ) : null
           }
@@ -132,11 +150,12 @@ export function CisStepBody({
           <div id="bank-statements" className="scroll-mt-4 mb-10">
             {/* Documents combines the upload manager with persistent AI review status. */}
             <ParseProgressList
-              token={token}
+              {...(ownership ? { ownership } : { token: token ?? "" })}
               presentation="documents"
               initiallyEmpty={initiallyEmpty}
               taxYear={taxYear}
-              showAddMore
+              showAddMore={editable}
+              allowEdits={editable}
               nextHref={nextHref}
               documentUploadHref={documentUploadHref}
             />
@@ -144,10 +163,12 @@ export function CisStepBody({
         )}
 
         <p className="text-muted-foreground/70 mt-5 text-center text-xs leading-relaxed">
-          Your details are encrypted and only used to check your CIS refund.
-          Never share this link with anyone else.
+          Your details are encrypted and only used to check your CIS refund.{" "}
+          {ownership?.kind === "session"
+            ? "Sign out when using a shared device."
+            : "Never share this link with anyone else."}
         </p>
       </section>
-    </>
+    </JourneyVideoProvider>
   );
 }

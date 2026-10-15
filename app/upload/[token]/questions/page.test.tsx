@@ -662,28 +662,22 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
         kind: "cis_materials_declared",
         materialsPence: 0,
       },
-      {
-        questionId: "disposal_proceeds",
-        kind: "disposal_proceeds",
-        proceedsPence: 0,
-      },
       { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
     ];
 
-    it("links completed questions back to the visible AI review card", async () => {
+    it("offers footer confirmation alongside the Form destination", async () => {
       state.stepped = true;
       state.paperPost = true;
       state.answers = EVERYTHING_ANSWERED;
 
       await renderPage();
 
-      // ⚠️ THE DESTINATION IS THE REQUIREMENT, so it is the href that is
-      // asserted and not merely that a control called "Next" exists. A button
-      // pointing at the wrong step reads identically on screen.
-      const next = screen.getByRole("link", { name: /view ai review/i });
-      expect(next.getAttribute("href")).toBe(
-        "/upload/tok-good/documents#ai-review",
-      );
+      expect(
+        screen.getByRole("button", { name: "Confirm answers" }),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("link", { name: /view ai review/i }),
+      ).toBeNull();
       expect(screen.getByTestId("expense-form").dataset.nextStep).toBe(
         "/upload/tok-good/return",
       );
@@ -800,7 +794,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       expect(screen.queryByText(/next you'll see/i)).toBeNull();
       // ...and what replaces it must name the step rather than assert it is ready.
       expect(
-        screen.getByText(/confirm your answers above to continue to form/i),
+        screen.getByRole("button", { name: "Confirm answers" }),
       ).toBeTruthy();
     });
   });
@@ -850,9 +844,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       screen.getByText(/some of your documents could not be used/i),
     ).toBeTruthy();
     const link = screen.getByRole("link", { name: /send them to us again/i });
-    expect(link.getAttribute("href")).toBe(
-      "/upload/tok-good/documents#bank-statements",
-    );
+    expect(link.getAttribute("href")).toBe("/upload/tok-good#bank-statements");
   });
 
   it("renders exactly one blocked-documents notice", async () => {
@@ -1087,3 +1079,167 @@ it.each(["pending", "unreadable"])(
     expect(recordStationVisit).not.toHaveBeenCalled();
   },
 );
+
+const paymentState = vi.hoisted(() => ({ paid: false }));
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    successfulPaymentForLead: async () =>
+      paymentState.paid ? { id: "paid" } : null,
+  }),
+}));
+afterEach(() => {
+  paymentState.paid = false;
+});
+it.each([undefined, "draft-a"])(
+  "redirects a paid private Questions URL to the completed form, including selector %s",
+  async (revision) => {
+    paymentState.paid = true;
+    await expect(
+      TokenQuestionsPage({
+        params: Promise.resolve({ token: "tok-good" }),
+        searchParams: Promise.resolve({ revision }),
+      }),
+    ).rejects.toThrow("NEXT_REDIRECT:/upload/tok-good/return");
+  },
+);
+
+const accountState = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/config/customer-dashboard", () => ({
+  get CUSTOMER_DASHBOARD_ENABLED() {
+    return accountState.enabled;
+  },
+}));
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerSession: async () => ({
+    id: "profile-1",
+    email: "verified@example.com",
+  }),
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () => [
+    { leadId: "lead-from-token", taxYear: "2025/26", taxRegion: "rest_of_uk" },
+  ],
+}));
+
+import AccountQuestionsPage from "@/app/dashboard/questions/page";
+
+async function renderAccount() {
+  return render(
+    await AccountQuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-from-token" }),
+    }),
+  );
+}
+describe("account and private-link Questions parity", () => {
+  it("runs the same interview using profile-owned vehicles and a session proof", async () => {
+    await renderAccount();
+    expect(screen.getByTestId("expense-form").getAttribute("data-kind")).toBe(
+      "session",
+    );
+    expect(screen.getByTestId("runner").getAttribute("data-kind")).toBe(
+      "session",
+    );
+    expect(listVehicles).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+    expect(screen.getByTestId("expense-form").getAttribute("data-token")).toBe(
+      "",
+    );
+  });
+  it("gives both flows the same question kinds from identical case facts", async () => {
+    await renderPage();
+    const tokenKinds = screen.getByTestId("runner").getAttribute("data-kinds");
+    cleanup();
+    await renderAccount();
+    expect(screen.getByTestId("runner").getAttribute("data-kinds")).toBe(
+      tokenKinds,
+    );
+  });
+  it("returns both flows to Documents when a later upload is still processing", async () => {
+    if (state.artefacts) state.artefacts.aiReviewComplete = false;
+    await expect(renderAccount()).rejects.toThrow(
+      "NEXT_REDIRECT:/dashboard/documents?case=lead-from-token#ai-review",
+    );
+    expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+  it("uses CIS confirmation to own turnover and materials on the account path too", async () => {
+    state.cisStatus = "ready";
+    await renderAccount();
+    const kinds = screen.getByTestId("runner").getAttribute("data-kinds");
+    expect(kinds).not.toContain("turnover_declared");
+    expect(kinds).not.toContain("cis_materials_declared");
+    expect(
+      screen.getByTestId("expense-form").getAttribute("data-blocked-reason"),
+    ).toBe("Check and confirm your CIS figures above.");
+  });
+  it("refuses unreadable scopes in either flow", async () => {
+    state.scopes = null;
+    await renderAccount();
+    expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+    expect(screen.queryByTestId("expense-form")).toBeNull();
+  });
+});
+
+const adoption = vi.hoisted(() => ({
+  ok: true,
+  promote: vi.fn(async () => true),
+  authorization: null as unknown,
+}));
+vi.mock("@/lib/live-questions/promote", () => ({
+  promoteLeadArtefacts: adoption.promote,
+}));
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
+    latestForLead: async () => adoption.authorization,
+  }),
+}));
+afterEach(() => {
+  adoption.authorization = null;
+  adoption.promote.mockReset().mockResolvedValue(true);
+});
+it("promotes the verified case before reading profile-owned vehicles", async () => {
+  adoption.promote.mockClear();
+  listVehicles.mockClear();
+  await renderAccount();
+  expect(adoption.promote).toHaveBeenCalledWith("lead-from-token", "profile-1");
+  expect(adoption.promote.mock.invocationCallOrder[0]).toBeLessThan(
+    listVehicles.mock.invocationCallOrder[0],
+  );
+});
+it("does not substitute an empty roster if verified adoption fails", async () => {
+  adoption.promote.mockResolvedValue(false);
+  listVehicles.mockClear();
+  await renderAccount();
+  expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+  expect(listVehicles).not.toHaveBeenCalled();
+});
+it.each(["session", "token"] as const)(
+  "sends an authorised unpaid %s case to its frozen Form before offering edits",
+  async (kind) => {
+    adoption.authorization = { id: "authorised" };
+    state.stepped = true;
+    await expect(
+      kind === "session" ? renderAccount() : renderPage(),
+    ).rejects.toThrow(
+      kind === "session"
+        ? "NEXT_REDIRECT:/dashboard/return?case=lead-from-token"
+        : "NEXT_REDIRECT:/upload/tok-good/return",
+    );
+    expect(listVehicles).not.toHaveBeenCalled();
+  },
+);
+
+it("offers account continuation for a frozen unpaid token while the token close is disabled", async () => {
+  state.stepped = false;
+  accountState.enabled = true;
+  adoption.authorization = { id: "authorised" };
+  await renderPage();
+  expect(screen.getByTestId("next-steps")).toBeTruthy();
+  expect(screen.queryByTestId("expense-form")).toBeNull();
+  expect(listVehicles).not.toHaveBeenCalled();
+});

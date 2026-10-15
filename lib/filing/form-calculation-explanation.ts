@@ -82,9 +82,6 @@ export function formCalculationExplanation(
   const turnover = answers.find(
     (answer) => answer.kind === "turnover_declared",
   );
-  const disposal = answers.find(
-    (answer) => answer.kind === "disposal_proceeds",
-  );
   // Recompute's total is authoritative. The difference is the separately
   // confirmed CIS materials component, which ExpenseComponents does not name.
   const cisMaterialsPence =
@@ -413,7 +410,7 @@ export function formCalculationExplanation(
       box: "9",
       label: "Turnover",
       inputs: [
-        `Your confirmed turnover before CIS: ${turnover?.kind === "turnover_declared" ? fromPence(turnover.turnoverPence) : money(b.box9)}`,
+        `Turnover you declared before CIS: ${turnover?.kind === "turnover_declared" ? fromPence(turnover.turnoverPence) : money(b.box9)}`,
       ],
       formula: "Gross turnover, rounded down to whole pounds",
       result: money(b.box9),
@@ -425,15 +422,11 @@ export function formCalculationExplanation(
       id: "other-income",
       box: "10",
       label: "Other business income",
-      inputs: [
-        `Eligible disposal proceeds: ${disposal?.kind === "disposal_proceeds" && b.box10 !== null ? fromPence(disposal.proceedsPence) : money(b.box10 ?? 0)}`,
-      ],
-      formula:
-        "Eligible proceeds, rounded down to whole pounds; leave blank if none",
+      inputs: [`Other business income: ${money(b.box10 ?? 0)}`],
+      formula: "Leave blank when there is no other business income",
       result: boxMoney(b.box10),
       destination: "SA103S box 10",
-      reason:
-        "A sale of previously expensed business equipment is income outside CIS turnover. Unsupported disposals are excluded before this page.",
+      reason: "This journey does not collect other business income.",
     },
     {
       id: "expenses",
@@ -529,7 +522,7 @@ export function formCalculationExplanation(
       box: "38",
       label: "CIS tax deducted",
       inputs: [
-        `Your confirmed CIS deductions: ${turnover?.kind === "turnover_declared" ? fromPence(turnover.cisDeductedPence) : money(b.box38)}`,
+        `CIS deductions you declared: ${turnover?.kind === "turnover_declared" ? fromPence(turnover.cisDeductedPence) : money(b.box38)}`,
       ],
       formula: "CIS deductions rounded up to whole pounds",
       result: money(b.box38),
@@ -553,7 +546,7 @@ export function formCalculationExplanation(
       ],
       formula: `${money(incomeTax, 2)} income tax + ${money(class4, 2)} Class 4 NI = ${taxDue}`,
       result: taxDue,
-      destination: "Preview PDF calculation appendix; no SA103S money box",
+      destination: "PDF calculation appendix; no SA103S money box",
       reason:
         "This is an estimate from the supported 2025/26 bands. HMRC determines the final overall liability using the full return.",
     },
@@ -569,7 +562,7 @@ export function formCalculationExplanation(
       ],
       formula: `${money(b.box38, 2)} − ${taxDue} = ${overpayment}`,
       result: balanceResult,
-      destination: "Preview PDF calculation appendix; no SA103S money box",
+      destination: "PDF calculation appendix; no SA103S money box",
       reason:
         "CIS deducted less indicative tax and Class 4 NI gives this balance. HMRC determines the final amount from the full return.",
     },

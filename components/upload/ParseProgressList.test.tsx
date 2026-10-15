@@ -10,6 +10,10 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
+import {
+  JourneyVideoProvider,
+  JourneyVideoTrigger,
+} from "@/components/journey/JourneyVideo";
 import { pdf, pick } from "../../test/stubs/file-picker";
 import { ParseProgressList } from "./ParseProgressList";
 
@@ -50,7 +54,7 @@ describe("ParseProgressList", () => {
   it("says what the AI does and whose check it is", async () => {
     answer(progress());
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await waitFor(() =>
       expect(screen.getByText(/our ai reads every statement/i)).toBeTruthy(),
@@ -99,6 +103,7 @@ describe("ParseProgressList", () => {
 
     render(
       <ParseProgressList
+        familiesDefaultOpen={true}
         token="tok"
         presentation="destination"
         nextHref="/upload/tok/questions"
@@ -108,7 +113,13 @@ describe("ParseProgressList", () => {
     await waitFor(() =>
       expect(screen.getByText("Document reading complete")).toBeTruthy(),
     );
-    expect(screen.getByRole("heading", { name: "Sorting" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", {
+        level: 2,
+        name: "Document reading complete",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Sorting" })).toBeNull();
     expect(
       screen.getByText(/12 payments · Apr 2025 to May 2025/i),
     ).toBeTruthy();
@@ -158,7 +169,13 @@ describe("ParseProgressList", () => {
       } as Response)
       .mockResolvedValue({ ok: true, json: async () => failed } as Response);
 
-    render(<ParseProgressList token="tok" presentation="destination" />);
+    render(
+      <ParseProgressList
+        familiesDefaultOpen={true}
+        token="tok"
+        presentation="destination"
+      />,
+    );
     const button = await screen.findByRole("button", {
       name: "Carry on without it",
     });
@@ -187,7 +204,7 @@ describe("ParseProgressList", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
     expect(screen.getByText("april.pdf")).toBeTruthy();
@@ -216,7 +233,13 @@ describe("ParseProgressList", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" taxYear="2025/26" />);
+    render(
+      <ParseProgressList
+        familiesDefaultOpen={true}
+        token="tok"
+        taxYear="2025/26"
+      />,
+    );
 
     expect(
       await screen.findByRole("region", {
@@ -285,6 +308,7 @@ describe("ParseProgressList", () => {
 
     render(
       <ParseProgressList
+        familiesDefaultOpen={true}
         token="tok"
         taxYear="2025/26"
         presentation="destination"
@@ -310,7 +334,7 @@ describe("ParseProgressList", () => {
   it("offers a re-upload for a terminal file, never a retry", async () => {
     answer(progress({ files: [{ name: "may.pdf", state: "unreadable" }] }));
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await waitFor(() =>
       expect(screen.getByText(/send it again below/i)).toBeTruthy(),
@@ -333,7 +357,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(screen.getByText(/we could not check it adds up/i)).toBeTruthy(),
@@ -351,7 +375,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(screen.getAllByText(/read and checked/i).length).toBeGreaterThan(
@@ -381,7 +405,9 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      const { container } = render(<ParseProgressList token="tok" />);
+      const { container } = render(
+        <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+      );
 
       await waitFor(() =>
         expect(screen.getByText(/could not check it adds up/i)).toBeTruthy(),
@@ -403,7 +429,7 @@ describe("ParseProgressList", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await waitFor(() =>
       expect(screen.getByText(/1 of 1 statements read/i)).toBeTruthy(),
@@ -415,7 +441,7 @@ describe("ParseProgressList", () => {
   it("hides the merchant line while there is nothing to group", async () => {
     answer(progress());
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByText(/payments found/i)).toBeNull();
@@ -437,7 +463,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(
@@ -464,7 +490,9 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      const { container } = render(<ParseProgressList token="tok" />);
+      const { container } = render(
+        <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+      );
 
       await waitFor(() =>
         expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
@@ -483,7 +511,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(
@@ -503,7 +531,9 @@ describe("ParseProgressList", () => {
       // it next reloads — this must degrade to "nothing blocked", not throw.
       answer(progress({ read: 1, total: 1, spendLines: 3, merchants: 2 }));
 
-      const { container } = render(<ParseProgressList token="tok" />);
+      const { container } = render(
+        <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+      );
 
       await waitFor(() =>
         expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
@@ -515,7 +545,7 @@ describe("ParseProgressList", () => {
   it("says it picked the batch back up only when it did", async () => {
     answer(progress({ restarted: true }));
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await waitFor(() =>
       expect(screen.getByText(/picked it back up/i)).toBeTruthy(),
@@ -525,7 +555,7 @@ describe("ParseProgressList", () => {
   it("makes no claim about a restart when none happened", async () => {
     answer(progress({ restarted: false }));
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(screen.queryByText(/picked it back up/i)).toBeNull();
@@ -548,6 +578,7 @@ describe("ParseProgressList", () => {
 
       render(
         <ParseProgressList
+          familiesDefaultOpen={true}
           token="tok"
           presentation="destination"
           taxYear="2025/26"
@@ -563,14 +594,47 @@ describe("ParseProgressList", () => {
       expect(bar.getAttribute("aria-valuetext")).toBe(
         `${read} of 36 documents parsed (${percentage}%)`,
       );
-      const statusCard = bar.closest('[role="status"]');
+      const statusCard = screen
+        .getByRole("heading", {
+          name:
+            read === 36
+              ? "Document reading complete"
+              : "Our AI is parsing your documents",
+        })
+        .closest('[role="status"]');
       expect(statusCard?.querySelector("svg")).toBeNull();
       const coverage = screen.getByRole("region", {
         name: "Statement coverage for 2025/26",
       });
       const reviewCard = bar.closest('[data-slot="ai-review-progress"]');
+      if (read === 36) expect(reviewCard?.lastElementChild).toBe(bar);
+      else expect(bar.nextElementSibling?.textContent).toContain("Check again");
       expect(reviewCard?.nextElementSibling).toBe(coverage);
       expect(reviewCard?.parentElement?.firstElementChild).toBe(reviewCard);
+    },
+  );
+
+  it.each([null, { files: [], receivedAt: null }])(
+    "hides the Documents AI review card before any uploads (CIS: %j)",
+    async (cis) => {
+      answer(progress({ files: [], total: 0, cis }));
+      render(
+        <ParseProgressList
+          familiesDefaultOpen={true}
+          token="tok"
+          presentation="documents"
+          showAddMore
+          initiallyEmpty
+        />,
+      );
+      expect(document.getElementById("ai-review")).toBeNull();
+      await screen.findByRole("heading", { name: "Your documents" });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      expect(document.getElementById("ai-review")).toBeNull();
+      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(
+        screen.getByRole("button", { name: "Add a bank account" }),
+      ).toBeTruthy();
     },
   );
 
@@ -579,6 +643,7 @@ describe("ParseProgressList", () => {
 
     render(
       <ParseProgressList
+        familiesDefaultOpen={true}
         token="tok"
         presentation="documents"
         taxYear="2025/26"
@@ -610,7 +675,9 @@ describe("ParseProgressList", () => {
       }),
     );
 
-    const { container } = render(<ParseProgressList token="tok" />);
+    const { container } = render(
+      <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+    );
 
     await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
     expect(container.textContent ?? "").not.toContain("%");
@@ -624,7 +691,9 @@ describe("ParseProgressList", () => {
     // warning would state a dependency that does not exist.
     answer(progress());
 
-    const { container } = render(<ParseProgressList token="tok" />);
+    const { container } = render(
+      <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+    );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.textContent ?? "").not.toMatch(
@@ -650,7 +719,9 @@ describe("ParseProgressList", () => {
       }),
     );
 
-    const { container } = render(<ParseProgressList token="tok" />);
+    const { container } = render(
+      <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+    );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.textContent ?? "").not.toMatch(
@@ -675,7 +746,7 @@ describe("ParseProgressList", () => {
     it("quotes an estimate scaled to the batch while it is still reading", async () => {
       answer(reading());
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       // 4 statements at PARSE_SECONDS_PER_STATEMENT (20s) is 80 seconds,
       // rounded UP to two minutes.
@@ -689,7 +760,13 @@ describe("ParseProgressList", () => {
     it("shows it at the top of the review destination too", async () => {
       answer(reading());
 
-      render(<ParseProgressList token="tok" presentation="destination" />);
+      render(
+        <ParseProgressList
+          familiesDefaultOpen={true}
+          token="tok"
+          presentation="destination"
+        />,
+      );
 
       expect(
         await screen.findByText(
@@ -713,7 +790,9 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      const { container } = render(<ParseProgressList token="tok" />);
+      const { container } = render(
+        <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+      );
 
       await waitFor(() =>
         expect(screen.getByText(/3 payments found/i)).toBeTruthy(),
@@ -734,7 +813,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       expect(await screen.findByText(/sorting your payments/i)).toBeTruthy();
     });
@@ -743,7 +822,7 @@ describe("ParseProgressList", () => {
   it("posts the token in the body, never in the URL", async () => {
     answer(progress());
 
-    render(<ParseProgressList token="tok_secret" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok_secret" />);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -755,7 +834,9 @@ describe("ParseProgressList", () => {
   it("renders nothing when there is no progress to report", async () => {
     answer({ ok: true, progress: null });
 
-    const { container } = render(<ParseProgressList token="tok" />);
+    const { container } = render(
+      <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+    );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.firstChild).toBeNull();
@@ -764,7 +845,9 @@ describe("ParseProgressList", () => {
   it("renders nothing when the fetch fails", async () => {
     fetchMock.mockRejectedValue(new Error("offline"));
 
-    const { container } = render(<ParseProgressList token="tok" />);
+    const { container } = render(
+      <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+    );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.firstChild).toBeNull();
@@ -776,7 +859,9 @@ describe("ParseProgressList", () => {
       json: async () => ({ ok: false, error: "token is required" }),
     } as Response);
 
-    const { container } = render(<ParseProgressList token="tok" />);
+    const { container } = render(
+      <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+    );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
     expect(container.firstChild).toBeNull();
@@ -792,7 +877,7 @@ describe("ParseProgressList", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
     await vi.advanceTimersByTimeAsync(30_000);
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -803,7 +888,7 @@ describe("ParseProgressList", () => {
     vi.useFakeTimers();
     answer(progress());
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
     await vi.advanceTimersByTimeAsync(9_000);
 
     expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
@@ -823,7 +908,7 @@ describe("ParseProgressList", () => {
     it("says nothing at all while the stage is pending", async () => {
       answer(progress({ categorised: "pending" }));
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       noStageLine();
@@ -834,7 +919,7 @@ describe("ParseProgressList", () => {
       // the screen makes no claim in either direction.
       answer(progress({ categorised: "unknown" }));
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       noStageLine();
@@ -849,7 +934,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(screen.getByText(/sorting your payments/i)).toBeTruthy(),
@@ -867,7 +952,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       const status = await screen.findByText(/sorting your payments/i);
       expect(
@@ -884,7 +969,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(screen.getByText(/sorted into categories/i)).toBeTruthy(),
@@ -906,7 +991,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(
@@ -927,7 +1012,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       // THE STAGE LINE ITSELF, not the panel: the AI disclosure above it legitimately
       // says "nothing goes on your return until you say so", which a panel-wide
@@ -951,7 +1036,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
       await vi.advanceTimersByTimeAsync(9_000);
 
       expect(fetchMock.mock.calls.length).toBeGreaterThan(1);
@@ -963,7 +1048,7 @@ describe("ParseProgressList", () => {
     it("asks again when pressed", async () => {
       answer(progress());
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
       fireEvent.click(screen.getByRole("button", { name: /check again/i }));
@@ -983,7 +1068,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() => expect(screen.getByText("march.pdf")).toBeTruthy());
       expect(screen.queryByRole("button", { name: /check again/i })).toBeNull();
@@ -992,7 +1077,7 @@ describe("ParseProgressList", () => {
     it("is offered while a file is still waiting", async () => {
       answer(progress());
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(
@@ -1005,7 +1090,7 @@ describe("ParseProgressList", () => {
       // The one control that recovers this screen must not stay disabled exactly
       // when the screen is failing.
       answer(progress());
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
       fetchMock.mockRejectedValue(new Error("offline"));
@@ -1032,7 +1117,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() => expect(screen.getByText("may.pdf")).toBeTruthy());
       // Exactly one BATCH-LEVEL control, and it is "Check again" — the
@@ -1056,7 +1141,7 @@ describe("ParseProgressList", () => {
         }),
       );
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       const button = await screen.findByRole("button", {
         name: /check again/i,
@@ -1068,7 +1153,12 @@ describe("ParseProgressList", () => {
     it("explains the result of a manual Questions-page status check", async () => {
       answer(progress());
       render(
-        <ParseProgressList token="tok" nextHref={null} explainCheckAgain />,
+        <ParseProgressList
+          familiesDefaultOpen={true}
+          token="tok"
+          nextHref={null}
+          explainCheckAgain
+        />,
       );
       expect(
         await screen.findByText(/restarts a paused bank or card check/),
@@ -1106,7 +1196,7 @@ describe("ParseProgressList — the link onward", () => {
   it("offers the legacy 'check what we found' link to /questions once everything is sorted", async () => {
     answer(done());
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     const link = await screen.findByRole("link", {
       name: /check what we found/i,
@@ -1126,7 +1216,7 @@ describe("ParseProgressList — the link onward", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await waitFor(() =>
       expect(screen.getByText(/sorting your payments/i)).toBeTruthy(),
@@ -1143,7 +1233,9 @@ describe("ParseProgressList — the link onward", () => {
     // suppression on /upload effective at both ends.
     answer(done());
 
-    const { container } = render(<ParseProgressList token="tok" />);
+    const { container } = render(
+      <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+    );
 
     await screen.findByRole("link", { name: /check what we found/i });
     // Next's <Link> renders an anchor too, so the guard that actually holds is
@@ -1180,7 +1272,9 @@ describe("ParseProgressList — the link onward", () => {
     it("orders the groups bank, CIS, then credit card", async () => {
       answer(threeFamilies());
 
-      const { container } = render(<ParseProgressList token="tok" />);
+      const { container } = render(
+        <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+      );
 
       await waitFor(() =>
         expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
@@ -1205,7 +1299,9 @@ describe("ParseProgressList — the link onward", () => {
     it("puts all three groups inside a single card", async () => {
       answer(threeFamilies());
 
-      const { container } = render(<ParseProgressList token="tok" />);
+      const { container } = render(
+        <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+      );
 
       await waitFor(() =>
         expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
@@ -1242,7 +1338,9 @@ describe("ParseProgressList — the link onward", () => {
         }),
       );
 
-      const { container } = render(<ParseProgressList token="tok" />);
+      const { container } = render(
+        <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+      );
 
       await waitFor(() =>
         expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
@@ -1264,7 +1362,13 @@ describe("ParseProgressList — the link onward", () => {
     it("sends added CIS statements to the CIS route, not the bank one", async () => {
       answer(threeFamilies());
 
-      render(<ParseProgressList token="tok" showAddMore />);
+      render(
+        <ParseProgressList
+          familiesDefaultOpen={true}
+          token="tok"
+          showAddMore
+        />,
+      );
 
       await waitFor(() =>
         expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
@@ -1314,7 +1418,7 @@ describe("ParseProgressList — the link onward", () => {
     it("names them, so a subbie who just uploaded can see they landed", async () => {
       answer(progress({ cis: cis() }));
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
@@ -1328,7 +1432,7 @@ describe("ParseProgressList — the link onward", () => {
       // read as "we never got them".
       answer(progress({ cis: cis({ files: [] }) }));
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(screen.getByText(/we’ve got your cis statements/i)).toBeTruthy(),
@@ -1357,7 +1461,7 @@ describe("ParseProgressList — the link onward", () => {
        */
       answer(progress({ files: [], total: 0, cis: cis() }));
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
       await waitFor(() =>
         expect(screen.getByText("cis-april.pdf")).toBeTruthy(),
@@ -1371,7 +1475,9 @@ describe("ParseProgressList — the link onward", () => {
     it("renders nothing at all when neither half has anything", async () => {
       answer(progress({ files: [], total: 0, cis: null }));
 
-      const { container } = render(<ParseProgressList token="tok" />);
+      const { container } = render(
+        <ParseProgressList familiesDefaultOpen={true} token="tok" />,
+      );
 
       await waitFor(() => expect(fetchMock).toHaveBeenCalled());
       expect(container.firstChild).toBeNull();
@@ -1391,7 +1497,7 @@ describe("ParseProgressList — the link onward", () => {
       vi.useFakeTimers();
       answer(progress({ files: [], total: 0, cis: cis() }));
 
-      render(<ParseProgressList token="tok" />);
+      render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
       await vi.advanceTimersByTimeAsync(30_000);
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -1410,7 +1516,7 @@ describe("ParseProgressList — the link onward", () => {
 describe("the Next gate (nextHref)", () => {
   it("renders no Next at all without a nextHref", async () => {
     answer(progress({ categorised: "done", read: 1, total: 1 }));
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(await screen.findByText("march.pdf")).toBeTruthy();
     expect(screen.queryByRole("link", { name: /next/i })).toBeNull();
@@ -1424,6 +1530,7 @@ describe("the Next gate (nextHref)", () => {
     answer(progress({ categorised: "running" }));
     render(
       <ParseProgressList
+        familiesDefaultOpen={true}
         token="tok"
         presentation="destination"
         nextHref="/upload/tok/questions"
@@ -1433,7 +1540,7 @@ describe("the Next gate (nextHref)", () => {
     const next = await screen.findByRole("button", {
       name: "Continue to Questions",
     });
-    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(next.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.queryByRole("link", { name: "Continue to Questions" }),
     ).toBeNull();
@@ -1443,6 +1550,7 @@ describe("the Next gate (nextHref)", () => {
     answer(progress({ categorised: "done", read: 1, total: 1 }));
     render(
       <ParseProgressList
+        familiesDefaultOpen={true}
         token="tok"
         presentation="destination"
         nextHref="/upload/tok/questions"
@@ -1458,10 +1566,11 @@ describe("the Next gate (nextHref)", () => {
       name: "Document parsing progress",
     });
     expect(reviewCard?.contains(bar)).toBe(true);
-    expect(reviewCard?.lastElementChild?.contains(next)).toBe(true);
+    expect(bar.nextElementSibling?.contains(next)).toBe(true);
     expect(
-      reviewCard?.contains(screen.getByRole("heading", { name: "Sorting" })),
-    ).toBe(true);
+      bar.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "Sorting" })).toBeNull();
     // The disabled button must be GONE, not merely enabled: a mutant that
     // renders both would still pass a bare "link exists" assertion.
     expect(
@@ -1473,6 +1582,7 @@ describe("the Next gate (nextHref)", () => {
     answer(progress({ categorised: "unknown" }));
     render(
       <ParseProgressList
+        familiesDefaultOpen={true}
         token="tok"
         presentation="destination"
         nextHref="/upload/tok/questions"
@@ -1482,7 +1592,7 @@ describe("the Next gate (nextHref)", () => {
     const next = await screen.findByRole("button", {
       name: "Continue to Questions",
     });
-    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(next.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.queryByRole("link", { name: "Continue to Questions" }),
     ).toBeNull();
@@ -1505,6 +1615,7 @@ describe("the Next gate (nextHref)", () => {
     );
     render(
       <ParseProgressList
+        familiesDefaultOpen={true}
         token="tok"
         presentation="destination"
         nextHref="/upload/tok/review"
@@ -1541,7 +1652,13 @@ describe("the Next gate (nextHref)", () => {
         categorised: "done",
       }),
     );
-    render(<ParseProgressList token="tok" nextHref={null} />);
+    render(
+      <ParseProgressList
+        familiesDefaultOpen={true}
+        token="tok"
+        nextHref={null}
+      />,
+    );
 
     // Wait for the panel to actually paint, so the two absence assertions below
     // cannot pass simply because nothing has rendered yet.
@@ -1571,14 +1688,20 @@ describe("showCis", () => {
 
   it("renders the CIS section by default", async () => {
     answer(withCis());
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(await screen.findByText("cis-april.pdf")).toBeTruthy();
   });
 
   it("hides the CIS section when showCis is false, the bank page's own mount", async () => {
     answer(withCis());
-    render(<ParseProgressList token="tok" showCis={false} />);
+    render(
+      <ParseProgressList
+        familiesDefaultOpen={true}
+        token="tok"
+        showCis={false}
+      />,
+    );
 
     // The bank half still renders (its own "waiting to be read" row), so this
     // proves the CIS section specifically was suppressed rather than the
@@ -1606,7 +1729,11 @@ describe("showCis", () => {
     );
 
     const { container } = render(
-      <ParseProgressList token="tok" showCis={false} />,
+      <ParseProgressList
+        familiesDefaultOpen={true}
+        token="tok"
+        showCis={false}
+      />,
     );
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -1631,7 +1758,7 @@ describe("showBlocked", () => {
 
   it("renders its own blocked-documents notice by default", async () => {
     answer(blocked());
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(
       await screen.findByText(/some of your documents could not be used/i),
@@ -1644,7 +1771,13 @@ describe("showBlocked", () => {
     // the only report of an unusable document with it, turning a named failure
     // into a silent one.
     answer(blocked());
-    render(<ParseProgressList token="tok" presentation="destination" />);
+    render(
+      <ParseProgressList
+        familiesDefaultOpen={true}
+        token="tok"
+        presentation="destination"
+      />,
+    );
 
     expect(
       await screen.findByText(/some of your documents could not be used/i),
@@ -1653,7 +1786,13 @@ describe("showBlocked", () => {
 
   it("suppresses its own notice when showBlocked is false, the questions page's own mount", async () => {
     answer(blocked());
-    render(<ParseProgressList token="tok" showBlocked={false} />);
+    render(
+      <ParseProgressList
+        familiesDefaultOpen={true}
+        token="tok"
+        showBlocked={false}
+      />,
+    );
 
     // The bank half still renders, so this proves the notice specifically
     // was suppressed rather than the component rendering nothing at all.
@@ -1682,7 +1821,7 @@ describe("grouped by family", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     // `DocumentFamilyGroup` is now a thin wrapper over `CollapsibleSection`
     // (16 Sep 2026), which stamps `data-slot="collapsible-section"` on its
@@ -1728,7 +1867,7 @@ describe("grouped by family", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await screen.findByRole("button", { name: "Toggle Bank statements" });
     expect(screen.queryByRole("button", { name: /add more/i })).toBeNull();
@@ -1758,7 +1897,9 @@ describe("grouped by family", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" showAddMore />);
+    render(
+      <ParseProgressList familiesDefaultOpen={true} token="tok" showAddMore />,
+    );
 
     // Each control sits inside ITS OWN family's panel. A single shared button,
     // or two both scoped to the same family, would post a card statement as a
@@ -1785,7 +1926,7 @@ describe("grouped by family", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     await screen.findByText("march.pdf");
     expect(
@@ -1806,7 +1947,7 @@ describe("grouped by family", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(await screen.findByText("Bank statements (2)")).toBeTruthy();
     expect(screen.getByText("Credit card statements (1)")).toBeTruthy();
@@ -1817,7 +1958,7 @@ describe("grouped by family", () => {
   it("defaults a file with no family at all to the bank group", async () => {
     answer(progress({ files: [{ name: "march.pdf", state: "read" }] }));
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(
       await screen.findByRole("button", { name: /bank statements/i }),
@@ -1841,7 +1982,7 @@ describe("the per-file state mark", () => {
         ],
       }),
     );
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
     expect(await screen.findByLabelText(/reading jan.pdf/i)).toBeTruthy();
   });
 
@@ -1854,7 +1995,7 @@ describe("the per-file state mark", () => {
         read: 1,
       }),
     );
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
     expect(await screen.findByLabelText(/jan.pdf has been read/i)).toBeTruthy();
   });
 
@@ -1871,7 +2012,7 @@ describe("the per-file state mark", () => {
         ],
       }),
     );
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
     await screen.findByText("jan.pdf");
     expect(screen.queryByLabelText(/reading jan.pdf/i)).toBeNull();
     expect(screen.queryByLabelText(/jan.pdf has been read/i)).toBeNull();
@@ -1888,7 +2029,7 @@ describe("the per-file state mark", () => {
         ],
       }),
     );
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
     const spinner = await screen.findByLabelText(/reading jan.pdf/i);
     expect(spinner.getAttribute("class") ?? "").toContain(
       "motion-reduce:animate-none",
@@ -1943,10 +2084,10 @@ describe("ParseProgressList — the finished state", () => {
   // hard-coding `defaultOpen={false}` on the groups themselves would pass the
   // test above while silently collapsing the review and bank steps, whose
   // whole subject IS the list.
-  it("leaves them open on every other mount", async () => {
+  it("honours an explicit open override", async () => {
     answer(finished());
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(await screen.findByText("jan.pdf")).toBeTruthy();
     expect(screen.getByText("visa.pdf")).toBeTruthy();
@@ -1955,7 +2096,7 @@ describe("ParseProgressList — the finished state", () => {
   it("says the statements have been read once reading and checking are done", async () => {
     answer(finished());
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(
       await screen.findByText(/statements we’ve read and checked/i),
@@ -1985,7 +2126,7 @@ describe("ParseProgressList — the finished state", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(await screen.findByText("Reading your statements")).toBeTruthy();
     expect(screen.queryByText(/we’ve read and checked/i)).toBeNull();
@@ -2003,7 +2144,7 @@ describe("ParseProgressList — the finished state", () => {
       }),
     );
 
-    render(<ParseProgressList token="tok" />);
+    render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(await screen.findByText("Reading your statements")).toBeTruthy();
     expect(screen.queryByText(/we’ve read and checked/i)).toBeNull();
@@ -2033,6 +2174,7 @@ it("waits for CIS completion despite finished sorting, then refreshes the steppe
     .mockResolvedValue({ ok: true, json: async () => done });
   render(
     <ParseProgressList
+      familiesDefaultOpen={true}
       token="tok"
       presentation="destination"
       nextHref="/upload/tok/questions"
@@ -2041,77 +2183,114 @@ it("waits for CIS completion despite finished sorting, then refreshes the steppe
   const disabled = await screen.findByRole("button", {
     name: "Continue to Questions",
   });
-  expect((disabled as HTMLButtonElement).disabled).toBe(true);
+  expect(disabled.getAttribute("aria-disabled")).toBe("true");
   expect(
     screen.queryByRole("link", { name: "Continue to Questions" }),
   ).toBeNull();
+  fireEvent.click(disabled);
+  expect(
+    screen.getByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Check again" }));
   await screen.findByRole("link", { name: "Continue to Questions" });
+  expect(
+    screen.queryByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeNull();
   expect(navigation.refresh).toHaveBeenCalledTimes(1);
 });
 
-it("refreshes and focuses the visible AI review card after a Documents upload", async () => {
-  const scroll = vi.fn();
-  const originalScroll = HTMLElement.prototype.scrollIntoView;
-  HTMLElement.prototype.scrollIntoView = scroll;
-  try {
-    fetchMock.mockImplementation(async (url: string) => ({
-      ok: true,
-      json: async () =>
-        url === "/api/upload/parse-status"
-          ? progress()
-          : { ok: true, id: "batch-new" },
-    }));
-    render(
-      <ParseProgressList
-        token="tok"
-        presentation="documents"
-        showAddMore
-        initiallyEmpty
-        nextHref="/upload/tok/questions"
-      />,
-    );
-    const card = await waitFor(() => {
-      const element = document.getElementById("ai-review");
-      if (!element) throw new Error("AI review card is missing");
-      return element;
-    });
-    const trigger = await screen.findByRole("button", {
-      name: /add another bank account/i,
-    });
-    if (trigger.getAttribute("aria-expanded") !== "true")
-      fireEvent.click(trigger);
-    const input = await waitFor(() => {
-      const element = screen
-        .getByRole("group", { name: "Add another bank account" })
-        .querySelector('input[type="file"]');
-      expect(element).toBeTruthy();
-      return element as HTMLInputElement;
-    });
-    pick(input, [pdf("new.pdf")]);
-    const fieldset = input.closest("fieldset");
-    if (!fieldset) throw new Error("Upload fieldset is missing");
-    const upload = within(fieldset);
-    fireEvent.click(
-      upload.getByRole("checkbox", { name: /i agree to quibo/i }),
-    );
-    fireEvent.click(upload.getByRole("button", { name: /^send/i }));
-    await waitFor(() => expect(document.activeElement).toBe(card));
-    expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
-    expect(navigation.refresh).toHaveBeenCalled();
-    expect(
-      fetchMock.mock.calls.filter(([url]) => url === "/api/upload/parse-status")
-        .length,
-    ).toBeGreaterThan(1);
-    expect(
-      fetchMock.mock.calls.some(
-        ([url]) => url === "/api/bank-statements/submit-by-token",
-      ),
-    ).toBe(true);
-  } finally {
-    HTMLElement.prototype.scrollIntoView = originalScroll;
-  }
-});
+it.each([false, true])(
+  "refreshes the AI review after upload and opens the walkthrough when enabled (%s)",
+  async (withVideo) => {
+    localStorage.clear();
+    const scroll = vi.fn();
+    const originalScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      fetchMock.mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url === "/api/upload/parse-status"
+            ? progress()
+            : url === "/api/journey-video"
+              ? { url: "https://youtu.be/4TYv2PhG89A" }
+              : { ok: true, id: "batch-new" },
+      }));
+      const manager = (
+        <ParseProgressList
+          familiesDefaultOpen={true}
+          token="tok"
+          presentation="documents"
+          showAddMore
+          initiallyEmpty
+          nextHref="/upload/tok/questions"
+        />
+      );
+      render(
+        withVideo ? (
+          <JourneyVideoProvider caseId="upload-case">
+            <JourneyVideoTrigger />
+            {manager}
+          </JourneyVideoProvider>
+        ) : (
+          manager
+        ),
+      );
+      const card = await waitFor(() => {
+        const element = document.getElementById("ai-review");
+        if (!element) throw new Error("AI review card is missing");
+        return element;
+      });
+      const trigger = await screen.findByRole("button", {
+        name: /add another bank account/i,
+      });
+      if (trigger.getAttribute("aria-expanded") !== "true")
+        fireEvent.click(trigger);
+      const input = await waitFor(() => {
+        const element = screen
+          .getByRole("group", { name: "Add another bank account" })
+          .querySelector('input[type="file"]');
+        expect(element).toBeTruthy();
+        return element as HTMLInputElement;
+      });
+      pick(input, [pdf("new.pdf")]);
+      const fieldset = input.closest("fieldset");
+      if (!fieldset) throw new Error("Upload fieldset is missing");
+      const upload = within(fieldset);
+      fireEvent.click(
+        upload.getByRole("checkbox", { name: /i agree to quibo/i }),
+      );
+      fireEvent.click(upload.getByRole("button", { name: /^send/i }));
+      if (withVideo) {
+        await screen.findByTitle("Quibo video walkthrough");
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      } else {
+        await waitFor(() => expect(document.activeElement).toBe(card));
+      }
+      expect(scroll).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      });
+      expect(navigation.refresh).toHaveBeenCalled();
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url]) => url === "/api/upload/parse-status",
+        ).length,
+      ).toBeGreaterThan(1);
+      expect(
+        fetchMock.mock.calls.some(
+          ([url]) => url === "/api/bank-statements/submit-by-token",
+        ),
+      ).toBe(true);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScroll;
+    }
+  },
+);
 
 it.each([false, true])(
   "keeps the AI status visible and requires CIS uploads before Questions (CIS present: %s)",
@@ -2133,6 +2312,7 @@ it.each([false, true])(
     );
     render(
       <ParseProgressList
+        familiesDefaultOpen={true}
         token="tok"
         presentation="documents"
         nextHref="/upload/tok/questions"
@@ -2148,12 +2328,12 @@ it.each([false, true])(
       ).toBe("/upload/tok/questions");
     } else {
       expect(
-        (
-          screen.getByRole("button", {
+        screen
+          .getByRole("button", {
             name: "Continue to Questions",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(true);
+          })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
       expect(
         screen.queryByRole("link", { name: "Continue to Questions" }),
       ).toBeNull();
@@ -2177,6 +2357,7 @@ it("requires a bank statement even when credit card and CIS review is complete",
   );
   render(
     <ParseProgressList
+      familiesDefaultOpen={true}
       token="tok"
       presentation="documents"
       nextHref="/upload/tok/questions"
@@ -2184,13 +2365,171 @@ it("requires a bank statement even when credit card and CIS review is complete",
   );
   await screen.findByText("card.pdf");
   expect(
-    (
-      screen.getByRole("button", {
+    screen
+      .getByRole("button", {
         name: "Continue to Questions",
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(true);
+      })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
   expect(
-    screen.getByText(/send your bank and cis statements to continue/i),
+    screen.queryByText(/send your bank and cis statements to continue/i),
+  ).toBeNull();
+  const next = screen.getByRole("button", { name: "Continue to Questions" });
+  await userEvent.click(next);
+  const warning = screen.getByRole("status", {
+    name: "Requirements to continue to Questions",
+  });
+  expect(warning.textContent).toMatch(/upload at least one bank statement/i);
+  expect(warning.textContent).not.toMatch(/upload at least one CIS statement/i);
+  expect(warning.querySelector("svg")).toBeTruthy();
+});
+
+it("puts refresh before removal on bank and CIS rows and refreshes the existing status poll", async () => {
+  const body = progress({
+    files: [{ name: "bank.pdf", state: "read", removeRef: "bank-ref" }],
+    read: 1,
+    total: 2,
+    cis: {
+      files: [{ name: "cis.pdf", state: "failed", removeRef: "cis-ref" }],
+      receivedAt: null,
+    },
+  });
+  answer(body);
+  render(
+    <ParseProgressList
+      familiesDefaultOpen={true}
+      token="tok"
+      presentation="documents"
+      nextHref="/upload/tok/questions"
+    />,
+  );
+  const refresh = await screen.findByRole("button", {
+    name: "Check again: bank.pdf",
+  });
+  const trash = screen.getByRole("button", {
+    name: "Remove bank.pdf from this return",
+  });
+  expect(refresh.closest("li")).toBe(trash.closest("li"));
+  expect(
+    refresh.compareDocumentPosition(trash) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Check again: cis.pdf" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Check again" })).toBeNull();
+  const before = fetchMock.mock.calls.length;
+  fireEvent.click(refresh);
+  await waitFor(() =>
+    expect(fetchMock.mock.calls.length).toBeGreaterThan(before),
+  );
+  expect(
+    fetchMock.mock.calls.every(([url]) => url === "/api/upload/parse-status"),
+  ).toBe(true);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove cis.pdf from this return" }),
+  );
+  expect(
+    await screen.findByRole("dialog", {
+      name: "Remove cis.pdf from this return?",
+    }),
+  ).toBeTruthy();
+  expect(
+    fetchMock.mock.calls.some(
+      ([url]) => url === "/api/upload/document-files/remove",
+    ),
+  ).toBe(false);
+});
+
+it("shows all missing required documents on a blocked click and keyboard activation", async () => {
+  answer(
+    progress({
+      files: [{ name: "card.pdf", family: "credit_card", state: "read" }],
+      read: 1,
+      total: 1,
+      categorised: "done",
+      reviewComplete: false,
+      cis: null,
+    }),
+  );
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      nextHref="/upload/tok/questions"
+    />,
+  );
+  const next = await screen.findByRole("button", {
+    name: "Continue to Questions",
+  });
+  expect(
+    screen.queryByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeNull();
+  next.focus();
+  await userEvent.keyboard("{Enter}");
+  const warning = screen.getByRole("status", {
+    name: "Requirements to continue to Questions",
+  });
+  expect(warning.textContent).toMatch(/upload at least one bank statement/i);
+  expect(warning.textContent).toMatch(/upload at least one CIS statement/i);
+  expect(
+    screen.queryByRole("link", { name: "Continue to Questions" }),
+  ).toBeNull();
+});
+
+it("uses account ownership for polling, opening and failed-file decisions", async () => {
+  answer(
+    progress({
+      categorised: "done",
+      files: [
+        {
+          name: "failed.pdf",
+          state: "failed",
+          family: "bank",
+          reason: "unreadable",
+          openRef: "open-ref",
+          holdRef: "hold-ref",
+        },
+      ],
+    }),
+  );
+  render(
+    <ParseProgressList
+      ownership={{ kind: "session", leadId: "mine" }}
+      presentation="documents"
+      familiesDefaultOpen
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "failed.pdf" })).toBeTruthy(),
+  );
+  const poll = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/upload/parse-status",
+  );
+  expect(JSON.parse(poll?.[1].body)).toEqual({
+    ownership: { kind: "session", leadId: "mine" },
+  });
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () => ({ ok: true, url: "https://example.com/private" }),
+  });
+  const windowOpen = vi.spyOn(window, "open").mockReturnValue({
+    opener: null,
+    location: { href: "" },
+    close: vi.fn(),
+  } as unknown as Window);
+  fireEvent.click(screen.getByRole("button", { name: "failed.pdf" }));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/dashboard/documents/file-url",
+      expect.objectContaining({
+        body: JSON.stringify({
+          ownership: { kind: "session", leadId: "mine" },
+          fileRef: "open-ref",
+        }),
+      }),
+    ),
+  );
+  windowOpen.mockRestore();
 });

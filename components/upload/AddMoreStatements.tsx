@@ -19,6 +19,7 @@ import {
   MAX_CARD_STATEMENT_FILES,
   MAX_STATEMENT_FILES,
 } from "@/config/uploads";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import type { UploadReceipt } from "@/lib/uploads/duplicate-types";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
@@ -106,6 +107,7 @@ const TRIGGER_LABEL: Record<AddMoreFamily, string> = {
 
 export function AddMoreStatements({
   token,
+  ownership,
   family,
   accountLabel,
   accountId,
@@ -115,7 +117,8 @@ export function AddMoreStatements({
   triggerText = "Add more documents",
 }: {
   /** The ownership proof. Goes in the body; never a header, never a lead id. */
-  token: string;
+  token?: string;
+  ownership?: CaseOwnership;
   family: AddMoreFamily;
   /** Keep later batches grouped under the account whose control was used. */
   accountLabel?: string;
@@ -158,7 +161,9 @@ export function AddMoreStatements({
     setServerError(null);
 
     const body = new FormData();
-    body.set("token", token);
+    const proof = ownership ?? { kind: "token" as const, token: token ?? "" };
+    if (proof.kind === "token") body.set("token", proof.token);
+    else body.set("leadId", proof.leadId);
     // Server-stamped `consent_at`; this only records that the tick happened. The
     // Send button is disabled until it does, so "false" is unreachable here, and
     // sending the literal keeps the field's meaning explicit at the wire.
@@ -172,7 +177,13 @@ export function AddMoreStatements({
     } else if (accountLabel) body.set("accountLabel", accountLabel);
     // Endpoint and field read from ONE record, in one statement, so a family can
     // never be posted to the wrong route under the right field name.
-    const { endpoint, field } = DESTINATION[family];
+    const { endpoint: tokenEndpoint, field } = DESTINATION[family];
+    const endpoint =
+      proof.kind === "token"
+        ? tokenEndpoint
+        : family === "cis"
+          ? "/api/dashboard/cis-documents/submit"
+          : "/api/dashboard/bank-statements/submit";
     for (const file of selected.files) body.append(field, file);
 
     let result: { ok: boolean; error?: string } & UploadReceipt;
@@ -241,6 +252,8 @@ export function AddMoreStatements({
       <CollapsibleContent className="mt-4">
         <fieldset disabled={sending} aria-busy={sending} className="min-w-0">
           <legend className="sr-only">{accountLabel ?? triggerText}</legend>
+          {/* Keep the format rule beside the picker on every account and document family. */}
+          <p className="text-muted-foreground mb-2 text-sm">PDF files only.</p>
           <FileDropzone
             onFiles={selected.add}
             prompt={

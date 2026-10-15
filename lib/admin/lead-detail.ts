@@ -56,9 +56,8 @@ export interface CisDocSummary {
    * The stored parse view, loaded even when transport is off. Read-only status
    * remains visible; the UI independently gates transmission controls.
    *
-   * NOTE the file list here and `files` above are resolved DIFFERENTLY on purpose:
-   * `files` is a bucket listing (what FileLink needs), while `parse.files` comes from the
-   * shared resolver the route uses, because an index has to mean the same thing in both.
+   * `files` and `parse.files` both resolve canonical document IDs under the same
+   * upload link, so their indices point at the same private objects.
    */
   parse: CisDocumentParse | null;
 }
@@ -322,7 +321,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
 
   // CIS docs: pull the bytea only to derive presence booleans (see file header).
   const { data: cisRaw } = await svc
-    .from("cis_documents")
+    .from("upload_links")
     .select(
       "id, upload_token, token_expires_at, identity_claimed, statements_received_at, consent_at, created_at",
     )
@@ -344,7 +343,7 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   );
 
   const [
-    bankStatements,
+    bankRows,
     payments,
     declarations,
     events,
@@ -355,8 +354,10 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
     profiles,
     artifacts,
   ] = await Promise.all([
-    fetchWhere("bank_statement_uploads", "lead_id", id, {
+    fetchWhere("document_batches", "lead_id", id, {
       orderBy: "uploaded_at",
+      select:
+        "id,lead_id,intake_kind,account_label,uploaded_at,superseded_at,documents(id,name,mime_type,size_bytes,storage_path,document_type,file_index,uploaded_at,removed_at)",
     }),
     fetchWhere("payments", "lead_id", id),
     fetchWhere("return_declarations", "lead_id", id),
@@ -388,6 +389,28 @@ export async function getLeadDetail(id: string): Promise<LeadDetail | null> {
   if (submissions === null) {
     throw new Error("Question submission history is unavailable.");
   }
+  const bankStatements: Record<string, unknown>[] = bankRows
+    .filter((row) => row.intake_kind === "statement" && !row.superseded_at)
+    .map((row) => ({
+      ...row,
+      files: (
+        (Array.isArray(row.documents) ? row.documents : []) as Record<
+          string,
+          unknown
+        >[]
+      )
+        .filter((file) => !file.removed_at)
+        .sort((a, b) => Number(a.file_index ?? 0) - Number(b.file_index ?? 0))
+        .map((file) => ({
+          documentId: file.id,
+          name: file.name,
+          type: file.mime_type,
+          size: file.size_bytes,
+          path: file.storage_path,
+          sourceType: file.document_type,
+          uploadedAt: file.uploaded_at,
+        })),
+    }));
   const bankParse: BankBatchParse[] = await Promise.all(
     bankStatements.map((b, index) =>
       summarizeBatchParse(

@@ -1,0 +1,185 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/september.pdf": "bank",
+    "inputs/year-wrap.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/september"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 628400,
+      "sourcePath": "expected.json#/source_ground_truth/september"
+    },
+    {
+      "path": "/documents/0/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 658800,
+      "sourcePath": "expected.json#/source_ground_truth/september"
+    },
+    {
+      "path": "/documents/0/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-08-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 65000
+        },
+        {
+          "date": "2025-08-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15800
+        },
+        {
+          "date": "2025-08-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 5",
+          "moneyInPence": 280000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-08-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 17500
+        },
+        {
+          "date": "2025-08-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-08-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 20500
+        },
+        {
+          "date": "2025-08-26",
+          "description": "PARKING FINE PCN 88213041",
+          "moneyInPence": null,
+          "moneyOutPence": 7000
+        },
+        {
+          "date": "2025-08-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/september"
+    },
+    {
+      "path": "/documents/0/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-08-06",
+      "sourcePath": "expected.json#/source_ground_truth/september"
+    },
+    {
+      "path": "/documents/0/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-09-05",
+      "sourcePath": "expected.json#/source_ground_truth/september"
+    },
+    {
+      "path": "/documents/1/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/year_wrap"
+    },
+    {
+      "path": "/documents/1/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 729600,
+      "sourcePath": "expected.json#/source_ground_truth/year_wrap"
+    },
+    {
+      "path": "/documents/1/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 756400,
+      "sourcePath": "expected.json#/source_ground_truth/year_wrap"
+    },
+    {
+      "path": "/documents/1/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-12-09",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 56000
+        },
+        {
+          "date": "2025-12-13",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 14900
+        },
+        {
+          "date": "2025-12-14",
+          "description": "BACS CREDIT HARWOOD CONSTRUCTION LTD SUBCONTRACT 9",
+          "moneyInPence": 275000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-12-17",
+          "description": "SCREWFIX DIRECT LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 18000
+        },
+        {
+          "date": "2025-12-21",
+          "description": "VODAFONE LTD MOBILE",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-12-25",
+          "description": "TESCO STORES 3241",
+          "moneyInPence": null,
+          "moneyOutPence": 20000
+        },
+        {
+          "date": "2025-12-26",
+          "description": "ARCO SAFETY WORKWEAR",
+          "moneyInPence": null,
+          "moneyOutPence": 11700
+        },
+        {
+          "date": "2025-12-26",
+          "description": "GREGGS PLC",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-12-29",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/year_wrap"
+    },
+    {
+      "path": "/documents/1/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-12-06",
+      "sourcePath": "expected.json#/source_ground_truth/year_wrap"
+    },
+    {
+      "path": "/documents/1/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2026-01-05",
+      "sourcePath": "expected.json#/source_ground_truth/year_wrap"
+    }
+  ]
+}

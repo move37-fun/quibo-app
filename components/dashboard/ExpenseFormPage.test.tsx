@@ -2,13 +2,14 @@
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderComponent,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RevisionProvider } from "@/components/return-revisions/RevisionContext";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
@@ -23,7 +24,10 @@ import {
 import type { Answer, AnswerDraft } from "@/lib/live-questions/types";
 import { chooseSelectOption } from "@/test/select-option";
 import { ExpenseFormPage, statementSweepCards } from "./ExpenseFormPage";
-import { QuestionsFormNavigation } from "./QuestionsFormNavigation";
+import {
+  ConfirmAnswersButton,
+  QuestionsFormNavigation,
+} from "./QuestionsFormNavigation";
 
 // LiveQuestionsFlow's own pattern: there is no router in jsdom, so a spy
 // stands in for the App Router's re-derivation.
@@ -33,6 +37,30 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push }) }));
 
 // This repo's vitest config does not enable `globals`, so testing-library's
 // auto-cleanup never registers on its own — matches QuestionRunner.test.tsx.
+/** Detail fixtures explicitly open the sections they inspect. */
+function render(...args: Parameters<typeof renderComponent>) {
+  const result = renderComponent(...args);
+  for (const group of result.container.querySelectorAll(
+    '[data-slot="category-group"]',
+  )) {
+    const trigger = group.querySelector<HTMLElement>(
+      '[data-slot="collapsible-trigger"]',
+    );
+    const label = trigger?.getAttribute("aria-label") ?? "";
+    if (
+      trigger?.getAttribute("aria-expanded") === "false" &&
+      (label.includes(FORM_COPY.needsAnswerBadge) ||
+        label.includes("counted of"))
+    )
+      fireEvent.click(trigger);
+  }
+  for (const trigger of screen.queryAllByRole("button", {
+    name: "Toggle Anything else?",
+  }))
+    fireEvent.click(trigger);
+  return result;
+}
+
 afterEach(() => {
   cleanup();
   refresh.mockClear();
@@ -563,6 +591,15 @@ describe("ExpenseFormPage", () => {
     );
     const excluded = document.getElementById("review-excluded");
     if (!excluded) throw new Error("expected excluded merchants");
+    for (const group of excluded.querySelectorAll(
+      '[data-slot="category-group"]',
+    )) {
+      const trigger = group.querySelector<HTMLElement>(
+        '[data-slot="collapsible-trigger"]',
+      );
+      if (trigger?.getAttribute("aria-expanded") === "false")
+        fireEvent.click(trigger);
+    }
     const selectors = within(excluded).getAllByRole("combobox");
     expect(selectors).toHaveLength(3);
     for (const selector of selectors)
@@ -749,11 +786,7 @@ describe("ExpenseFormPage", () => {
     expect(
       category.querySelector('[data-slot="merchant-review-header"]'),
     ).not.toBeNull();
-    expect(
-      within(category).getByText(
-        "Tick only food expenses that happened while you stayed overnight.",
-      ),
-    ).toBeTruthy();
+    expect(within(category).queryByRole("note")).toBeNull();
   });
 
   it("shows no Travel or Food merchants after a No answer", async () => {
@@ -1596,7 +1629,7 @@ describe("ExpenseFormPage", () => {
    * had failed. It had completed perfectly.
    */
   describe("the subbie's own questions", () => {
-    it("renders them open, not collapsed behind a click nobody sees", () => {
+    it("reveals the required controls after opening their cost group", () => {
       render(
         <ExpenseFormPage
           ownership={{ kind: "session", leadId: "lead-1" }}
@@ -2246,12 +2279,15 @@ describe("ExpenseFormPage — excluded cards", () => {
     );
     expect(categories).toHaveLength(1);
     const category = categories[0] as HTMLElement;
-    expect(within(category).getByText("Never allowable")).toBeTruthy();
+    expect(within(category).getByText("Other work costs")).toBeTruthy();
     expect(
       category.querySelector('[data-slot="category-description"]')?.textContent,
-    ).toMatch(/fine, a tax payment or money you drew out/);
+    ).toMatch(/fines, tax payments or money you drew out/);
     expect(within(category).getByText("Travis Perkins")).toBeTruthy();
 
+    fireEvent.click(
+      within(category).getByRole("button", { name: /^Other work costs/ }),
+    );
     const paymentToggle = within(excluded as HTMLElement).getByRole("button", {
       name: "View 1 payment from Travis Perkins",
     });
@@ -2262,7 +2298,7 @@ describe("ExpenseFormPage — excluded cards", () => {
     expect(within(table).getByText("1 Jan 26")).toBeTruthy();
   });
 
-  it("shows one shared Never allowable alert above its merchants", async () => {
+  it("shows one shared deny-list alert above its merchants", async () => {
     render(
       <ExpenseFormPage
         ownership={{ kind: "session", leadId: "lead-1" }}
@@ -2274,12 +2310,15 @@ describe("ExpenseFormPage — excluded cards", () => {
       screen.getByRole("button", { name: "Toggle not counted as expenses" }),
     );
     const category = screen
-      .getByText("Never allowable")
+      .getByText("Other work costs")
       .closest('[data-slot="category-group"]') as HTMLElement | null;
-    if (!category) throw new Error("expected Never allowable category");
+    if (!category) throw new Error("expected Other work costs category");
+    fireEvent.click(
+      within(category).getByRole("button", { name: /^Other work costs/ }),
+    );
     const alert = within(category).getByRole("note");
     expect(alert.textContent).toBe(
-      "We left these out because the payment mentions a fine, a tax payment or money you drew out, none of which can go on a tax return.",
+      "Payments that are fines, tax payments or money you drew out cannot go on a tax return. If we classified a merchant incorrectly, correct its category below.",
     );
     expect(within(category).getAllByRole("note")).toHaveLength(1);
 
@@ -3685,4 +3724,144 @@ describe("ExpenseFormPage — answering a card does not move it", () => {
     ).toBeTruthy();
     expect(document.querySelector('[data-slot="category-group"]')).toBeNull();
   });
+});
+
+it("hides settled van setup when Not sorted has no van merchants", async () => {
+  const complete = buildExpenseForm({
+    proposals: [],
+    answers: [
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ],
+    taxYear: "2025/26",
+  });
+  render(
+    <ExpenseFormPage
+      ownership={{ kind: "token", token: "tok" }}
+      form={complete}
+      presentation="review"
+      vanSetup={{
+        van: null,
+        decided: true,
+        privateUsePercent: null,
+        details: null,
+        taxYear: "2025/26",
+      }}
+    />,
+  );
+  expect(document.getElementById("review-van")?.hidden).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Not sorted (0)" }));
+  expect(document.getElementById("review-van")?.hidden).toBe(true);
+});
+
+it("uses the same confirmation action and styling from the summary and footer", async () => {
+  const complete = buildExpenseForm({
+    proposals: [],
+    answers: [
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ],
+    taxYear: "2025/26",
+  });
+  render(
+    <QuestionsFormNavigation>
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={complete}
+        presentation="review"
+        nextStepHref="/upload/tok/return"
+      />
+      <div data-testid="confirm-footer">
+        <ConfirmAnswersButton />
+      </div>
+    </QuestionsFormNavigation>,
+  );
+  const buttons = screen.getAllByRole("button", { name: "Confirm answers" });
+  expect(buttons).toHaveLength(2);
+  expect(buttons[0].className).toBe(buttons[1].className);
+  expect(buttons[0].getAttribute("data-size")).toBe(
+    buttons[1].getAttribute("data-size"),
+  );
+  await userEvent.click(buttons[0]);
+  await userEvent.click(buttons[1]);
+  expect(push.mock.calls).toEqual([
+    ["/upload/tok/return"],
+    ["/upload/tok/return"],
+  ]);
+});
+
+it("keeps footer confirmation on Questions when answers are unfinished", async () => {
+  render(
+    <QuestionsFormNavigation>
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        form={form()}
+        presentation="review"
+      />
+      <div data-testid="confirm-footer">
+        <ConfirmAnswersButton />
+      </div>
+    </QuestionsFormNavigation>,
+  );
+  await userEvent.click(
+    within(screen.getByTestId("confirm-footer")).getByRole("button", {
+      name: "Confirm answers",
+    }),
+  );
+  expect(push).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain("Form");
+});
+
+it("keeps unfinished van details visible under Not sorted", async () => {
+  const complete = buildExpenseForm({
+    proposals: [],
+    answers: [
+      { questionId: "vehicle_roster", kind: "vehicle_roster", vehicles: [] },
+    ],
+    taxYear: "2025/26",
+  });
+  render(
+    <ExpenseFormPage
+      ownership={{ kind: "token", token: "tok" }}
+      form={complete}
+      presentation="review"
+      vanSetup={{
+        van: SPECIMEN_VAN,
+        decided: true,
+        privateUsePercent: 0,
+        details: null,
+        taxYear: "2025/26",
+      }}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Not sorted (0)" }));
+  expect(document.getElementById("review-van")?.hidden).toBe(false);
+});
+
+it("keeps paid review search and payment disclosures usable while inputs stay locked", async () => {
+  const proposals = twoMaterialsProposals();
+  render(
+    <RevisionProvider
+      revisionId={null}
+      editable={false}
+      disableControls={false}
+    >
+      <ExpenseFormPage
+        presentation="review"
+        ledgerRows={buildLedger(
+          proposals.map((p) => p.group),
+          new Map(proposals.map((p) => [p.group.merchantKey, p])),
+          new Map(),
+        )}
+        form={buildExpenseForm({ proposals, answers: [], taxYear: "2025/26" })}
+        ownership={{ kind: "token", token: "private" }}
+      />
+    </RevisionProvider>,
+  );
+  const search = screen.getByLabelText("Search merchants");
+  expect((search as HTMLInputElement).disabled).toBe(false);
+  const reveal = screen.getAllByRole("button", { name: /View .* payment/ })[0];
+  expect(reveal.matches(":disabled")).toBe(false);
+  await userEvent.click(reveal);
+  for (const checkbox of screen.getAllByRole("checkbox"))
+    expect(checkbox.getAttribute("aria-disabled")).toBe("true");
+  expect(vi.mocked(fetch)).not.toHaveBeenCalled();
 });

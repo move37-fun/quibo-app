@@ -1,0 +1,52 @@
+{
+  "scenario_id": "09-van-finance/01-bank-card-payments",
+  "title": "Financed van payments in a bank and a credit-card statement",
+  "specimen_notice": "SPECIMEN — NOT A REAL CLAIM",
+  "source_ground_truth": {
+    "bank": {
+      "accountLabel": "Specimen Business Current Account",
+      "accountNumberLast4": "2846",
+      "periodStart": "2025-04-06",
+      "periodEnd": "2025-05-05",
+      "openingBalancePence": 100000,
+      "closingBalancePence": 224000,
+      "transactions": [
+        { "date": "2025-04-10", "description": "BACS HARWOOD CONSTRUCTION", "moneyInPence": 200000, "moneyOutPence": null },
+        { "date": "2025-04-12", "description": "NORTHSTAR FLEET FINANCE", "moneyInPence": null, "moneyOutPence": 24000 },
+        { "date": "2025-04-15", "description": "CAIRNBRIDGE PAYMENTS", "moneyInPence": null, "moneyOutPence": 18000 },
+        { "date": "2025-04-18", "description": "QUAYRIDGE CAPITAL", "moneyInPence": null, "moneyOutPence": 12000 },
+        { "date": "2025-04-21", "description": "MOTOR MARKET PARTS", "moneyInPence": null, "moneyOutPence": 5000 },
+        { "date": "2025-04-23", "description": "BP FUEL CARD", "moneyInPence": null, "moneyOutPence": 8000 },
+        { "date": "2025-04-25", "description": "DD BARCLAYCARD", "moneyInPence": null, "moneyOutPence": 9000 }
+      ],
+      "unreadable": []
+    },
+    "card": {
+      "accountLabel": "Specimen Barclaycard Commercial",
+      "cardNumberLast4": "7612",
+      "periodStart": "2025-04-06",
+      "periodEnd": "2025-05-05",
+      "previousBalancePence": 0,
+      "newBalancePence": 0,
+      "transactions": [
+        { "date": "2025-04-16", "description": "HALDEN GARAGE SERVICE", "purchasePence": 9000, "paymentOrCreditPence": null },
+        { "date": "2025-04-25", "description": "PAYMENT RECEIVED", "purchasePence": null, "paymentOrCreditPence": 9000 }
+      ],
+      "unreadable": []
+    },
+    "finance": {
+      "providerNamedByCustomer": "Cairnbridge Fleet",
+      "wordingMatch": "NORTHSTAR FLEET FINANCE",
+      "providerOnlyMatch": "CAIRNBRIDGE PAYMENTS",
+      "unfamiliarHeldForReview": "QUAYRIDGE CAPITAL",
+      "similarLookingNonFinance": "MOTOR MARKET PARTS",
+      "selectedActualCostPence": 50000,
+      "privateUsePercent": 20,
+      "allowableActualCostPence": 40000,
+      "cardSettlementExcludedPence": 9000,
+      "outrightPurchaseClaimPence": 0
+    }
+  },
+  "acceptable_output": {"ai_finance_outcomes": ["proposed", "unplaceable"], "customer_finance_badges_required": true},
+  "input_files": ["inputs/bank.pdf", "inputs/card.pdf", "inputs/mileage-answers.json"]
+}

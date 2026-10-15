@@ -99,7 +99,8 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
         (input) =>
           input.leadId !== first.leadId ||
           input.profileId !== first.profileId ||
-          input.taxYear !== first.taxYear,
+          input.taxYear !== first.taxYear ||
+          input.returnRevisionId !== first.returnRevisionId,
       ) ||
       new Set(inputs.map((input) => input.answer.questionId)).size !==
         inputs.length
@@ -110,6 +111,9 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       profileId: first.profileId,
       taxYear: first.taxYear,
       source: "questions",
+      ...(first.returnRevisionId
+        ? { returnRevisionId: first.returnRevisionId }
+        : {}),
       entries: inputs.map((input) => ({
         type: "answer",
         questionId: input.answer.questionId,
@@ -135,11 +139,14 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
         (input) =>
           input.leadId !== first.leadId ||
           input.profileId !== first.profileId ||
-          input.taxYear !== first.taxYear,
+          input.taxYear !== first.taxYear ||
+          input.returnRevisionId !== first.returnRevisionId,
       ) ||
       dispositions.some(
         (input) =>
-          input.leadId !== first.leadId || input.profileId !== first.profileId,
+          input.leadId !== first.leadId ||
+          input.profileId !== first.profileId ||
+          input.returnRevisionId !== first.returnRevisionId,
       )
     )
       return false;
@@ -148,6 +155,9 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
       profileId: first.profileId,
       taxYear: first.taxYear,
       source: "questions",
+      ...(first.returnRevisionId
+        ? { returnRevisionId: first.returnRevisionId }
+        : {}),
       entries: [
         ...inputs.map((input) => ({
           type: "answer" as const,
@@ -286,6 +296,7 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
     kind: VehicleKind,
     leadId?: string,
     taxYear?: string,
+    returnRevisionId?: string,
   ): Promise<Vehicle | null> {
     const caseId = leadId ?? (owner.kind === "lead" ? owner.leadId : null);
     if (!caseId || !isVehicleKind(kind)) return null;
@@ -297,6 +308,7 @@ export class SupabaseLiveQuestionStore implements LiveQuestionStore {
         p_label: label,
         p_kind: kind,
         p_tax_year: taxYear ?? null,
+        ...(returnRevisionId ? { p_return_revision_id: returnRevisionId } : {}),
       },
     );
     if (error || typeof data !== "string") {

@@ -1,23 +1,30 @@
 import { NextResponse } from "next/server";
-import { calculationReportLines } from "@/lib/filing/calculation-report";
-import { loadFilingTemplates } from "@/lib/filing/load-templates";
-import { preparePaidReturn } from "@/lib/filing/paid-return";
-import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
-import { demoSnapshot } from "../fixture";
+import { renderPreparedPack } from "@/lib/pdf-rendering/render-pack";
+import { demoRevisedSnapshot, demoSnapshot } from "../fixture";
 
-/** Only fabricated financials, behind the development gate. No customer records. */
+const cachedPdfs = new Map<string, Uint8Array>();
+/** Development fixtures never read customer records, authorise or charge. */
 export async function GET(request: Request) {
   if (process.env.NODE_ENV !== "development")
     return NextResponse.json({ error: "not_found" }, { status: 404 });
-  const prepared = preparePaidReturn(demoSnapshot);
-  const bytes = await fillPreparedReturnPdf(
-    prepared,
-    await loadFilingTemplates(request),
-    {
-      overlayCoordinates: true,
-      calculationLines: calculationReportLines(prepared, [], demoSnapshot),
-    },
-  );
+  const params = new URL(request.url).searchParams;
+  const selector = params.get("revision");
+  const profile =
+    params.get("profile") === "gotenberg-v1" ? "gotenberg-v1" : "legacy-v1";
+  const snapshot = selector ? demoRevisedSnapshot : demoSnapshot;
+  const revision = selector
+    ? {
+        version: 1,
+        filingStatus:
+          selector === "filed" ? ("filed" as const) : ("not_filed" as const),
+      }
+    : undefined;
+  const cacheKey = `${profile}:${selector ?? "original"}`;
+  let bytes = cachedPdfs.get(cacheKey);
+  if (!bytes) {
+    bytes = await renderPreparedPack({ snapshot, revision, request, profile });
+    cachedPdfs.set(cacheKey, bytes);
+  }
   return new Response(new Uint8Array(bytes), {
     headers: {
       "content-type": "application/pdf",

@@ -13,6 +13,7 @@ export function JourneyStepHeader({
   title,
   description,
   detail,
+  actions,
 }: {
   header: JourneyHeaderModel | null;
   stations: JourneyRailModel[] | null;
@@ -20,6 +21,7 @@ export function JourneyStepHeader({
   title: string;
   description?: string;
   detail?: ReactNode;
+  actions?: ReactNode;
 }) {
   return (
     <>
@@ -43,6 +45,11 @@ export function JourneyStepHeader({
         {detail ? (
           <div className="text-muted-foreground mx-auto mt-3 max-w-xl text-sm">
             {detail}
+          </div>
+        ) : null}
+        {actions ? (
+          <div className="mx-auto mt-4 flex flex-col items-center justify-center gap-3 sm:flex-row sm:gap-6">
+            {actions}
           </div>
         ) : null}
       </header>

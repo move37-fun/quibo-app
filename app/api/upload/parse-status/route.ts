@@ -60,7 +60,7 @@ import { readPipelinePauses } from "@/lib/bank-statements/pipeline-queue";
  * `getProposalsForBatch`: see its own note further down.
  *
  * ---------------------------------------------------------------------------
- * TOKEN ONLY. Task 8 removed the `leadId` fallback this route used to accept.
+ * Verified session ownership or a private token. A bare lead id is refused.
  * ---------------------------------------------------------------------------
  * A lead id is not a credential. It used to survive in sessionStorage, which is
  * exactly how the calculator's now-deleted done screen stayed readable with no
@@ -84,10 +84,9 @@ import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
-import { proposalsAttempted } from "@/lib/bank-statements/proposal-status";
+import { batchCategorizationAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import {
@@ -95,13 +94,10 @@ import {
   isAiReviewComplete,
   type ParseProgressBatch,
 } from "@/lib/upload/parse-progress";
+import { resolveCaseRequest } from "@/lib/upload/resolve-case-request";
 
 // Per-token live state — must never be cached.
 export const dynamic = "force-dynamic";
-
-function isNonEmptyString(v: unknown): v is string {
-  return typeof v === "string" && v.trim().length > 0;
-}
 
 /** The one non-distinguishing answer. See the no-enumeration note above. */
 const noProgress = () => NextResponse.json({ ok: true, progress: null });
@@ -109,6 +105,7 @@ const noProgress = () => NextResponse.json({ ok: true, progress: null });
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
+    ownership?: unknown;
   } | null;
 
   // UNPARSEABLE JSON IS A CLIENT ERROR, NOT A CREDENTIAL CLAIM — it cannot
@@ -121,20 +118,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const token = isNonEmptyString(body.token) ? body.token : null;
-
-  // A PARSED BODY WITH NO USABLE TOKEN ANSWERS EXACTLY LIKE AN UNKNOWN ONE. Non-
-  // enumeration constrains responses that vary with SERVER STATE: a missing
-  // token, an empty one, or a lead id sent instead (the shape Task 8 removed)
-  // must all answer identically whether or not they name a real case, because
-  // the caller already knows what they sent — so no 400, no distinct message.
-  if (!token) return noProgress();
-
-  // `findLeadForUnexpiredToken` deliberately ignores `identity_claimed`, so a
-  // subbie who has already submitted their CIS identity still gets an answer —
-  // they are the likeliest person to be watching.
-  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
-  if (!leadId) return noProgress();
+  const owned = await resolveCaseRequest(body);
+  if (owned instanceof Response) return owned;
+  if (!owned) return noProgress();
+  const { leadId, referenceScope: token } = owned;
 
   const store = getBankStatementStore();
   // Read together: this endpoint is polled, so the CIS read rides alongside the batch
@@ -287,7 +274,8 @@ export async function POST(request: Request) {
       // No `proposalsUnreadable` guard here: the null check at the point of USE
       // is what makes an unreadable read win, so a second guard would be inert
       // and would read as the protection rather than the ternary that provides it.
-      proposalsExist = proposalsExist && proposalsAttempted(proposalRows);
+      proposalsExist =
+        proposalsExist && batchCategorizationAttempted(statuses, proposalRows);
     }
   }
 

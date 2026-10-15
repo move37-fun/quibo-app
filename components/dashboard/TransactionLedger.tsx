@@ -9,6 +9,10 @@ import {
   useState,
 } from "react";
 import {
+  useRevisionContext,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
+import {
   ExpenseTable,
   ExpenseTableRow,
 } from "@/components/shadcn-studio/table/table-01";
@@ -134,7 +138,7 @@ const UNDO_WINDOW_MS = 6000;
  * of the whole overlay — a snapshot restore would be able to resurrect an
  * edit a DIFFERENT, concurrently-failing flush had just correctly removed.
  */
-export function TransactionLedger({
+function TransactionLedgerBody({
   rows,
   initialFilter,
   ownership,
@@ -185,6 +189,7 @@ export function TransactionLedger({
    */
   onUnsettledChange?: (delta: 1 | -1) => void;
 }) {
+  const revisionFetch = useRevisionFetch();
   const filtered = useMemo(
     () => (initialFilter ? filterLedger(rows, initialFilter) : rows),
     [rows, initialFilter],
@@ -221,14 +226,14 @@ export function TransactionLedger({
     async (edits: readonly LedgerEdit[]): Promise<boolean> => {
       if (onSave) return onSave(edits);
       if (!ownership) return false;
-      const res = await fetch("/api/dashboard/dispositions", {
+      const res = await revisionFetch("/api/dashboard/dispositions", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ownership, edits }),
       });
       return res.ok;
     },
-    [onSave, ownership],
+    [onSave, ownership, revisionFetch],
   );
 
   /**
@@ -395,7 +400,9 @@ export function TransactionLedger({
     [filtered, applied],
   );
 
-  const editable = ownership !== undefined || onSave !== undefined;
+  const { editable: revisionEditable } = useRevisionContext();
+  const editable =
+    revisionEditable && (ownership !== undefined || onSave !== undefined);
 
   // ⚠️ C2: THE ONE PLACE "SELECTABLE" IS DECIDED. A row with a
   // `notEditableReason` is filtered out HERE, at the source, rather than
@@ -1266,4 +1273,10 @@ export function StatementCell({
       ) : null}
     </span>
   );
+}
+
+export function TransactionLedger(
+  props: Parameters<typeof TransactionLedgerBody>[0],
+) {
+  return <TransactionLedgerBody {...props} />;
 }

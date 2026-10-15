@@ -2,7 +2,7 @@
  * Record that a customer authorised their computed return figure.
  *
  * ⛔ THE FIGURE IS NEVER TAKEN FROM THE REQUEST. The body carries a proof of
- * ownership and nothing else: this route re-loads the answers and proposals and
+ * ownership and an optional setup-record selector: this route re-loads the answers and proposals and
  * RECOMPUTES server-side, then stores what it computed. A client-supplied box 20
  * would let anyone authorise any number against their own case — and it would
  * render perfectly on every later screen, because nothing downstream re-derives
@@ -21,6 +21,7 @@
  * A refusal from recompute is a 409, not a 500: an unsupported tax year or
  * region is a legitimate state for a case to be in, not a fault.
  */
+
 import { NextResponse } from "next/server";
 import { POST as prepareReturn } from "@/app/api/prepared-return/route";
 import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
@@ -31,17 +32,21 @@ import {
 } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
+import { RETURN_REVISIONS_ENABLED } from "@/config/return-revisions";
 import type { TaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
+import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDeclarationStore } from "@/lib/declarations/store";
 import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { filingAnswerSummary } from "@/lib/filing/answer-summary";
+import { buildCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
@@ -50,46 +55,16 @@ import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
+import { assertPreparedArtifactProfile } from "@/lib/pdf-rendering/profile-store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
+import { resolvePaidPurchase } from "@/lib/return-revisions/purchase";
 import {
   checkAuthorizeCode,
   codeUsability,
   hashAuthorizeCode,
 } from "@/lib/upload/authorize-code";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
-
-/**
- * Does the request acknowledge EXACTLY the flags that fired on this request?
- *
- * ⚠️ THE WHOLE POINT IS THAT THIS IS NOT A BOOLEAN. Aaron's ruling (2026-08-18) is
- * that a flag asks the customer to "double-check and confirm it" — but a plain
- * `reconfirmed: true` in the body would make the entire check bypassable by a direct
- * POST, which is precisely the hole the route's old comment worried about. So the
- * body must NAME the codes, and they are compared against the flags recomputed on
- * THIS request.
- *
- * A STALE SET IS REJECTED TOO, not just a missing one. If the figures moved between
- * the screen the customer confirmed and this request — a new answer, a changed
- * threshold — then what they confirmed is not what is being committed, and the
- * honest thing is to show them the current set again.
- *
- * Compared as SETS: order is a rendering detail and must never decide whether a tax
- * return may be filed. Duplicates in the body are ignored for the same reason.
- */
-function acknowledgesExactly(
-  flags: readonly { code: string }[],
-  body: { acknowledgedFlagCodes?: unknown },
-): boolean {
-  const raw = body.acknowledgedFlagCodes;
-  if (!Array.isArray(raw)) return false;
-  if (!raw.every((c) => typeof c === "string")) return false;
-  const acknowledged = new Set(raw as string[]);
-  const fired = new Set(flags.map((f) => f.code));
-  if (acknowledged.size !== fired.size) return false;
-  for (const code of fired) if (!acknowledged.has(code)) return false;
-  return true;
-}
 
 export async function POST(request: Request) {
   // ⛔ THE ONLY GATE BOTH PROOFS SHARE. The taxonomy decides what may be claimed
@@ -107,6 +82,7 @@ export async function POST(request: Request) {
     leadId?: unknown;
     ownership?: unknown;
     acknowledgedFlagCodes?: unknown;
+    paymentId?: unknown;
     code?: unknown;
   };
   try {
@@ -140,7 +116,7 @@ export async function POST(request: Request) {
   // attributable, the tax context to recompute against, and which owner the
   // per-person artefacts belong to. Everything after is identical for both
   // callers, which is what stops the two paths drifting on the outstanding
-  // guard, the second check, the already-authorised refusal or the charge.
+  // guard, the already-authorised refusal or the charge.
   let leadId: string;
   /** NULL on the token path — nobody's identity has been proved. */
   let authorizedByProfileId: string | null;
@@ -352,6 +328,14 @@ export async function POST(request: Request) {
   // enumerating 404, since that caller has proved nothing about who they are
   // and a useful 400 would leak that the token was real. A signed-in caller
   // has already proved their identity and deserves the specific error.
+  // Consent is required even when a card was saved before this gate returned.
+  if (!(await getDeclarationStore().hasCurrentForLead(leadId))) {
+    return NextResponse.json(
+      { error: "declaration_required" },
+      { status: 409 },
+    );
+  }
+
   if (!taxYear) {
     return NextResponse.json(
       { error: "lead_missing_tax_year" },
@@ -463,11 +447,8 @@ export async function POST(request: Request) {
   // entitled to authorise a return with no bank-derived expenses. Guarding on
   // `kind !== "ready"` here would be exactly backwards.
   //
-  // 409, matching the second-check flag refusal: this is a "not yet", not a
-  // permanent rejection. It clears on its own once the categorise pass runs.
-  // Deliberately NOT acknowledgeable — unlike a second-check flag, there is no
-  // judgement for the customer to exercise here. They cannot know what is
-  // missing, so there is nothing for `acknowledgedFlagCodes` to name.
+  // A 409 requires completing the missing answers before payment.
+
   if (loaded.kind === "awaiting_processing" || loaded.kind === "unavailable") {
     return NextResponse.json(
       { error: "statements_awaiting_processing" },
@@ -515,9 +496,8 @@ export async function POST(request: Request) {
   // ⚠️ THE SAME STEP THE SCREEN RAN, not a second copy of it.
   // `/dashboard/questions` computes the figure it showed the customer through
   // this exact function, so the number they pressed a button to authorise and
-  // the number snapshotted here cannot drift — including which second-check
-  // flags fired, which `acknowledgesExactly` below compares against what they
-  // confirmed. The null-region fallback lives inside it for the same reason:
+  // the number snapshotted here cannot drift. The null-region fallback lives
+  // inside it for the same reason:
   // both proofs, and the screen, must resolve a never-captured region
   // identically or they would compute different returns for one case.
   const figure = caseFigureFrom({
@@ -558,6 +538,14 @@ export async function POST(request: Request) {
   }
 
   const answerSummary = filingAnswerSummary(scopedAnswers);
+  // Freeze the exact Form explanation before comparing the preflight or charging.
+  const calculationBreakdown = buildCalculationBreakdown(
+    figure.result,
+    figure.region,
+    taxYear,
+    scopedAnswers,
+    figure.applied,
+  );
   let preparedArtifactId: string | null = null;
   let preparedFigureDigest: string | null = null;
 
@@ -605,6 +593,7 @@ export async function POST(request: Request) {
       taxDuePence: figure.result.taxDuePence,
       overpaidPence: figure.result.overpaidPence,
       answerSummary,
+      calculationBreakdown,
     });
     if (!refusal?.artifactId || refusal.figureDigest !== expectedDigest) {
       return NextResponse.json({ error: "figure_changed" }, { status: 409 });
@@ -636,9 +625,9 @@ export async function POST(request: Request) {
   // must not be priced. Reaching here means the figure IS ready, so this is the
   // same moment the page prices them.
   //
-  // ONE mandate read for two answers, reused by the charge below: reading the
-  // row twice would let the guard and the charge disagree about the same person
-  // in the same request.
+  // The form's payment id selects its completed setup, which can be older than
+  // an unused concurrent setup. The shared resolver verifies case ownership and
+  // Stripe success before persisting it; an id alone never permits a charge.
   const cohort = await resolveCohortForLead(leadId);
   if (cohort === null) {
     return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
@@ -646,7 +635,10 @@ export async function POST(request: Request) {
   if (!isBillingEligible(cohort) && !isFreeFilingCohort(cohort)) {
     return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
   }
-  const payment = await getPaymentStore().latestMandateForLead(leadId);
+  const payment = await confirmedMandateForLead(
+    leadId,
+    typeof body.paymentId === "string" ? body.paymentId : undefined,
+  );
   if (isBillingEligible(cohort) && payment === null) {
     return NextResponse.json({ error: "card_required" }, { status: 409 });
   }
@@ -659,37 +651,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "new_card_required" }, { status: 409 });
   }
 
-  // The auto second check GATES the authorisation rather than annotating it — but
-  // as a RE-CONFIRMATION, not a wall. Aaron, 2026-08-18: "If one fires — yes, ask
-  // them to double-check and confirm it", which is his option (a) rather than (b),
-  // halt for a human. PR #265 implemented the stricter reading, so the outright
-  // block is now a 409 the customer can answer.
-  //
-  // THE GATE IS OPEN as of 2026-08-19 (his thresholds), so this branch is live and
-  // reachable by real customers rather than dormant.
-  //
-  // NOTE WHAT SOFTENING THIS UNBLOCKS: billing fires at authorisation, a few lines
-  // below. A flagged case previously could not authorise and therefore could not be
-  // charged; now it can, once the customer has confirmed. That follows from his
-  // ruling and is not a side effect anyone should have to discover later.
-  const flags = figure.flags;
-  if (flags.length > 0 && !acknowledgesExactly(flags, body)) {
-    return NextResponse.json(
-      { error: "second_check_flags", flags },
-      { status: 409 },
-    );
-  }
+  // The declaration already confirms the whole return. Review thresholds no longer
+  // interrupt the final priced payment action with another confirmation.
 
   // Make the already-rendered return retrievable before committing an
   // authorization. A failed Storage read must never be followed by a charge.
   if (
     preparedArtifactId &&
     preparedFigureDigest &&
-    (!(await getPreparedArtifactStore().markReady(
+    (!(await assertPreparedArtifactProfile(
       preparedArtifactId,
       leadId,
       preparedFigureDigest,
     )) ||
+      !(await getPreparedArtifactStore().markReady(
+        preparedArtifactId,
+        leadId,
+        preparedFigureDigest,
+      )) ||
       !(await getPreparedArtifactStore().readyById(
         preparedArtifactId,
         leadId,
@@ -699,7 +678,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
   }
 
-  const saved = await getAuthorizationStore().saveAuthorization({
+  const saveInput = {
     leadId,
     // NULL from the token branch, meaning "authorised by the holder of the
     // upload link for this lead". Never backfilled: a later sign-in does not
@@ -713,18 +692,40 @@ export async function POST(request: Request) {
     taxRegion: figure.region,
     result: figure.result,
     claimCount: figure.applied.confirmed.length,
-    acknowledgedFlagCodes: flags.map((f) => f.code),
+    acknowledgedFlagCodes: [],
     dispositionRevision,
     documentRemovalRevision,
     answerSummary,
+    calculationBreakdown,
     ...(preparedArtifactId ? { preparedArtifactId } : {}),
-  });
+  };
+  const saved =
+    RETURN_REVISIONS_ENABLED && payment
+      ? await getAuthorizationStore().saveAuthorizationRecord(saveInput)
+      : await getAuthorizationStore().saveAuthorization(saveInput);
 
   if (saved === "stale_documents") {
     return NextResponse.json({ error: "documents_changed" }, { status: 409 });
   }
   if (!saved) {
     return NextResponse.json({ error: "not_saved" }, { status: 500 });
+  }
+
+  // A failed binding is recoverable, but it must stop before taking any money.
+  if (
+    RETURN_REVISIONS_ENABLED &&
+    payment &&
+    (typeof saved !== "object" ||
+      !(await getPaymentStore().bindPaymentAuthorization(
+        payment.id,
+        saved.id,
+        leadId,
+      )))
+  ) {
+    return NextResponse.json(
+      { error: "purchase_unavailable" },
+      { status: 503 },
+    );
   }
 
   // ── The charge, at handover ────────────────────────────────────────────────
@@ -754,6 +755,10 @@ export async function POST(request: Request) {
   const charge = payment
     ? await chargeFilingFee({ paymentId: payment.id })
     : null;
+  if (RETURN_REVISIONS_ENABLED && payment && charge?.status === "succeeded") {
+    // Recovery also runs on paid page reads; a storage outage never retries a charge.
+    await resolvePaidPurchase(leadId, taxYear);
+  }
 
   // ⛔ THE CUSTOMER IS NO LONGER TOLD THEY HAVE BEEN CHARGED. A receipt text fired
   // here, on BOTH doors, naming the amount and pointing at /contact if it was not

@@ -18,6 +18,31 @@ async function scopesOrThrow(
 }
 
 describe("the in-memory store", () => {
+  it("refuses a batch mixing revision selectors without saving either answer", async () => {
+    const store = createInMemoryLiveQuestionStore();
+    const first: SaveAnswerInput = {
+      leadId: "lead",
+      profileId: null,
+      taxYear: "2025/26",
+      returnRevisionId: "draft-a",
+      answer: {
+        questionId: "home",
+        kind: "use_of_home_hours",
+        hoursPerMonth: 8,
+      },
+    };
+    expect(
+      await store.saveAnswers([
+        first,
+        {
+          ...first,
+          returnRevisionId: "draft-b",
+          answer: { ...first.answer, questionId: "other" },
+        },
+      ]),
+    ).toBe(false);
+    expect(await store.listAnswers("lead")).toEqual([]);
+  });
   it("returns only the latest answer per question", async () => {
     // Append-only storage means re-answering adds a row. Anything that reads
     // ALL rows would apply a superseded answer alongside the current one.

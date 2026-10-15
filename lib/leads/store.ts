@@ -179,18 +179,17 @@ export interface Lead {
   taxRegion?: string;
   /**
    * Capital items entered in the calculator's advanced block (£): assets bought
-   * and assets sold this year. CAPTURE ONLY — never read by the calculation
+   * this year. CAPTURE ONLY — never read by the calculation
    * engine and never feed the estimate. Capital assets have no single tax
    * treatment (AIA in-year / written-down carry-forward / no claim), so they're
    * stored raw for the accountant to apply the right treatment case by case.
    * Absent when the subbie leaves them blank.
    *
-   * TODO(handoff): surface asset_purchases / asset_disposals to the accountant
+   * TODO(handoff): surface asset_purchases to the accountant
    * handoff when it's built (not yet — see CLAUDE.md). Capture-only; the engine
    * never touches them.
    */
   assetPurchases?: number;
-  assetDisposals?: number;
   /**
    * Monthly pay declared through the calculator or the newer Meta lead-form intake,
    * so the estimate page can show a figure without putting it in a URL.
@@ -771,7 +770,6 @@ export class SupabaseLeadStore implements LeadStore {
             materials: lead.materials,
             expenses: lead.expenses,
             assetPurchases: lead.assetPurchases,
-            assetDisposals: lead.assetDisposals,
             taxYear: lead.taxYear,
             taxYearSource: lead.taxYearSource,
           }),
@@ -839,6 +837,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .select("cohort")
       .eq("id", leadId)
+      .eq("is_test", false)
       .maybeSingle();
 
     if (error) {
@@ -861,6 +860,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .select("email")
       .eq("id", leadId)
+      .eq("is_test", false)
       .maybeSingle();
 
     if (error) {
@@ -1071,6 +1071,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .select("id, mobile")
       .ilike("email", escapeForIlike(normalized))
+      .eq("is_test", false)
       .order("created_at", { ascending: false })
       .limit(1)
       .maybeSingle();
@@ -1113,6 +1114,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .update({ cohort })
       .eq("id", leadId)
+      .eq("is_test", false)
       .is("cohort", null)
       .select("cohort")
       .maybeSingle();
@@ -1136,6 +1138,7 @@ export class SupabaseLeadStore implements LeadStore {
       .from("leads")
       .select("mobile")
       .eq("id", leadId)
+      .eq("is_test", false)
       .maybeSingle();
 
     if (error) {

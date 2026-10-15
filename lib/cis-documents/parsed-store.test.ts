@@ -1,159 +1,123 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({
-  client: null as unknown,
+const canonical = vi.hoisted(() => ({
+  find: vi.fn(),
+  listFiles: vi.fn(),
+  listAttempts: vi.fn(),
+  record: vi.fn(),
 }));
-
-vi.mock("@/lib/supabase/server", () => ({
-  getServiceSupabase: () => state.client,
+vi.mock("@/lib/documents/parse-store", () => ({
+  findParseDocumentByPath: canonical.find,
+  listParseDocumentsForUploadLink: canonical.listFiles,
+  listDocumentParseAttempts: canonical.listAttempts,
+  recordDocumentParseAttempt: canonical.record,
 }));
 
 import {
-  buildParsedCisStatementInsert,
   getParsedCisStatementsForDocument,
   recordParsedCisStatement,
-} from "@/lib/cis-documents/parsed-store";
+} from "./parsed-store";
 
-const ROW = {
-  documentId: "doc-1",
+const file = {
+  id: "file-1",
+  batchId: "receipt-1",
   leadId: "lead-1",
-  filePath: "lead-1/tok/statement.pdf",
-  outcome: "reconciled" as const,
-  reconCode: null,
-  detail: null,
+  documentType: "cis",
+  fileIndex: 0,
+  storagePath: "lead/tok/march.pdf",
+};
+const row = {
+  documentId: "link-1",
+  leadId: "lead-1",
+  filePath: "lead/tok/march.pdf",
+  outcome: "failed" as const,
+  reconCode: "liable_mismatch",
+  detail: "Mismatch",
   parsed: null,
-  model: "claude-opus-5",
-  usage: { inputTokens: 10, outputTokens: 20 },
+  model: "claude",
+  usage: null,
 };
 
 beforeEach(() => {
-  state.client = null;
+  vi.resetAllMocks();
+  canonical.find.mockResolvedValue(file);
+  canonical.listFiles.mockResolvedValue([file]);
+  canonical.listAttempts.mockResolvedValue([]);
+  canonical.record.mockResolvedValue("attempt-1");
 });
 
-describe("buildParsedCisStatementInsert", () => {
-  it("maps the domain shape to snake_case columns", () => {
-    expect(buildParsedCisStatementInsert(ROW)).toEqual({
-      document_id: "doc-1",
-      lead_id: "lead-1",
-      file_path: "lead-1/tok/statement.pdf",
-      outcome: "reconciled",
-      recon_code: null,
-      detail: null,
+it("records CIS evidence against the file instead of its upload link", async () => {
+  expect(await recordParsedCisStatement(row)).toBe(true);
+  expect(canonical.find).toHaveBeenCalledWith("cis-statements", row.filePath);
+  expect(canonical.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      documentId: "file-1",
+      documentType: "cis",
+      leadId: "lead-1",
+      outcome: "failed",
+      reconCode: "liable_mismatch",
+      promptSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+    }),
+  );
+});
+
+it("rejects a family mismatch and reports a failed insert", async () => {
+  canonical.find.mockResolvedValue({ ...file, documentType: "bank" });
+  expect(await recordParsedCisStatement(row)).toBe(false);
+  expect(canonical.record).not.toHaveBeenCalled();
+  canonical.find.mockResolvedValue(file);
+  canonical.record.mockRejectedValue(new Error("offline"));
+  expect(await recordParsedCisStatement(row)).toBe(false);
+});
+
+it("returns all retries in time order on a repeatable link", async () => {
+  canonical.listAttempts.mockResolvedValue([
+    {
+      documentType: "cis",
+      leadId: "lead-1",
+      outcome: "failed",
+      reconCode: "liable_mismatch",
+      detail: "Mismatch",
       parsed: null,
-      model: "claude-opus-5",
-      usage: { inputTokens: 10, outputTokens: 20 },
-      prompt_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
-      schema_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
-      rule_version: "2026-10-02",
-    });
-  });
+      model: "claude",
+      usage: null,
+      parsedAt: "2026-10-13T10:00:00Z",
+    },
+    {
+      documentType: "cis",
+      leadId: "lead-1",
+      outcome: "reconciled",
+      reconCode: null,
+      detail: null,
+      parsed: { months: [] },
+      model: "claude",
+      usage: null,
+      parsedAt: "2026-10-13T11:00:00Z",
+    },
+  ]);
+  expect(
+    (await getParsedCisStatementsForDocument("link-1"))?.map(
+      (attempt) => attempt.outcome,
+    ),
+  ).toEqual(["failed", "reconciled"]);
+  expect(canonical.listFiles).toHaveBeenCalledWith("link-1");
+  expect(canonical.listAttempts).toHaveBeenCalledWith({ documentId: "file-1" });
 });
 
-describe("recordParsedCisStatement", () => {
-  it("returns false rather than throwing when Supabase is unconfigured", async () => {
-    expect(await recordParsedCisStatement(ROW)).toBe(false);
-  });
-
-  it("returns false rather than throwing when the insert errors", async () => {
-    state.client = {
-      from: () => ({ insert: async () => ({ error: { message: "boom" } }) }),
-    };
-    expect(await recordParsedCisStatement(ROW)).toBe(false);
-  });
-
-  it("returns false rather than throwing when the client itself rejects", async () => {
-    state.client = {
-      from: () => ({
-        insert: async () => {
-          throw new Error("network");
-        },
-      }),
-    };
-    expect(await recordParsedCisStatement(ROW)).toBe(false);
-  });
-
-  it("returns true on a successful insert", async () => {
-    state.client = { from: () => ({ insert: async () => ({ error: null }) }) };
-    expect(await recordParsedCisStatement(ROW)).toBe(true);
-  });
-
-  it("retries without review metadata on the previous schema", async () => {
-    const insert = vi
-      .fn()
-      .mockResolvedValueOnce({
-        error: {
-          code: "PGRST204",
-          message:
-            "Could not find the 'prompt_sha256' column in the schema cache",
-        },
-      })
-      .mockResolvedValueOnce({ error: null });
-    state.client = { from: () => ({ insert }) };
-    expect(await recordParsedCisStatement(ROW)).toBe(true);
-    expect(insert).toHaveBeenCalledTimes(2);
-    expect(insert.mock.calls[1]?.[0]?.prompt_sha256).toBeUndefined();
-    expect(insert.mock.calls[1]?.[0]?.document_id).toBe("doc-1");
-  });
+it("distinguishes empty success from an unreadable document inventory", async () => {
+  canonical.listFiles.mockResolvedValue([]);
+  expect(await getParsedCisStatementsForDocument("link-1")).toEqual([]);
+  canonical.listFiles.mockRejectedValue(new Error("offline"));
+  expect(await getParsedCisStatementsForDocument("link-1")).toBeNull();
 });
 
-describe("getParsedCisStatementsForDocument", () => {
-  /** Minimal stub of the select→eq→order chain. */
-  function reader(result: { data: unknown; error: unknown }) {
-    return {
-      from: () => ({
-        select: () => ({ eq: () => ({ order: async () => result }) }),
-      }),
-    };
-  }
-
-  it("returns null — NOT [] — when Supabase is unconfigured", async () => {
-    expect(await getParsedCisStatementsForDocument("doc-1")).toBeNull();
-  });
-
-  it("returns null — NOT [] — when the read errors", async () => {
-    // Load-bearing: the route treats "zero rows" as "not yet parsed", so collapsing a
-    // transient read failure into an empty array would authorise re-transmitting a
-    // statement that already reconciled.
-    state.client = reader({ data: null, error: { message: "jwt expired" } });
-    expect(await getParsedCisStatementsForDocument("doc-1")).toBeNull();
-  });
-
-  it("returns an empty array when the document genuinely has no rows", async () => {
-    state.client = reader({ data: [], error: null });
-    expect(await getParsedCisStatementsForDocument("doc-1")).toEqual([]);
-  });
-
-  it("maps columns back to the domain shape, carrying parsedAt", async () => {
-    state.client = reader({
-      data: [
-        {
-          document_id: "doc-1",
-          lead_id: "lead-1",
-          file_path: "p.pdf",
-          outcome: "failed",
-          recon_code: "liable_mismatch",
-          detail: "liable ≠ gross − materials",
-          parsed: null,
-          model: "claude-opus-5",
-          usage: null,
-          parsed_at: "2026-09-03T10:00:00Z",
-        },
-      ],
-      error: null,
-    });
-    expect(await getParsedCisStatementsForDocument("doc-1")).toEqual([
-      {
-        documentId: "doc-1",
-        leadId: "lead-1",
-        filePath: "p.pdf",
-        outcome: "failed",
-        reconCode: "liable_mismatch",
-        detail: "liable ≠ gross − materials",
-        parsed: null,
-        model: "claude-opus-5",
-        usage: null,
-        parsedAt: "2026-09-03T10:00:00Z",
-      },
-    ]);
-  });
+it("fails closed on a stored attempt with a different document family", async () => {
+  canonical.listAttempts.mockResolvedValue([
+    {
+      documentType: "credit_card",
+      outcome: "reconciled",
+      parsedAt: "2026-10-13T10:00:00Z",
+    },
+  ]);
+  expect(await getParsedCisStatementsForDocument("link-1")).toBeNull();
 });

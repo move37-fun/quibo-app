@@ -19,6 +19,10 @@ import { NextResponse } from "next/server";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import { isTaxRegion, isTaxYearOption } from "@/config/tax-rates";
 import { estimateLinkFor } from "@/lib/estimate/link";
+import {
+  captureTradeName,
+  captureTradeSchema,
+} from "@/lib/leads/capture-trade";
 import { looksLikeEmail } from "@/lib/leads/email";
 import { parsedMonthlyPay } from "@/lib/leads/monthly-pay";
 import { provisionCapturedLead } from "@/lib/leads/provision";
@@ -74,8 +78,16 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
-  // The tax year is MANDATORY, and validated against the list the calculator offers
-  // rather than trimmed-and-trusted. Both halves matter: `leads.tax_year` is NOT NULL,
+  // Required trade choices are shared with the browser form.
+  const capturedTrade = captureTradeSchema.safeParse(body);
+  if (!capturedTrade.success)
+    return NextResponse.json(
+      { ok: false, error: capturedTrade.error.issues[0].message },
+      { status: 400 },
+    );
+
+  // The tax year is mandatory and validated against the offered options.
+  // Both halves matter: `leads.tax_year` is NOT NULL,
   // so a missing year would fail the insert as a 500 ("Could not save your details")
   // and lose the lead — a 400 here is the honest answer instead. And a year off
   // TAX_YEAR_OPTIONS is not harmless display metadata: the categorise route stamps it
@@ -189,10 +201,8 @@ export async function POST(request: Request) {
     ref: isNonEmpty(body.ref) ? body.ref.trim() : undefined,
     // Best-effort: links this lead to its anonymous calc_done events. Optional.
     sessionId: isNonEmpty(body.sessionId) ? body.sessionId.trim() : undefined,
-    // Free-text trade from the Other calculator only; follow-up metadata, optional.
-    selfDescribedTrade: isNonEmpty(body.selfDescribedTrade)
-      ? body.selfDescribedTrade.trim()
-      : undefined,
+    // The stated trade is capture metadata; the estimate retains its original product.
+    selfDescribedTrade: captureTradeName(capturedTrade.data),
     // Tax year the subbie is claiming for. Already validated (and thereby narrowed)
     // above, so it needs no trim-or-undefined dance: an unrecognised value never
     // reaches here. Still never affects the estimate, which is always computed on the
@@ -220,7 +230,6 @@ export async function POST(request: Request) {
     // Capture-only capital items — stored for the accountant, never used in the
     // estimate. Optional; absent/invalid values become undefined (→ null on save).
     assetPurchases: asOptionalNumber(body.assetPurchases),
-    assetDisposals: asOptionalNumber(body.assetDisposals),
     // The monthly figure the calculator collected (already validated above via
     // parsedMonthlyPay). Undefined (→ null on save) when the request sent none —
     // the estimate page reads that as "ask them", never as zero.

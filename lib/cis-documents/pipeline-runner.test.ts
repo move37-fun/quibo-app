@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  headers: vi.fn(),
   fetch: vi.fn(),
   record: vi.fn(),
   finish: vi.fn(),
 }));
+
+vi.mock("next/headers", () => ({ headers: mocks.headers }));
 
 vi.mock("@/config/ai-parse", () => ({ AI_PARSE_ENABLED: true }));
 vi.mock("@/config/auto-pipeline", () => ({
@@ -22,6 +25,13 @@ vi.mock("@/lib/env", () => ({
   },
 }));
 vi.mock("@/lib/admin/audit", () => ({ logAdminAction: async () => true }));
+vi.mock("@/lib/ai-testing/prompts", () => ({
+  resolveLivePromptVersion: async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "synthetic prompt",
+  }),
+}));
 vi.mock("@/lib/admin/files", () => ({
   createSignedUrl: async () => "https://storage.example/synthetic.pdf",
 }));
@@ -34,6 +44,7 @@ vi.mock("./parse-target", () => ({
       files: [
         {
           name: "synthetic.pdf",
+          batchId: "synthetic-batch",
           path: "synthetic.pdf",
           type: "application/pdf",
         },
@@ -78,6 +89,7 @@ import { advanceCisPipeline } from "./pipeline-runner";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.headers.mockRejectedValue(new Error("No request"));
   mocks.record.mockResolvedValue(true);
   mocks.fetch.mockImplementation(async (url: string) =>
     url.startsWith("https://storage.example")
@@ -151,4 +163,22 @@ describe("CIS pipeline chain continuation", () => {
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(mocks.record).not.toHaveBeenCalled();
   });
+});
+
+it("keeps CIS background hops on the originating dev port", async () => {
+  vi.stubEnv("NODE_ENV", "development");
+  mocks.headers.mockResolvedValue(new Headers({ host: "localhost:4128" }));
+  mocks.record.mockImplementationOnce(async () => {
+    mocks.headers.mockRejectedValue(new Error("Request ended"));
+    return true;
+  });
+  await advanceCisPipeline({
+    documentId: "synthetic-document",
+    hop: 9,
+    chainDepth: 9,
+  });
+  expect(mocks.headers).toHaveBeenCalledOnce();
+  expect(mocks.fetch.mock.calls[1][0]).toBe(
+    "http://localhost:4128/api/internal/cis-statement-pipeline/step",
+  );
 });

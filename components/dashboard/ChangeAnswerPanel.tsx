@@ -3,6 +3,10 @@
 import { Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import {
+  RevisionFields,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -47,7 +51,7 @@ import { PreviousAnswer, SingleQuestion } from "./QuestionRunner";
  * panel has to be re-derived by the server; patching anything locally would leave a
  * customer looking at a figure that no longer follows from their answers.
  */
-export function ChangeAnswerPanel({
+function ChangeAnswerPanelBody({
   ownership,
   editable,
 }: {
@@ -71,6 +75,7 @@ export function ChangeAnswerPanel({
    */
   editable: readonly EditableAnswer[];
 }) {
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
   const [openId, setOpenId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +89,7 @@ export function ChangeAnswerPanel({
     setError(null);
     setSaving(true);
     try {
-      const res = await fetch("/api/dashboard/answers", {
+      const res = await revisionFetch("/api/dashboard/answers", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ownership, answer }),
@@ -207,10 +212,6 @@ function labelFor({ question }: EditableAnswer): string {
       return "What you were paid, and CIS deducted";
     case "cis_materials_declared":
       return "Materials on your CIS statements";
-    case "disposal_proceeds":
-      return "Anything you sold this year";
-    case "disposal_asset_kind":
-      return "What you sold";
     case "confirm_batch":
     case "confirm_group":
     case "personal_spend":
@@ -251,4 +252,14 @@ function messageFor(code: string | undefined): string {
     return "HMRC fixes how a vehicle's costs are worked out the first time you claim for it, so that choice can't be changed here. Get in touch and we'll sort it.";
   }
   return "We couldn't save that just now. Please try again. Nothing you've already answered has been lost.";
+}
+
+export function ChangeAnswerPanel(
+  props: Parameters<typeof ChangeAnswerPanelBody>[0],
+) {
+  return (
+    <RevisionFields>
+      <ChangeAnswerPanelBody {...props} />
+    </RevisionFields>
+  );
 }

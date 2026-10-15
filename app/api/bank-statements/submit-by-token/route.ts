@@ -1,3 +1,6 @@
+import { parseUploadAccountSelection } from "@/lib/bank-statements/account-selection";
+import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
 /**
  * POST /api/bank-statements/submit-by-token — accept one batch of bank statements
  * authorised by a tokenised upload link rather than a calculator session.
@@ -66,20 +69,12 @@ export async function POST(request: Request) {
   }
 
   const accountLabel = asString(form.get("accountLabel")).trim();
-  const accountId = asString(form.get("accountId")).trim();
-  const newAccountId = asString(form.get("newAccountId")).trim();
-  const uuid =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (
-    (accountId && newAccountId) ||
-    (accountId && !uuid.test(accountId)) ||
-    (newAccountId && !uuid.test(newAccountId))
-  ) {
+  const account = parseUploadAccountSelection(form);
+  if (!account)
     return NextResponse.json(
       { ok: false, error: "Please choose a valid account." },
       { status: 400 },
     );
-  }
   const consent = asString(form.get("consent")) === "true";
 
   // The zone a file was dropped in on the client is its field name: "files" is the
@@ -159,6 +154,16 @@ export async function POST(request: Request) {
   // Each entry is tagged with the sourceType its FIELD carried — built key by key, so an
   // unexpected field a client might post can never smuggle a file in under the wrong
   // sourceType.
+  // Resolve the token before accepting any new evidence for a completed purchase.
+  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  if (!leadId)
+    return NextResponse.json(
+      { ok: false, error: "This link has expired. Ask Quibo for a fresh one." },
+      { status: 400 },
+    );
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
+
   const files: UploadFile[] = [];
   for (const file of fileEntries) {
     files.push({
@@ -182,8 +187,7 @@ export async function POST(request: Request) {
   const result = await getBankStatementStore().submitStatementsByToken({
     token,
     accountLabel: accountLabel || undefined,
-    ...(accountId ? { accountId } : {}),
-    ...(newAccountId ? { newAccountId } : {}),
+    ...account,
     consent,
     // Server-stamped, never client-supplied (mirrors the session route and /api/leads).
     consentAt: new Date().toISOString(),

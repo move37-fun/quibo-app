@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type {
   ParsedBankStatement,
+  ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
 import type { FileParseStatus } from "./parsed-status";
@@ -93,6 +94,23 @@ function failedBank(): FileParseStatus {
     source: "bank",
     reconCode: "balance_mismatch",
     detail: null,
+  };
+}
+
+function reconciledCard(): FileParseStatus {
+  const statement: ParsedCardStatement = {
+    cardLabel: "Barclaycard",
+    periodStart: "2025-04-06",
+    periodEnd: "2025-05-05",
+    previousBalancePence: 50_000,
+    newBalancePence: 50_000,
+    transactions: [],
+    unreadable: [],
+  };
+  return {
+    kind: "reconciled",
+    source: "credit_card",
+    statement: statement as Reconciled<ParsedCardStatement>,
   };
 }
 
@@ -193,6 +211,13 @@ describe("nextStep", () => {
       untouched,
     );
     expect(decision).toEqual({ kind: "run", step: { kind: "categorise" } });
+  });
+
+  it("keeps a good card family usable when the bank family failed", () => {
+    expect(nextStep([failedBank(), reconciledCard()], untouched)).toEqual({
+      kind: "run",
+      step: { kind: "categorise" },
+    });
   });
 
   it("still stops when NO family is usable", () => {

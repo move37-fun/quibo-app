@@ -45,6 +45,10 @@ import {
   questionId,
 } from "./types";
 
+/** An unticked merchant remains editable; this is not a double-claim refusal. */
+export const NO_SELECTED_WORK_PAYMENTS_REASON =
+  "No payments selected for work.";
+
 export interface ExcludedGroup {
   group: MerchantGroup;
   /** Why it is not claimed — shown to the customer and stored in the backup pack. */
@@ -990,6 +994,18 @@ export function applyAnswers(
       (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
     ) {
       noteLineEditable(group, category, categoryChanged);
+      // Unticked travel remains editable, but contributes no work costs and
+      // needs no merchant answer until the customer actually selects a payment.
+      if (
+        category === "travel_and_subsistence" &&
+        staysAwayAnswer?.kind === "stays_away" &&
+        staysAwayAnswer.staysAway &&
+        !dispositionKeys(group.lines).some((key) =>
+          Boolean(dispositions.get(key)?.category),
+        )
+      ) {
+        excluded.push({ group, reason: NO_SELECTED_WORK_PAYMENTS_REASON });
+      }
       continue;
     }
     // ⚠️ THE SAME PREDICATE THE UNATTRIBUTED HOLD ABOVE CONSULTS. Identical

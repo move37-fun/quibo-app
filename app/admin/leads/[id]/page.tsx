@@ -196,6 +196,7 @@ export default async function LeadDetailPage({
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {lead.is_test === true && <Badge variant="warning">Test</Badge>}
             <Badge variant="outline">{fmt(lead.product)}</Badge>
             <Badge variant={lead.consent ? "default" : "secondary"}>
               {lead.consent ? "Consented" : "No consent"}

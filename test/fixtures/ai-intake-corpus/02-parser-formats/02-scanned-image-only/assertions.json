@@ -1,0 +1,57 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/scanned-image-only.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.jsoninputs/scanned-image-only.pdf#page=1"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 540000,
+      "sourcePath": "expected.jsoninputs/scanned-image-only.pdf#page=1"
+    },
+    {
+      "path": "/documents/0/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 583000,
+      "sourcePath": "expected.jsoninputs/scanned-image-only.pdf#page=1"
+    },
+    {
+      "path": "/documents/0/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-04-10",
+          "description": "HARWOOD CONSTRUCTION LTD BACS",
+          "moneyInPence": 240000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-04-15",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 62000
+        },
+        {
+          "date": "2025-04-21",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-04-27",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000
+        }
+      ],
+      "sourcePath": "expected.jsoninputs/scanned-image-only.pdf#page=1"
+    }
+  ]
+}

@@ -26,12 +26,12 @@ import {
   SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
+import { newPreparationProfile } from "@/config/pdf-rendering";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { calculationReportLines } from "@/lib/filing/calculation-report";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
@@ -50,6 +50,13 @@ import {
 } from "@/lib/filing/sa103s-return";
 import { snapshotFromCaseFigure } from "@/lib/filing/snapshot-from-case-figure";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
+import { getRenderingProfileStore } from "@/lib/pdf-rendering/profile-store";
+import {
+  profileFromLookup,
+  RenderFailure,
+  type RenderingProfileId,
+} from "@/lib/pdf-rendering/profiles";
+import { renderPreparedPack } from "@/lib/pdf-rendering/render-pack";
 import {
   type AuthorizedFigures,
   getAuthorizationStore,
@@ -58,6 +65,13 @@ import {
   type CaseFigureSubject,
   loadCaseFigure,
 } from "@/lib/recompute/load-case-figure";
+import {
+  downloadDependencies,
+  downloadRevision,
+} from "@/lib/return-revisions/download";
+import { readOriginalPaidReturn } from "@/lib/return-revisions/original";
+import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
+import { revisionErrorResponse } from "@/lib/return-revisions/service";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -234,6 +248,33 @@ export async function POST(request: Request) {
     );
   }
 
+  if (body.revisionId !== undefined) {
+    const owner = ownership
+      ? await resolveRevisionOwnership(ownership, "archive")
+      : null;
+    if (!owner)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    if (
+      format !== "pdf" ||
+      typeof body.revisionId !== "string" ||
+      !body.revisionId
+    )
+      return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    const result = await downloadRevision(
+      owner,
+      body.revisionId,
+      downloadDependencies(request),
+    );
+    if ("kind" in result) return revisionErrorResponse(result);
+    return new Response(new Uint8Array(result.bytes), {
+      headers: {
+        "content-type": "application/pdf",
+        "cache-control": "private, no-store",
+        "content-disposition": 'attachment; filename="revised-tax-return.pdf"',
+      },
+    });
+  }
+
   /** The lead a verified proof resolved to, or null in the anonymous mode. */
   let authorizedLeadId: string | null = null;
   let authorized: AuthorizedFigures | null = null;
@@ -290,7 +331,8 @@ export async function POST(request: Request) {
         //
         // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
         // dashboard must keep working in production exactly as it does today.
-        if (!TOKEN_JOURNEY_STEPPED) {
+        // The paid PDF is an existing entitlement even when new token purchases are off.
+        if (!TOKEN_JOURNEY_STEPPED && format !== "pdf") {
           return NextResponse.json(
             { ok: false, error: "Not found." },
             { status: 404 },
@@ -304,6 +346,15 @@ export async function POST(request: Request) {
         const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
           ownership.token,
         );
+        if (
+          !TOKEN_JOURNEY_STEPPED &&
+          resolved &&
+          (await returnEntitlement(resolved)).kind !== "ready"
+        )
+          return NextResponse.json(
+            { ok: false, error: "Not found." },
+            { status: 404 },
+          );
         if (!resolved) {
           // Unknown, expired and revoked all land here, indistinguishable, and
           // on the SAME refusal a session caller gets for a case they do not
@@ -321,6 +372,13 @@ export async function POST(request: Request) {
     }
     authorizedLeadId = resolvedLeadId;
 
+    const original = await readOriginalPaidReturn(authorizedLeadId);
+    if (original === "unavailable")
+      return NextResponse.json(
+        { ok: false, error: "Please try again shortly." },
+        { status: 503 },
+      );
+
     // ⛔ ONE SNAPSHOT READ FOR BOTH PROOFS, deliberately below the switch. The
     // 409 is the same refusal, with the same wording, whichever door the caller
     // came through — a token does not relax it, and the two cannot drift.
@@ -328,7 +386,10 @@ export async function POST(request: Request) {
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    if (format === "preflight") {
+    if (original) {
+      authorized = original.figures;
+      hadAuthorizationBeforePreflight = true;
+    } else if (format === "preflight") {
       // Both close routes ask for all filing details before taking a fee. The
       // figure is computed from the live case before authorisation, or from
       // the immutable authorisation on a paid/failed-payment retry.
@@ -411,8 +472,11 @@ export async function POST(request: Request) {
     // Keep historical paid artifacts intact. New packs contain financials only;
     // all personal and unanswered fields are deliberately left for handwriting.
     const digest = await preparedArtifactDigest(authorized);
-    const artifactId =
-      await getAuthorizationStore().latestPreparedArtifactId(authorizedLeadId);
+    const artifactId = original
+      ? original.artifactId
+      : await getAuthorizationStore().latestPreparedArtifactId(
+          authorizedLeadId,
+        );
     if (artifactId === "unavailable") {
       return NextResponse.json(
         { ok: false, error: "Please try again shortly." },
@@ -420,16 +484,10 @@ export async function POST(request: Request) {
       );
     }
     const store = getPreparedArtifactStore();
+    // An intact purchased original remains available during registry/renderer outages.
     const existing =
-      format === "pdf"
-        ? ((artifactId
-            ? await store.readyById(artifactId, authorizedLeadId, digest)
-            : null) ??
-          (await store.latestReady(
-            authorizedLeadId,
-            digest,
-            artifactId ?? undefined,
-          )))
+      format === "pdf" && artifactId
+        ? await store.readyById(artifactId, authorizedLeadId, digest)
         : null;
     const pdfResponse = (bytes: Uint8Array) =>
       new Response(new Uint8Array(bytes), {
@@ -445,7 +503,7 @@ export async function POST(request: Request) {
 
     let prepared: ReturnType<typeof preparePaidReturn>;
     try {
-      prepared = preparePaidReturn(authorized);
+      prepared = preparePaidReturn(authorized, { retained: true });
     } catch (error) {
       const code =
         error instanceof Error ? error.message : "return_unavailable";
@@ -456,19 +514,40 @@ export async function POST(request: Request) {
     }
     if (format === "preflight" || format === "pdf") {
       try {
-        const templates = await loadFilingTemplates(request);
-        const bytes = await fillPreparedReturnPdf(prepared, templates, {
-          overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
-          calculationLines: calculationReportLines(
-            prepared,
-            authorized.answerSummary,
-            authorized,
-          ),
+        let profile: RenderingProfileId;
+        if (artifactId) {
+          profile = profileFromLookup(
+            await getRenderingProfileStore().lookup(
+              artifactId,
+              authorizedLeadId,
+              digest,
+            ),
+          );
+        } else {
+          profile =
+            hadAuthorizationBeforePreflight || format === "pdf"
+              ? "legacy-v1"
+              : newPreparationProfile();
+        }
+        if (format === "pdf") {
+          const replacement = await store.latestReady(
+            authorizedLeadId,
+            digest,
+            artifactId ?? undefined,
+            profile,
+          );
+          if (replacement) return pdfResponse(replacement.bytes);
+        }
+        const bytes = await renderPreparedPack({
+          snapshot: authorized,
+          request,
+          profile,
         });
         const stagedId = await store.stage({
           leadId: authorizedLeadId,
           figureDigest: digest,
           bytes,
+          renderingProfile: profile,
           ...(artifactId ? { replacesArtifactId: artifactId } : {}),
         });
         if (!stagedId) throw new Error("PDF staging failed");
@@ -487,7 +566,11 @@ export async function POST(request: Request) {
               artifactId: stagedId,
               figureDigest: digest,
             });
-      } catch {
+      } catch (error) {
+        console.error("[filing] PDF preparation failed", {
+          outcome:
+            error instanceof RenderFailure ? error.code : "conversion_failed",
+        });
         return NextResponse.json(
           {
             ok: false,

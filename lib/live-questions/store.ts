@@ -20,6 +20,7 @@ import type { Answer } from "./types";
 
 /** Input to a question answer entry in the immutable JSON submission. */
 export interface SaveAnswerInput {
+  returnRevisionId?: string;
   leadId: string;
   /**
    * WHO asserted this. The attributable half of the evidence.
@@ -44,7 +45,7 @@ export interface SaveAnswerInput {
   /**
    * What the answer was ABOUT — a digest of the group's sorted transaction ids
    * (see lib/expense-form/scope.ts `scopeDigest(lineKeys(group.lines))`).
-   * Null for a case-level answer (turnover, disposal) that has no group, and
+   * Null for a case-level answer (turnover) that has no group, and
    * for a caller that does not know. Null re-asks — see that module's
    * `scopeStillCovers`. These fields travel inside the answer entry.
    */
@@ -127,6 +128,7 @@ export interface LiveQuestionStore {
     kind: VehicleKind,
     leadId?: string,
     taxYear?: string,
+    returnRevisionId?: string,
   ): Promise<Vehicle | null>;
   /**
    * Move the slim vehicle registry onto `profileId` and bind the lead to that
@@ -174,6 +176,13 @@ class MemoryLiveQuestionStore implements LiveQuestionStore {
   }
 
   async saveAnswers(inputs: readonly SaveAnswerInput[]): Promise<boolean> {
+    // A single batch belongs to one revision, just like its SQL submission row.
+    if (
+      inputs.some(
+        (input) => input.returnRevisionId !== inputs[0]?.returnRevisionId,
+      )
+    )
+      return false;
     // Build every row BEFORE touching `this.answers` — never push as we go —
     // so there is no interleaved state a concurrent read could observe partway
     // through the batch. One synchronous splice lands all rows together or

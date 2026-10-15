@@ -58,6 +58,14 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const logAdminAction = vi.fn(async (_entry: unknown) => state.recorded);
+vi.mock("@/lib/ai-testing/prompts", () => ({
+  resolveLivePromptVersion: async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "synthetic prompt",
+    status: "published",
+  }),
+}));
 vi.mock("@/lib/admin/audit", () => ({
   logAdminAction: (entry: unknown) => logAdminAction(entry),
 }));
@@ -102,11 +110,13 @@ vi.mock("@/lib/bank-statements/parsed-store", () => ({
 }));
 
 const getBatch = vi.fn();
+const readBatch = vi.fn();
 const createSignedUrls = vi.fn();
 const createSignedUrl = vi.fn();
 vi.mock("@/lib/bank-statements/store", () => ({
   getBankStatementStore: () => ({
     getBatch,
+    readBatch,
     createSignedUrls,
     createSignedUrl,
   }),
@@ -198,6 +208,11 @@ beforeEach(() => {
   recordParsedStatement.mockClear();
   recordParsedStatement.mockImplementation(async () => true);
   getBatch.mockReset();
+  readBatch.mockReset();
+  readBatch.mockImplementation(async (id: string) => {
+    const batch = await getBatch(id);
+    return batch ? { kind: "found", batch } : { kind: "absent" };
+  });
   createSignedUrls.mockReset();
   createSignedUrl.mockReset();
   getParsedStatementsForBatch.mockReset();
@@ -262,6 +277,17 @@ describe("POST /api/admin/bank-statements/[batchId]/parse", () => {
 
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: "not_found" });
+    expect(createSignedUrl).not.toHaveBeenCalled();
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
+
+  it("503s read_failed when the batch lookup fails", async () => {
+    readBatch.mockResolvedValue({ kind: "unreadable" });
+
+    const res = await callPost(0);
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "read_failed" });
     expect(createSignedUrl).not.toHaveBeenCalled();
     expect(sendStatementForParse).not.toHaveBeenCalled();
   });

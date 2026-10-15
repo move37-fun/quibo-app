@@ -233,20 +233,34 @@ describe("PaymentInclusion", () => {
     ).toBeNull();
   });
 
-  it("omits the header checkbox when payment selection is locked", () => {
-    render(
-      <PaymentInclusion
-        rows={[row({ lineKey: "a" }), row({ lineKey: "b" })]}
-        category="materials"
-        ownership={TOKEN_OWNERSHIP}
-        selectionLocked
-      />,
-    );
+  it("keeps the same header checkbox disabled while selection saves, then unlocks it", () => {
+    const onSave = vi.fn(async () => true);
+    const props = {
+      rows: [row({ lineKey: "a" }), row({ lineKey: "b" })],
+      category: "materials" as const,
+      ownership: TOKEN_OWNERSHIP,
+      onSave,
+    };
+    const { rerender } = render(<PaymentInclusion {...props} />);
+    const header = within(
+      screen.getByRole("columnheader", { name: "Select payment" }),
+    ).getByRole("checkbox");
+    rerender(<PaymentInclusion {...props} selectionLocked />);
     expect(
       within(
         screen.getByRole("columnheader", { name: "Select payment" }),
-      ).queryByRole("checkbox"),
-    ).toBeNull();
+      ).getByRole("checkbox"),
+    ).toBe(header);
+    expect(header.hasAttribute("data-disabled")).toBe(true);
+    fireEvent.click(header);
+    expect(onSave).not.toHaveBeenCalled();
+    rerender(<PaymentInclusion {...props} />);
+    expect(
+      within(
+        screen.getByRole("columnheader", { name: "Select payment" }),
+      ).getByRole("checkbox"),
+    ).toBe(header);
+    expect(header.hasAttribute("data-disabled")).toBe(false);
   });
 
   it("ticks or unticks every correctable payment in one batched request", async () => {

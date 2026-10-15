@@ -5,11 +5,13 @@ import {
 } from "@/config/auto-pipeline";
 import { logAdminAction } from "@/lib/admin/audit";
 import { createSignedUrl } from "@/lib/admin/files";
+import { resolveLivePromptVersion } from "@/lib/ai-testing/prompts";
 import {
   PARSE_MODEL,
   sendCisStatementForParse,
 } from "@/lib/anthropic/parse-statement";
 import { readEnv } from "@/lib/env";
+import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import {
   parseCisStatementResponse,
   reconcileCisStatement,
@@ -37,8 +39,9 @@ export async function dispatchNextCisHop(
   documentId: string,
   hop: number,
   chainDepth: number,
+  origin?: string,
 ) {
-  const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+  const base = await getPipelineBaseUrl(origin);
   const token = readEnv("PIPELINE_TOKEN");
   if (!base || !token || !readEnv("ANTHROPIC_API_KEY")) return false;
   try {
@@ -74,6 +77,7 @@ export async function advanceCisPipeline(input: {
     !readEnv("ANTHROPIC_API_KEY")
   )
     return;
+  const origin = await getPipelineBaseUrl();
   const chainDepth = input.chainDepth ?? 0;
   if (chainDepth >= MAX_CIS_PIPELINE_CHAIN_DEPTH) return;
 
@@ -127,6 +131,7 @@ export async function advanceCisPipeline(input: {
   });
   if (claim.kind !== "claimed") return;
 
+  let promptText: string | null = null;
   const stop = async (
     reason: string,
     report?: {
@@ -143,6 +148,7 @@ export async function advanceCisPipeline(input: {
         leadId: target.leadId,
         filePath: file.path,
         model: PARSE_MODEL,
+        promptText,
         ...report,
       });
       if (!stored) {
@@ -190,6 +196,20 @@ export async function advanceCisPipeline(input: {
   const bytes = new Uint8Array(await response.arrayBuffer());
   const mime =
     file.type || response.headers.get("content-type")?.split(";")[0] || "";
+  const promptVersion = file.batchId
+    ? await resolveLivePromptVersion("cis_parse", file.batchId)
+    : null;
+  if (!promptVersion) {
+    await stop("prompt_unavailable", {
+      outcome: "failed",
+      reconCode: "prompt_unavailable",
+      detail: "Pinned AI prompt unavailable",
+      parsed: null,
+      usage: null,
+    });
+    return;
+  }
+  promptText = promptVersion.text;
   const audited = await logAdminAction({
     action: "statements_parsed",
     actor: null,
@@ -210,6 +230,14 @@ export async function advanceCisPipeline(input: {
     bytes,
     mime,
     apiKey: readEnv("ANTHROPIC_API_KEY") ?? "",
+    promptVersion,
+    document: {
+      id: file.id ?? "",
+      name: file.name,
+      mime,
+      sizeBytes: bytes.byteLength,
+      sha256: file.sha256 ?? "",
+    },
   });
   if (!sent.ok) {
     await stop("transport_failed", {
@@ -259,7 +287,12 @@ export async function advanceCisPipeline(input: {
   );
   if (nextChainDepth === null) return;
   if (
-    !(await dispatchNextCisHop(input.documentId, input.hop + 1, nextChainDepth))
+    !(await dispatchNextCisHop(
+      input.documentId,
+      input.hop + 1,
+      nextChainDepth,
+      origin,
+    ))
   ) {
     console.error("[cis-pipeline] next hop dispatch failed", {
       documentId: input.documentId,

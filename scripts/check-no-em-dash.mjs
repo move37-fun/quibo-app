@@ -30,27 +30,6 @@ const EM_DASH = "—";
 /** Source trees whose strings and JSX prose reach a human's screen. */
 const SCAN_ROOTS = ["app", "components", "config", "emails", "lib"];
 
-/**
- * Exact snippets allowed to keep an em dash, each with the reason it is exempt.
- *
- * Matching on the FULL snippet rather than the file is the point: if the text
- * around an allowed em dash is ever reworded, the snippet stops matching and
- * this guard fails, forcing the exemption to be re-argued rather than silently
- * widened to cover new copy in the same file.
- */
-const ALLOWED = [
-  {
-    // `version: "web-2026-09-reviewed"` is the key stored against every lead,
-    // and `whatsapp_opt_in = true` means "agreed to THIS wording". Repunctuating
-    // it either silently redefines what those stored trues refer to, or forces a
-    // version bump that fragments the consent population over a dash. Neither is
-    // worth it, so this one em dash stays. (Gabriel, 11 Sep 2026.)
-    snippet: `I can withdraw consent at any time ${EM_DASH} reply `,
-    reason:
-      "WEB_CONSENT_STATEMENT text is a versioned legal artefact; see config/consent-statements.ts",
-  },
-];
-
 /** Files whose contents are never copy. */
 function isSkippedFile(name) {
   if (!/\.(ts|tsx)$/.test(name)) return true;
@@ -92,30 +71,6 @@ function blankComments(src) {
   return out.join("");
 }
 
-/**
- * Neutralises only the em dashes that sit INSIDE an allowed snippet, by blanking
- * that one character in place. Offsets are preserved, so every surviving em dash
- * still reports its true line and column.
- *
- * Doing it per-occurrence rather than per-file matters: a file-level exemption
- * would quietly cover any NEW em dash added to the same file later, which is the
- * failure mode this guard exists to prevent.
- */
-function blankAllowed(code) {
-  let out = code;
-  for (const { snippet } of ALLOWED) {
-    let at = out.indexOf(snippet);
-    while (at !== -1) {
-      const within = snippet.indexOf(EM_DASH);
-      if (within === -1) break;
-      const pos = at + within;
-      out = `${out.slice(0, pos)} ${out.slice(pos + 1)}`;
-      at = out.indexOf(snippet, at + snippet.length);
-    }
-  }
-  return out;
-}
-
 function walk(dir, acc) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
@@ -150,7 +105,7 @@ function main() {
   for (const file of files) {
     const src = readFileSync(file, "utf8");
     if (!src.includes(EM_DASH)) continue;
-    const code = blankAllowed(blankComments(src));
+    const code = blankComments(src);
     if (!code.includes(EM_DASH)) continue;
 
     const rawLines = src.split("\n");

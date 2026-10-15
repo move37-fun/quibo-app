@@ -90,7 +90,7 @@ live traps.
 
 ⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). The saved `capture.monthly_pay_net_cis` answer has the same meaning — one reading, two surfaces.
 
-⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich/Gabriel, Sep 2026: *"just assume it's this year"*), and the **five optional figures** — CIS deducted, materials, yearly expenses, assets bought/sold — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. Leaving expenses blank sets `expensesWereDefaulted`, but the calculator's own filing branch is gone (Stage 1, 14 Sep 2026 removed its `declaration`/`prepare_return` steps entirely). The gate that matters now sits downstream: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
+⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich/Gabriel, Sep 2026: *"just assume it's this year"*), and the **four optional figures** — CIS deducted, materials, yearly expenses, assets bought — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. Leaving expenses blank sets `expensesWereDefaulted`, but the calculator's own filing branch is gone (Stage 1, 14 Sep 2026 removed its `declaration`/`prepare_return` steps entirely). The gate that matters now sits downstream: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
 
 **Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement and CIS upload behind the tokenised `/upload/[token]` link, or a signed-in customer's dashboard) and — **live in production** — **paper-post filing**, producing the real SA100 + SA103S to print, sign and post. ⚠️ **On staging it now runs off the token link ALL THE WAY THROUGH THE MONEY** (behind `TOKEN_JOURNEY_STEPPED`): `/upload/[token]/return` shows the calculated refund and £99 fee, saves a card, authorizes, charges and downloads the return with personal fields left blank — with **no sign-in**. No automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
 
@@ -109,6 +109,18 @@ npm run deploy:staging / deploy:production · npm run cf-typegen
 ```
 
 Everything else is in `package.json`'s `scripts`. **Before a PR:** `npm test`, `npm run typecheck`, `npm run build` — plus `npm run preview` if you touched anything the Cloudflare runtime sees. **Node baseline:** [.nvmrc](.nvmrc) (≥22).
+
+**Browser QA in Microsoft Edge:** [docs/browser-testing.md](docs/browser-testing.md) covers
+DevTools MCP, `browser:edge` / `browser:admin`, private admin sessions, Edge smoke tests and mobile screenshots.
+
+**Visual evidence before completion:** For every feature or change affecting visible UI,
+verify the finished result in the dedicated Edge testing profile and capture screenshots
+at desktop and mobile widths where relevant. Include focused screenshots directly in the
+final response, with links to the original files, so Gabriel can review the result quickly.
+Use synthetic data; never share credentials or customer information. If capture is blocked,
+state the blocker and which visual checks remain unverified. Screenshots accompany functional
+verification, never replace it. Backend-only and documentation-only changes use relevant
+validation evidence instead. Handoff details → [docs/browser-testing.md#screenshot-handoff](docs/browser-testing.md#screenshot-handoff).
 
 ⚠️ **Three ops scripts carry contracts you cannot infer from their names:**
 - `probe:stripe` / `probe:plaid` / `probe:truelayer` prove a rail against its **SANDBOX** only. `probe:stripe` **REFUSES to run on a live key** and never touches `BILLING_ENABLED`.
@@ -235,6 +247,13 @@ The token close does not establish a dashboard session and does not use TOTP. It
 
 ## Document Intake
 
+**Shared case journey (Gabriel, 15 Oct 2026):** the calculator's post-capture
+private-link flow and signed-in existing cases use the same Documents, Questions
+and Return controllers in `components/case-journey/`. Changes apply to both by
+default. Keep ownership checks, feature gates and account selection in thin route
+wrappers; introduce a flow-specific exception only with an explicit reason.
+
+
 Three upload doors hand documents over as **files + metadata only**: the tokenised journey's in-flow `"cis"` form (files-only CIS statements, token NOT spent), its bank-statement form on `/upload/[token]/bank`, and a signed-in customer's verified match via `POST /api/dashboard/bank-statements/submit`. ⚠️ **The CIS form's route depends on `TOKEN_JOURNEY_STEPPED`**, default-closed, staging-only: off, it lives at `/upload/[token]` itself; on, `/upload/[token]` becomes a redirector to whichever step the subbie's artefacts imply, and the CIS form moves to `/upload/[token]/cis`. Never quote either path without saying which world you mean.
 
 ⚠️ **Count doors from routes, not mounted forms** — `POST /api/cis-documents/submit` (identity-bearing, claims the token) is fully functional; only its UI (`CisUploadForm`) has no production mounter. Files land in **private** Supabase Storage; tables have RLS on with **no policies** (service-role only).
@@ -245,11 +264,11 @@ The payment and download close share `ReturnCloseBody.tsx` on `/dashboard/return
 
 ⚠️ **THE QUESTIONS STEP HAS TWO DOORS, AND THE SECOND NEEDS NO SIGN-IN.** `/dashboard/questions` (session) and `/upload/[token]/questions` (token). Both render the SAME `ExpenseFormPage` from the SAME `deriveReviewSurface` call, so they cannot drift about what a subbie is asked. `POST /api/dashboard/answers` resolves the lead **server-side** on the token branch. ⛔ **The token page rides `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE, never `CUSTOMER_DASHBOARD_ENABLED`.** Per-token artefacts belong to the **lead** and are promoted onto the profile on first verified adoption.
 
-⚠️ **The questions step is one page of cards** (`ExpenseFormPage`/`buildExpenseForm`), but **the old runner is still mounted below it** — it asks what the cards cannot (turnover, CIS materials, disposal, vehicle-detail kinds), derived by walking the cards' own field ids, never a hand-kept list. Four statuses, two totals, deliberately no combined one — only `ready_for_draft` reaches `draftTotalPence`.
+⚠️ **The questions step is one page of cards** (`ExpenseFormPage`/`buildExpenseForm`), but **the old runner is still mounted below it** — it asks what the cards cannot (turnover, CIS materials, vehicle-detail kinds), derived by walking the cards' own field ids, never a hand-kept list. Four statuses, two totals, deliberately no combined one — only `ready_for_draft` reaches `draftTotalPence`.
 
-**Box 10 disposal proceeds now flow through the authorised snapshot into both prepare paths.** Keep recompute, the preview, the stored authorisation and the clean SA103S on that same figure; a convincing reconciliation alone cannot prove the source was carried through.
+**Equipment-sale questions and proceeds were removed from the journey (7 Oct 2026, Gabriel).** Retired sale answers are ignored by recompute; there is no compatibility flow or retained proceeds in the calculated return. Box 10 remains a generic financial-form field.
 
-> Upload doors, pipeline flag states, the remaining five live-defect traps (turnover is declared not derived, a car's capital allowance never hits box 20, disposal proceeds skip box 10 for cars, capital allowances sit outside second-check, card-statement field inversion) → [.claude/rules/document-intake.md](.claude/rules/document-intake.md) · categorise + ask → [.claude/rules/expense-pipeline.md](.claude/rules/expense-pipeline.md) · recompute, capital allowances, disposal, second-check → [.claude/rules/recompute.md](.claude/rules/recompute.md).
+> Upload doors, pipeline flag states, the remaining live-defect traps (turnover is declared not derived, a car's capital allowance never hits box 20, capital allowances sit outside second-check, card-statement field inversion) → [.claude/rules/document-intake.md](.claude/rules/document-intake.md) · categorise + ask → [.claude/rules/expense-pipeline.md](.claude/rules/expense-pipeline.md) · recompute, capital allowances, second-check → [.claude/rules/recompute.md](.claude/rules/recompute.md).
 
 **Pipeline flag states:**
 
@@ -369,9 +388,7 @@ OpenNext bundles the app into a Cloudflare Worker ([open-next.config.ts](open-ne
     cells.
   - ⚠️ **A label we don't own keeps its dash as a hyphen** — HMRC prints one in SA103S box 38
     and in 5Q/6Q; `config/hmrc-boxes.test.ts` pins the verbatim wording.
-  - ⚠️ **`WEB_CONSENT_STATEMENT.text` keeps its em dash** — the guard's ONE allowance
-    ([config/consent-statements.ts](config/consent-statements.ts)); its `version` is the key
-    stored against every lead, so repunctuating it would redefine what stored values refer to.
+  - The consent copy uses `web-2026-10-no-em-dash`; historical consent versions retain their original meaning in Git. The copy guard has no exemptions.
 - **Routes:** trade slugs are `<trade>-tax-calculator` (kebab-case), defined in `config/trades.ts`.
 - **Files:** components PascalCase (`Calculator.tsx`); config/lib modules kebab-case (`tax-rates.ts`).
 

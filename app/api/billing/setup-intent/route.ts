@@ -28,6 +28,7 @@ import { getCurrentProfile } from "@/lib/admin/session";
 import { createMandate } from "@/lib/billing/mandate";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDeclarationStore } from "@/lib/declarations/store";
 import { authorizedRefundPence } from "@/lib/filing/paid-return";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
@@ -256,6 +257,17 @@ export async function POST(request: Request) {
     }
   }
 
+  // Ownership is resolved first; direct requests cannot bypass the Form gate.
+  if (!(await getDeclarationStore().hasCurrentForLead(leadId))) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Please confirm all four declarations before continuing to payment.",
+      },
+      { status: 409 },
+    );
+  }
   const payments = getPaymentStore();
   if (await payments.successfulPaymentForLead(leadId)) {
     return NextResponse.json(

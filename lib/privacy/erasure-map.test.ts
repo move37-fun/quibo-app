@@ -23,21 +23,25 @@ import {
  * places, and the second one fails loudly if they don't.
  */
 const KNOWN_LEAD_LINKED_STORES = [
+  "ai_test_runs",
+  "ai_prompt_versions",
+  "document_pipeline_steps",
+  "document_pipeline_queue",
+  "document_parse_retries",
+  "document_fingerprints",
+  "statement_accounts",
   "ai_review_labels",
-  "cis_documents",
   "documents",
   "document_batches",
+  "return_revision_sources",
   "upload_links",
   "document_parse_attempts",
-  "bank_statement_uploads",
   "return_declarations",
   "lead_notes",
   "bank_feed_connections",
   "whatsapp_messages",
   "events",
   "auth.users",
-  "parsed_statements",
-  "parsed_cis_statements",
   "customer_document_removals",
   "categorize_proposals",
   "question_submissions",
@@ -51,9 +55,9 @@ const KNOWN_LEAD_LINKED_STORES = [
   "payments",
   "leads",
   "whatsapp_consent_events",
-  "cis_statement_pipeline_steps",
   "cis_review_confirmations",
   "prepared_return_artifacts",
+  "prepared_return_rendering_profiles",
   "filing_drafts",
   "prepared-returns",
 ] as const;
@@ -91,14 +95,14 @@ describe("the erasure map", () => {
     expect(store?.disposition).toBe("explicit");
   });
 
-  it("declares parsed_cis_statements, which no lead delete can reach", () => {
+  it("declares canonical parse attempts, which require explicit erasure", () => {
     const target = ERASURE_TARGETS.find(
-      (t) => t.name === "parsed_cis_statements",
+      (t) => t.name === "document_parse_attempts",
     );
     expect(target).toBeDefined();
     // `explicit`, not `cascade`: the table carries lead_id with NO foreign key (so history
     // cannot be nulled from under us), which is exactly why deleting the lead row leaves
-    // every transcribed CIS figure behind.
+    // every transcribed statement figure behind.
     expect(target?.disposition).toBe("explicit");
     expect(target?.kind).toBe("table");
   });
@@ -117,20 +121,23 @@ describe("the erasure map", () => {
       retainedTargets()
         .map((t) => t.name)
         .sort(),
-    ).toEqual(["admin_audit_log", "payments", "whatsapp_consent_events"]);
+    ).toEqual([
+      "admin_audit_log",
+      "ai_prompt_versions",
+      "payments",
+      "whatsapp_consent_events",
+    ]);
   });
 
   // The four verified gaps: these survive `delete from leads` untouched, and
   // are the reason "just delete the row" reports success while leaving data.
-  it.each([
-    "parsed_statements",
-    "whatsapp_messages",
-    "cis-statements",
-    "auth.users",
-  ])("requires explicit action for %s, which no cascade removes", (name) => {
-    const names = targetsNeedingExplicitDeletion().map((t) => t.name);
-    expect(names).toContain(name);
-  });
+  it.each(["whatsapp_messages", "cis-statements", "auth.users"])(
+    "requires explicit action for %s, which no cascade removes",
+    (name) => {
+      const names = targetsNeedingExplicitDeletion().map((t) => t.name);
+      expect(names).toContain(name);
+    },
+  );
 
   it("never marks a Storage bucket as cascading", () => {
     // Objects are referenced by path. No row delete has ever removed a file,

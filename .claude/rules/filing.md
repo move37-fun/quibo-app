@@ -7,6 +7,14 @@ paths:
 
 # HMRC paper-post returns — filling SA100/SA103S
 
+## Saved calculation breakdown (October 2026)
+
+Apply `20261008130000_return_calculation_breakdown.sql` before deploying the breakdown writer. New authorizations save a version-1 `calculation_breakdown` containing the exact Form-page explanation. Preflight and authorization fingerprint the same detail before charging; paid downloads and paid-page explanations use the saved rows, never later document inputs.
+
+Historical SQL-null records keep their existing digest and artifact binding. Recovery prints their saved totals and explicitly says item-level working was not saved; never backfill append-only evidence from live documents. Malformed present detail refuses recovery. On the previous schema, only the specific missing-column error permits a historical read fallback; new purchases cannot save until the migration is applied.
+
+The records appendix uses measured wrapping, continuation headers and page numbers after the official forms. It includes work-use adjustments, excluded amounts, category totals, rounding and tax working. Source details explain category totals and must never be added again.
+
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 > **Scoped:** the `paths` frontmatter means this file loads only when Claude works with the
@@ -27,7 +35,7 @@ configured pound cell, and the short-form turnover ceiling is a 400 in
 
 - **Reading live case readiness after a return has been authorized** — later uploads or removed documents can block a paid download or change its displayed refund. Both Form doors must use the immutable authorization for recovery, refund and calculation rows.
 
-- **Returning a clean case-owned PDF before successful payment** — removing the preview UI does not close direct API requests. Keep every document format behind verified ownership, successful payment and the artifact digest; preflight returns only artifact identifiers. The customer Form collects no identity, declaration or tax questions. New packs leave those fields blank for completion after download.
+- **Returning a clean case-owned PDF before successful payment** — removing the preview UI does not close direct API requests. Keep every document format behind verified ownership, successful payment and the artifact digest; preflight returns only artifact identifiers. The customer Form requires all four declarations before payment, but collects no identity or tax questions. New packs leave those fields blank for completion after download.
 
 - **Showing an expense as £0.00 beside only its original statement amount** — that shows arithmetic without the decision, so a customer cannot tell whether they marked it personal, selected no work payments, supplied 100% private use, or hit a specific exclusion. Use the confirmed claim basis or `AppliedAnswers.excluded.reason` for the explanation; never infer a personal or ineligible classification from a zero amount alone. Group the displayed claims by their effective category, sum in pence, and distinguish the exact total from box 20's whole-pound rounding.
 
@@ -64,7 +72,7 @@ configured pound cell, and the short-form turnover ceiling is a 400 in
 **Box 10 is carried through the authorised snapshot.** Disposal proceeds belong in `return_authorizations.box10`, the private preflight and the prepared SA103S. Keep both ownership paths and the PDF appendix reading the same stored figure.
 
 
-`PAPER_POST_FLOW_ENABLED` ([config/paper-post.ts](config/paper-post.ts)) is env-driven and **default-closed** (unset ⇒ `/dashboard/return` 404s and the route itself 404s) — but it is **`true` on BOTH staging and production** following Aaron's sign-off on **24 Jul 2026**. Treat this as **live, not pending**. The customer close no longer mounts `DeclarationGate` or writes a fabricated declaration; the customer signs the physical return after download. The SA103S coordinate overlay ships to customers too (`SA103S_PDF_LAYOUT_SIGNED_OFF`, `true` since 3 Aug 2026); the optional SA110 tax-calculation pages do **not** (`SA110_BOXES_SIGNED_OFF` is `false`, so the output stays 11 pages — 13 if that gate ever opens).
+`PAPER_POST_FLOW_ENABLED` ([config/paper-post.ts](config/paper-post.ts)) is env-driven and **default-closed** (unset ⇒ `/dashboard/return` 404s and the route itself 404s) — but it is **`true` on BOTH staging and production** following Aaron's sign-off on **24 Jul 2026**. Treat this as **live, not pending**. The customer close mounts `DeclarationGate` and records the customer's four confirmations before payment; this does not sign or submit the physical return, which the customer completes and signs after download. The SA103S coordinate overlay ships to customers too (`SA103S_PDF_LAYOUT_SIGNED_OFF`, `true` since 3 Aug 2026); the optional SA110 tax-calculation pages do **not** (`SA110_BOXES_SIGNED_OFF` is `false`, so the output stays 11 pages — 13 if that gate ever opens).
 
 It **REFUSES rather than mis-files.** Each of these is a 400, never a best-effort return: a tax year that isn't the single form year committed to `public/hmrc/` (while `TAX_YEAR_OPTIONS` still lists four, though no selector offers them since 2026-09-02), turnover at or above `SA103S_SHORT_FORM_TURNOVER_LIMIT` (£90k — that subbie needs SA103F, and box 9 physically holds five digits), and an unsupported region via `isSupportedTaxRegion`. A wrong figure here is not a rendering bug; it is a wrong tax return that looks perfectly filled in.
 
@@ -72,8 +80,18 @@ It **REFUSES rather than mis-files.** Each of these is a 400, never a best-effor
 
 ## Local review of the paid Form
 
+- **Treating the incoming local URL as the template loader's request origin** — Next dev rewrites it to its wildcard bind address (`0.0.0.0`), so a loopback-only loader falls through to Wrangler's failing ASSETS proxy and blocks payment. **Do instead:** resolve that bind address to `127.0.0.1` in development only; production and nonlocal hosts must keep using ASSETS. Verify the actual browser payment and PDF download before claiming the paid flow works.
+
 Run `npm run dev -- --port 3043` in the calculator-flow worktree, then open `/dev/return-preview`. The development-only fixture uses fabricated figures, intercepts authorization, blocks real billing requests and downloads a generated example pack. Production responds 404 for the fixture and its PDF route. The retired customer preview endpoint responds 410.
 
 ## Return-type support (7 October 2026)
 
 TR2 answers no longer reject preparation. The supplied pack contains SA100 and SA103S; customers obtain, complete and include any additional schedules before filing. All asked questions still require truthful answers. Refusal tracking and its admin view are retired; independent tax-year, region, turnover and input-validation gates remain.
+
+- **Using the current creation-year gate for a purchased archive download** — advancing the template year would reject a still-owned stored PDF before reading it. **Do instead:** resolve published ownership in archive mode and retain its signed-off assets; new calculations still use the current-year gate. Keep retained layouts and financial maps when adding another year.
+
+## Branded rendering profiles
+
+Case-owned initial and revision PDFs now use `renderPreparedPack`, with `GOTENBERG_PDF_PAGES_ENABLED` default false. The flag selects **new preparations only**. `prepared_return_rendering_profiles` records immutable recipe identity independently of 30-day artifacts; the atomic stage RPC inserts both rows. Recovery resolves the original purchase/revision profile and only accepts replacements with its lead, digest, original id and profile. A ready original remains downloadable during registry/renderer outages. Genuine historical absence stays legacy; a failed registry read never does. Anonymous printed forms retain the legacy API. Deployment/rollback and measured evidence: [PDF rendering runbook](../../docs/gotenberg-pdf-rendering.md).
+
+- **Assuming enabled background printing recreates the prototype’s fills** — the renderer prints only backgrounds declared in the production template. **Do instead:** preserve notice/formula/table-heading fills and verify actual rendered pixels alongside text and pagination.

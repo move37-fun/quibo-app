@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { EXPENSE_CATEGORIES } from "@/config/expense-categories";
+import { expenseCalculationGroups } from "@/lib/filing/expense-calculation-groups";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
 
 const pounds = (pence: number) =>
@@ -30,10 +30,7 @@ const pounds = (pence: number) =>
 
 function SupportingExpenseTable({ row }: { row: FormCalculationRow }) {
   const details = row.expenseDetails ?? [];
-  const categories = [
-    ...EXPENSE_CATEGORIES.map(({ id, label }) => ({ id, label })),
-    { id: "not_claimed", label: "Not claimed" },
-  ].filter(({ id }) => details.some((detail) => detail.category === id));
+  const categories = expenseCalculationGroups(details);
   const overallPence =
     row.expenseTotalPence ??
     details.reduce((sum, detail) => sum + detail.claimedPence, 0);
@@ -57,12 +54,7 @@ function SupportingExpenseTable({ row }: { row: FormCalculationRow }) {
             </TableHead>
           </TableRow>
         </TableHeader>
-        {categories.map(({ id, label }) => {
-          const items = details.filter((detail) => detail.category === id);
-          const subtotal = items.reduce(
-            (sum, detail) => sum + detail.claimedPence,
-            0,
-          );
+        {categories.map(({ id, label, items, subtotal }) => {
           return (
             <TableBody key={id}>
               <TableRow className="bg-muted/40 hover:bg-muted/40">

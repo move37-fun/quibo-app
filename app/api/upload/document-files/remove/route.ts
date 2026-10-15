@@ -1,13 +1,19 @@
 import { NextResponse } from "next/server";
-import { listCisFiles } from "@/lib/admin/files";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { reuseDocumentProposals } from "@/lib/bank-statements/document-removal";
 import { kickOffStatementPipeline } from "@/lib/bank-statements/pipeline-kickoff";
-import { getBankStatementStore } from "@/lib/bank-statements/store";
+import {
+  type BatchRow,
+  getBankStatementStore,
+} from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { getDocumentStore } from "@/lib/documents/store";
+import type { DocumentRecord } from "@/lib/documents/types";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { parseCaseOwnership } from "@/lib/upload/case-ownership";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -47,80 +53,76 @@ export async function POST(request: Request) {
   }
   const client = getServiceSupabase();
   if (!leadId || !client) return refused();
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
 
+  let removedBatch: BatchRow | undefined;
   let target:
     | { bucket: "cis-statements" | "bank-statements"; id: string; path: string }
     | undefined;
-  const { data: cisRows, error: cisError } = await client
-    .from("cis_documents")
-    .select("id, files, upload_token, manifest_locked")
-    .eq("lead_id", leadId);
-  if (cisError || !cisRows) return refused();
-  for (const row of cisRows) {
-    let files = Array.isArray(row.files)
-      ? (row.files as { path?: string }[])
-      : [];
-    if (
-      files.length === 0 &&
-      !row.manifest_locked &&
-      typeof row.upload_token === "string"
-    ) {
-      try {
-        files = await listCisFiles(leadId, row.upload_token);
-      } catch {
-        return refused();
-      }
-    }
-    const index = files.findIndex(
-      (file) =>
-        Boolean(file.path) &&
-        documentRemovalReference(
-          referenceScope,
-          String(row.id),
-          file.path as string,
-        ) === body.fileRef,
-    );
-    if (index >= 0 && files[index]?.path) {
-      target = {
-        bucket: "cis-statements",
-        id: String(row.id),
-        path: files[index].path,
-      };
-      break;
+  let documents: DocumentRecord[];
+  try {
+    documents = await getDocumentStore().listForLead(leadId);
+  } catch {
+    return refused();
+  }
+  const cisBatchIds = [
+    ...new Set(
+      documents
+        .filter((document) => document.documentType === "cis")
+        .map((document) => document.batchId),
+    ),
+  ];
+  const cisLinks = new Map<string, string>();
+  if (cisBatchIds.length) {
+    const { data: batches, error } = await client
+      .from("document_batches")
+      .select("id,upload_link_id")
+      .eq("lead_id", leadId)
+      .in("id", cisBatchIds);
+    if (error || !batches) return refused();
+    for (const batch of batches) {
+      if (typeof batch.upload_link_id === "string")
+        cisLinks.set(batch.id, batch.upload_link_id);
     }
   }
-
-  if (!target) {
-    const bank = getBankStatementStore();
-    const ids = await bank.listBatchIdsForLead(leadId);
-    if (!ids) return refused();
-    for (const id of ids) {
-      const batch = await bank.getBatch(id);
-      if (!batch || batch.leadId !== leadId) return refused();
-      const index = batch.files.findIndex(
-        (file) =>
-          Boolean(file.path) &&
-          documentRemovalReference(referenceScope, id, file.path) ===
-            body.fileRef,
-      );
-      if (index >= 0 && batch.files[index]?.path) {
-        target = {
-          bucket: "bank-statements",
-          id,
-          path: batch.files[index].path,
-        };
-        break;
-      }
+  for (const document of documents) {
+    const groupId =
+      document.documentType === "cis"
+        ? cisLinks.get(document.batchId)
+        : document.batchId;
+    if (!groupId || document.leadId !== leadId) continue;
+    if (
+      documentRemovalReference(
+        referenceScope,
+        groupId,
+        document.storagePath,
+      ) !== body.fileRef
+    )
+      continue;
+    target = {
+      bucket: document.storageBucket,
+      id: groupId,
+      path: document.storagePath,
+    };
+    if (document.documentType !== "cis") {
+      const bank = await getBankStatementStore().getBatch(groupId);
+      if (!bank || bank.leadId !== leadId) return refused();
+      removedBatch = bank;
     }
+    break;
   }
   if (!target) return refused();
 
-  const { data, error } = await client.rpc("remove_customer_document", {
-    p_lead_id: leadId,
-    p_bucket: target.bucket,
-    p_target_id: target.id,
-    p_path: target.path,
-  });
+  const { data, error } = await client.rpc(
+    "remove_canonical_customer_document",
+    {
+      p_lead_id: leadId,
+      p_bucket: target.bucket,
+      p_target_id: target.id,
+      p_path: target.path,
+    },
+  );
   if (error) {
     if (error.message.includes("Return already authorised"))
       return NextResponse.json(
@@ -138,6 +140,15 @@ export async function POST(request: Request) {
     ?.replacementBatchId;
   if (typeof replacementId === "string") {
     try {
+      // Prepare the category cache before scheduling the first replacement hop.
+      if (
+        removedBatch &&
+        !(await reuseDocumentProposals(removedBatch, replacementId))
+      ) {
+        console.error(
+          "[upload] remaining document categories could not be reused",
+        );
+      }
       await kickOffStatementPipeline(replacementId);
     } catch {
       console.error("[upload] replacement statement processing kickoff failed");

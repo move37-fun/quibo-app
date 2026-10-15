@@ -2,7 +2,6 @@
 
 import { Check } from "lucide-react";
 import { useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
 import {
   Popover,
   PopoverContent,
@@ -19,6 +18,7 @@ import type {
   ReviewBand,
   ReviewTotals,
 } from "@/lib/expense-form/review-totals";
+import { ConfirmAnswersButton } from "./QuestionsFormNavigation";
 
 const BAND_STYLE: Record<ReviewBand["id"], string> = {
   counted: "bg-primary",
@@ -165,7 +165,7 @@ export function ReviewSummaryRail({
   const cannotContinue = hasMissingAnswers || Boolean(blockedReason);
   return (
     <aside
-      className="space-y-4 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto lg:pb-4 lg:[scrollbar-width:none] lg:[&::-webkit-scrollbar]:hidden"
+      className="space-y-4 lg:sticky lg:top-28 lg:max-h-[calc(100dvh-8rem)] lg:self-start lg:overflow-y-auto lg:pb-4"
       aria-label="Your work costs summary"
     >
       <div className="border-border bg-card rounded-2xl border p-5">
@@ -222,9 +222,7 @@ export function ReviewSummaryRail({
             />
           </div>
         </div>
-        <Button className="mt-5 w-full" size="lg" onClick={onConfirm}>
-          Confirm answers
-        </Button>
+        <ConfirmAnswersButton onConfirm={onConfirm} />
         {cannotContinue ? (
           <p role="status" className="mt-2 text-sm">
             {outstandingCount > 0

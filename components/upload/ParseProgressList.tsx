@@ -9,9 +9,10 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
+import { useJourneyVideo } from "@/components/journey/JourneyVideo";
 import { Button } from "@/components/ui/button";
 import { Progress, ProgressValue } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
@@ -24,7 +25,13 @@ import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import { RemoveUploadedStatement } from "@/components/upload/RemoveUploadedStatement";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
+import {
+  caseRequestBody,
+  caseStationHref,
+} from "@/lib/journey/case-navigation";
 import { parseTimeEstimateCopy } from "@/lib/journey/parse-estimate";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import { documentRequirements } from "@/lib/upload/document-requirements";
 import type { ParseFailureReason } from "@/lib/upload/parse-failure-reason";
 import type {
   BatchSortingState,
@@ -211,7 +218,7 @@ type KeyedAccountGroup = {
 };
 
 async function openPrivateDocument(
-  token: string,
+  ownership: CaseOwnership,
   fileRef: string,
 ): Promise<void> {
   // Open synchronously within the click so popup blockers allow the new tab. If
@@ -223,7 +230,7 @@ async function openPrivateDocument(
     const response = await fetch("/api/dashboard/documents/file-url", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ ownership: { kind: "token", token }, fileRef }),
+      body: JSON.stringify({ ownership, fileRef }),
     });
     const body = (await response.json().catch(() => null)) as {
       url?: string;
@@ -455,16 +462,18 @@ function SortingStatus({ progress }: { progress: WatchedProgress }) {
 
 function FileRow({
   file,
-  token,
-  holdToken,
-  removeToken,
+  ownership,
+  holdOwnership,
+  removeOwnership,
   onRestart,
+  checking = false,
 }: {
   file: KeyedFile;
-  token?: string;
-  holdToken?: string;
-  removeToken?: string;
+  ownership?: CaseOwnership;
+  holdOwnership?: CaseOwnership;
+  removeOwnership?: CaseOwnership;
   onRestart?: () => void;
+  checking?: boolean;
 }) {
   const evidence = fileEvidenceCopy(file);
   const [holding, setHolding] = useState(false);
@@ -475,14 +484,17 @@ function FileRow({
   const [retryError, setRetryError] = useState<string | null>(null);
   const [retryAccepted, setRetryAccepted] = useState(false);
   const retry = async () => {
-    if (!token || !file.retryRef || retrying || retryAccepted) return;
+    if (!ownership || !file.retryRef || retrying || retryAccepted) return;
     setRetrying(true);
     setRetryError(null);
     try {
       const response = await fetch("/api/upload/statement-files/retry", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token, fileRef: file.retryRef }),
+        body: JSON.stringify({
+          ...caseRequestBody(ownership),
+          fileRef: file.retryRef,
+        }),
       });
       if (!response.ok)
         throw new Error(
@@ -500,17 +512,17 @@ function FileRow({
   };
 
   const openFile = async () => {
-    if (!token || !file.openRef) return;
+    if (!ownership || !file.openRef) return;
     setOpenError(null);
     try {
-      await openPrivateDocument(token, file.openRef);
+      await openPrivateDocument(ownership, file.openRef);
     } catch {
       setOpenError("We could not open this document. Please try again.");
     }
   };
 
   const hold = async () => {
-    if (!holdToken || !file.holdRef) return;
+    if (!holdOwnership || !file.holdRef) return;
     setHolding(true);
     setHoldError(null);
     try {
@@ -518,7 +530,7 @@ function FileRow({
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          token: holdToken,
+          ...caseRequestBody(holdOwnership),
           fileRef: file.holdRef,
         }),
       });
@@ -542,7 +554,10 @@ function FileRow({
     <li
       id={file.openRef ? `statement-${file.openRef}` : undefined}
       tabIndex={-1}
-      className="border-border flex scroll-mt-24 flex-col gap-1 border-b pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring last:border-b-0 last:pb-0"
+      className={cn(
+        "border-border relative flex scroll-mt-24 flex-col gap-1 border-b pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring last:border-b-0 last:pb-0",
+        removeOwnership && file.removeRef && "min-h-8 pr-20",
+      )}
     >
       <span className="flex items-center gap-2">
         {file.processingPaused ? (
@@ -553,16 +568,18 @@ function FileRow({
         ) : (
           <FileStateMark state={file.state} name={file.name} />
         )}
-        {token && file.openRef ? (
+        {ownership && file.openRef ? (
           <button
             type="button"
             onClick={openFile}
-            className="text-sm font-medium underline-offset-4 hover:underline focus-visible:underline"
+            className="min-w-0 break-words text-sm font-medium underline-offset-4 hover:underline focus-visible:underline"
           >
             {file.name}
           </button>
         ) : (
-          <span className="text-sm font-medium">{file.name}</span>
+          <span className="min-w-0 break-words text-sm font-medium">
+            {file.name}
+          </span>
         )}
       </span>
       <span
@@ -595,7 +612,7 @@ function FileRow({
           {REASON_COPY[file.reason]}
         </span>
       )}
-      {file.retryRef && token && (
+      {file.retryRef && ownership && (
         <div className="mt-1 space-y-2">
           <Button
             type="button"
@@ -620,7 +637,7 @@ function FileRow({
           )}
         </div>
       )}
-      {file.state === "unreadable" && holdToken && file.holdRef && (
+      {file.state === "unreadable" && holdOwnership && file.holdRef && (
         <div className="mt-1">
           <Button
             type="button"
@@ -638,11 +655,14 @@ function FileRow({
           )}
         </div>
       )}
-      {removeToken && file.removeRef && (
+      {removeOwnership && file.removeRef && (
         <RemoveUploadedStatement
-          token={removeToken}
+          ownership={removeOwnership}
           fileRef={file.removeRef}
           name={file.name}
+          iconOnly
+          onRefresh={onRestart}
+          refreshing={checking}
           onRemoved={() => onRestart?.()}
         />
       )}
@@ -652,21 +672,23 @@ function FileRow({
 
 function UploadBatchFiles({
   groups,
-  holdToken,
-  removeToken,
+  holdOwnership,
+  removeOwnership,
   family,
   showAddMore,
-  token,
+  ownership,
   onRestart,
+  checking = false,
   onUploaded,
 }: {
   groups: readonly KeyedAccountGroup[];
-  holdToken?: string;
-  removeToken?: string;
+  holdOwnership?: CaseOwnership;
+  removeOwnership?: CaseOwnership;
   family: "bank" | "credit_card";
   showAddMore: boolean;
-  token: string;
+  ownership: CaseOwnership;
   onRestart: () => void;
+  checking?: boolean;
   onUploaded?: () => void;
 }) {
   return (
@@ -701,10 +723,11 @@ function UploadBatchFiles({
                       <FileRow
                         key={file.key}
                         file={file}
-                        token={token}
-                        holdToken={holdToken}
-                        removeToken={removeToken}
+                        ownership={ownership}
+                        holdOwnership={holdOwnership}
+                        removeOwnership={removeOwnership}
                         onRestart={onRestart}
+                        checking={checking}
                       />
                     ))}
                   </ul>
@@ -715,7 +738,7 @@ function UploadBatchFiles({
           {showAddMore && group.accountLabel && (
             <div className="mt-3">
               <AddMoreStatements
-                token={token}
+                ownership={ownership}
                 family={family}
                 accountLabel={group.accountLabel}
                 accountId={group.accountId}
@@ -787,39 +810,48 @@ const CIS_STATE_COPY: Record<NonNullable<CisFileView["state"]>, string> = {
  */
 function CisFileRow({
   file,
-  token,
-  removeToken,
+  ownership,
+  removeOwnership,
   onRestart,
+  checking = false,
 }: {
   file: KeyedCisFile;
-  token?: string;
-  removeToken?: string;
+  ownership?: CaseOwnership;
+  removeOwnership?: CaseOwnership;
   onRestart?: () => void;
+  checking?: boolean;
 }) {
   const state = file.state ?? "waiting";
   const [openError, setOpenError] = useState(false);
   const openFile = async () => {
-    if (!token || !file.openRef) return;
+    if (!ownership || !file.openRef) return;
     try {
-      await openPrivateDocument(token, file.openRef);
+      await openPrivateDocument(ownership, file.openRef);
     } catch {
       setOpenError(true);
     }
   };
   return (
-    <li className="border-border flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0">
+    <li
+      className={cn(
+        "border-border relative flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0",
+        removeOwnership && file.removeRef && "min-h-8 pr-20",
+      )}
+    >
       <span className="flex items-center gap-2">
         <FileStateMark state={CIS_MARK_STATE[state]} name={file.name} />
-        {token && file.openRef ? (
+        {ownership && file.openRef ? (
           <button
             type="button"
             onClick={openFile}
-            className="text-sm font-medium underline-offset-4 hover:underline focus-visible:underline"
+            className="min-w-0 break-words text-sm font-medium underline-offset-4 hover:underline focus-visible:underline"
           >
             {file.name}
           </button>
         ) : (
-          <span className="text-sm font-medium">{file.name}</span>
+          <span className="min-w-0 break-words text-sm font-medium">
+            {file.name}
+          </span>
         )}
       </span>
       {openError && (
@@ -837,11 +869,14 @@ function CisFileRow({
       >
         {CIS_STATE_COPY[state]}
       </span>
-      {removeToken && file.removeRef && (
+      {removeOwnership && file.removeRef && (
         <RemoveUploadedStatement
-          token={removeToken}
+          ownership={removeOwnership}
           fileRef={file.removeRef}
           name={file.name}
+          iconOnly
+          onRefresh={onRestart}
+          refreshing={checking}
           onRemoved={() => onRestart?.()}
         />
       )}
@@ -859,27 +894,29 @@ function DocumentFamilyGroups({
   cisRows,
   cis,
   cisSent,
-  token,
+  ownership,
   showAddMore,
   familiesDefaultOpen,
   emptyUploadersOpen = false,
   onRestart,
+  checking = false,
   onUploaded,
-  holdToken,
+  holdOwnership,
   allowRemoval = false,
 }: {
   uploads: readonly KeyedUploadBatch[];
   cisRows: readonly KeyedCisFile[];
   cis: CisArrivalView | null;
   cisSent: string | null;
-  token: string;
+  ownership: CaseOwnership;
   showAddMore: boolean;
   familiesDefaultOpen: boolean;
   emptyUploadersOpen?: boolean;
   onRestart: () => void;
+  checking?: boolean;
   onUploaded?: () => void;
   /** Present only where the hold action is wanted — the review step. */
-  holdToken?: string;
+  holdOwnership?: CaseOwnership;
   /** Only the Documents step permits corrections before authorisation. */
   allowRemoval?: boolean;
 }) {
@@ -919,7 +956,7 @@ function DocumentFamilyGroups({
           trailing={
             showAddMore ? (
               <AddMoreStatements
-                token={token}
+                ownership={ownership}
                 family="bank"
                 newAccount
                 defaultOpen={emptyUploadersOpen && bankRows.length === 0}
@@ -935,12 +972,13 @@ function DocumentFamilyGroups({
         >
           <UploadBatchFiles
             groups={bankGroups}
-            holdToken={holdToken}
-            removeToken={allowRemoval ? token : undefined}
+            holdOwnership={holdOwnership}
+            removeOwnership={allowRemoval ? ownership : undefined}
             family="bank"
             showAddMore={showAddMore}
-            token={token}
+            ownership={ownership}
             onRestart={onRestart}
+            checking={checking}
             onUploaded={onUploaded}
           />
         </DocumentFamilyGroup>
@@ -959,7 +997,7 @@ function DocumentFamilyGroups({
           trailing={
             showAddMore ? (
               <AddMoreStatements
-                token={token}
+                ownership={ownership}
                 family="cis"
                 defaultOpen={emptyUploadersOpen && !cis}
                 onSent={onUploaded ?? onRestart}
@@ -998,9 +1036,10 @@ function DocumentFamilyGroups({
                       <CisFileRow
                         key={file.openRef ?? file.name}
                         file={{ ...file, key: file.openRef ?? file.name }}
-                        token={token}
-                        removeToken={allowRemoval ? token : undefined}
+                        ownership={ownership}
+                        removeOwnership={allowRemoval ? ownership : undefined}
                         onRestart={onRestart}
+                        checking={checking}
                       />
                     ))}
                   </ul>
@@ -1030,7 +1069,7 @@ function DocumentFamilyGroups({
           trailing={
             showAddMore ? (
               <AddMoreStatements
-                token={token}
+                ownership={ownership}
                 family="credit_card"
                 newAccount
                 defaultOpen={emptyUploadersOpen && cardRows.length === 0}
@@ -1046,12 +1085,13 @@ function DocumentFamilyGroups({
         >
           <UploadBatchFiles
             groups={cardGroups}
-            holdToken={holdToken}
-            removeToken={allowRemoval ? token : undefined}
+            holdOwnership={holdOwnership}
+            removeOwnership={allowRemoval ? ownership : undefined}
             family="credit_card"
             showAddMore={showAddMore}
-            token={token}
+            ownership={ownership}
             onRestart={onRestart}
+            checking={checking}
             onUploaded={onUploaded}
           />
         </DocumentFamilyGroup>
@@ -1098,13 +1138,17 @@ function DocumentFamilyGroups({
  * read last week says we lost them. Absent is strictly better.
  */
 /**
- * The credential this list runs on. A token and nothing else: the `leadId` arm
- * was the calculator's, and the calculator no longer has a screen past capture.
+ * Both callers provide an ownership proof. The token prop remains compatible
+ * with existing private-link mounts; account mounts pass the session proof.
  */
-export type ParseProgressCredential = { token: string };
+export type ParseProgressCredential =
+  | { token: string; ownership?: never }
+  | { ownership: CaseOwnership; token?: never };
 
 /** Destination and display options for a parsed-document progress list. */
 type ParseProgressNext = {
+  /** Authorised documents stay readable but cannot be removed or supplemented. */
+  allowEdits?: boolean;
   nextHref?: string | null;
   /** Explain the manual status check on the Questions page. */
   explainCheckAgain?: boolean;
@@ -1153,26 +1197,7 @@ type ParseProgressNext = {
   showBlocked?: boolean;
   /** Enables the shared inline upload manager on Documents and AI Review. */
   showAddMore?: boolean;
-  /**
-   * Whether the bank, credit card and CIS groups land OPEN. Defaults to
-   * `true`, which is `DocumentFamilyGroup`'s own default and the right resting
-   * state on every step whose subject IS the documents.
-   *
-   * *"Please collapse the bank, credit card and CIS statements by default on
-   * this step to reduce scrolling."* (Gabriel, staging, 21 Sep 2026.)
-   *
-   * `false` on the questions-step mount ONLY, and the reason it is a per-mount
-   * prop rather than a new default is in `DocumentFamilyGroup`'s own doc:
-   * collapsing is a relief valve, never the resting state a subbie lands on.
-   * On this one step the documents are not the subject — the questions are,
-   * and they sit below three lists of ten filenames the subbie has already
-   * watched being read twice. Everywhere else the list IS the screen, and
-   * landing on three collapsed headings there would hide the very thing the
-   * step exists to show.
-   *
-   * ⚠️ It moves the RESTING state and nothing else: every group stays
-   * expandable, so no content becomes unreachable on any mount.
-   */
+  /** Document families start closed on every step; an explicit override remains available. */
   familiesDefaultOpen?: boolean;
 };
 
@@ -1232,36 +1257,24 @@ function outstanding(p: WatchedProgress | null): boolean {
  * Sorting can still be running and keeps its own status and the poll loop alive.
  * Durable processing pauses remain visible even when only sorting is paused.
  *
- * AI Review adds the rounded share of whole documents read. The estimate is
- * derived from batch size; neither reports progress inside an individual file.
+ * The estimate is derived from batch size, not progress within a file.
  */
 function ParseTimeEstimate({
   progress,
   className,
   large = false,
-  showProgress = false,
+  heading = false,
 }: {
   progress: WatchedProgress;
   className?: string;
   large?: boolean;
-  showProgress?: boolean;
+  heading?: boolean;
 }) {
-  // Count completed documents, independently of the later sorting stage.
-  const percentage =
-    progress.total > 0
-      ? Math.round((progress.read / progress.total) * 100)
-      : null;
-  const parsingProgress =
-    showProgress && percentage !== null && !progress.cis?.stateReadFailed ? (
-      <Progress
-        value={percentage}
-        aria-label="Document parsing progress"
-        aria-valuetext={`${progress.read} of ${progress.total} documents parsed (${percentage}%)`}
-        className="mt-4"
-      >
-        <ProgressValue />
-      </Progress>
-    ) : null;
+  const Title = heading ? "h2" : "p";
+  const titleClassName = cn(
+    "text-foreground font-semibold",
+    heading && "text-xl",
+  );
 
   if (progress.processingPauses?.length) {
     const needsAttention = progress.processingPauses.some(
@@ -1275,9 +1288,9 @@ function ParseTimeEstimate({
       : null;
     return (
       <div role="status" className={cn("text-muted-foreground", className)}>
-        <p className="text-foreground font-semibold">
+        <Title className={titleClassName}>
           Some document processing is paused
-        </p>
+        </Title>
         <p className="mt-1 text-sm leading-relaxed">
           Your documents are saved.{" "}
           {needsAttention
@@ -1287,7 +1300,6 @@ function ParseTimeEstimate({
               : "They are waiting for processing capacity. We will retry automatically."}{" "}
           You can continue answering questions while you wait.
         </p>
-        {parsingProgress}
       </div>
     );
   }
@@ -1314,10 +1326,10 @@ function ParseTimeEstimate({
         role="status"
       >
         {/* Review communicates parsing progress through the percentage bar. */}
-        {readingComplete && !showProgress && (
+        {readingComplete && !heading && (
           <Check aria-hidden="true" className="text-primary size-5 shrink-0" />
         )}
-        {!readingComplete && !showProgress && (
+        {!readingComplete && !heading && (
           <Spinner
             aria-hidden="true"
             role="presentation"
@@ -1325,9 +1337,8 @@ function ParseTimeEstimate({
           />
         )}
         <div className="min-w-0 flex-1">
-          <p className="text-foreground font-semibold">{title}</p>
+          <Title className={titleClassName}>{title}</Title>
           <p className="mt-1 text-sm leading-relaxed">{copy}</p>
-          {parsingProgress}
         </div>
       </div>
     );
@@ -1358,6 +1369,7 @@ function AiReviewProgressCard({
   showSorting,
   checking,
   onRestart,
+  showCheckAgain = true,
 }: {
   progress: WatchedProgress;
   nextHref?: string | null;
@@ -1365,8 +1377,21 @@ function AiReviewProgressCard({
   showSorting: boolean;
   checking: boolean;
   onRestart: () => void;
+  showCheckAgain?: boolean;
 }) {
+  const requirementsId = useId();
+  const [showRequirements, setShowRequirements] = useState(false);
+  const ready = progress.reviewComplete === true && canContinue;
+  const requirements = documentRequirements(progress);
+  useEffect(() => {
+    if (ready) setShowRequirements(false);
+  }, [ready]);
   const showSortingDetails = showSorting && progress.total > 0;
+  // Reading progress stays separate from the later payment-sorting stage.
+  const percentage =
+    progress.total > 0
+      ? Math.round((progress.read / progress.total) * 100)
+      : null;
   return (
     <div
       id="ai-review"
@@ -1374,84 +1399,124 @@ function AiReviewProgressCard({
       data-slot="ai-review-progress"
       className="border-border bg-card rounded-2xl border px-6 py-5 sm:px-8 sm:py-6"
     >
-      <ParseTimeEstimate progress={progress} large showProgress />
+      <ParseTimeEstimate progress={progress} large heading />
       {showSortingDetails && (
-        <>
-          <div className="mt-5">
-            <h2 className="text-xl font-semibold">Sorting</h2>
-            <SortingStatus progress={progress} />
-            {(progress.categorised === "done" ||
-              progress.categorised === "partial") && (
-              <>
-                {(progress.sorting?.length ?? 0) > 0 && (
-                  <ul
-                    className="mt-3 flex flex-wrap gap-2"
-                    aria-label="Sorting totals"
-                  >
-                    {progress.sorting.map((item) => (
-                      <li
-                        key={item.key}
-                        className="border-border bg-muted rounded-full border px-3 py-1.5 text-sm font-medium"
-                      >
-                        {item.label} {item.payments}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {/* ⚠️ NO LONGER "across {read} statements" (21 Sep 2026). `read`
+        <div className="mt-5">
+          <SortingStatus progress={progress} />
+          {(progress.categorised === "done" ||
+            progress.categorised === "partial") && (
+            <>
+              {(progress.sorting?.length ?? 0) > 0 && (
+                <ul
+                  className="mt-3 flex flex-wrap gap-2"
+                  aria-label="Sorting totals"
+                >
+                  {progress.sorting.map((item) => (
+                    <li
+                      key={item.key}
+                      className="border-border bg-muted rounded-full border px-3 py-1.5 text-sm font-medium"
+                    >
+                      {item.label} {item.payments}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {/* ⚠️ NO LONGER "across {read} statements" (21 Sep 2026). `read`
                 now counts CIS statements too, and CIS statements produce no
                 spend lines at all — so that phrasing would have attributed
                 bank and card payments to a total including documents that
                 contributed none of them. The count was redundant anyway: the
                 per-family lists above already say what was read. */}
-                <p className="mt-4 text-sm font-medium" role="status">
-                  We read {progress.spendLines} payments. {progress.merchants}{" "}
-                  {progress.merchants === 1 ? "thing needs" : "things need"} a
-                  decision from you.
-                </p>
-              </>
-            )}
-            {progress.restarted && (
-              <p className="text-muted-foreground mt-4 text-sm" role="status">
-                This was taking longer than usual, so we’ve just picked it back
-                up.
+              <p className="mt-4 text-sm font-medium" role="status">
+                We read {progress.spendLines} payments. {progress.merchants}{" "}
+                {progress.merchants === 1 ? "thing needs" : "things need"} a
+                decision from you.
               </p>
-            )}
-          </div>
-          {nextHref && !canContinue && (
-            <p className="text-muted-foreground mt-4 text-sm">
-              Send your bank and CIS statements to continue. Credit card
-              statements are optional.
+            </>
+          )}
+          {progress.restarted && (
+            <p className="text-muted-foreground mt-4 text-sm" role="status">
+              This was taking longer than usual, so we’ve just picked it back
+              up.
             </p>
           )}
-          {(nextHref || outstanding(progress)) && (
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              {nextHref &&
-                (progress.reviewComplete === true && canContinue ? (
-                  <Button
-                    className="w-full sm:w-auto"
-                    render={<a href={nextHref} />}
-                  >
-                    Continue to Questions
-                  </Button>
-                ) : (
-                  <Button disabled className="w-full sm:w-auto">
-                    Continue to Questions
-                  </Button>
-                ))}
-              {outstanding(progress) && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={onRestart}
-                  disabled={checking}
-                >
-                  {checking ? "Checking…" : "Check again"}
-                </Button>
-              )}
-            </div>
+        </div>
+      )}
+      {percentage !== null && !progress.cis?.stateReadFailed && (
+        <Progress
+          value={percentage}
+          aria-label="Document parsing progress"
+          aria-valuetext={`${progress.read} of ${progress.total} documents parsed (${percentage}%)`}
+          className="mt-5"
+        >
+          <ProgressValue />
+        </Progress>
+      )}
+      {(nextHref ||
+        (showSortingDetails && showCheckAgain && outstanding(progress))) && (
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          {nextHref &&
+            (ready ? (
+              <Button
+                className="w-full sm:w-auto"
+                render={<a href={nextHref} />}
+              >
+                Continue to Questions
+              </Button>
+            ) : (
+              // aria-disabled keeps the blocked action focusable and clickable
+              // so mouse, touch and keyboard users can ask why it is unavailable.
+              <Button
+                type="button"
+                aria-disabled="true"
+                aria-describedby={showRequirements ? requirementsId : undefined}
+                className="w-full opacity-50 sm:w-auto"
+                onClick={() => setShowRequirements(true)}
+              >
+                Continue to Questions
+              </Button>
+            ))}
+          {showCheckAgain && outstanding(progress) && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onRestart}
+              disabled={checking}
+            >
+              {checking ? "Checking…" : "Check again"}
+            </Button>
           )}
-        </>
+        </div>
+      )}
+      {nextHref && showRequirements && !ready && (
+        <div
+          id={requirementsId}
+          className="mt-3 space-y-2"
+          role="status"
+          aria-label="Requirements to continue to Questions"
+        >
+          <p className="text-muted-foreground flex items-center gap-2 text-sm">
+            <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+            Before you continue to Questions:
+          </p>
+          <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm">
+            {requirements.map((requirement) => (
+              <li key={requirement} className="break-words">
+                {requirement}
+              </li>
+            ))}
+          </ul>
+          {!showCheckAgain && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onRestart}
+              disabled={checking}
+            >
+              {checking ? "Checking…" : "Check again"}
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );
@@ -1459,7 +1524,7 @@ function AiReviewProgressCard({
 
 function ReviewDestination({
   progress,
-  token,
+  ownership,
   uploads,
   cisRows,
   cis,
@@ -1469,11 +1534,13 @@ function ReviewDestination({
   familiesDefaultOpen,
   documentUploadHref,
   onRestart,
+  checking = false,
   onUploaded,
   documentsStep = false,
+  allowEdits = true,
 }: {
   progress: WatchedProgress;
-  token: string;
+  ownership: CaseOwnership;
   uploads: readonly KeyedUploadBatch[];
   cisRows: readonly KeyedCisFile[];
   cis: CisArrivalView | null;
@@ -1483,8 +1550,10 @@ function ReviewDestination({
   familiesDefaultOpen: boolean;
   documentUploadHref: string;
   onRestart: () => void;
+  checking?: boolean;
   onUploaded?: () => void;
   documentsStep?: boolean;
+  allowEdits?: boolean;
 }) {
   return (
     <section
@@ -1498,6 +1567,7 @@ function ReviewDestination({
           Our AI reads every statement you send. You check its work before
           anything goes on your return.
         </p>
+        <p className="text-muted-foreground mt-2 text-sm">PDF files only.</p>
         {progress.total > 0 && (
           <p className="mt-3 text-sm font-medium">
             {progress.read} of {progress.total} statements read
@@ -1508,16 +1578,17 @@ function ReviewDestination({
           cisRows={cisRows}
           cis={cis}
           cisSent={cisSent}
-          token={token}
+          ownership={ownership}
           showAddMore={showAddMore}
           familiesDefaultOpen={familiesDefaultOpen}
           emptyUploadersOpen={documentsStep}
-          allowRemoval={documentsStep}
+          allowRemoval={documentsStep && allowEdits}
           onRestart={onRestart}
+          checking={checking}
           onUploaded={onUploaded}
           // The review step is where the hold action belongs: it is the screen
           // that shows a subbie a file we could not read.
-          holdToken={token}
+          holdOwnership={ownership}
         />
         {/* ⛔ MOVED HERE WHEN THE "Checking it adds up" CARD WENT (22 Sep
             2026), NOT DROPPED WITH IT. The card was removed as explanation a
@@ -1541,9 +1612,21 @@ function ReviewDestination({
   );
 }
 
+/** Shared document manager; the proof changes, the processing experience does not. */
 export function ParseProgressList(
   props: ParseProgressCredential & ParseProgressNext,
 ) {
+  const ownership: CaseOwnership = props.ownership ?? {
+    kind: "token",
+    token: props.token,
+  };
+  return <OwnedParseProgressList {...props} ownership={ownership} />;
+}
+
+function OwnedParseProgressList(
+  props: { ownership: CaseOwnership } & ParseProgressNext,
+) {
+  const video = useJourneyVideo();
   // Empty UI comes from the authenticated server page, not an API response that
   // would distinguish an unused valid token from an unknown one.
   const emptyProgress: WatchedProgress = {
@@ -1587,7 +1670,7 @@ export function ParseProgressList(
   // object: a `{ token }` literal would be a new reference on every render and
   // would restart the poll loop continuously.
   const {
-    token,
+    ownership,
     nextHref,
     presentation = "compact",
     statusOnly = false,
@@ -1595,13 +1678,15 @@ export function ParseProgressList(
     showCis = true,
     showBlocked = true,
     showAddMore = false,
-    // Open everywhere but the questions step — see the prop's own doc.
-    familiesDefaultOpen = true,
+    allowEdits = true,
+    // Customers expand only the document families they want to inspect.
+    familiesDefaultOpen = false,
     taxYear = null,
-    documentUploadHref = `/upload/${encodeURIComponent(token)}/bank`,
+    documentUploadHref = caseStationHref(ownership, "documents"),
     explainCheckAgain = false,
   } = props;
 
+  const requestBody = JSON.stringify(caseRequestBody(ownership));
   useEffect(() => {
     let canceled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1616,7 +1701,7 @@ export function ParseProgressList(
           headers: { "content-type": "application/json" },
           // IN THE BODY, NEVER THE URL: a token in a query string would land in
           // edge logs and in the document URL's neighbourhood for no gain.
-          body: JSON.stringify({ token }),
+          body: requestBody,
         });
         if (!response.ok) return;
         checked = true;
@@ -1732,9 +1817,9 @@ export function ParseProgressList(
     };
     // `restartRef` is deliberately ABSENT: a ref's identity is stable for the life
     // of the component, so Biome's useExhaustiveDependencies treats listing it as an
-    // unnecessary dependency. The token is the only thing that may restart this
+    // unnecessary dependency. The serialized ownership proof is the only thing that may restart this
     // loop; a successful upload remounts this component from the containing page.
-  }, [token]);
+  }, [requestBody]);
 
   if (!progress) {
     if (!showAddMore) return null;
@@ -1847,7 +1932,9 @@ export function ParseProgressList(
 
   return (
     <div className="space-y-6">
-      {(presentation === "destination" || presentation === "documents") && (
+      {(presentation === "destination" ||
+        (presentation === "documents" &&
+          (hasBank || (progress.cis?.files.length ?? 0) > 0))) && (
         <AiReviewProgressCard
           progress={progress}
           nextHref={nextHref}
@@ -1860,6 +1947,7 @@ export function ParseProgressList(
               progress.cis !== undefined)
           }
           showSorting={showSorting}
+          showCheckAgain={presentation !== "documents"}
           checking={checking}
           onRestart={() => restartRef.current?.()}
         />
@@ -1884,7 +1972,7 @@ export function ParseProgressList(
               : null,
           }))}
           taxYear={taxYear}
-          ownership={{ kind: "token", token: props.token }}
+          ownership={ownership}
         />
       )}
 
@@ -1897,10 +1985,14 @@ export function ParseProgressList(
       {(hasBank || cis || showAddMore) &&
         (presentation !== "compact" ? (
           <ReviewDestination
+            checking={checking}
             documentsStep={presentation === "documents"}
+            allowEdits={allowEdits}
             onUploaded={
               presentation === "documents"
                 ? () => {
+                    // Upload success opens once; polling and page refreshes never do.
+                    video?.afterUpload();
                     restartRef.current?.();
                     refreshNavigation.current();
                     const card = document.getElementById("ai-review");
@@ -1917,7 +2009,7 @@ export function ParseProgressList(
                 : undefined
             }
             progress={progress}
-            token={token}
+            ownership={ownership}
             uploads={uploads}
             cisRows={cisRows}
             cis={cis}
@@ -2031,7 +2123,7 @@ export function ParseProgressList(
               cisRows={cisRows}
               cis={cis}
               cisSent={cisSent}
-              token={token}
+              ownership={ownership}
               showAddMore={showAddMore}
               familiesDefaultOpen={familiesDefaultOpen}
               onRestart={() => restartRef.current?.()}
@@ -2102,10 +2194,10 @@ export function ParseProgressList(
           terminal — rendered this anchor pointing at `/questions`, i.e. at the
           page the reader was already on. */}
             {progress.reviewComplete === true &&
-              token &&
+              ownership &&
               nextHref === undefined && (
                 <a
-                  href={`/upload/${encodeURIComponent(token)}/questions`}
+                  href={caseStationHref(ownership, "questions")}
                   className="bg-primary text-primary-foreground hover:bg-primary/90 focus-visible:ring-3 focus-visible:ring-ring/50 mt-4 inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold"
                 >
                   Check what we found

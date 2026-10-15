@@ -11,7 +11,7 @@
  * card form. The station guard cannot catch it, because `form` is the LAST
  * station and nothing is ever ahead of it. Only the figure can.
  */
-import { cleanup, render, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LAUNCH_COHORT, PAID_COHORT } from "@/config/billing";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
@@ -45,8 +45,6 @@ const RESULT: RecomputeResult = {
   },
   taxDuePence: 323_180,
   overpaidPence: 276_820,
-  withheldDisposalPence: null,
-  withheldDisposalReason: null,
   declaredCisMaterialsPence: null,
   capitalAllowancePence: 0,
   capitalAllowances: [],
@@ -123,6 +121,7 @@ const ONE_ANSWER: JourneyArtifacts = {
 
 const state = vi.hoisted(() => ({
   stepped: true,
+  paid: false,
   paperPost: true,
   taxonomy: true,
   status: "valid" as "valid" | "expired" | "used" | "not_found",
@@ -203,6 +202,7 @@ vi.mock("@/lib/billing/cohort", () => ({
 }));
 vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
+    successfulPaymentForLead: async () => (state.paid ? { id: "paid" } : null),
     pendingPaymentForLead: async () => null,
     latestMandateForLead: async () => state.mandate,
   }),
@@ -232,6 +232,7 @@ const fetchMock = vi.fn();
 
 beforeEach(() => {
   state.stepped = true;
+  state.paid = false;
   state.paperPost = true;
   state.taxonomy = true;
   state.status = "valid";
@@ -271,6 +272,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -401,19 +403,34 @@ describe("/upload/[token]/return — the rail", () => {
 });
 
 describe("/upload/[token]/return — what the close renders", () => {
-  it("offers payment without any identity or declaration questionnaire", async () => {
+  async function consentToPayment(ui: HTMLElement) {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ ok: true, id: "decl-1" }), { status: 201 }),
+    );
+    for (const box of within(ui).getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(
+      within(ui).getByRole("button", {
+        name: "Confirm and continue to payment",
+      }),
+    );
+    await within(ui).findByTestId("card-form");
+  }
+  it("requires declarations before payment without collecting identity", async () => {
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     const ui = await renderPage("tok");
     expect(within(ui).getByText("Your calculated refund")).toBeTruthy();
-    expect(within(ui).getByText(/One-time PDF download fee: £99/)).toBeTruthy();
-    expect(within(ui).getByTestId("card-form")).toBeTruthy();
+    expect(within(ui).getByText("£99")).toBeTruthy();
+    expect(within(ui).queryByTestId("card-form")).toBeNull();
+    expect(within(ui).getAllByRole("checkbox")).toHaveLength(4);
     expect(within(ui).queryByRole("textbox", { name: "Full name" })).toBeNull();
-    expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
+    await consentToPayment(ui);
   });
   it("requires a new card mandate instead of silently charging an old £10 price", async () => {
     resolveCohortForLead.mockResolvedValue(LAUNCH_COHORT);
     state.mandate = { amountPence: 1000 };
     const ui = await renderPage("tok");
+    expect(within(ui).queryByTestId("card-form")).toBeNull();
+    await consentToPayment(ui);
     expect(within(ui).getByTestId("card-form")).toBeTruthy();
     expect(
       within(ui).queryByRole("button", { name: "Pay £99 and download my PDF" }),
@@ -431,6 +448,31 @@ describe("/upload/[token]/return — what the close renders", () => {
     ).toBeNull();
   });
   it("keeps an already paid return downloadable without declaration or a second charge", async () => {
+    resolveCohortForLead.mockResolvedValue(PAID_COHORT);
+    state.mandate = { amountPence: 4900 };
+    state.authorization = {
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      box9: 30000,
+      box10: 0,
+      box20: 5000,
+      box38: 6000,
+      box25: null,
+      box24_1: null,
+      overpaidPence: 450000,
+      taxDuePence: 150000,
+    };
+    const ui = await renderPage("tok");
+    expect(
+      within(ui).getByRole("button", { name: "Download my PDF" }),
+    ).toBeTruthy();
+    expect(within(ui).queryByTestId("card-form")).toBeNull();
+    expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
+  });
+
+  it("keeps a paid private download available when the stepped journey is disabled", async () => {
+    state.stepped = false;
+    state.paid = true;
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     state.mandate = { amountPence: 4900 };
     state.authorization = {
@@ -540,3 +582,53 @@ it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
     expect(redirectMock).not.toHaveBeenCalled();
   },
 );
+
+const amendmentPage = vi.hoisted(() => ({
+  enabled: false,
+  render: vi.fn(async () => null),
+}));
+vi.mock("@/config/return-revisions", () => ({
+  get RETURN_REVISIONS_ENABLED() {
+    return amendmentPage.enabled;
+  },
+}));
+vi.mock("@/lib/return-revisions/ownership", () => ({
+  resolveRevisionOwnership: async (proof: unknown) => ({
+    leadId: "lead",
+    proof,
+  }),
+}));
+vi.mock("@/components/return-revisions/PaidRevisionBody", () => ({
+  paidRevisionBody: amendmentPage.render,
+}));
+afterEach(() => {
+  amendmentPage.enabled = false;
+  amendmentPage.render.mockClear();
+});
+it("passes the owned revision selector to the shared paid Form", async () => {
+  amendmentPage.enabled = true;
+  state.authorization = {
+    taxYear: "2025/26",
+    taxRegion: "rest_of_uk",
+    box9: 30000,
+    box10: 0,
+    box20: 5000,
+    box38: 6000,
+    box25: null,
+    box24_1: null,
+  };
+  state.stepped = true;
+  state.paperPost = true;
+  await ReturnStepPage({
+    params: Promise.resolve({ token: "tok-good" }),
+    searchParams: Promise.resolve({ revision: "draft-a" }),
+  });
+  expect(amendmentPage.render).toHaveBeenCalledWith(
+    expect.objectContaining({
+      proof: expect.objectContaining({ kind: "token" }),
+    }),
+    expect.any(String),
+    expect.any(String),
+    "draft-a",
+  );
+});

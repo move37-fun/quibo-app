@@ -4,6 +4,10 @@ import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
+  RevisionFields,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
+import {
   ExpenseTable,
   ExpenseTableRow,
 } from "@/components/shadcn-studio/table/table-01";
@@ -58,7 +62,7 @@ function workShare(row: LedgerRow, category: ExpenseCategoryId): number {
 }
 
 /** One checkbox per bank payment; the selection is saved by stable line key. */
-export function PaymentSelection({
+function PaymentSelectionBody({
   rows,
   category,
   ownership,
@@ -85,6 +89,7 @@ export function PaymentSelection({
   selectedLineKeys?: ReadonlySet<string>;
   onSelectionChange?: (keys: readonly string[]) => Promise<boolean>;
 }) {
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
@@ -109,7 +114,7 @@ export function PaymentSelection({
 
   async function saveEdits(edits: readonly DispositionEdit[]) {
     if (onSave) return onSave(edits);
-    const response = await fetch("/api/dashboard/dispositions", {
+    const response = await revisionFetch("/api/dashboard/dispositions", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ ownership, edits }),
@@ -434,5 +439,15 @@ function PaymentRow({
         ) : null
       }
     />
+  );
+}
+
+export function PaymentSelection(
+  props: Parameters<typeof PaymentSelectionBody>[0],
+) {
+  return (
+    <RevisionFields>
+      <PaymentSelectionBody {...props} />
+    </RevisionFields>
   );
 }

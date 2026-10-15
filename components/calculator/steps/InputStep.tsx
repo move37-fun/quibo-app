@@ -63,6 +63,7 @@ function InputStep({
         <MoneyField
           control={form.control}
           name="monthlyPay"
+          currencyPrefix
           // MONTHLY, and the money actually received — Rich, 2026-09-02: "You only
           // need one question here… What do you usually get paid monthly? Something
           // simple word and they'll put three grand." The year's pay before
@@ -186,13 +187,6 @@ function InputStep({
                 label="Assets bought this year: van, large tools (optional)"
                 hint="optional: recorded for your accountant, not used here"
                 placeholder="e.g. 12,000"
-              />
-              <MoneyField
-                control={form.control}
-                name="assetDisposals"
-                label="Assets sold this year (optional)"
-                hint="optional: recorded for your accountant, not used here"
-                placeholder="e.g. 3,000"
               />
             </FieldGroup>
             {/* `w-auto` cancels the `block` size's `w-full`: this hugs its text and

@@ -17,7 +17,6 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Separator } from "@/components/ui/separator";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { DispositionEdit } from "@/lib/dispositions/store";
 import { FORM_COPY, formatPence } from "@/lib/expense-form/copy";
@@ -154,8 +153,7 @@ export function CategoryCardGroup({
   showDetails = true,
   initiallyOpen,
 }: CategoryCardGroupProps) {
-  // Starts open when the category still has something to answer, so a
-  // subbie lands straight in the cards that need them.
+  // Customers choose which group to complete; validation can reveal missing work.
   const validation = useFormNavigation();
   const hasValidationErrors = validation?.issues.some(
     (issue) =>
@@ -168,12 +166,7 @@ export function CategoryCardGroup({
         (issue.target.startsWith("validation-van-") ||
           issue.target === "review-van")),
   );
-  const [open, setOpen] = useState(
-    () =>
-      initiallyOpen ??
-      (Boolean(reviewGroupId) ||
-        cards.some((card) => card.status === "needs_answer")),
-  );
+  const [open, setOpen] = useState(initiallyOpen ?? false);
   useEffect(() => {
     if (forceOpen) setOpen(true);
   }, [forceOpen]);
@@ -198,7 +191,22 @@ export function CategoryCardGroup({
   const total = summary?.foundPence ?? cardTotal;
   const leftOut =
     excluded && excludedRows.length
-      ? excludedRows.reduce((sum, row) => sum + row.leftOutPence, 0)
+      ? cards.reduce((sum, card) => {
+          // Standard categories can mix AI exclusions (with rescue summaries)
+          // and no-van/no-stay exclusions, which still need their full amount.
+          const cardLeftOut =
+            card.groups.length > 0
+              ? card.groups.reduce(
+                  (subtotal, group) =>
+                    subtotal +
+                    (excludedRows.find(
+                      (row) => row.merchantKey === group.merchantKey,
+                    )?.leftOutPence ?? group.totalPence),
+                  0,
+                )
+              : card.statementTotalPence;
+          return sum + cardLeftOut;
+        }, 0)
       : total;
   const putBack = excludedRows.reduce(
     (sum, row) => sum + row.rescuedPaymentCount,
@@ -229,12 +237,14 @@ export function CategoryCardGroup({
   const hasNeverAllowableCard = cards.some(
     (card) => card.exclusionReason === "never_allowable",
   );
-  const firstFoodIndex = cards.findIndex(
-    (card) => card.presentationCategory === "subsistence",
-  );
   const hasPaymentSelection =
     paymentSelection &&
-    cards.some((card) => requiresPaymentSelection(card.claimCategory));
+    // Travel guidance belongs to food merchants, directly above their tables.
+    cards.some(
+      (card) =>
+        card.claimCategory === "motor_and_fuel" &&
+        requiresPaymentSelection(card.claimCategory),
+    );
 
   // ⚠️ NEVER AN EMPTY STRING. A closed row showing only a title and a total
   // reads as a static summary line rather than a control, which is what the
@@ -304,7 +314,10 @@ export function CategoryCardGroup({
         onSaveDispositions={onSaveDispositions}
         ownership={ownership}
         paymentSelection={paymentSelection}
-        showSelectionInstruction={!hasPaymentSelection}
+        showSelectionInstruction={
+          !hasPaymentSelection &&
+          card.claimCategory !== "travel_and_subsistence"
+        }
         showQuestionBelowHint={!vehicleQuestionsHere}
         financeProvider={financeProvider}
         // Outside review mode, a vehicle title can distinguish the vehicle from
@@ -458,9 +471,6 @@ export function CategoryCardGroup({
         {gate}
         {showDetails ? (
           <>
-            {reviewGroupId === "van" && gate && cards.length > 0 ? (
-              <Separator />
-            ) : null}
             {hasPaymentSelection ? <PaymentSelectionNotice /> : null}
             {description && hasNeverAllowableCard ? (
               <Alert role="note" className="bg-muted/30 px-3 py-2.5">
@@ -480,7 +490,7 @@ export function CategoryCardGroup({
                 {description}
               </p>
             ) : null}
-            {cards.map((card, index) => (
+            {cards.map((card) => (
               <div
                 key={card.id}
                 hidden={
@@ -488,19 +498,11 @@ export function CategoryCardGroup({
                 }
                 className="space-y-4"
               >
-                {index === firstFoodIndex && !excluded ? (
-                  <Alert role="note">
-                    <Info aria-hidden="true" />
-                    <AlertDescription>
-                      Tick only food expenses that happened while you stayed
-                      overnight.
-                    </AlertDescription>
-                  </Alert>
-                ) : null}
                 <MerchantSection
                   card={card}
                   flatten={flatten}
                   flatVehicleReview={
+                    !excluded &&
                     reviewGroupId === "van" &&
                     card.presentationCategory === "vehicle"
                   }

@@ -1,28 +1,26 @@
 import { NextResponse } from "next/server";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
-import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getLeadStore } from "@/lib/leads/store";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
 import type { Answer } from "@/lib/live-questions/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
+import { resolveCaseRequest } from "@/lib/upload/resolve-case-request";
 
 export const dynamic = "force-dynamic";
-
-async function leadFor(
-  body: { token?: unknown } | null,
-): Promise<string | null> {
-  const token = typeof body?.token === "string" ? body.token : "";
-  return token ? getCisDocumentStore().findLeadForUnexpiredToken(token) : null;
-}
 
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as Record<
     string,
     unknown
   > | null;
-  const leadId = await leadFor(body);
+  const owned = await resolveCaseRequest(body);
+  if (owned instanceof Response) return owned;
+  const leadId = owned?.leadId;
   if (!leadId)
     return NextResponse.json({ error: "not_found" }, { status: 404 });
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
   const draft = await getCisReviewDraft(leadId);
   if (body?.action === "draft") return NextResponse.json({ ok: true, draft });
   if (draft.status !== "ready")
@@ -59,7 +57,12 @@ export async function POST(request: Request) {
     },
   ];
   const saved = await getLiveQuestionStore().saveAnswers(
-    answers.map((answer) => ({ leadId, profileId: null, taxYear, answer })),
+    answers.map((answer) => ({
+      leadId,
+      profileId: owned.profileId,
+      taxYear,
+      answer,
+    })),
   );
   if (!saved)
     return NextResponse.json({ error: "save_failed" }, { status: 500 });

@@ -51,6 +51,7 @@ import { requireAdminApi } from "@/lib/admin/api-guard";
 import { logAdminAction } from "@/lib/admin/audit";
 import { createSignedUrl } from "@/lib/admin/files";
 import type { FileReport } from "@/lib/admin/parse-view";
+import { resolveLivePromptVersion } from "@/lib/ai-testing/prompts";
 import {
   PARSE_MODEL,
   sendCisStatementForParse,
@@ -188,6 +189,7 @@ export async function POST(
     return NextResponse.json({ error: "already_reconciled" }, { status: 409 });
   }
 
+  let promptText: string | null = null;
   /** Record and report a failure for the requested file. */
   const fail = async (
     reconCode: string,
@@ -202,6 +204,7 @@ export async function POST(
       detail,
       parsed: null,
       model: PARSE_MODEL,
+      promptText,
       usage: null,
     });
     return { path: file.path, outcome: "failed", reconCode, detail, stored };
@@ -226,6 +229,12 @@ export async function POST(
   // diagnostic, which is better than inventing a fact about a customer's document.
   const mime =
     file.type || response.headers.get("content-type")?.split(";")[0] || "";
+  const promptVersion = file.batchId
+    ? await resolveLivePromptVersion("cis_parse", file.batchId)
+    : null;
+  if (!promptVersion)
+    return NextResponse.json({ error: "prompt_unavailable" }, { status: 503 });
+  promptText = promptVersion.text;
 
   // Log BEFORE transmitting, and fail closed. See the header.
   const recorded = await logAdminAction({
@@ -249,7 +258,19 @@ export async function POST(
     return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });
   }
 
-  const sent = await sendCisStatementForParse({ bytes, mime, apiKey });
+  const sent = await sendCisStatementForParse({
+    bytes,
+    mime,
+    apiKey,
+    promptVersion,
+    document: {
+      id: file.id ?? "",
+      name: file.name,
+      mime,
+      sizeBytes: bytes.byteLength,
+      sha256: file.sha256 ?? "",
+    },
+  });
   if (!sent.ok) {
     await logAdminAction({
       action: "statements_parsed",
@@ -285,6 +306,7 @@ export async function POST(
       parsed: outcome.statement,
       model: PARSE_MODEL,
       usage: sent.usage,
+      promptText,
     });
     return NextResponse.json({
       path: file.path,
@@ -305,6 +327,7 @@ export async function POST(
     parsed: outcome.statement,
     model: PARSE_MODEL,
     usage: sent.usage,
+    promptText,
   });
 
   return NextResponse.json({

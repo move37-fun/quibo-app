@@ -20,6 +20,12 @@ import {
  * written to test; the gate's own tests turn it off by name.
  */
 const flags = vi.hoisted(() => ({ tokenJourneyStepped: true }));
+const consent = vi.hoisted(() => ({ recorded: true }));
+vi.mock("@/lib/declarations/store", () => ({
+  getDeclarationStore: () => ({
+    hasCurrentForLead: async () => consent.recorded,
+  }),
+}));
 vi.mock("@/config/token-journey", () => ({
   get TOKEN_JOURNEY_STEPPED() {
     return flags.tokenJourneyStepped;
@@ -139,6 +145,7 @@ function post(body: unknown): Request {
 const VALID = { leadId: "lead-1", claimPence: 82_900 };
 
 beforeEach(() => {
+  consent.recorded = true;
   flags.tokenJourneyStepped = true;
   state.profile = { id: "profile-1", email: "subbie@example.com" };
   state.cases = [
@@ -158,6 +165,34 @@ beforeEach(() => {
     figure: { kind: "ready", result: { overpaidPence: state.overpaidPence } },
   }));
 });
+
+it.each(["token", "session"])(
+  "blocks direct Stripe setup without recorded consent for %s",
+  async (kind) => {
+    consent.recorded = false;
+    const response = await POST(
+      post({
+        ownership:
+          kind === "token"
+            ? { kind, token: "valid" }
+            : { kind, leadId: "lead-1" },
+        claimPence: 1,
+        confirmations: {
+          accurate: true,
+          personally_responsible: true,
+          checked_income_expenses: true,
+          nothing_omitted: true,
+        },
+      }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error:
+        "Please confirm all four declarations before continuing to payment.",
+    });
+    expect(createMandate).not.toHaveBeenCalled();
+  },
+);
 
 describe("POST /api/billing/setup-intent — the session gate", () => {
   it("401s with no session, and creates NOTHING", async () => {

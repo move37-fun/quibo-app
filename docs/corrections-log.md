@@ -331,3 +331,56 @@ and van merchant headings now show singular/plural payment counts with a
 ## 7 Oct 2026: Activity date filters must use the shadcn date picker
 
 Gabriel pointed out that From/To filters used native browser date controls despite the app's shadcn component requirement. Replaced `Input type="date"` with the existing shared `DatePicker` (shadcn Button, Popover and Calendar), preserving ISO filter values, inclusive UK dates, date validation and reset. The scoped admin rule now requires the shared date picker and consistent shadcn controls.
+
+
+## 8 Oct 2026: Questions sidebar must follow scrolling and remain independently scrollable
+
+Gabriel clarified that the summary sidebar should follow the page, display its full height when there is room, and allow its own scrolling when it is taller than the viewport. Removing sticky positioning made it stop following. Restoring sticky alone still failed because the document-check loading shell inherited `overflow-hidden` from Card, making that shell the sticky scrolling ancestor. Removing all height constraints then left no way to scroll the sidebar independently on shorter screens. The shell now uses visible overflow, and the sticky rail has a viewport-based maximum height with automatic vertical scrolling. Browser checks on the supplied Questions page verified the complete sidebar at a tall desktop viewport, a stable 112px sticky top, independent wheel scrolling and access to the bottom at a short desktop viewport, and normal page flow on mobile; the relevant 92 tests passed.
+
+## 8 Oct 2026: Unticked food payments and consistent excluded categories
+
+Gabriel found a mileage explanation above Greggs and Subway despite neither having any work payments selected. `applyAnswers` correctly excluded these unanswered travel merchants at zero, but the card builder interpreted every excluded proposal as a double-claim refusal. The no-selected-payments reason is now shared explicitly and does not produce `claimed_elsewhere`; genuine mileage exclusions retain their existing protection. Food merchants use the same plain “Tick each payment that was wholly for work.” instruction as other selectable merchants, between the divider and the payment table. Accommodation merchants have no such instruction, and the overnight-food alert remains.
+
+The excluded section still grouped merchants by classifier reasons such as “Food and shopping”, unlike the counted section's standard cost categories. It now uses the same category names and order, merging food and accommodation under “Travel, accommodation & food”. Exclusion reasons remain separate evidence. Rescue summaries match merchants rather than category IDs, and category totals include no-stay/no-van payments that have no AI rescue summary. Regression tests reproduced the false mileage message, the shared travel alert, split food/accommodation exclusions, and the mixed-category total before each fix. Browser checks on the supplied Questions page verified the instructions, standard excluded headings, and no horizontal overflow on mobile.
+
+## 8 Oct 2026: Food guidance replaces the separate overnight alert
+
+Gabriel clarified that the overnight-food wording should replace the plain work-payment instruction above each food merchant's table. The category-wide overnight alert is removed. Each food merchant now says “Tick only food expenses that happened while you stayed overnight.” between the divider and the table, while accommodation merchants have no payment instruction. A browser check also found that choosing the combined category overrode the food/hotel presentation with generic travel, hiding food guidance. The combined category now retains those narrative distinctions. Regression tests assert the new placement, the absence of the old instruction and separate alert, and retained food/hotel guidance after that category choice.
+
+## 8 Oct 2026: Payment refused a card that Stripe had already saved
+
+Gabriel's attempt to pay returned `409 card_not_ready` with a generic recording error. A read-only check against the local server's test database and Stripe sandbox found two `mandate_pending` records: the older SetupIntent had succeeded and the newer, unused one still required a payment method. The saved-card guard ran before the charge helper's lazy reconciliation, so even a single completed setup remained blocked; insertion-order selection compounded the failure under concurrent development setup requests.
+
+Authorize and replacement-card retry now carry the exact setup record confirmed by the card form. A shared server resolver checks the record against the verified lead, retrieves the stored SetupIntent, and persists its method only for succeeded setup with matching customer and lead metadata. Client-selected IDs cannot prove ownership or completed authentication. Existing reservations take priority over replacement cards, terminal payment states are never reset, and consent and PDF checks still gate payment. Regression coverage includes the older completed setup, unowned record IDs, incomplete authentication, mismatched Stripe evidence, persistence failures and client selector forwarding.
+
+## 8 Oct 2026: A real browser payment exposed a second PDF preparation failure
+
+Gabriel retried after the card setup fix and still saw the generic recording error. The prior verification stopped at the second-check guard instead of completing payment. A fresh browser run on the supplied token confirmed `409 pdf_unavailable`; diagnostic logging traced it to a 500 from the template asset proxy. Next dev rewrote the request origin to `0.0.0.0:3047`, which the template loader did not recognise as local, even though Next served both official PDF assets successfully.
+
+The loader now maps that wildcard bind address to loopback only in development. Production and nonlocal requests continue to use Cloudflare ASSETS. A regression test reproduced the failed proxy response before the fix, with a separate production guard assertion. The actual browser journey then confirmed all four declarations, saved a Stripe sandbox card, displayed and confirmed the large-expense review prompt, charged the £99 test payment successfully, and downloaded the prepared PDF. The test case is now paid in the sandbox. No production payment was taken.
+
+## 9 October 2026: paid revision Questions selector
+
+The paid edit guard returns a typed `draftId`. The Questions boundary initially read `revisionId`, and two page mocks repeated that wrong shape. Unit page tests passed, but the real type check rejected the boundary. A typed boundary regression using `satisfies RevisionEditResult` failed before the fix and now asserts that the actual draft ID reaches the client context. The full test suite and type check pass with that correction. Read each verification result before committing; a running command is not a passing check.
+
+## 9 October 2026: paid revision final review
+
+The independent review reproduced Next request memoisation hiding a successful purchase insert and payment binding update. A regression now exercises default bootstrap dependencies with the real Supabase client and a simulated render GET cache; explicit signals force fresh verification reads. The same review found that a disabled fieldset blocked paid users from inspecting payment tables. Disabled scopes now surround mutation controls; search, category disclosure and statement navigation remain available. The real paid Questions page confirms payment disclosures are enabled.
+
+Published downloads now use a retained, signed-off template registry independently of current-year creation eligibility. Tests advance the current template year and assert archive ownership, frozen financial boxes and retained asset selection while keeping new calculations closed. Unprovable historical purchases preserve their original download and supply a support contact instead of an unhelpful retry message.
+
+## 9 October 2026: prototype PDF backgrounds omitted during integration
+
+Gabriel noticed that the integrated Gotenberg PDF lost the prototype’s tinted sections. The client already enabled `printBackground` and the template retained print color adjustment, but the production CSS omitted the prototype’s background declarations. Restored the existing warm neutral fill on notices, calculation working blocks and table headings. A raster check failed against the unfilled PDF before the fix and now checks actual cover/appendix pixels, alongside the existing pagination, full-text and official-form comparisons.
+
+
+## 13 Oct 2026: Document contraction failed in the CLI pipeline
+
+Staging deployment `38434168551` passed verification but failed applying the document contraction with `LOCK TABLE can only be used in transaction blocks`. The prior isolated fixture explicitly began a transaction, hiding the runner difference. This matches the [upstream CLI pipeline regression](https://github.com/supabase/cli/issues/6347). Target inspection confirmed the additive canonical revision triggers applied, while the contraction remained unrecorded and all legacy tables remained intact.
+
+The unapplied contraction now executes its unchanged gates, archive and DDL as one atomic `DO` statement. A separate database cloned from the guarded local fixture schema executes the full migration without a caller `BEGIN`: it reproduced the deployment error before the wrapper and passes afterward. Its database is dropped afterward without disconnecting sessions on the original fixture. Previously applied migrations are unchanged. The scoped trap is in `.claude/rules/migrations.md`.
+
+
+## 14 Oct 2026: AI testing disclosures used native controls
+
+Gabriel requested the app’s shadcn controls for the AI testing instruction preview. Five native disclosures remained across prompts and run details. Replaced them with the shared Base UI `CollapsibleSection`, retaining closed defaults and mounted evidence while using the existing chevron, keyboard behavior and focus styling. Real Chromium checks covered all five at 320, 768, 1024 and 1440 pixels, including Enter/Space toggling, zero page errors and no horizontal overflow. The scoped trap is in `.claude/rules/design-system.md`.

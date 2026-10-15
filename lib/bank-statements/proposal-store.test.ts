@@ -36,6 +36,7 @@ describe("buildProposalInsert", () => {
       batch_id: "b1",
       lead_id: "l1",
       tax_year: "2025/26",
+      test_run_id: null,
       merchant_key: "screwfix",
       outcome: "proposed",
       category: "tools_and_equipment",
@@ -44,6 +45,11 @@ describe("buildProposalInsert", () => {
       personal_reason: null,
       matched: null,
       model: "claude-opus-5",
+      model_category: null,
+      model_confidence: null,
+      model_reason: null,
+      model_personal_reason: null,
+      code_override: null,
       usage: { inputTokens: 10, outputTokens: 20 },
       // NULL means the MODEL proposed this — the resting state, and not the same
       // as an unknown human. An admin override sets it to their email.
@@ -157,6 +163,23 @@ function fakeClient(result: {
   };
   return { from: () => chain } as unknown as SupabaseClient;
 }
+
+it("reads proposals through a run ID filter and does not use legacy fallback", async () => {
+  const filters: unknown[][] = [];
+  const chain: Record<string, unknown> = {};
+  chain.select = () => chain;
+  chain.eq = (...args: unknown[]) => {
+    filters.push(args);
+    return chain;
+  };
+  chain.order = async () => ({ data: [], error: null });
+  mockGetClient.mockReturnValue({
+    from: () => chain,
+  } as unknown as SupabaseClient);
+  expect(await getProposalsForBatch("batch-1", "run-2")).toEqual([]);
+  expect(filters).toContainEqual(["batch_id", "batch-1"]);
+  expect(filters).toContainEqual(["test_run_id", "run-2"]);
+});
 
 describe("recordProposals", () => {
   afterEach(() => {
@@ -287,6 +310,43 @@ describe("getProposalsForBatch", () => {
     expect(select).toHaveBeenCalledTimes(2);
     expect(rows?.[0]?.id).toBe("model-1");
     expect(rows?.[0]?.seq).toBeUndefined();
+  });
+
+  it("preserves review ordering when only the new reuse column is absent", async () => {
+    const select = vi.fn();
+    const chain = {
+      eq: () => chain,
+      order: async () =>
+        select.mock.calls.length === 1
+          ? {
+              data: null,
+              error: {
+                code: "42703",
+                message:
+                  "column categorize_proposals.reused_from_proposal_id does not exist",
+              },
+            }
+          : {
+              data: [
+                {
+                  id: "correction",
+                  seq: 2,
+                  batch_id: "b1",
+                  merchant_key: "screwfix",
+                  proposed_at: "2026-10-01",
+                  proposed_by: "reviewer",
+                },
+              ],
+              error: null,
+            },
+    };
+    select.mockImplementation(() => chain);
+    mockGetClient.mockReturnValue({
+      from: () => ({ select }),
+    } as unknown as SupabaseClient);
+    const rows = await getProposalsForBatch("b1");
+    expect(select.mock.calls[1][0]).toContain("seq");
+    expect(rows?.[0]?.seq).toBe(2);
   });
 
   it("maps snake_case columns to the domain shape, including proposed_at → proposedAt", async () => {

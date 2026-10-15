@@ -137,3 +137,65 @@ describe("DeclarationGate — the proof it puts on the wire", () => {
     });
   });
 });
+
+describe("revision declaration gate", () => {
+  it("sends displayed digest and returns saved revision evidence", async () => {
+    const digest = "a".repeat(64);
+    const callback = vi.fn();
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ ok: true, id: "decl-r", figureDigest: digest }),
+        ),
+      );
+    render(
+      <DeclarationGate
+        ownership={SESSION}
+        revisionId="draft-a"
+        expectedFigureDigest={digest}
+        onConfirmed={callback}
+      />,
+    );
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(cta());
+    await waitFor(() =>
+      expect(callback).toHaveBeenCalledWith("decl-r", {
+        id: "decl-r",
+        figureDigest: digest,
+      }),
+    );
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+      revisionId: "draft-a",
+      expectedFigureDigest: digest,
+    });
+  });
+  it("clears all ticks when figures change before saving consent", async () => {
+    const callback = vi.fn(),
+      invalidate = vi.fn();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: "figure_changed" }), {
+        status: 409,
+      }),
+    );
+    render(
+      <DeclarationGate
+        ownership={SESSION}
+        revisionId="draft-a"
+        expectedFigureDigest={"a".repeat(64)}
+        onConfirmed={callback}
+        onInvalidated={invalidate}
+      />,
+    );
+    for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
+    fireEvent.click(cta());
+    await waitFor(() => expect(invalidate).toHaveBeenCalledOnce());
+    expect(callback).not.toHaveBeenCalled();
+    expect(cta().disabled).toBe(true);
+    expect(
+      screen
+        .getAllByRole("checkbox")
+        .every((box) => box.getAttribute("aria-checked") === "false"),
+    ).toBe(true);
+  });
+});

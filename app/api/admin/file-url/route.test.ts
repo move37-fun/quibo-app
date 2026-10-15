@@ -52,7 +52,7 @@ it("resolves canonical file identity server-side instead of trusting supplied pa
   expect(h.audit).toHaveBeenCalledWith(
     expect.objectContaining({
       leadId: "lead",
-      subjectId: "bank-statements/lead/private.pdf",
+      subjectId: "d1",
     }),
   );
 });
@@ -71,4 +71,22 @@ it("does not sign unknown document identities", async () => {
   h.get.mockResolvedValue(null);
   expect((await POST(request({ documentId: "absent" }))).status).toBe(404);
   expect(h.sign).not.toHaveBeenCalled();
+});
+it("requires canonical IDs for test PDFs and keeps paths out of durable audit facts", async () => {
+  const path = "test/lead/batch/private.pdf";
+  expect(
+    (await POST(request({ bucket: "bank-statements", path }))).status,
+  ).toBe(400);
+  expect(h.sign).not.toHaveBeenCalled();
+  h.get.mockResolvedValue({
+    id: "d1",
+    leadId: "lead",
+    storageBucket: "bank-statements",
+    storagePath: path,
+  });
+  expect((await POST(request({ documentId: "d1" }))).status).toBe(200);
+  expect(h.audit).toHaveBeenCalledWith(
+    expect.objectContaining({ subjectId: "d1" }),
+  );
+  expect(JSON.stringify(h.audit.mock.calls)).not.toContain(path);
 });

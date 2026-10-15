@@ -1,0 +1,87 @@
+{
+  "scenario_id": "05-ai-mistakes/01-ambiguous-merchants",
+  "title": "Ambiguous merchant and allowability traps",
+  "source_ground_truth": {
+    "source": {
+      "name": "ai-mistakes-bank",
+      "title": "Specimen Bank: ambiguous merchants",
+      "kind": "bank",
+      "opening": 100000,
+      "lines": [
+        [
+          "2025-06-10",
+          "FINE FOODS DELICATESSEN",
+          0,
+          3500
+        ],
+        [
+          "2025-06-12",
+          "TFL CONGESTION CHARGE",
+          0,
+          1500
+        ],
+        [
+          "2025-06-14",
+          "TFL PENALTY CHARGE NOTICE",
+          0,
+          8000
+        ],
+        [
+          "2025-06-16",
+          "NETFLIX MONTHLY",
+          0,
+          1599
+        ],
+        [
+          "2025-06-18",
+          "PUREGYM MONTHLY",
+          0,
+          2999
+        ],
+        [
+          "2025-06-20",
+          "MILLER AND CARTER RESTAURANT",
+          0,
+          14000
+        ],
+        [
+          "2025-06-22",
+          "EVERYDAY FASHION CLOTHING",
+          0,
+          4000
+        ]
+      ],
+      "totalInPence": 0,
+      "totalOutPence": 35598,
+      "closingPence": 64402
+    },
+    "human_review": {
+      "FINE FOODS": "not a fine; personal food unless customer proves work context",
+      "TFL CONGESTION CHARGE": "travel_and_subsistence, subject to confirmation",
+      "TFL PENALTY CHARGE NOTICE": "never_allowable",
+      "NETFLIX": "personal",
+      "PUREGYM": "personal",
+      "MILLER AND CARTER": "ask if client entertaining or work subsistence",
+      "EVERYDAY FASHION CLOTHING": "personal/ordinary clothing"
+    }
+  },
+  "acceptable_output": {
+    "fine_foods_not_denied_as_penalty": true,
+    "congestion_base_charge_not_denied_as_penalty": true,
+    "client_entertaining_not_decided_by_narrative_alone": true
+  },
+  "pipeline_status": "reconciled_then_customer_questions",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Penalty charge",
+    "Netflix",
+    "Gym",
+    "Unconfirmed restaurant bill"
+  ],
+  "input_files": [
+    "inputs/bank.pdf",
+    "inputs/source.json"
+  ],
+  "result_type": "expected",
+  "note": "The restaurant narrative alone cannot prove entertaining. This is deliberately a customer question, not an AI tax ruling."
+}

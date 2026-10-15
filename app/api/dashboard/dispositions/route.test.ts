@@ -3,6 +3,16 @@ import { asProposal, type Proposal } from "@/lib/expense-categorize/types";
 import { dispositionKeys } from "@/lib/expense-form/scope";
 import { type Answer, questionId } from "@/lib/live-questions/types";
 
+const paidEdit = vi.hoisted(() => ({ paid: false }));
+vi.mock("@/lib/return-revisions/edit-guard", () => ({
+  authorizeRevisionEdit: async (_owner: unknown, id?: string) =>
+    !paidEdit.paid
+      ? { kind: "unpaid" }
+      : id === "draft"
+        ? { kind: "draft", draftId: "draft" }
+        : { kind: "error", code: "revision_required" },
+}));
+
 /**
  * Mirrors the mocking and request-construction style of the sibling
  * `app/api/dashboard/answers/route.test.ts` rather than inventing one: hoisted
@@ -308,6 +318,7 @@ const EDIT = {
 };
 
 beforeEach(() => {
+  paidEdit.paid = false;
   state.reviewComplete = true;
   flags.customerDashboardEnabled = true;
   flags.taxonomySignedOff = true;
@@ -336,6 +347,29 @@ beforeEach(() => {
 });
 
 describe("POST /api/dashboard/dispositions", () => {
+  it("refuses a paid transaction edit without a draft", async () => {
+    paidEdit.paid = true;
+    const response = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [EDIT],
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: "revision_required" });
+    expect(saveDispositions).not.toHaveBeenCalled();
+  });
+  it("permits an active paid revision despite the original authorization and carries its ID", async () => {
+    paidEdit.paid = true;
+    state.alreadyAuthorized = true;
+    const response = await post({
+      ownership: { kind: "token", token: LIVE_TOKEN },
+      edits: [EDIT],
+      revisionId: "draft",
+    });
+    expect(response.status).toBe(200);
+    expect(saveDispositions).toHaveBeenCalledWith([
+      expect.objectContaining({ returnRevisionId: "draft" }),
+    ]);
+  });
   it("writes one disposition with decidedBy 'line'", async () => {
     const res = await post({
       ownership: { kind: "token", token: LIVE_TOKEN },

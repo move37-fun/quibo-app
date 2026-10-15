@@ -29,6 +29,27 @@ function response(assignments: unknown) {
 }
 
 describe("categorizeGroups", () => {
+  it("retains the validated model assignment when the code deny list overrides it", () => {
+    const result = categorizeGroups(
+      [group("parking fine")],
+      response([
+        {
+          merchantKey: "parking fine",
+          category: "tools_and_equipment",
+          confidence: "high",
+          reason: "Trade tool merchant.",
+        },
+      ]),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value[0].outcome).toMatchObject({ kind: "never_allowable" });
+    expect(result.modelAssignments[0]).toMatchObject({
+      merchantKey: "parking fine",
+      category: "tools_and_equipment",
+      reason: "Trade tool merchant.",
+    });
+  });
   it("turns a well-formed response into proposals", () => {
     const result = categorizeGroups(
       [group("screwfix")],

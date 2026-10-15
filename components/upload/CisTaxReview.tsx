@@ -12,7 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { formatPence } from "@/lib/expense-form/copy";
+import { caseRequestBody } from "@/lib/journey/case-navigation";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 type Draft = {
   status: "not_required" | "waiting" | "ready" | "unavailable";
@@ -28,7 +30,17 @@ type Draft = {
 /** The pound sign is rendered beside the input by CurrencyInput. */
 const poundsText = (pence: number) => formatPence(pence).slice(1);
 
-export function CisTaxReview({ token }: { token: string }) {
+/** One confirmation form for both verified account and private-link cases. */
+export function CisTaxReview(
+  props:
+    | { token: string; ownership?: never }
+    | { ownership: CaseOwnership; token?: never },
+) {
+  const ownership: CaseOwnership = props.ownership ?? {
+    kind: "token",
+    token: props.token,
+  };
+  const requestBody = JSON.stringify(caseRequestBody(ownership));
   const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [gross, setGross] = useState("");
@@ -55,7 +67,7 @@ export function CisTaxReview({ token }: { token: string }) {
         const response = await fetch("/api/upload/cis-review", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ token, action: "draft" }),
+          body: JSON.stringify({ ...JSON.parse(requestBody), action: "draft" }),
         });
         body = (await response.json().catch(() => null)) as {
           draft?: Draft;
@@ -91,7 +103,7 @@ export function CisTaxReview({ token }: { token: string }) {
       aborted = true;
       if (timer) clearTimeout(timer);
     };
-  }, [token]);
+  }, [requestBody]);
 
   const grossPence = parseAmountToPence(gross);
   const deductedPence = parseAmountToPence(deducted);
@@ -159,7 +171,7 @@ export function CisTaxReview({ token }: { token: string }) {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          token,
+          ...caseRequestBody(ownership),
           grossPence,
           deductedPence,
           materialsPence,

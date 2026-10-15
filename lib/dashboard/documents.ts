@@ -12,7 +12,7 @@
  *
  * ⛔ NO STORAGE PATH AND NO UPLOAD TOKEN MAY APPEAR IN THIS RETURN VALUE. Both are
  * credentials. A path plus a service-role signer is a read of someone's bank statement,
- * and `cis_documents.upload_token` IS the WhatsApp upload link — leaking it to a client
+ * and `upload_links.upload_token` IS the WhatsApp upload link — leaking it to a client
  * payload would hand over a 14-day capability to file documents against the lead. Files
  * are therefore addressed by GROUP ID + INDEX, and the download route resolves the path
  * server-side. The index is meaningful because it selects from the same jsonb array that
@@ -32,6 +32,8 @@ import { documentRemovalReference } from "@/lib/upload/document-removal-referenc
 /** One file inside a group, named for display and addressed by its index. */
 export interface CaseDocumentFile {
   name: string;
+  /** Statement family, preserving the original array index for file access. */
+  sourceType?: "bank" | "credit_card";
   /** Bytes, or null for a CIS file (storage listing does not carry a size here). */
   sizeBytes: number | null;
   /** Position in the group's own ordering — what the download route indexes on. */
@@ -94,14 +96,17 @@ export async function loadCaseDocuments(
   try {
     const [batches, cisRows] = await Promise.all([
       client
-        .from("bank_statement_uploads")
-        .select("id, account_label, files, uploaded_at")
+        .from("document_batches")
+        .select(
+          "id, account_label, uploaded_at, documents(name,size_bytes,storage_path,document_type,file_index,removed_at)",
+        )
         .eq("lead_id", leadId)
+        .eq("intake_kind", "statement")
         .is("superseded_at", null)
         .order("uploaded_at", { ascending: false }),
       // Only received documents: a minted link alone is not an upload.
       client
-        .from("cis_documents")
+        .from("upload_links")
         .select("id, upload_token, statements_received_at")
         .eq("lead_id", leadId)
         .not("statements_received_at", "is", null)
@@ -118,10 +123,13 @@ export async function loadCaseDocuments(
     }
 
     const statements: CaseStatementGroup[] = (batches.data ?? []).map((row) => {
-      const files = (row.files ?? []) as {
+      const files = (row.documents ?? []) as {
         name?: string;
-        size?: number;
-        path?: string;
+        size_bytes?: number;
+        storage_path?: string;
+        document_type?: string;
+        file_index?: number;
+        removed_at?: string | null;
       }[];
       return {
         id: String(row.id),
@@ -130,14 +138,25 @@ export async function loadCaseDocuments(
         // Index is the array position, NOT a filtered one — the download route indexes
         // the same jsonb array, so dropping an entry here would point every later file
         // at the wrong object.
-        files: files.map((file, index) => ({
-          name: file.name ? String(file.name) : `Document ${index + 1}`,
-          sizeBytes: typeof file.size === "number" ? file.size : null,
-          index,
-          removeRef: file.path
-            ? documentRemovalReference(leadId, String(row.id), file.path)
-            : null,
-        })),
+        files: files
+          .filter((file) => !file.removed_at)
+          .sort((a, b) => (a.file_index ?? 0) - (b.file_index ?? 0))
+          .map((file, index) => ({
+            name: file.name ? String(file.name) : `Document ${index + 1}`,
+            sourceType:
+              file.document_type === "credit_card" ? "credit_card" : "bank",
+            sizeBytes:
+              typeof file.size_bytes === "number" ? file.size_bytes : null,
+            index:
+              typeof file.file_index === "number" ? file.file_index : index,
+            removeRef: file.storage_path
+              ? documentRemovalReference(
+                  leadId,
+                  String(row.id),
+                  file.storage_path,
+                )
+              : null,
+          })),
       };
     });
 
@@ -150,6 +169,7 @@ export async function loadCaseDocuments(
       if (token) {
         try {
           const stored = await listCisFiles(leadId, token);
+          if (stored.length === 0) continue;
           files = stored.map((file, index) => ({
             name: file.name,
             sizeBytes: null,

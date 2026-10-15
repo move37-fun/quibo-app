@@ -396,7 +396,7 @@ function navFor(
 }
 
 /** Signed-in URLs carry only a case selector, which each page rechecks. */
-function sessionStepPathFor(
+export function sessionStepPathFor(
   station: JourneyStation,
   leadId: string,
   formReachable: boolean,
@@ -409,8 +409,9 @@ function sessionStepPathFor(
       return `/dashboard/questions${query}`;
     case "form":
       return formReachable ? `/dashboard/return${query}` : null;
-    case "estimate":
     case "ai_review":
+      return `/dashboard/documents${query}#ai-review`;
+    case "estimate":
       return null;
   }
 }
@@ -453,7 +454,9 @@ export function journeyStationsFrom(
   if (!position) return null;
 
   const stations = JOURNEY_STATIONS.filter(
-    (station) => station !== "ai_review",
+    (station) =>
+      station !== "ai_review" &&
+      !(options.nav?.kind === "session" && station === "estimate"),
   );
   const visiblePosition = position === "ai_review" ? "documents" : position;
   const visibleHere = options.here === "ai_review" ? "documents" : options.here;

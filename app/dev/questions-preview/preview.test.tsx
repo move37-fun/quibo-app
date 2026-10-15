@@ -40,7 +40,25 @@ it("has every AI-excluded reason in the opt-in preview, backed by an openable so
     isSpecimen: true,
   });
   const groups = excludedReviewGroups(form);
-  expect(groups.map((group) => group.id)).toEqual(
+  expect(groups.map((group) => group.id)).toEqual([
+    "protective_clothing",
+    "travel_and_accommodation",
+    "other",
+  ]);
+  // Reasons remain available as evidence, rather than creating extra categories.
+  expect(
+    groups.flatMap((group) =>
+      group.cards.map((card) => {
+        const origin = card.aiExclusionOrigin;
+        if (origin?.kind === "personal") {
+          if (origin.personalReason === "food_shopping") return "food";
+          if (origin.personalReason === "ordinary_clothing")
+            return "ordinary_clothing";
+        }
+        return origin?.kind;
+      }),
+    ),
+  ).toEqual(
     expect.arrayContaining([
       "never_allowable",
       "food",
@@ -87,6 +105,7 @@ it("recalculates the preview from selected merchant payments", async () => {
   });
   expect(within(summary).getAllByText("£10,519.20").length).toBeGreaterThan(0);
 
+  await userEvent.click(screen.getByRole("button", { name: /^Materials,/ }));
   await userEvent.click(
     screen.getByRole("button", {
       name: /View 12 payments from Travis Perkins/,
@@ -172,6 +191,11 @@ it("saves an unanswered merchant choice locally and adds its costs to the previe
   const workwear = document.getElementById("review-protective_clothing");
   expect(workwear).not.toBeNull();
   await userEvent.click(
+    within(workwear as HTMLElement).getByRole("button", {
+      name: /^Workwear & boots,/,
+    }),
+  );
+  await userEvent.click(
     within(workwear as HTMLElement).getByRole("radio", { name: "All work" }),
   );
   await waitFor(() =>
@@ -207,6 +231,7 @@ it("opens a payment's own specimen statement in a new tab", async () => {
     />,
   );
 
+  await userEvent.click(screen.getByRole("button", { name: /^Materials,/ }));
   await userEvent.click(
     screen.getByRole("button", {
       name: /View 12 payments from Travis Perkins/,

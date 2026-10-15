@@ -52,7 +52,7 @@ import { lineKeys, scopeStillCovers } from "./scope";
 /**
  * The question KINDS that are keyed on a merchant group and therefore carry a
  * scope (see `fields.ts` — these are the only `questionId` calls that take a
- * `merchantKey`). Everything else (turnover, disposal, use-of-home, "anything
+ * `merchantKey`). Everything else (turnover, use-of-home, "anything
  * else", the vehicle roster, `vehicle_private_use`, ...) is case-level or
  * per-vehicle, has no group to go stale against, and must pass through this
  * filter untouched.

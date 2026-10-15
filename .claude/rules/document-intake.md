@@ -4,7 +4,9 @@ paths:
   - "components/cis-documents/**"
   - "components/declaration/**"
   - "components/upload/**"
+  - "components/shadcn-studio/spinner/**"
   - "lib/bank-statements/**"
+  - "lib/pipeline/**"
   - "lib/statement-parse/**"
   - "lib/cis-documents/**"
   - "lib/declarations/**"
@@ -23,6 +25,40 @@ paths:
 ---
 
 # Document Intake
+
+## Shared case journey
+
+`CaseDocumentsPage`, `CaseQuestionsPage` and `CaseReturnPage` own the post-capture
+experience for both `/upload/[token]` and `/dashboard`. Entry routes verify token
+validity or session/email membership and pass a server-only `CaseJourneyContext`.
+The account case picker remains outside the shared flow; choosing a case resumes
+from the same artefact/processing decision as the private-link entry. The account
+rail omits the public estimate.
+
+Default to changing both flows together. Authentication, MFA, expiry, feature
+gates and lead-versus-profile artefact ownership are explicit boundary differences,
+not reasons to fork page logic. `prepareCaseArtefacts` promotes verified adoption
+before live profile-owned vehicle/method reads; a failed promotion refuses the
+screen. Frozen authorised/paid returns do not recompute figures or promote mutable rosters.
+Questions redirects authorised cases to Form before offering edits.
+
+`resolveCaseRequest` rechecks either proof for document progress, CIS confirmation,
+retry and hold actions. A bare lead id remains insufficient. Opaque open/remove
+references use the verified viewer's scope; CIS storage prefixes stay server-only.
+Both bank/card upload routes parse `UploadAccountSelection` and persist account
+identity through the same canonical writer.
+
+The historical detail below describes earlier implementations; verify current
+imports before relying on an old screen/mounter claim.
+
+
+- **Putting `overflow-hidden` on the Questions loading shell** creates a scrolling ancestor that prevents the summary rail from sticking to page scroll. Keep the shell overflow visible. Let the rail show its full height when it fits, and scroll internally when it exceeds the available viewport; verify both behaviours in a browser. Incident: [corrections log](../../docs/corrections-log.md).
+
+**Local pipeline routing:** `lib/pipeline/base-url.ts` uses the incoming request’s
+loopback origin in Next development, including its port. Bank/card and CIS runners
+capture that origin before background work and carry it to the next dispatch.
+Production, staging and calls outside a request retain configured `BASE_URL`; only
+HTTP loopback origins can override it locally, because dispatch carries a bearer secret.
 
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
@@ -47,10 +83,8 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     — the session's own verified email, re-checked server-side against the request body's
     `leadId` before anything is stored, exactly as `POST /api/dashboard/answers` does. It is
     the **strongest** of the three proofs (a verified, signed-in identity, not a bearer token
-    or an anonymous session id), gated behind `CUSTOMER_DASHBOARD_ENABLED`. ⚠️ **This is the
-    one bank-only door** — its route reads no `cardFiles`, so everything it writes falls back
-    to `sourceType: "bank"`.
-  - All three write a batch to `bank_statement_uploads` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL marks either the token or the dashboard door**, not missing data; never add NOT NULL (see [20260812140000](../../supabase/migrations/20260812140000_bank_statement_uploads_token_door.sql)).
+    or an anonymous session id), gated behind `CUSTOMER_DASHBOARD_ENABLED`. It accepts both `files` and `cardFiles`, retaining explicit bank/card types through the shared canonical writer.
+  - All three write canonical `document_batches` and typed `documents` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL marks either the token or the dashboard door**, not missing data; never add NOT NULL. Legacy tables and mirror/backfill functions are retired by the gated release C migration; immutable canonical attempts and historical processing evidence remain.
   - **Why the token door exists — reach, not strength.** On live, 28 of 31 leads are Meta/cohort imports with no `session_id`, so the session door rejected ~90% of the real customer base **in the store**, not merely in the UI, and the table held **zero rows**. It reuses the CIS flow's existing link rather than minting a parallel one because 46 of 47 minted links expired unused: a second web journey for this cohort would multiply the drop-off rather than fix the gap.
 - **CIS-document upload** — **TWO doors now**, corrected from "a standalone tokenised page", which was the whole story until the in-flow step shipped:
   - **In-calculator door (files only)** — the `"cis"` step in
@@ -491,3 +525,19 @@ calculator session to bind to). The token door exists because 28 of 31 live lead
   whether the remaining statements form a valid chain. A held middle statement can
   leave a real gap; explain that gap and the excluded upload payments instead of
   asking the customer to resolve the held file again.
+
+
+## Statement removal and saved AI results
+
+`remove_customer_document` supersedes the original bank/card batch and creates a
+replacement manifest. In the same transaction it copies the latest attempt and
+latest actual transcription for remaining paths, including failures, and carries held-file decisions by path with
+new manifest indexes. Original timestamps, model and protocol evidence remain;
+reuse records no additional AI token usage. The source-row pointer preserves provenance.
+
+`lib/bank-statements/document-removal.ts` reruns local reconciliation and merchant
+grouping, then reuses the latest valid category only for an unchanged payment
+multiset. Changed groups alone are categorised. Copied proposals do not count as a
+fresh categorisation attempt: the runner and resume path require complete valid
+coverage before retiring a replacement. Fresh attempts keep the existing refusal
+to retry automatically. A gap created by removal still blocks the affected chain.

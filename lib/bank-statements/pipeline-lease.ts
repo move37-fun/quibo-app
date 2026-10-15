@@ -40,12 +40,13 @@ import {
   PIPELINE_STALL_AFTER_MS,
   type PipelineCapCounts,
 } from "@/config/auto-pipeline";
+import { listParseDocumentsForBatch } from "@/lib/documents/parse-store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 /** Postgres unique-violation. Here it means "someone else holds this step". */
 const UNIQUE_VIOLATION = "23505";
 
-const TABLE = "bank_statement_pipeline_steps";
+const TABLE = "document_pipeline_steps";
 
 /**
  * `file_index` for a step that covers the whole batch (categorise).
@@ -65,6 +66,8 @@ export interface ClaimInput {
   leadId: string | null;
   step: PipelineStepName;
   fileIndex: number;
+  /** Stable file identity when this is a parse step. */
+  documentId?: string;
   hop: number;
 }
 
@@ -91,12 +94,30 @@ export async function claimPipelineStep(
     const svc = getServiceSupabase();
     if (!svc) return { kind: "unavailable" };
 
-    const { data, error } = await svc.rpc("claim_bank_pipeline_step", {
-      p_batch_id: input.batchId,
-      p_step: input.step,
-      p_file_index: input.fileIndex,
-      p_hop: input.hop,
-    });
+    const files =
+      input.step === "parse"
+        ? await listParseDocumentsForBatch(input.batchId, svc)
+        : [];
+    const file = files.find(
+      (candidate) => candidate.fileIndex === input.fileIndex,
+    );
+    if (
+      input.step === "parse" &&
+      (!file || (input.documentId && file.id !== input.documentId))
+    ) {
+      return { kind: "unavailable" };
+    }
+
+    const { data, error } = await svc.rpc(
+      "claim_canonical_bank_pipeline_step",
+      {
+        p_batch_id: input.batchId,
+        p_step: input.step,
+        p_document_id: input.step === "parse" ? file?.id : null,
+        p_file_index: input.fileIndex,
+        p_hop: input.hop,
+      },
+    );
 
     if (error) {
       if (error.code === UNIQUE_VIOLATION) return { kind: "already_claimed" };
@@ -197,6 +218,7 @@ export async function expireStalePipelineClaims(
         finished_at: new Date().toISOString(),
       })
       .eq("batch_id", batchId)
+      .in("step", ["bank_parse", "bank_categorise"])
       .eq("outcome", "claimed")
       .lt("created_at", cutoff);
 
@@ -227,17 +249,20 @@ export async function countPipelineClaims(
       svc
         .from(TABLE)
         .select("id", { count: "exact", head: true })
+        .in("step", ["bank_parse", "bank_categorise"])
         .eq("batch_id", batchId),
       leadId
         ? svc
             .from(TABLE)
             .select("id", { count: "exact", head: true })
+            .in("step", ["bank_parse", "bank_categorise"])
             .eq("lead_id", leadId)
             .gte("created_at", since)
         : Promise.resolve({ count: 0, error: null }),
       svc
         .from(TABLE)
         .select("id", { count: "exact", head: true })
+        .in("step", ["bank_parse", "bank_categorise"])
         .gte("created_at", since),
     ]);
     if (
@@ -310,6 +335,7 @@ export async function readBatchClaimActivity(
     const { data, error } = await svc
       .from(TABLE)
       .select("created_at, finished_at, outcome")
+      .in("step", ["bank_parse", "bank_categorise"])
       .eq("batch_id", batchId);
 
     if (error) {
@@ -407,6 +433,7 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
     const { data, error } = await svc
       .from(TABLE)
       .select("batch_id, created_at, finished_at, outcome")
+      .in("step", ["bank_parse", "bank_categorise"])
       .gte("created_at", since)
       .limit(400);
 

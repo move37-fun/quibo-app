@@ -35,6 +35,13 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const logAdminAction = vi.fn(async (_entry: unknown) => state.recorded);
+vi.mock("@/lib/ai-testing/prompts", () => ({
+  resolveLivePromptVersion: async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "synthetic prompt",
+  }),
+}));
 vi.mock("@/lib/admin/audit", () => ({
   logAdminAction: (entry: unknown) => logAdminAction(entry),
 }));
@@ -99,7 +106,7 @@ function target(files: { path: string; name: string; type: string }[]) {
       documentId: "doc-1",
       leadId: "lead-1",
       uploadToken: "tok",
-      files,
+      files: files.map((file) => ({ ...file, batchId: "batch-1" })),
     },
   };
 }

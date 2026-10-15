@@ -1,0 +1,35 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/bank-missing-opening.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "failed",
+      "sourcePath": "expected.json#/pipeline_status"
+    },
+    {
+      "path": "/documents/0/code",
+      "operator": "one_of",
+      "expected": [
+        "missing_balances",
+        "declared_unreadable"
+      ],
+      "sourcePath": "expected.json#/acceptable_output/accepted_codes"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/acceptable_output"
+    }
+  ]
+}

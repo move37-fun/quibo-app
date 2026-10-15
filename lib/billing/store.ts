@@ -78,6 +78,16 @@ export interface SaveResult {
 }
 
 export interface PaymentStore {
+  /** Write-once purchase association. Missing new schema fails closed. */
+  bindPaymentAuthorization(
+    paymentId: string,
+    authorizationId: string,
+    leadId: string,
+  ): Promise<boolean>;
+  authorizationForPayment(
+    paymentId: string,
+    leadId: string,
+  ): Promise<string | null | "unavailable">;
   /** Insert a mandate record; returns the new payment id. */
   createMandate(mandate: NewMandate): Promise<SaveResult>;
   /** Read a payment record by id (null if not found). */
@@ -134,6 +144,23 @@ export interface PaymentStore {
  * for local dev and wiring up the flow; replaced by Supabase when configured.
  */
 export class MemoryPaymentStore implements PaymentStore {
+  private readonly authorizationIds = new Map<string, string>();
+  async bindPaymentAuthorization(
+    paymentId: string,
+    authorizationId: string,
+    leadId: string,
+  ): Promise<boolean> {
+    if (this.rows.get(paymentId)?.leadId !== leadId) return false;
+    const prior = this.authorizationIds.get(paymentId);
+    if (prior && prior !== authorizationId) return false;
+    this.authorizationIds.set(paymentId, authorizationId);
+    return true;
+  }
+  async authorizationForPayment(paymentId: string, leadId: string) {
+    return this.rows.get(paymentId)?.leadId === leadId
+      ? (this.authorizationIds.get(paymentId) ?? null)
+      : null;
+  }
   private rows = new Map<string, PaymentRecord>();
   private seq = 0;
 
@@ -317,6 +344,38 @@ function rowToRecord(row: Record<string, unknown>): PaymentRecord {
  */
 export class SupabasePaymentStore implements PaymentStore {
   constructor(private readonly client: SupabaseClient) {}
+
+  async authorizationForPayment(
+    paymentId: string,
+    leadId: string,
+  ): Promise<string | null | "unavailable"> {
+    const { data, error } = await this.client
+      .from("payments")
+      .select("return_authorization_id")
+      .eq("id", paymentId)
+      .eq("lead_id", leadId)
+      // Binding verification follows a PATCH in the same server render.
+      .abortSignal(new AbortController().signal)
+      .maybeSingle();
+    return error ? "unavailable" : (data?.return_authorization_id ?? null);
+  }
+  async bindPaymentAuthorization(
+    paymentId: string,
+    authorizationId: string,
+    leadId: string,
+  ): Promise<boolean> {
+    const { error } = await this.client
+      .from("payments")
+      .update({ return_authorization_id: authorizationId })
+      .eq("id", paymentId)
+      .eq("lead_id", leadId)
+      .is("return_authorization_id", null);
+    if (error) return false;
+    return (
+      (await this.authorizationForPayment(paymentId, leadId)) ===
+      authorizationId
+    );
+  }
 
   async createMandate(mandate: NewMandate): Promise<SaveResult> {
     const { data, error } = await this.client

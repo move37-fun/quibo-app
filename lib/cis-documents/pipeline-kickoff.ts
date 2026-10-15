@@ -3,12 +3,13 @@ import {
   CIS_PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 
 export async function kickOffCisStatementPipeline(
   documentId: string,
 ): Promise<void> {
   if (!AUTO_PIPELINE_ENABLED) return;
-  const base = readEnv("BASE_URL")?.replace(/\/+$/, "");
+  const base = await getPipelineBaseUrl();
   const token = readEnv("PIPELINE_TOKEN");
   const apiKey = readEnv("ANTHROPIC_API_KEY");
   if (!base || !token || !apiKey) return;

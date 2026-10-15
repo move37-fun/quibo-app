@@ -146,16 +146,20 @@ export const TABLE_VIEWS: Record<string, TableView> = {
   contact_enquiries: {
     title: "Contact enquiries",
     table: "contact_enquiries",
-    description: "Messages from the marketing-site contact form.",
+    description:
+      "Contact and support messages, with their page and entry point.",
     icon: Mail,
     orderBy: "created_at",
-    select: "id, created_at, name, email, phone, trade, message, consent",
+    select:
+      "id, created_at, name, email, phone, trade, source_page, entry_point, message, consent",
     columns: [
       { key: "created_at", label: "Received", kind: "datetime" },
       { key: "name", label: "Name" },
       { key: "email", label: "Email" },
       { key: "phone", label: "Phone" },
       { key: "trade", label: "Trade" },
+      { key: "source_page", label: "Page" },
+      { key: "entry_point", label: "Entry point" },
       { key: "message", label: "Message" },
       { key: "consent", label: "Consent", kind: "bool" },
     ],

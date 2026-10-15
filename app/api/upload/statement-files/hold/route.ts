@@ -8,8 +8,9 @@ import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
+import { resolveCaseRequest } from "@/lib/upload/resolve-case-request";
 
 export const runtime = "nodejs";
 
@@ -22,21 +23,18 @@ const refused = () =>
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
+    ownership?: unknown;
     fileRef?: unknown;
   } | null;
-  if (
-    !body ||
-    typeof body.token !== "string" ||
-    !body.token.trim() ||
-    typeof body.fileRef !== "string" ||
-    !body.fileRef.trim()
-  ) {
+  if (!body || typeof body.fileRef !== "string" || !body.fileRef.trim()) {
     return refused();
   }
-  const token = body.token.trim();
-
-  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
-  if (!leadId) return refused();
+  const owned = await resolveCaseRequest(body);
+  if (owned instanceof Response) return owned;
+  if (!owned) return refused();
+  const { leadId, referenceScope: token } = owned;
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
 
   const store = getBankStatementStore();
   const batchIds = await store.listBatchIdsForLead(leadId);

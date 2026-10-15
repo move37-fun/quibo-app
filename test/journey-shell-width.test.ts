@@ -38,8 +38,8 @@ import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
  * FILES THAT OWN A SHELL.
  */
 const SHELL_OWNERS = [
-  "app/upload/[token]/questions/page.tsx",
-  "app/upload/[token]/return/page.tsx",
+  "components/case-journey/CaseQuestionsPage.tsx",
+  "components/case-journey/CaseReturnPage.tsx",
   "components/upload/CisStepBody.tsx",
 ];
 
@@ -82,6 +82,8 @@ describe("stepped journey body width", () => {
         ),
     );
     // Questions keeps its flex shell to center the empty-state card.
-    expect(spelledOut).toEqual(["app/upload/[token]/questions/page.tsx"]);
+    expect(spelledOut).toEqual([
+      "components/case-journey/CaseQuestionsPage.tsx",
+    ]);
   });
 });

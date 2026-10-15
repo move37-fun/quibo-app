@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -57,6 +58,14 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const logAdminAction = vi.fn();
+const resolveLivePromptVersion = vi.fn();
+const resolveTestPromptVersion = vi.fn();
+vi.mock("@/lib/ai-testing/prompts", () => ({
+  resolveLivePromptVersion: (kind: string, batchId: string) =>
+    resolveLivePromptVersion(kind, batchId),
+  resolveTestPromptVersion: (kind: string, runId: string) =>
+    resolveTestPromptVersion(kind, runId),
+}));
 vi.mock("@/lib/admin/audit", () => ({
   logAdminAction: (entry: unknown) => logAdminAction(entry),
 }));
@@ -88,13 +97,15 @@ const recordParsedStatement = vi.fn();
 const getParsedStatementsForBatch = vi.fn();
 vi.mock("@/lib/bank-statements/parsed-store", () => ({
   recordParsedStatement: (row: unknown) => recordParsedStatement(row),
-  getParsedStatementsForBatch: (id: string) => getParsedStatementsForBatch(id),
+  getParsedStatementsForBatch: (id: string, runId?: string) =>
+    getParsedStatementsForBatch(id, runId),
 }));
 
 const getProposalsForBatch = vi.fn();
 const recordProposals = vi.fn();
 vi.mock("@/lib/bank-statements/proposal-store", () => ({
-  getProposalsForBatch: (id: string) => getProposalsForBatch(id),
+  getProposalsForBatch: (id: string, runId?: string) =>
+    getProposalsForBatch(id, runId),
   recordProposals: (rows: unknown) => recordProposals(rows),
 }));
 
@@ -109,11 +120,13 @@ vi.mock("@/lib/admin/data", () => ({
 }));
 
 const getBatch = vi.fn();
+const readBatch = vi.fn();
 const createSignedUrl = vi.fn();
 const listBatchIdsForLead = vi.fn();
 vi.mock("@/lib/bank-statements/store", () => ({
   getBankStatementStore: () => ({
     getBatch,
+    readBatch,
     createSignedUrl,
     listBatchIdsForLead,
   }),
@@ -353,6 +366,20 @@ function cardModelResponse(over: Record<string, unknown> = {}): string {
 const CARD_RECONCILING_JSON = cardModelResponse();
 
 beforeEach(() => {
+  resolveLivePromptVersion.mockReset();
+  resolveLivePromptVersion.mockImplementation(async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "synthetic prompt",
+    status: "published",
+  }));
+  resolveTestPromptVersion.mockReset();
+  resolveTestPromptVersion.mockImplementation(async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "test prompt",
+    status: "draft",
+  }));
   state.aiParseEnabled = true;
   state.categoriseEnabled = true;
   state.taxonomySignedOff = true;
@@ -382,6 +409,11 @@ beforeEach(() => {
     leadId: LEAD,
     files: [makeFile(FILE_PATH)],
   });
+  readBatch.mockReset();
+  readBatch.mockImplementation(async (id: string) => {
+    const batch = await getBatch(id);
+    return batch ? { kind: "found", batch } : { kind: "absent" };
+  });
   createSignedUrl.mockReset();
   createSignedUrl.mockResolvedValue(SIGNED_URL);
 
@@ -403,6 +435,136 @@ afterEach(() => {
 });
 
 describe("runParseFile", () => {
+  it("reads, sends and stores only the pinned test-run document", async () => {
+    const onModelResponse = vi.fn().mockResolvedValue(true);
+    const hash = createHash("sha256")
+      .update(new Uint8Array([1, 2, 3]))
+      .digest("hex");
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [{ ...makeFile(FILE_PATH), id: "doc-1", sha256: hash }],
+    });
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: true,
+      actor: null,
+      testRun: {
+        id: "run-2",
+        expectedDocument: {
+          id: "doc-1",
+          sha256: hash,
+          path: FILE_PATH,
+          mimeType: "application/pdf",
+          sourceType: "bank",
+        },
+        getSignedUrl: async () => SIGNED_URL,
+        onRequestPrepared: async () => true,
+        onModelResponse,
+      },
+    });
+    expect(result).toMatchObject({
+      kind: "ok",
+      report: { outcome: "reconciled" },
+    });
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({ subjectId: "doc-1" }),
+    );
+    expect(getParsedStatementsForBatch).toHaveBeenCalledWith(BATCH, "run-2");
+    expect(resolveTestPromptVersion).toHaveBeenCalledWith(
+      "bank_parse",
+      "run-2",
+    );
+    expect(resolveLivePromptVersion).not.toHaveBeenCalled();
+    expect(sendStatementForParse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        promptVersion: expect.objectContaining({ text: "test prompt" }),
+        document: expect.objectContaining({ id: "doc-1", sha256: hash }),
+        onRequestPrepared: expect.any(Function),
+      }),
+    );
+    expect(recordParsedStatement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        testRunId: "run-2",
+        promptText: "test prompt",
+      }),
+    );
+    expect(onModelResponse).toHaveBeenCalledWith(RECONCILING_JSON);
+  });
+  it("stops a test parse before saving a proposal when raw evidence cannot be saved", async () => {
+    const hash = createHash("sha256")
+      .update(new Uint8Array([1, 2, 3]))
+      .digest("hex");
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [{ ...makeFile(FILE_PATH), id: "doc-1", sha256: hash }],
+    });
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: true,
+      actor: null,
+      testRun: {
+        id: "run-2",
+        expectedDocument: {
+          id: "doc-1",
+          sha256: hash,
+          path: FILE_PATH,
+          mimeType: "application/pdf",
+          sourceType: "bank",
+        },
+        getSignedUrl: async () => SIGNED_URL,
+        onRequestPrepared: async () => true,
+        onModelResponse: async () => false,
+      },
+    });
+    expect(result).toMatchObject({
+      kind: "ok",
+      report: { outcome: "failed", reconCode: "evidence_failed" },
+    });
+    expect(recordParsedStatement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        reconCode: "evidence_failed",
+      }),
+    );
+  });
+  it("refuses a changed test manifest before audit or model transmission", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [
+        { ...makeFile(FILE_PATH), id: "replacement", sha256: "b".repeat(64) },
+      ],
+    });
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: true,
+      actor: null,
+      testRun: {
+        id: "run-1",
+        expectedDocument: {
+          id: "original",
+          sha256: "a".repeat(64),
+          path: FILE_PATH,
+          mimeType: "application/pdf",
+          sourceType: "bank",
+        },
+        getSignedUrl: async () => SIGNED_URL,
+        onRequestPrepared: async () => true,
+      },
+    });
+    expect(result).toEqual({
+      kind: "refused",
+      code: "manifest_changed",
+      status: 409,
+    });
+    expect(logAdminAction).not.toHaveBeenCalled();
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
   it("refuses without transmitting when the audit row cannot be written", async () => {
     // The sharpest invariant in the file. logAdminAction returning false must stop the
     // send, because the transmission IS the disclosure and cannot be recalled.
@@ -670,6 +832,27 @@ describe("runParseFile", () => {
 
     expect(result).toEqual({ kind: "refused", code: "not_found", status: 404 });
     expect(createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("reports a batch read error as unavailable rather than not_found", async () => {
+    readBatch.mockResolvedValue({
+      kind: "unreadable",
+      error: "temporary timeout",
+    });
+
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: false,
+      actor: null,
+    });
+
+    expect(result).toEqual({
+      kind: "refused",
+      code: "read_failed",
+      status: 503,
+    });
+    expect(sendStatementForParse).not.toHaveBeenCalled();
   });
 
   it("reports file_unavailable without transmitting when the signed URL is null", async () => {
@@ -998,6 +1181,70 @@ describe("runParseFile", () => {
 });
 
 describe("runCategorize", () => {
+  it("categorizes only its own run evidence with its pinned prompt", async () => {
+    const onModelResponse = vi.fn().mockResolvedValue(true);
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [{ ...makeFile(FILE_PATH), id: "doc-1" }],
+    });
+    const result = await runCategorize({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+      testRun: {
+        id: "run-2",
+        expectedDocumentIds: ["doc-1"],
+        onRequestPrepared: async () => true,
+        onModelResponse,
+      },
+    });
+    expect(result.kind).toBe("ok");
+    expect(getParsedStatementsForBatch).toHaveBeenCalledWith(BATCH, "run-2");
+    expect(getProposalsForBatch).toHaveBeenCalledWith(BATCH, "run-2");
+    expect(resolveTestPromptVersion).toHaveBeenCalledWith(
+      "merchant_category",
+      "run-2",
+    );
+    expect(resolveLivePromptVersion).not.toHaveBeenCalled();
+    expect(sendGroupsForCategorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        promptVersion: expect.objectContaining({ text: "test prompt" }),
+        onRequestPrepared: expect.any(Function),
+      }),
+    );
+    expect(recordProposals).toHaveBeenCalledWith([
+      expect.objectContaining({
+        testRunId: "run-2",
+        promptText: "test prompt",
+      }),
+    ]);
+    expect(onModelResponse).toHaveBeenCalledWith(expect.any(String));
+  });
+  it("does not persist categories when test raw evidence cannot be saved", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [{ ...makeFile(FILE_PATH), id: "doc-1" }],
+    });
+    const result = await runCategorize({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+      testRun: {
+        id: "run-2",
+        expectedDocumentIds: ["doc-1"],
+        onRequestPrepared: async () => true,
+        onModelResponse: async () => false,
+      },
+    });
+    expect(result).toEqual({
+      kind: "refused",
+      code: "evidence_failed",
+      status: 503,
+    });
+    expect(recordProposals).not.toHaveBeenCalled();
+  });
   /**
    * The READY baseline every test below breaks exactly one part of: one file, one
    * reconciled statement with a readable period, no newer batch, a tax year on the
@@ -1029,6 +1276,60 @@ describe("runCategorize", () => {
   });
 
   /* ── step 2: the two gates ── */
+
+  it("only transmits changed merchants when other proposals were reused after removal", async () => {
+    getParsedStatementsForBatch.mockResolvedValue([
+      reconciledRowFor(
+        FILE_PATH,
+        modelResponse({
+          transactions: [
+            {
+              date: "2025-04-10",
+              description: "Invoice",
+              moneyIn: "500.00",
+              moneyOut: null,
+            },
+            {
+              date: "2025-04-20",
+              description: "Fuel",
+              moneyIn: null,
+              moneyOut: "300.00",
+            },
+            {
+              date: "2025-04-21",
+              description: "Screwfix",
+              moneyIn: null,
+              moneyOut: "50.00",
+            },
+          ],
+        }),
+      ),
+    ]);
+    getProposalsForBatch.mockResolvedValue([
+      {
+        ...unusableProposalRow(),
+        merchantKey: "screwfix",
+        category: "tools_and_equipment",
+        reusedFromProposalId: "original-tools",
+      },
+    ]);
+    const result = await runCategorize({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+    });
+    expect(result.kind).toBe("ok");
+    expect(
+      sendGroupsForCategorize.mock.calls[0][0].groups.map(
+        (group: { merchantKey: string }) => group.merchantKey,
+      ),
+    ).toEqual(["fuel"]);
+    expect(
+      recordProposals.mock.calls[0][0].map(
+        (row: { merchantKey: string }) => row.merchantKey,
+      ),
+    ).toEqual(["fuel"]);
+  });
 
   it("refuses `disabled` while EXPENSE_CATEGORIZE_ENABLED is off, reading nothing", async () => {
     // The gate lives HERE, not only in the route, so a background caller inherits it

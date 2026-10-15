@@ -11,6 +11,7 @@ import {
 } from "react";
 import { LiveQuestionsFlow } from "@/components/dashboard/QuestionRunner";
 import {
+  ConfirmAnswersAction,
   type FormIssue,
   FormValidationField,
   FormValidationScope,
@@ -18,6 +19,10 @@ import {
   useFormNavigation,
   useFormValidation,
 } from "@/components/dashboard/QuestionsFormNavigation";
+import {
+  RevisionFields,
+  useRevisionFetch,
+} from "@/components/return-revisions/RevisionContext";
 import { Button } from "@/components/ui/button";
 import {
   Collapsible,
@@ -83,7 +88,7 @@ import {
  *
  * Two slots stay OUTSIDE the category groups, both because they are
  * cross-category and would lose their meaning filed under one heading:
- *  - "Anything else?" — always open, always last of the answerable cards.
+ *  - "Anything else?" — independently expandable, last of the answerable cards.
  *  - EXCLUDED, in its own collapsed section — nothing to answer, just a total.
  */
 import { reviewProgress } from "@/lib/expense-form/review-progress";
@@ -109,6 +114,7 @@ import {
   ExpenseCardView,
 } from "./ExpenseCardView";
 import { ManualCostsControl } from "./ManualCostsControl";
+import { QuestionSection } from "./QuestionSection";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
 import { ReviewSummaryRail } from "./ReviewSummaryRail";
 import { StayAwayQuestion } from "./StayAwayQuestion";
@@ -249,7 +255,7 @@ function isAlwaysOpen(card: ExpenseCard): boolean {
   return card.id === ALWAYS_OPEN_CARD_ID;
 }
 
-export function ExpenseFormPage(props: ExpenseFormPageProps) {
+function ExpenseFormPageBody(props: ExpenseFormPageProps) {
   const navigation = useFormNavigation();
   return navigation ? (
     <ExpenseFormBody {...props} />
@@ -280,6 +286,7 @@ function ExpenseFormBody({
   onSaveRequest,
   onSaveDispositions,
 }: ExpenseFormPageProps) {
+  const revisionFetch = useRevisionFetch();
   const router = useRouter();
   const [pendingSaves, setPendingSaves] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -475,7 +482,7 @@ function ExpenseFormBody({
       const ok = onSaveRequest
         ? await onSaveRequest(answersOf(body))
         : (
-            await fetch("/api/dashboard/answers", {
+            await revisionFetch("/api/dashboard/answers", {
               method: "POST",
               headers: { "content-type": "application/json" },
               body: JSON.stringify(body),
@@ -779,8 +786,6 @@ function ExpenseFormBody({
       const labels: Partial<Record<Question["kind"], string>> = {
         turnover_declared: "your turnover and CIS deducted",
         cis_materials_declared: "the materials shown on your CIS statements",
-        disposal_proceeds: "whether you sold any business equipment",
-        disposal_asset_kind: "what business equipment you sold",
         vehicle_roster: "whether you use a van for work",
         motor_method: "your vehicle expense method",
         vehicle_private_use: "your vehicle's work-use percentage",
@@ -1046,6 +1051,16 @@ function ExpenseFormBody({
           ? "Finish and save your changes before continuing."
           : undefined);
     const hasRequiredActions = progress.hasRequiredActions || belowCount > 0;
+    const confirmAnswers = () => {
+      if (!formNavigation?.validate()) return;
+      if (hasRequiredActions || blockedReason) return;
+      if (nextStepHref) {
+        router.push(nextStepHref);
+        return;
+      }
+      router.refresh();
+      setPressedWithOutstanding(true);
+    };
     const filterCounts = {
       all: progress.totalCount,
       todo: progress.pendingCount,
@@ -1092,8 +1107,23 @@ function ExpenseFormBody({
         (group) =>
           group.cards.length > 0 ||
           group.manualCosts.length > 0 ||
-          (group.id === "van" && vanSetup !== undefined) ||
-          (group.id === "travel_and_accommodation" && form.stayAwayRelevant) ||
+          (group.id === "van" &&
+            vanSetup !== undefined &&
+            (reviewFilter !== "todo" ||
+              !vanSetup.decided ||
+              (vanSetup.van !== null &&
+                (vanSetup.privateUsePercent === null ||
+                  vanSetup.details === null)) ||
+              requiredQuestions.some(
+                (question) =>
+                  question.kind === "vehicle_roster" ||
+                  vanQuestions.some(
+                    (vanQuestion) => vanQuestion.id === question.id,
+                  ),
+              ))) ||
+          (group.id === "travel_and_accommodation" &&
+            form.stayAwayRelevant &&
+            (reviewFilter !== "todo" || form.staysAway === null)) ||
           (group.id === "van" &&
             vanPurchasePence > 0 &&
             reviewFilter !== "todo" &&
@@ -1101,6 +1131,7 @@ function ExpenseFormBody({
       );
     return (
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
+        <ConfirmAnswersAction onConfirm={confirmAnswers} />
         <div className="min-w-0 space-y-5">
           <div>
             <h2 className="text-2xl font-semibold">Check your work costs</h2>
@@ -1211,12 +1242,6 @@ function ExpenseFormBody({
                       vehicleQuestionsHere={
                         group.id === "van" && vanQuestions.length > 0
                       }
-                      initiallyOpen={
-                        group.id === "van" ||
-                        group.id === "travel_and_accommodation"
-                          ? true
-                          : undefined
-                      }
                       gate={
                         group.id === "van" && vanSetup ? (
                           <div className="space-y-5">
@@ -1242,18 +1267,20 @@ function ExpenseFormBody({
                         ) : group.id === "travel_and_accommodation" &&
                           form.stayAwayRelevant ? (
                           <FormValidationField id="validation-stays-away">
-                            <StayAwayQuestion
-                              value={form.staysAway ?? null}
-                              embedded
-                              onChosenChange={setStaysAwayDraft}
-                              onSave={(staysAway) =>
-                                handleSave({
-                                  questionId: "stays_away",
-                                  kind: "stays_away",
-                                  staysAway,
-                                })
-                              }
-                            />
+                            <RevisionFields>
+                              <StayAwayQuestion
+                                value={form.staysAway ?? null}
+                                embedded
+                                onChosenChange={setStaysAwayDraft}
+                                onSave={(staysAway) =>
+                                  handleSave({
+                                    questionId: "stays_away",
+                                    kind: "stays_away",
+                                    staysAway,
+                                  })
+                                }
+                              />
+                            </RevisionFields>
                           </FormValidationField>
                         ) : undefined
                       }
@@ -1289,38 +1316,40 @@ function ExpenseFormBody({
           </div>
           {otherCostsCard && anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
-              {/* This shadcn Card defaults to a ring; review surfaces use
+              <QuestionSection title="Anything else?">
+                {/* This shadcn Card defaults to a ring; review surfaces use
                   the same flat border as the sidebar. */}
-              <ExpenseCardView
-                card={otherCostsCard}
-                className="border border-border ring-0"
-                values={valuesFor(anythingElseCard)}
-                onChange={(fieldId, value) =>
-                  handleChange(anythingElseCard, fieldId, value)
-                }
-                onSave={handleSave}
-                onSavePair={(confirm, amount) =>
-                  void handleSavePair(confirm, amount)
-                }
-                ledgerRows={ledgerRows}
-                onSaveDispositions={onSaveDispositions}
-                ownership={ownership}
-                manualCostsControl={
-                  <ManualCostsControl
-                    key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
-                    items={form.manualCosts}
-                    taxYear={form.taxYear}
-                    manualVanEligible={manualVanEligible}
-                    onSave={handleSave}
-                    onJumpToManualCost={(id) => {
-                      const item = form.manualCosts.find(
-                        (candidate) => candidate.id === id,
-                      );
-                      if (item) revealGroup(item.group, undefined, id);
-                    }}
-                  />
-                }
-              />
+                <ExpenseCardView
+                  card={otherCostsCard}
+                  className="border border-border ring-0"
+                  values={valuesFor(anythingElseCard)}
+                  onChange={(fieldId, value) =>
+                    handleChange(anythingElseCard, fieldId, value)
+                  }
+                  onSave={handleSave}
+                  onSavePair={(confirm, amount) =>
+                    void handleSavePair(confirm, amount)
+                  }
+                  ledgerRows={ledgerRows}
+                  onSaveDispositions={onSaveDispositions}
+                  ownership={ownership}
+                  manualCostsControl={
+                    <ManualCostsControl
+                      key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
+                      items={form.manualCosts}
+                      taxYear={form.taxYear}
+                      manualVanEligible={manualVanEligible}
+                      onSave={handleSave}
+                      onJumpToManualCost={(id) => {
+                        const item = form.manualCosts.find(
+                          (candidate) => candidate.id === id,
+                        );
+                        if (item) revealGroup(item.group, undefined, id);
+                      }}
+                    />
+                  }
+                />
+              </QuestionSection>
             </div>
           ) : null}
           {allExcludedCategories.length > 0 ? (
@@ -1381,10 +1410,15 @@ function ExpenseFormBody({
                               ?.cards.map((card) => card.id),
                           )
                         }
-                        reviewGroupId="other"
+                        reviewGroupId={group.id}
                         excluded
-                        excludedRows={excludedSummary?.rows.filter(
-                          (row) => row.reasonId === group.id,
+                        excludedRows={excludedSummary?.rows.filter((row) =>
+                          group.cards.some((card) =>
+                            card.groups.some(
+                              (merchant) =>
+                                merchant.merchantKey === row.merchantKey,
+                            ),
+                          ),
                         )}
                         valuesFor={valuesFor}
                         onChange={handleChange}
@@ -1414,16 +1448,7 @@ function ExpenseFormBody({
           totals={totals}
           groups={allReviewGroups}
           groupSummaries={groupSummaries}
-          onConfirm={() => {
-            if (!formNavigation?.validate()) return;
-            if (hasRequiredActions || blockedReason) return;
-            if (nextStepHref) {
-              router.push(nextStepHref);
-              return;
-            }
-            router.refresh();
-            setPressedWithOutstanding(true);
-          }}
+          onConfirm={confirmAnswers}
           onJumpToGroup={(id) => revealGroup(id)}
           showConfirmed={
             pressedWithOutstanding && !hasRequiredActions && !blockedReason
@@ -1564,22 +1589,24 @@ function ExpenseFormBody({
       {anythingElseCard !== null && otherCostsCard ? (
         <>
           <Separator />
-          <ExpenseCardView
-            key={anythingElseCard.id}
-            card={otherCostsCard}
-            values={valuesFor(anythingElseCard)}
-            onChange={(fieldId, value) =>
-              handleChange(anythingElseCard, fieldId, value)
-            }
-            onSave={(draft) => {
-              void handleSave(draft);
-            }}
-            onSavePair={(confirm, amount) => {
-              void handleSavePair(confirm, amount);
-            }}
-            ledgerRows={ledgerRows}
-            ownership={ownership}
-          />
+          <QuestionSection title="Anything else?">
+            <ExpenseCardView
+              key={anythingElseCard.id}
+              card={otherCostsCard}
+              values={valuesFor(anythingElseCard)}
+              onChange={(fieldId, value) =>
+                handleChange(anythingElseCard, fieldId, value)
+              }
+              onSave={(draft) => {
+                void handleSave(draft);
+              }}
+              onSavePair={(confirm, amount) => {
+                void handleSavePair(confirm, amount);
+              }}
+              ledgerRows={ledgerRows}
+              ownership={ownership}
+            />
+          </QuestionSection>
         </>
       ) : null}
 
@@ -1719,4 +1746,10 @@ function ExpenseFormBody({
       </div>
     </div>
   );
+}
+
+export function ExpenseFormPage(
+  props: Parameters<typeof ExpenseFormPageBody>[0],
+) {
+  return <ExpenseFormPageBody {...props} />;
 }

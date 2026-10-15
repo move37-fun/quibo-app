@@ -1,0 +1,446 @@
+[
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-04-06",
+    "periodEnd": "2025-05-05",
+    "previousBalancePence": 34000,
+    "newBalancePence": 43000,
+    "transactions": [
+      {
+        "date": "2025-04-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 18600,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-04-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 9600,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-04-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 14800,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-05-01",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 34000
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-05-06",
+    "periodEnd": "2025-06-05",
+    "previousBalancePence": 43000,
+    "newBalancePence": 46000,
+    "transactions": [
+      {
+        "date": "2025-05-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 14200,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-05-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 10400,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-05-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 13200,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-05-24",
+        "description": "PREMIER INN BIRMINGHAM",
+        "purchasePence": 8200,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-05-31",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 43000
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-06-06",
+    "periodEnd": "2025-07-05",
+    "previousBalancePence": 46000,
+    "newBalancePence": 46900,
+    "transactions": [
+      {
+        "date": "2025-06-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 20500,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-06-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 8800,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-06-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 17600,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-07-01",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 46000
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-07-06",
+    "periodEnd": "2025-08-05",
+    "previousBalancePence": 46900,
+    "newBalancePence": 48500,
+    "transactions": [
+      {
+        "date": "2025-07-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 16800,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-07-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 11200,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-07-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 14100,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-07-24",
+        "description": "SCREWFIX DIRECT LTD",
+        "purchasePence": 6400,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-07-31",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 46900
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-08-06",
+    "periodEnd": "2025-09-05",
+    "previousBalancePence": 48500,
+    "newBalancePence": 41200,
+    "transactions": [
+      {
+        "date": "2025-08-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 15400,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-08-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 9900,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-08-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 15900,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-08-31",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 48500
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-09-06",
+    "periodEnd": "2025-10-05",
+    "previousBalancePence": 41200,
+    "newBalancePence": 51700,
+    "transactions": [
+      {
+        "date": "2025-09-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 19700,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-09-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 10700,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-09-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 13700,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-09-24",
+        "description": "PREMIER INN LEEDS",
+        "purchasePence": 7600,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-10-01",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 41200
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-10-06",
+    "periodEnd": "2025-11-05",
+    "previousBalancePence": 51700,
+    "newBalancePence": 43200,
+    "transactions": [
+      {
+        "date": "2025-10-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 17300,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-10-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 9100,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-10-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 16800,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-10-31",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 51700
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-11-06",
+    "periodEnd": "2025-12-05",
+    "previousBalancePence": 43200,
+    "newBalancePence": 61100,
+    "transactions": [
+      {
+        "date": "2025-11-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 14900,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-11-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 10300,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-11-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 14500,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-11-24",
+        "description": "HALFORDS AUTOCENTRE",
+        "purchasePence": 21400,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-12-01",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 43200
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2025-12-06",
+    "periodEnd": "2026-01-05",
+    "previousBalancePence": 61100,
+    "newBalancePence": 45800,
+    "transactions": [
+      {
+        "date": "2025-12-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 21100,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-12-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 9500,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-12-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 15200,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2025-12-31",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 61100
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2026-01-06",
+    "periodEnd": "2026-02-05",
+    "previousBalancePence": 45800,
+    "newBalancePence": 51500,
+    "transactions": [
+      {
+        "date": "2026-01-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 16500,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-01-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 11000,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-01-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 17100,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-01-24",
+        "description": "TRAVELODGE MANCHESTER",
+        "purchasePence": 6900,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-01-31",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 45800
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2026-02-06",
+    "periodEnd": "2026-03-05",
+    "previousBalancePence": 51500,
+    "newBalancePence": 45300,
+    "transactions": [
+      {
+        "date": "2026-02-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 15800,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-02-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 9800,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-02-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 13900,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-02-24",
+        "description": "ARCO SAFETY WORKWEAR",
+        "purchasePence": 5800,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-03-03",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 51500
+      }
+    ],
+    "unreadable": []
+  },
+  {
+    "cardLabel": "Specimen Card Services Platinum",
+    "periodStart": "2026-03-06",
+    "periodEnd": "2026-04-05",
+    "previousBalancePence": 45300,
+    "newBalancePence": 43100,
+    "transactions": [
+      {
+        "date": "2026-03-09",
+        "description": "TOOLSTATION LTD 0412",
+        "purchasePence": 18200,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-03-13",
+        "description": "BP FUEL CARD BRISTOL",
+        "purchasePence": 9700,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-03-17",
+        "description": "CITY PLUMBING SUPPLIES",
+        "purchasePence": 15200,
+        "paymentOrCreditPence": null
+      },
+      {
+        "date": "2026-03-31",
+        "description": "PAYMENT RECEIVED - THANK YOU",
+        "purchasePence": null,
+        "paymentOrCreditPence": 45300
+      }
+    ],
+    "unreadable": []
+  }
+]

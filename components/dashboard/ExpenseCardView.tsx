@@ -1,5 +1,8 @@
 "use client";
 
+import { InfoIcon } from "lucide-react";
+import type { ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 /**
  * One of Rich's cards: title, the amount found, per-field questions, and the
  * status line that says what (if anything) is currently claimed.
@@ -15,9 +18,10 @@
  * Base UI polymorphism uses the `render` prop, not `asChild` (design-system
  * rule); the payment disclosure uses it to render a shadcn Button.
  */
-import { InfoIcon } from "lucide-react";
-import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import {
+  RevisionFields,
+  useRevisionContext,
+} from "@/components/return-revisions/RevisionContext";
 import {
   ExpenseTable,
   ExpenseTableRow,
@@ -2236,7 +2240,7 @@ function FieldRow({
             </AlertDescription>
           </Alert>
         ) : null}
-        {control}
+        <RevisionFields>{control}</RevisionFields>
       </Field>
     </FormValidationField>
   );
@@ -2430,6 +2434,7 @@ export function ExpenseCardView({
   compact = false,
   paymentDisclosureOpen = false,
 }: ExpenseCardViewProps) {
+  const { editable } = useRevisionContext();
   const usePaymentDecision =
     compact &&
     paymentSelection &&
@@ -2437,6 +2442,13 @@ export function ExpenseCardView({
     (card.presentationCategory === "travel" ||
       card.presentationCategory === "subsistence" ||
       card.presentationCategory === "accommodation") &&
+    // Rescued merchants keep their category-correction question and save
+    // payment choices as dispositions, without a merchant confirmation.
+    card.fields.some(
+      (field) =>
+        field.questionId?.startsWith("confirm_batch:") ||
+        field.questionId?.startsWith("confirm_group:"),
+    ) &&
     card.groups.length === 1 &&
     card.groups[0].lines.length > 0 &&
     ledgerRows.some((row) => row.merchantKey === card.groups[0].merchantKey);
@@ -2528,8 +2540,10 @@ export function ExpenseCardView({
       : pendingConfirmDraft(card, values);
   const outstanding = needsAnswer(card);
   const paymentConfirmQuestionId = confirmField?.questionId;
+  // Van costs already expose a category control inside each merchant section.
   const canChangeMerchantCategory =
     compact &&
+    card.presentationCategory !== "vehicle" &&
     confirmField !== undefined &&
     card.groups.length === 1 &&
     card.merchants.length === 1;
@@ -2587,6 +2601,9 @@ export function ExpenseCardView({
     if (selectionSaveInFlight.current) return false;
     selectionSaveInFlight.current = true;
     setSelectionSaving(true);
+    const previousSelection = selectedMerchantLines;
+    const previousMode = merchantMode;
+    let committed = false;
     try {
       const allKeys = merchantRows.map((row) => row.lineKey);
       const selected = new Set(keys);
@@ -2611,10 +2628,10 @@ export function ExpenseCardView({
       );
       if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
         return false;
-      onChange(confirmField.id, {
-        kind: "choice",
-        value: option?.value ?? (mode === "none" ? "none" : "all"),
-      });
+      // Reflect the click before the network request so the controlled radio
+      // and the opened payments agree immediately, even on a slow connection.
+      setSelectedMerchantLines(selected);
+      setMerchantMode(mode);
       const saved = await Promise.resolve(
         saveWithCategory({
           ...answer,
@@ -2626,10 +2643,13 @@ export function ExpenseCardView({
         }),
       );
       if (saved === false) return false;
-      setSelectedMerchantLines(selected);
-      setMerchantMode(mode);
+      committed = true;
       return true;
     } finally {
+      if (!committed) {
+        setSelectedMerchantLines(previousSelection);
+        setMerchantMode(previousMode);
+      }
       selectionSaveInFlight.current = false;
       setSelectionSaving(false);
     }
@@ -2804,11 +2824,6 @@ export function ExpenseCardView({
                 </Field>
               ))}
             </RadioGroup>
-            {merchantMode === "some" && selectedMerchantLines.size === 0 ? (
-              <FieldDescription role="status">
-                Tick at least one payment below to continue.
-              </FieldDescription>
-            ) : null}
           </Field>
         </FormValidationField>
       );
@@ -3081,7 +3096,7 @@ export function ExpenseCardView({
         </CardHeader>
       )}
       <CardContent className={cn("flex flex-col gap-4", compact && "px-0")}>
-        {manualCostsControl}
+        <RevisionFields>{manualCostsControl}</RevisionFields>
         {compact ? null : paymentDetails}
         {/* The two exclusion reasons with no field at all (see the function's
             own doc) still owe the customer a truthful sentence. */}
@@ -3123,15 +3138,20 @@ export function ExpenseCardView({
                   {paymentDisclosureOpen &&
                   paymentSelection &&
                   ownership &&
-                  excludablePaymentCategory(card.claimCategory) &&
+                  (excludablePaymentCategory(card.claimCategory) ||
+                    card.presentationCategory === "subsistence") &&
                   (ordinaryMerchantSelection ||
+                    usePaymentDecision ||
                     merchantRows.some(
                       (row) => row.notEditableReason === null,
                     )) ? (
                     <p className="text-muted-foreground text-sm">
-                      {ordinaryMerchantSelection || usePaymentDecision
-                        ? "Tick each payment that was wholly for work."
-                        : "Untick anything here that was not for work."}
+                      {/* Food guidance belongs to each merchant's payment list. */}
+                      {card.presentationCategory === "subsistence"
+                        ? "Tick only food expenses that happened while you stayed overnight."
+                        : ordinaryMerchantSelection || usePaymentDecision
+                          ? "Tick each payment that was wholly for work."
+                          : "Untick anything here that was not for work."}
                     </p>
                   ) : null}
                   {paymentDetails}
@@ -3147,6 +3167,7 @@ export function ExpenseCardView({
                     Category
                   </FieldLabel>
                   <Select
+                    disabled={!editable}
                     value={selectedCategory}
                     items={REVIEW_CATEGORY_OPTIONS.map((category) => ({
                       value: category.id,
@@ -3297,6 +3318,7 @@ export function ExpenseCardView({
                   selectedCategory !== displayReviewGroup &&
                   confirmField.questionId ? (
                     <Button
+                      disabled={!editable}
                       type="button"
                       size="sm"
                       variant="outline"
@@ -3382,6 +3404,7 @@ export function ExpenseCardView({
                         Category
                       </FieldLabel>
                       <Select
+                        disabled={!editable}
                         value={chosenCategory ?? "van"}
                         items={REVIEW_CATEGORY_OPTIONS.map((category) => ({
                           value: category.id,
@@ -3435,6 +3458,7 @@ export function ExpenseCardView({
                       (vehicleMerchantBlocked ||
                         visible[fieldIndex].answer === null) ? (
                         <Button
+                          disabled={!editable}
                           type="button"
                           size="sm"
                           variant="outline"

@@ -1,0 +1,20 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/cis-missing-figures.pdf": "cis"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/code",
+      "operator": "eq",
+      "expected": "missing_figures",
+      "sourcePath": "expected.json#/pipeline_status"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/acceptable_output"
+    }
+  ]
+}

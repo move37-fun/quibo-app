@@ -1,11 +1,37 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  renderPromptTemplate,
+  seedPromptTemplate,
+} from "@/lib/ai-testing/prompt-template";
+import type { ResolvedPromptVersion } from "@/lib/ai-testing/prompts";
+import {
   type MessageCreator,
   PARSE_MODEL,
-  sendCardStatementForParse,
-  sendCisStatementForParse,
-  sendStatementForParse,
+  sendStatementForParse as sendBankRaw,
+  sendCardStatementForParse as sendCardRaw,
+  sendCisStatementForParse as sendCisRaw,
 } from "@/lib/anthropic/parse-statement";
+
+function version(
+  kind: "bank_parse" | "card_parse" | "cis_parse",
+): ResolvedPromptVersion {
+  const template = seedPromptTemplate(kind);
+  return {
+    id: kind,
+    kind,
+    version: 1,
+    status: "published",
+    template,
+    text: renderPromptTemplate(kind, template),
+    contentSha256: "fixture",
+  };
+}
+const sendStatementForParse = (input: Parameters<typeof sendBankRaw>[0]) =>
+  sendBankRaw({ promptVersion: version("bank_parse"), ...input });
+const sendCardStatementForParse = (input: Parameters<typeof sendCardRaw>[0]) =>
+  sendCardRaw({ promptVersion: version("card_parse"), ...input });
+const sendCisStatementForParse = (input: Parameters<typeof sendCisRaw>[0]) =>
+  sendCisRaw({ promptVersion: version("cis_parse"), ...input });
 
 const bytes = new Uint8Array([1, 2, 3, 4]);
 
@@ -29,6 +55,45 @@ const okMessage = {
 };
 
 describe("sendStatementForParse", () => {
+  it("persists the text snapshot before sending the same instruction", async () => {
+    const { create, calls } = stubClient(okMessage);
+    const snapshots: unknown[] = [];
+    const result = await sendStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "k",
+      client: create,
+      onRequestPrepared: async (snapshot) => {
+        snapshots.push(snapshot);
+        return true;
+      },
+    });
+    expect(result.ok).toBe(true);
+    const snapshot = snapshots[0] as { blocks: { text?: string }[] };
+    const sent = (calls[0].messages as { content: { text?: string }[] }[])[0]
+      .content;
+    expect(snapshot.blocks[1].text).toBe(sent[1].text);
+    expect(snapshots).toHaveLength(1);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("withholds transmission if snapshot persistence fails", async () => {
+    const { create, calls } = stubClient(okMessage);
+    const result = await sendStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "k",
+      client: create,
+      onRequestPrepared: async () => {
+        throw new Error("private persistence failure");
+      },
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: "Request snapshot unavailable",
+    });
+    expect(calls).toHaveLength(0);
+  });
   it("sends no sampling parameter of any kind", async () => {
     // temperature/top_p/top_k are REMOVED on Opus 5 and return 400. The library
     // already had PARSE_TEMPERATURE = 0 exported and it would have failed every

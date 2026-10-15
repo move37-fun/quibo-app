@@ -3,13 +3,21 @@ import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import { isCashWithdrawal } from "@/lib/live-questions/cash";
 import type { ConfirmedClaim } from "@/lib/live-questions/types";
 import type { ReviewCostGroupId } from "./manual-costs";
-import type { ExcludedReviewGroup } from "./review-groups";
 import { reviewGroupForCategory } from "./review-groups";
 import { dispositionKeys } from "./scope";
 
+// Exclusion reasons are evidence, independent of the visible cost categories.
+export type ExcludedReasonId =
+  | "food"
+  | "ordinary_clothing"
+  | "personal"
+  | "never_allowable"
+  | "cash_withdrawal"
+  | "place_unknown";
+
 export interface ExcludedMerchantSummary {
   merchantKey: string;
-  reasonId: ExcludedReviewGroup["id"];
+  reasonId: ExcludedReasonId;
   leftOutPence: number;
   rescuedFoundPence: number;
   rescuedCountedPence: number;
@@ -29,7 +37,7 @@ export interface ExcludedReviewSummary {
   }[];
 }
 
-function reasonId(proposal: Proposal): ExcludedReviewGroup["id"] | null {
+function reasonId(proposal: Proposal): ExcludedReasonId | null {
   switch (proposal.outcome.kind) {
     case "personal":
       if (proposal.outcome.personalReason === "food_shopping") return "food";

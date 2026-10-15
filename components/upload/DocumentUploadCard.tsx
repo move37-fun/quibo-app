@@ -5,6 +5,7 @@ import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Spinner } from "@/components/ui/spinner";
+import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import { DocumentUploadZone } from "@/components/upload/DocumentUploadZone";
 import {
   ALLOWED_STATEMENT_MIME,
@@ -570,11 +571,35 @@ export function DocumentUploadCard({
         {/* Bank first because it is the only required family, then the two
             optional ones. The CIS zone has no state that can replace it: see
             the note on this component for why the skip control went. */}
-        {family("bank", false)}
+        <DocumentFamilyGroup
+          title="Bank statements"
+          count={
+            documents.filter((document) => document.family === "bank").length ||
+            undefined
+          }
+        >
+          {family("bank", false)}
+        </DocumentFamilyGroup>
         {/* CIS is no longer optional (Gabriel, 22 Sep 2026): the CIS deduction IS
             the refund, so a claim with no CIS statement has nothing to reclaim. */}
-        {zone("cis", false)}
-        {family("credit_card", true)}
+        <DocumentFamilyGroup
+          title="CIS statements"
+          count={
+            documents.filter((document) => document.family === "cis").length ||
+            undefined
+          }
+        >
+          {zone("cis", false)}
+        </DocumentFamilyGroup>
+        <DocumentFamilyGroup
+          title="Credit card statements"
+          count={
+            documents.filter((document) => document.family === "credit_card")
+              .length || undefined
+          }
+        >
+          {family("credit_card", true)}
+        </DocumentFamilyGroup>
       </div>
 
       <div className="mt-5 flex items-start gap-3 text-sm">

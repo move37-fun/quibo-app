@@ -1,4 +1,5 @@
 import { filingAnswerSummary } from "@/lib/filing/answer-summary";
+import { buildCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
 import type { AuthorizedFigures } from "@/lib/recompute/authorization-store";
 import type { LoadedCaseFigure } from "@/lib/recompute/load-case-figure";
 
@@ -21,5 +22,12 @@ export function snapshotFromCaseFigure(
     taxDuePence: figure.result.taxDuePence,
     overpaidPence: figure.result.overpaidPence,
     answerSummary: filingAnswerSummary(load.scopedAnswers),
+    calculationBreakdown: buildCalculationBreakdown(
+      figure.result,
+      figure.region,
+      load.taxYear,
+      load.scopedAnswers,
+      figure.applied,
+    ),
   };
 }
