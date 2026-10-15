@@ -110,6 +110,18 @@ npm run deploy:staging / deploy:production · npm run cf-typegen
 
 Everything else is in `package.json`'s `scripts`. **Before a PR:** `npm test`, `npm run typecheck`, `npm run build` — plus `npm run preview` if you touched anything the Cloudflare runtime sees. **Node baseline:** [.nvmrc](.nvmrc) (≥22).
 
+**Browser QA in Microsoft Edge:** [docs/browser-testing.md](docs/browser-testing.md) covers
+DevTools MCP, `browser:edge` / `browser:admin`, private admin sessions, Edge smoke tests and mobile screenshots.
+
+**Visual evidence before completion:** For every feature or change affecting visible UI,
+verify the finished result in the dedicated Edge testing profile and capture screenshots
+at desktop and mobile widths where relevant. Include focused screenshots directly in the
+final response, with links to the original files, so Gabriel can review the result quickly.
+Use synthetic data; never share credentials or customer information. If capture is blocked,
+state the blocker and which visual checks remain unverified. Screenshots accompany functional
+verification, never replace it. Backend-only and documentation-only changes use relevant
+validation evidence instead. Handoff details → [docs/browser-testing.md#screenshot-handoff](docs/browser-testing.md#screenshot-handoff).
+
 ⚠️ **Three ops scripts carry contracts you cannot infer from their names:**
 - `probe:stripe` / `probe:plaid` / `probe:truelayer` prove a rail against its **SANDBOX** only. `probe:stripe` **REFUSES to run on a live key** and never touches `BILLING_ENABLED`.
 - `check:subprocessors` is READ-ONLY and exit-coded: **0** no change, **1** CHANGED (a 15-day DPA objection window may be running), **2** could not check. `-- --write` re-baselines only an **accepted** change.
