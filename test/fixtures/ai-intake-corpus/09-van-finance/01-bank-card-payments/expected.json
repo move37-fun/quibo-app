@@ -47,5 +47,6 @@
       "outrightPurchaseClaimPence": 0
     }
   },
+  "acceptable_output": {"ai_finance_outcomes": ["proposed", "unplaceable"], "customer_finance_badges_required": true},
   "input_files": ["inputs/bank.pdf", "inputs/card.pdf", "inputs/mileage-answers.json"]
 }

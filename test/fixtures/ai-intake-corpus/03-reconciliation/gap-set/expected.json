@@ -4,13 +4,28 @@
   "source_ground_truth": {
     "file": "gap-set/",
     "door": "bank step",
-    "expected": "each file reconciles; batch → 409 batch_unchained (period_gap / chain_break)",
-    "note": "THE TRAP A TESTER FALLS INTO: every individual file is valid, so only the batch check catches the hole. A missing month yields no questions and no visible error."
+    "expected": "each file reconciles; batch \u2192 409 batch_unchained (period_gap / chain_break)",
+    "note": "THE TRAP A TESTER FALLS INTO: every individual file is valid, so only the batch check catches the hole. A missing month yields no questions and no visible error.",
+    "statement_periods": [
+      {
+        "start": "2025-04-06",
+        "end": "2025-05-05"
+      },
+      {
+        "start": "2025-05-06",
+        "end": "2025-06-05"
+      },
+      {
+        "start": "2025-07-06",
+        "end": "2025-08-05"
+      }
+    ],
+    "chain_issue": "period_gap"
   },
   "acceptable_output": {
     "no_partial_or_duplicate_claim": true
   },
-  "pipeline_status": "batch_unchained: period_gap",
+  "pipeline_status": "batch_unchained",
   "customer_confirmation_required": false,
   "never_reach_tax_claim": [
     "Duplicate or missing-period spend"

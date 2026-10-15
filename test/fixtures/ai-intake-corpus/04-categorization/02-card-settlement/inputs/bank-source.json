@@ -1,17 +1,20 @@
 {
   "name": "card-settlement-bank",
-  "title": "Specimen Bank: card settlement",
+  "title": "SPECIMEN BANK STATEMENT - BUSINESS CURRENT ACCOUNT",
   "kind": "bank",
   "opening": 100000,
   "lines": [
     [
       "2025-05-20",
-      "BARCLAYCARD COMMERCIAL PAYMENT",
+      "DD BARCLAYCARD COMMERCIAL",
       0,
       50000
     ]
   ],
   "totalInPence": 0,
   "totalOutPence": 50000,
-  "closingPence": 50000
+  "closingPence": 50000,
+  "accountNumberLast4": "4417",
+  "statementPeriodStart": "2025-05-01",
+  "statementPeriodEnd": "2025-05-31"
 }

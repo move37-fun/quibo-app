@@ -120,11 +120,13 @@ vi.mock("@/lib/admin/data", () => ({
 }));
 
 const getBatch = vi.fn();
+const readBatch = vi.fn();
 const createSignedUrl = vi.fn();
 const listBatchIdsForLead = vi.fn();
 vi.mock("@/lib/bank-statements/store", () => ({
   getBankStatementStore: () => ({
     getBatch,
+    readBatch,
     createSignedUrl,
     listBatchIdsForLead,
   }),
@@ -406,6 +408,11 @@ beforeEach(() => {
     id: BATCH,
     leadId: LEAD,
     files: [makeFile(FILE_PATH)],
+  });
+  readBatch.mockReset();
+  readBatch.mockImplementation(async (id: string) => {
+    const batch = await getBatch(id);
+    return batch ? { kind: "found", batch } : { kind: "absent" };
   });
   createSignedUrl.mockReset();
   createSignedUrl.mockResolvedValue(SIGNED_URL);
@@ -825,6 +832,27 @@ describe("runParseFile", () => {
 
     expect(result).toEqual({ kind: "refused", code: "not_found", status: 404 });
     expect(createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("reports a batch read error as unavailable rather than not_found", async () => {
+    readBatch.mockResolvedValue({
+      kind: "unreadable",
+      error: "temporary timeout",
+    });
+
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: false,
+      actor: null,
+    });
+
+    expect(result).toEqual({
+      kind: "refused",
+      code: "read_failed",
+      status: 503,
+    });
+    expect(sendStatementForParse).not.toHaveBeenCalled();
   });
 
   it("reports file_unavailable without transmitting when the signed URL is null", async () => {

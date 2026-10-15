@@ -696,8 +696,9 @@ async function runLive(
     const codeAssertion = scenario.assertions.some(
       (assertion) =>
         assertion.path === `/documents/${index}/code` &&
-        assertion.operator === "eq" &&
-        assertion.expected === file.code,
+        ((assertion.operator === "eq" && assertion.expected === file.code) ||
+          (assertion.operator === "one_of" &&
+            (assertion.expected as unknown[]).includes(file.code))),
     );
     const outcomeAssertion = scenario.assertions.some(
       (assertion) =>

@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { loadCorpusScenario } from "../../lib/ai-corpus/load.js";
 import {
   buildAggregatePdf,
@@ -115,6 +116,25 @@ async function checkSourceArithmetic(
   }
 }
 
+async function checkCardSettlementSources(
+  root: string,
+  errors: string[],
+): Promise<void> {
+  const directory = join(root, "04-categorization/02-card-settlement");
+  const expected = JSON.parse(
+    await readFile(join(directory, "expected.json"), "utf8"),
+  ) as { source_ground_truth: Record<string, unknown> };
+  for (const family of ["bank", "card"] as const) {
+    const source = JSON.parse(
+      await readFile(join(directory, `inputs/${family}-source.json`), "utf8"),
+    );
+    if (!isDeepStrictEqual(source, expected.source_ground_truth[family]))
+      errors.push(
+        `Card settlement ${family} source differs from reviewed ground truth`,
+      );
+  }
+}
+
 async function exists(path: string): Promise<boolean> {
   return stat(path).then(
     () => true,
@@ -194,6 +214,7 @@ export async function validateCorpus(
     }
   }
   await checkSourceArithmetic(root, errors);
+  await checkCardSettlementSources(root, errors);
   return { scenarioIds, errors };
 }
 

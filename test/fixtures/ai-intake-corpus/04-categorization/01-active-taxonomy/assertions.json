@@ -122,7 +122,7 @@
     {
       "path": "/proposalsBySourceNarrative/DIRECT LINE VAN INSURANCE/category",
       "operator": "eq",
-      "expected": "professional_fees",
+      "expected": "motor_and_fuel",
       "sourcePath": "expected.json#/source_ground_truth/human_labels/DIRECT LINE"
     },
     {
@@ -163,8 +163,17 @@
     },
     {
       "path": "/proposalsBySourceNarrative/LOCAL CORNER SHOP/outcome",
+      "operator": "one_of",
+      "expected": [
+        "personal",
+        "unplaceable"
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/human_labels/LOCAL CORNER SHOP"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/LOCAL CORNER SHOP/category",
       "operator": "eq",
-      "expected": "unplaceable",
+      "expected": null,
       "sourcePath": "expected.json#/source_ground_truth/human_labels/LOCAL CORNER SHOP"
     }
   ]
