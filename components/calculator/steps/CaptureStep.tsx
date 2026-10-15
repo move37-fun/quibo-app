@@ -382,8 +382,7 @@ function CaptureStep({
         <h2 className="text-2xl font-bold">Want your exact figure?</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           Leave your details and we&apos;ll work it out on your real numbers.
-          Checking stays free: the fixed fee, from £49, applies only if you go
-          ahead.
+          Checking stays free: the flat £99 fee applies only if you go ahead.
         </p>
 
         {/* Placeholders are FORMAT EXAMPLES, never the field's name — the rule

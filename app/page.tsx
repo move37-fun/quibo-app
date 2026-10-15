@@ -111,20 +111,7 @@ const STEPS = [
   },
 ];
 
-// ⚠️ THE FEE BANDS ARE PUBLISHED BELOW, in the "What does it cost?" FAQ — this
-// page's pricing SECTION was removed on 2026-09-07 (Rich's 4 Sep mockup has none)
-// but the prices themselves did NOT leave with it, so this note still binds. £49
-// below a £999 claim, £99 at or above it, from config/billing.ts (bandedFeePence /
-// FEE_BAND_BOUNDARY_PENCE). Rich set these on 12 Aug 2026, replacing the earlier
-// £99/£299 "last 2 years / full 4 years" tiers, which priced by year count and
-// contradicted the banded fee the code actually charges. There is no £299 charge
-// path in the codebase — see the header of config/billing.ts ("NOT the £299
-// older-years charge — those are later, separate builds").
-//
-// Keep the FAQ answer in step with config/billing.ts by hand: it is marketing
-// copy, so it is deliberately NOT imported from there — a price shown to a visitor
-// and a price charged to a card have different review requirements, and importing
-// would make a config change silently rewrite published prices.
+// Keep the published flat £99 fee consistent with Terms and upload guidance.
 
 /**
  * The five questions on Rich's mockup, in his order.
@@ -156,7 +143,7 @@ const FAQS: TradeFaq[] = [
   {
     question: "What does it cost?",
     answer:
-      "A fixed fee based on the size of the claim we prepare: £49 under £999, £99 at £999 or more. Never a percentage of your refund. We charge when we hand you the finished return to submit, and you can cancel for a full refund any time before you download it. Checking your estimate is free.",
+      "A flat £99 fee, regardless of your refund amount. Never a percentage of your refund. We charge when we hand you the finished return to submit, and you can cancel for a full refund any time before you download it. Checking your estimate is free.",
   },
   {
     question: "Does the money come to me?",

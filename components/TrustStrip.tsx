@@ -2,11 +2,9 @@
 
 import { Check } from "lucide-react";
 
-// "from £49" is the LOWER fee band (QUIBO_FEE_LOWER_BAND_AMOUNT, config/billing.ts),
-// which is what makes "from" honest — it used to read "from £99", the upper band.
 const POINTS = [
   "Conservative, accountant-set rules",
-  "Fixed fee from £49",
+  "Fixed £99 fee",
   "Refund to your account",
   "Free to check",
 ];

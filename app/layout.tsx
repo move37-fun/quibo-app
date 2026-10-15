@@ -15,7 +15,7 @@ const nunito = Nunito({
 export const metadata: Metadata = {
   title: "Quibo: CIS tax refund calculators for tradespeople",
   description:
-    "Free, conservative estimate of the CIS tax refund you're owed. Fixed fee from £49. Built for UK subcontractors.",
+    "Free, conservative estimate of the CIS tax refund you're owed. Fixed £99 fee. Built for UK subcontractors.",
 };
 
 export const viewport: Viewport = {
