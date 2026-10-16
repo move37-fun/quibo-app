@@ -20,7 +20,7 @@ import { GET, POST } from "./route";
 beforeEach(() => {
   state.env = {
     WHATSAPP_PROVIDER: "meta",
-    BASE_URL: "https://staging.quibo.co.uk",
+    BASE_URL: "http://localhost:3000",
     META_WHATSAPP_VERIFY_TOKEN: "verify-secret",
     META_WHATSAPP_APP_SECRET: "app-secret",
     META_WHATSAPP_BUSINESS_ACCOUNT_ID: "456",
@@ -107,6 +107,49 @@ it("ignores signed events for a different account or phone", async () => {
     200,
   );
 });
+it.each([
+  [
+    "https://staging.quibo.co.uk",
+    "1156673040873524",
+    "+447414145403",
+    "jrfyfzmvrepjnlefimwm",
+    "1283969978125193",
+  ],
+  [
+    "https://quibo.co.uk",
+    "1283969978125193",
+    "+447728327316",
+    "symmsokstcriudmhjdna",
+    "1156673040873524",
+  ],
+])(
+  "routes only the assigned real phone's callbacks on %s",
+  async (origin, phone, from, project, other) => {
+    Object.assign(state.env, {
+      BASE_URL: origin,
+      SUPABASE_URL: `https://${project}.supabase.co`,
+      META_WHATSAPP_PHONE_NUMBER_ID: phone,
+      META_WHATSAPP_FROM: from,
+      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "2210115749786416",
+    });
+    expect(
+      (
+        await GET(
+          new Request(
+            `${origin}/api/meta/whatsapp?hub.mode=subscribe&hub.verify_token=verify-secret&hub.challenge=42`,
+          ),
+        )
+      ).status,
+    ).toBe(200);
+    // No DB client: a matching callback needs storage; the other phone is ignored first.
+    expect(
+      (await POST(await request(event({}, "2210115749786416", phone)))).status,
+    ).toBe(503);
+    expect(
+      (await POST(await request(event({}, "2210115749786416", other)))).status,
+    ).toBe(200);
+  },
+);
 it("preserves event time, retries a failed STOP, and skips completed duplicates", async () => {
   let saved = false;
   let completed = false;

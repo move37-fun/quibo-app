@@ -1,0 +1,168 @@
+# Direct Meta WhatsApp with the real Quibo numbers
+
+## Prepared configuration
+
+The existing Move37 app (`971040175563797`) can serve both environments. Sender
+identities are bound to their origin and Supabase project in `lib/whatsapp/provider.ts`;
+an incorrect phone ID, sender, account or database disables Meta instead of falling
+back to Twilio. Loopback remains available for isolated development.
+
+| Environment | Sender | Phone ID | Database | Callback |
+| --- | --- | --- | --- | --- |
+| Staging | +447414145403 | 1156673040873524 | quibo-test, jrfyfzmvrepjnlefimwm | https://staging.quibo.co.uk/api/meta/whatsapp |
+| Production | +447728327316 | 1283969978125193 | quibo-live, symmsokstcriudmhjdna | https://quibo.co.uk/api/meta/whatsapp |
+
+Both belong to Quibo messaging account **2210115749786416**, owned by Allen Living
+Limited, portfolio **1693100295675184**. On 16 October 2026 WhatsApp Manager showed
+both numbers Connected, quality High, and the account Approved and business Verified.
+This confirms ownership and displayed status, not successful direct API sending.
+
+The source configuration prepares both environments with `WHATSAPP_PROVIDER=disabled`
+until their credentials, registration, billing and callbacks are verified. Staging
+retains the sole recipient allowlist `+33695409569`; production accepts valid customer
+numbers, subject to the existing consent and service-window gates. Production ignores
+`META_WHATSAPP_SESSION_INTAKE=true`: automated intake always needs approved templates.
+Neither real environment can use the Facebook test sender.
+
+These source changes have not been deployed. The preceding staging deployment still
+uses Meta's test number. The original test evidence remains in
+[the worklog](meta-whatsapp-e2e-worklog.md); it does not prove either real sender.
+
+## Templates and image
+
+WhatsApp Manager currently shows these existing templates as Utility and Active:
+
+- Intake, two body variables: `lead_form_intake_media_hxc7605a5456c711d091598e96afe9d524`.
+- Estimate, three body variables: `lead_form_intake_estimate_expectations_v2_hx2e262fbd8be8271a2732bd62e26379ba`.
+
+The Meta names contain Twilio's appended `hx…` suffix. A friendly Twilio name or HX
+Content SID alone is not a Meta template identifier. Both environments use
+`meta:<exact-name>:en_GB`. The estimate v2 matches the existing Twilio configuration;
+it does not promise a sign-in email at capture.
+
+Before activation, read these through the Graph API with the real-account token and
+confirm status APPROVED, category UTILITY, language en_GB and exact component/variable
+shape. A later reclassification is rejected by the sender. No template approval request
+has been submitted by this change.
+
+The transport supports one BODY and an optional single IMAGE HEADER, refusing buttons,
+other headers, duplicates and named/gapped variables. Only the configured intake image
+template may use the fixed public `/whatsapp/what-to-send.png` image on its own origin.
+Both live image URLs returned 200/image/png on 16 October. Provider approval sample
+handles are never substituted as send-time images. The staff picker remains text-only
+and excludes image templates, matching its existing Twilio behaviour. History stores
+the rendered body, as it does for the existing Twilio media intake.
+
+## Credentials and access
+
+Use separate employee system users/tokens for the real staging and production
+integrations; leave **Quibo staging test** and its test-account permissions unchanged.
+Assign only the existing Move37 app and real Quibo messaging assets required for sending,
+template reading and phone webhook configuration. Meta's current setup guide requires
+Manage app on the app and management access on the messaging account. Record the exact
+grants and obtain any required administrator approval before creating tokens.
+
+Tokens need `whatsapp_business_messaging` and `whatsapp_business_management`; use
+`business_management` only if the selected setup/management operation requires it.
+The existing test-account token cannot access the real Quibo account. Separate tokens
+allow independent rotation, but shared-WABA permissions can cover both phone numbers:
+the application sender/database checks provide environment isolation, not phone-scoped
+token permissions.
+
+Install the following Worker secrets separately for `preview` and `production`:
+
+- `META_WHATSAPP_ACCESS_TOKEN`: the environment's real-account token.
+- `META_WHATSAPP_APP_SECRET`: the existing Move37 app secret, for signature validation.
+- `META_WHATSAPP_VERIFY_TOKEN`: independently generated for each environment.
+
+Use Cloudflare's secret UI or an interactive `wrangler secret put NAME --env ENV` prompt.
+Never paste credentials into chat, source files or command arguments. Presence in
+`secret list` is not proof that a value is non-empty or correct. Wait for secret-version
+propagation and verify repeated results.
+
+## Confirm billing and registration before changing a phone
+
+The live Quibo account's payment method is still **Credit line: TWILIO INC.**, marked
+Default. The billing screen offers Add payment method. No payment method, credit-line
+or partner change has been made. Do not assume direct Graph access bypasses Twilio's
+credit line or the suspended account's consequences.
+
+Establish the supported release/handover and direct Meta payment arrangement with the
+account owner and, if required, Twilio/Meta support. Confirm that each number is usable
+by the Move37 app through Cloud API. Do not blindly deregister, delete, re-register,
+remove Twilio's partner access or change its two-step PIN. Such changes can interrupt
+both numbers. Any required ownership OTP needs working SMS/voice access; Twilio's
+suspension may prevent receiving it. Moving WhatsApp provider access is distinct from
+porting the underlying telephone number or replacing SMS/voice service.
+
+## Phone-specific webhook routing
+
+Both senders share one account, so do not point an account-wide override at staging.
+Preserve Move37's existing default Supabase callback and snapshot existing subscriptions
+and each phone's `webhook_configuration` before changing them. Subscribe Move37 to the
+real messaging account if needed, preserving other subscribers and existing overrides.
+
+For each phone, Meta's documented request is `POST /<PHONE_ID>` with:
+
+```json
+{
+  "webhook_configuration": {
+    "override_callback_uri": "<that environment's callback from the table>",
+    "verify_token": "<that environment's verification secret>"
+  }
+}
+```
+
+After credentials and prerequisites are ready, enable Meta for callback verification,
+verify the challenge, set the phone override, then read it back using
+`GET /<PHONE_ID>?fields=webhook_configuration`. Confirm the app is subscribed to the
+account's messages events. Each callback verifies HMAC and filters both account ID and
+phone ID before touching its own database. Wrong-number events are acknowledged and
+ignored. Template/account-level notifications still use the app's default callback;
+phone overrides apply to supported fields such as messages and delivery receipts.
+
+## Release and evidence
+
+Implementation validation on 16 October 2026: full Vitest **6,290 passed, 44 existing
+skips**; focused messaging/intake/webhook suite **215 passed**; TypeScript, Biome and
+Next build passed. OpenNext built and ran locally: homepage 200, unconfigured Meta
+challenge 404. Independent review found no critical or important introduced issues.
+No visible application UI was changed. Real-number handset verification is pending.
+
+Account setup is paused at creation of the real-number system users. Automatic
+approval review rejected the System users Add control because it could not verify
+the target and treated it as a possible permission/token change. No user, token,
+asset grant or billing setting was changed. Explicit approval of the scoped account
+changes is required before resuming those actions.
+
+1. Obtain the real-account credentials and settle registration/billing prerequisites.
+   Review and publish the direct Meta/WhatsApp recipient and transfer disclosure before
+   customer activation: the current subprocessor register names Twilio for messaging
+   but has no direct Meta/WhatsApp entry. Verify the applicable contracting entity and
+   terms rather than copying Twilio's transfer mechanism onto a different provider.
+2. Release the reviewed code and migration through the repository's normal PR flow.
+   The consent-index migration `20261016110000` is already applied to quibo-test.
+   Read-only inspection on 16 October found production still had the old partial index;
+   apply the reviewed migration through the release workflow before enabling callbacks.
+3. Configure staging's secrets, enable its real sender, verify the phone-specific
+   callback, and send a fresh synthetic intake to `+33695409569` using the approved
+   template. Verify image, rendered body, private link, delivered/read status and
+   correct journey on the handset. Also verify replies and STOP/START persistence.
+4. Configure production independently after staging passes. Verify its callback and a
+   controlled production send, correct sender and production-only journey; never reuse
+   a staging private link or customer case. Require actual handset receipt.
+5. Record sender IDs, deployment version, migration evidence and delivery results.
+   Only then describe either real environment as active. No real-number send or
+   callback override has yet been performed.
+
+## Rollback
+
+Set `WHATSAPP_PROVIDER=disabled` to stop WhatsApp sending and processing. Twilio is still
+suspended; selecting it is not a working delivery rollback. Preserve message and consent
+history. Restore only the affected phone's previous webhook override from its snapshot;
+leave the default app callback and the other environment untouched. SMS remains on
+Twilio and is outside this WhatsApp migration.
+
+References: [Meta webhook overrides](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/),
+[system-user setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started#step-5-create-a-system-user-and-generate-a-permanent-access-token),
+[Meta's template header payload example](https://whatsapp.github.io/WhatsApp-Nodejs-SDK/api-reference/types/TemplateObject/).

@@ -1,5 +1,11 @@
 # Direct Meta WhatsApp: staging test
 
+This is the historical Facebook test-number setup. For the real staging and production
+numbers, use [the real-number cutover runbook](meta-whatsapp-real-numbers.md). The new
+source configuration replaces the test sender and remains disabled pending real-account
+credentials, billing and webhook verification; the existing live test deployment has
+not yet been replaced.
+
 The staging-only Meta transport replaces Twilio for WhatsApp when explicitly selected.
 SMS still uses Twilio. Production is blocked from selecting Meta in this release.
 Google Sheets → n8n → `/api/leads/from-lead-form` is unchanged, including its shared

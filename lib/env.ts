@@ -11,7 +11,7 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export interface AppEnv {
-  /** Staging-only direct WhatsApp integration. Unset keeps Twilio. */
+  /** Direct WhatsApp integration, bound to each environment's real sender. Unset keeps Twilio. */
   WHATSAPP_PROVIDER?: string;
   META_WHATSAPP_ACCESS_TOKEN?: string;
   META_WHATSAPP_APP_SECRET?: string;
@@ -23,7 +23,7 @@ export interface AppEnv {
   META_WHATSAPP_TEST_RECIPIENTS?: string;
   META_WHATSAPP_INTAKE_TEMPLATE?: string;
   META_WHATSAPP_ESTIMATE_TEMPLATE?: string;
-  /** Explicit staging test mode: send the journey link inside a real reply window. */
+  /** Explicit staging/local test mode only; production always uses approved templates. */
   META_WHATSAPP_SESSION_INTAKE?: string;
   /** Scoped AI corpus runner. Only "staging" or explicit loopback "local" is accepted. */
   AI_CORPUS_TARGET?: string;

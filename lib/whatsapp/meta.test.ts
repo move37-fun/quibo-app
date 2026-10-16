@@ -11,6 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { fetchMetaTemplates, metaTemplates, verifyMetaSignature } from "./meta";
 import { sendWhatsAppMessage, sendWhatsAppTemplate } from "./send";
+import { fetchSendableTemplates } from "./templates";
 
 const template = {
   name: "intake",
@@ -22,7 +23,7 @@ const template = {
 beforeEach(() => {
   state.env = {
     WHATSAPP_PROVIDER: "meta",
-    BASE_URL: "https://staging.quibo.co.uk",
+    BASE_URL: "http://localhost:3000",
     META_WHATSAPP_ACCESS_TOKEN: "test-secret",
     META_WHATSAPP_PHONE_NUMBER_ID: "123",
     META_WHATSAPP_BUSINESS_ACCOUNT_ID: "456",
@@ -159,6 +160,118 @@ it("rejects missing or extra template variables before sending", async () => {
     ).ok,
   ).toBe(false);
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  [
+    "https://staging.quibo.co.uk",
+    "1156673040873524",
+    "+447414145403",
+    "jrfyfzmvrepjnlefimwm",
+  ],
+  [
+    "https://quibo.co.uk",
+    "1283969978125193",
+    "+447728327316",
+    "symmsokstcriudmhjdna",
+  ],
+])(
+  "sends the configured intake image from the correct real sender on %s",
+  async (origin, phone, from, project) => {
+    Object.assign(state.env, {
+      BASE_URL: origin,
+      SUPABASE_URL: `https://${project}.supabase.co`,
+      META_WHATSAPP_PHONE_NUMBER_ID: phone,
+      META_WHATSAPP_FROM: from,
+      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "2210115749786416",
+      META_WHATSAPP_INTAKE_TEMPLATE: "meta:intake:en_GB",
+    });
+    const media = {
+      ...template,
+      components: [{ type: "HEADER", format: "IMAGE" }, ...template.components],
+    };
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ data: [media] }))
+      .mockResolvedValueOnce(
+        Response.json({ messages: [{ id: "wamid.real" }] }),
+      );
+    vi.stubGlobal("fetch", fetcher);
+    expect(
+      (
+        await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+          "1": "Test",
+          "2": `${origin}/upload/token`,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(fetcher.mock.calls[1][0]).toBe(
+      `https://graph.facebook.com/v23.0/${phone}/messages`,
+    );
+    expect(
+      JSON.parse(fetcher.mock.calls[1][1].body).template.components,
+    ).toEqual([
+      {
+        type: "header",
+        parameters: [
+          {
+            type: "image",
+            image: { link: `${origin}/whatsapp/what-to-send.png` },
+          },
+        ],
+      },
+      {
+        type: "body",
+        parameters: [
+          { type: "text", text: "Test" },
+          { type: "text", text: `${origin}/upload/token` },
+        ],
+      },
+    ]);
+  },
+);
+
+it("refuses image headers on an unconfigured template", async () => {
+  const media = {
+    ...template,
+    components: [{ type: "HEADER", format: "IMAGE" }, ...template.components],
+  };
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ data: [media] }));
+  vi.stubGlobal("fetch", fetcher);
+  expect(
+    (
+      await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+        "1": "Test",
+        "2": "link",
+      })
+    ).ok,
+  ).toBe(false);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("keeps automated image templates out of the text-only staff picker", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      Response.json({
+        data: [
+          template,
+          {
+            ...template,
+            name: "media_intake",
+            components: [
+              { type: "HEADER", format: "IMAGE" },
+              ...template.components,
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+  expect(await fetchSendableTemplates()).toMatchObject({
+    ok: true,
+    templates: [{ name: "intake" }],
+  });
 });
 
 it("verifies the raw body HMAC and rejects tampering", async () => {

@@ -70,8 +70,10 @@ async function graph(path: string, body?: unknown): Promise<unknown> {
   return response.json();
 }
 
-/** Only plain-body approved utility templates with positional variables are supported. */
-export function metaTemplates(payload: unknown): WhatsAppTemplate[] {
+type MetaTemplate = WhatsAppTemplate & { headerImage?: true };
+
+/** Approved positional utility bodies, optionally with one image header. */
+export function metaTemplates(payload: unknown): MetaTemplate[] {
   const data = (payload as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) return [];
   return data.flatMap((item) => {
@@ -82,13 +84,25 @@ export function metaTemplates(payload: unknown): WhatsAppTemplate[] {
       typeof item.language !== "string" ||
       !/^[a-z0-9_]+$/.test(item.name) ||
       !/^[a-z]{2,3}(?:_[A-Z]{2})?$/.test(item.language) ||
-      !Array.isArray(item.components) ||
-      item.components.length !== 1 ||
-      item.components[0]?.type !== "BODY" ||
-      typeof item.components[0].text !== "string"
+      !Array.isArray(item.components)
     )
       return [];
-    const body = item.components[0].text as string;
+    const bodies = item.components.filter(
+      (c: { type?: string } | null) => c?.type === "BODY",
+    );
+    const headers = item.components.filter(
+      (c: { type?: string; format?: string } | null) =>
+        c?.type === "HEADER" && c.format === "IMAGE",
+    );
+    // Reject buttons, other header formats and duplicates instead of dropping content.
+    if (
+      bodies.length !== 1 ||
+      headers.length > 1 ||
+      item.components.length !== bodies.length + headers.length ||
+      typeof bodies[0].text !== "string"
+    )
+      return [];
+    const body = bodies[0].text as string;
     const keys = [
       ...new Set(Array.from(body.matchAll(/\{\{([^}]+)\}\}/g), (m) => m[1])),
     ].sort((a, b) => Number(a) - Number(b));
@@ -105,20 +119,21 @@ export function metaTemplates(payload: unknown): WhatsAppTemplate[] {
         language: item.language,
         body,
         variables: Object.fromEntries(keys.map((key) => [key, ""])),
+        ...(headers.length ? { headerImage: true as const } : {}),
       },
     ];
   });
 }
 
 export async function fetchMetaTemplates(): Promise<
-  { ok: true; templates: WhatsAppTemplate[] } | { ok: false; error: string }
+  { ok: true; templates: MetaTemplate[] } | { ok: false; error: string }
 > {
   const account = readEnv("META_WHATSAPP_BUSINESS_ACCOUNT_ID");
   if (!/^\d+$/.test(account ?? ""))
     return { ok: false, error: "Meta is not configured." };
   try {
     // Bound pagination. If the account exceeds the limit, fail rather than show an incomplete picker.
-    const templates: WhatsAppTemplate[] = [];
+    const templates: MetaTemplate[] = [];
     let after = "";
     for (let page = 0; page < 10; page++) {
       const data = (await graph(
@@ -170,7 +185,7 @@ export async function sendMetaMessage(
   )
     return {
       ok: false,
-      error: "Meta staging sending is not configured for this recipient.",
+      error: "Meta sending is not configured for this recipient.",
     };
   try {
     let body: string;
@@ -202,24 +217,37 @@ export async function sendMetaMessage(
       )
         return { ok: false, error: "Meta template variables do not match." };
       body = renderTemplateBody(template.body, payload.variables);
+      const components: Record<string, unknown>[] = [];
+      if (template.headerImage) {
+        // Only the configured intake may use our fixed public CIS guide image.
+        // Provider sample handles are for template approval, never send-time media.
+        if (template.sid !== readEnv("META_WHATSAPP_INTAKE_TEMPLATE"))
+          return { ok: false, error: "Meta image template is not configured." };
+        const image = new URL(
+          "/whatsapp/what-to-send.png",
+          readEnv("BASE_URL"),
+        );
+        if (image.protocol !== "https:")
+          return { ok: false, error: "Meta intake image requires HTTPS." };
+        components.push({
+          type: "header",
+          parameters: [{ type: "image", image: { link: image.href } }],
+        });
+      }
+      if (keys.length)
+        components.push({
+          type: "body",
+          parameters: keys.map((key) => ({
+            type: "text",
+            text: payload.variables[key],
+          })),
+        });
       message = {
         type: "template",
         template: {
           name: template.name,
           language: { code: template.language },
-          ...(keys.length
-            ? {
-                components: [
-                  {
-                    type: "body",
-                    parameters: keys.map((key) => ({
-                      type: "text",
-                      text: payload.variables[key],
-                    })),
-                  },
-                ],
-              }
-            : {}),
+          ...(components.length ? { components } : {}),
         },
       };
     }

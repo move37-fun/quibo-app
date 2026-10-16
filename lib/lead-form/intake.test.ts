@@ -718,6 +718,10 @@ describe("Meta staging session intake", () => {
       BASE_URL: "https://staging.quibo.co.uk",
       WHATSAPP_PROVIDER: "meta",
       META_WHATSAPP_SESSION_INTAKE: "true",
+      META_WHATSAPP_PHONE_NUMBER_ID: "1156673040873524",
+      META_WHATSAPP_FROM: "+447414145403",
+      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "2210115749786416",
+      SUPABASE_URL: "https://jrfyfzmvrepjnlefimwm.supabase.co",
     };
     h.sendWhatsAppMessage.mockReset().mockResolvedValue({
       ok: true,
