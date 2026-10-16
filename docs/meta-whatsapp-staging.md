@@ -10,15 +10,26 @@ Completed checks and historical execution evidence are in the
 
 ## Configure the Meta test account
 
-Staging is prepared with `WHATSAPP_PROVIDER=disabled`. The existing Move37 app
+Staging uses `WHATSAPP_PROVIDER=meta` for the controlled test. The existing Move37 app
 (`971040175563797`) owns test sender `+15556485608`, phone ID `1162597370267284`,
 and test messaging account `2232799234125287`. Meta's test screen shows Graph
 `v25.0`, and `+33695409569` is already a verified recipient. The dedicated system
 user is **Quibo staging test** (`61595617433910`). Its token-generation request
-`39104419939202568` requires another Allen Living administrator's approval.
-Keep `disabled` while approval is pending. After installing the access token and
-app secret, enable `meta` for callback verification and subscribe the test account
-before triggering any lead. The callback returns 404 while the provider is disabled.
+`39104419939202568` was approved, and all three staging secrets are configured.
+The test account's Move37 subscription now has an override to the staging callback;
+API read-back verified this on 16 October 2026. The app's default webhook is unchanged.
+
+Meta's setup guide requires **Manage app under Full control** on the app and
+management access to the WhatsApp account. The initial Test app/template-view roles
+could read sender and subscription metadata, but the override POST returned 403,
+code 200. After Gabriel explicitly approved Manage app and Everything on the test
+messaging account only, the existing token completed the override successfully.
+Do not grant this user any real Quibo messaging asset. See
+[Meta's system-user setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started#step-5-create-a-system-user-and-generate-a-permanent-access-token).
+
+For a future cutover, keep `disabled` until credentials are installed, then enable
+`meta` for callback verification and subscribe the test account before triggering
+any lead. The callback returns 404 while the provider is disabled.
 
 In Meta's developer app, add WhatsApp and use its test phone number. Add and verify
 the controlled recipient `+33695409569` in API Setup. Record the test phone number ID,

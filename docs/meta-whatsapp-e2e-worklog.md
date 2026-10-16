@@ -13,6 +13,30 @@ Historical task notes are retained below to preserve evidence as the Things note
 - Meta token request `39104419939202568` still shows Request sent, awaiting another Allen Living administrator. No Meta message sent; existing app default Supabase webhook preserved.
 - Remaining: approved access token, app secret, enable Meta for callback verification, inspect and override the test account subscription only, then run the handset proof in [the runbook](meta-whatsapp-staging.md). If verification fails, restore `WHATSAPP_PROVIDER=disabled`.
 
+## Test-account connection, 16 October 2026
+
+- Meta approved token generation. Gabriel entered the access token and app secret
+  directly into staging secret prompts; no credential values entered chat.
+- Deployed runtime commit `3f6851ee` to staging as
+  `a46c3017-e624-4c0f-b1ce-3242bbe78941`, with Meta selected and the sole recipient
+  `+33695409569` allowlisted. Eighty focused messaging/intake tests and lint passed.
+- Verified live callback challenge: correct token returns 200 and the challenge;
+  wrong token returns 403. No synthetic callbacks were written to the database.
+- Token authenticated against test phone `1162597370267284` and read test account
+  subscriptions. The original subscriber was Meta's DevX webhook app. Adding
+  Move37 succeeded, but its callback override returned 403 / code 200.
+- Gabriel explicitly approved Everything on test messaging account
+  `2232799234125287`, then Manage app on Move37 after Meta's current guide confirmed
+  that requirement. The phone role remains view-only plus Messages. No real Quibo
+  messaging asset was assigned; no default app webhook was replaced.
+- The retained token then completed the override. API read-back confirms Move37
+  (`971040175563797`) routes this test account's messages to
+  `https://staging.quibo.co.uk/api/meta/whatsapp`. Meta's own subscriber remains.
+  The original subscription snapshot is saved locally for rollback.
+- Manual-only Sheets helper `kzuFyr8wGYonzXMd` was created in n8n project GABRIEL,
+  folder Quibo. It remains inactive and unexecuted. Original intake workflow also
+  remains inactive. Waiting for the handset's Hello before submitting a fresh row.
+
 ## Historical Things worklog
 
 Verify the existing n8n workflow as if the Quibo Facebook campaign were running. A user submitting the campaign form must create a new row in Google Sheets, automatically trigger and complete the n8n workflow, and receive a WhatsApp message containing their tokenized journey link. The same flow must create an account in the Quibo database and open a case linked to that lead.
