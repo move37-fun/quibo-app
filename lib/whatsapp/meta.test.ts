@@ -79,6 +79,7 @@ it("sends an approved Meta utility template and preserves rendered history", asy
     body: "Hi Test, your link: https://staging.quibo.co.uk/upload/token",
   });
   const [url, init] = fetcher.mock.calls[1];
+  expect(init.redirect).toBe("manual");
   expect(url).toBe("https://graph.facebook.com/v23.0/123/messages");
   expect(JSON.parse(init.body)).toMatchObject({
     messaging_product: "whatsapp",

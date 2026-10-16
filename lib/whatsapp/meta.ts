@@ -27,7 +27,9 @@ async function graph(path: string, body?: unknown): Promise<unknown> {
   }
   const response = await fetch(`${base}/${path}`, {
     method: body ? "POST" : "GET",
-    redirect: "error",
+    // Workers rejects "error" before fetching. Manual keeps credentials on this host;
+    // the non-2xx guard below refuses any redirect without following its Location.
+    redirect: "manual",
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
