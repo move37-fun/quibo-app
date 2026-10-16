@@ -5,6 +5,9 @@ SMS still uses Twilio. Production is blocked from selecting Meta in this release
 Google Sheets → n8n → `/api/leads/from-lead-form` is unchanged, including its shared
 `LEAD_FORM_TOKEN`, consent evidence and leadgen-ID duplicate protection.
 
+Completed checks and historical execution evidence are in the
+[end-to-end worklog](meta-whatsapp-e2e-worklog.md).
+
 ## Configure the Meta test account
 
 Staging is prepared with `WHATSAPP_PROVIDER=disabled`. The existing Move37 app
