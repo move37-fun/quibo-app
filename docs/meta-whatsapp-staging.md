@@ -7,6 +7,16 @@ Google Sheets → n8n → `/api/leads/from-lead-form` is unchanged, including it
 
 ## Configure the Meta test account
 
+Staging is prepared with `WHATSAPP_PROVIDER=disabled`. The existing Move37 app
+(`971040175563797`) owns test sender `+15556485608`, phone ID `1162597370267284`,
+and test messaging account `2232799234125287`. Meta's test screen shows Graph
+`v25.0`, and `+33695409569` is already a verified recipient. The dedicated system
+user is **Quibo staging test** (`61595617433910`). Its token-generation request
+`39104419939202568` requires another Allen Living administrator's approval.
+Keep `disabled` while approval is pending. After installing the access token and
+app secret, enable `meta` for callback verification and subscribe the test account
+before triggering any lead. The callback returns 404 while the provider is disabled.
+
 In Meta's developer app, add WhatsApp and use its test phone number. Add and verify
 the controlled recipient `+33695409569` in API Setup. Record the test phone number ID,
 WhatsApp Business Account ID, displayed sender number and supported Graph API version.
@@ -39,13 +49,22 @@ The example Graph version is illustrative, not a recommendation of the latest ve
 Keep production's provider unset (Twilio). Do not copy staging's sender or settings there.
 The allowlist is mandatory and applies to inbound messages, statuses and outbound sends.
 
-In Meta configure callback `https://staging.quibo.co.uk/api/meta/whatsapp`, supply the
+The existing Move37 app already has a default webhook at
+`https://ruusxpkkmwtljxxulhbq.supabase.co/functions/v1/whatsapp-status`. Preserve it.
+Use an account-specific callback override for the **test account only**, via
+`POST /<test-account-id>/subscribed_apps` with `override_callback_uri` and
+`verify_token`. First inspect the account's current subscriptions and preserve any
+existing override for rollback. Never apply this change to the real Quibo account,
+which includes both registered UK numbers. See
+[Meta's callback override reference](https://www.postman.com/meta/whatsapp-business-platform/request/13382743-1293399e-36eb-47a3-8b15-4a0fe8f2a9c4).
+
+For the test-account override use callback `https://staging.quibo.co.uk/api/meta/whatsapp`, supply the
 verification token, subscribe to the WABA's `messages` field and ensure the app is
 subscribed to the test WABA. GET verification alone does not prove event subscription.
 POST callbacks require `X-Hub-Signature-256` signed with the app secret and must identify
 the configured WABA and phone ID. Do not substitute the access token for the app secret.
 
-## Free end-to-end proof
+## End-to-end proof
 
 The default `hello_world` test template does not carry Quibo's private journey URL.
 The explicit session-intake mode therefore sends a plain service reply, never pretends
