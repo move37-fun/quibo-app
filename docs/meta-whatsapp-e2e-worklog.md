@@ -1,6 +1,6 @@
 # Facebook lead-to-WhatsApp end-to-end worklog
 
-Historical task notes are retained below to preserve evidence as the Things note reached its safe size limit. The task remains incomplete until actual handset delivery and journey ownership are proved.
+Historical task notes are retained below to preserve evidence as the Things note reached its safe size limit. The agreed synthetic-Sheets-row scope passed on 16 October 2026. Facebook form submission remains untested because the form does not exist.
 
 ## Staging preparation, 16 October 2026
 
@@ -36,6 +36,52 @@ Historical task notes are retained below to preserve evidence as the Things note
 - Manual-only Sheets helper `kzuFyr8wGYonzXMd` was created in n8n project GABRIEL,
   folder Quibo. It remains inactive and unexecuted. Original intake workflow also
   remains inactive. Waiting for the handset's Hello before submitting a fresh row.
+
+## Live inbound and outbound runtime repair, 16 October 2026
+
+- The handset's Hello arrived at 11:33:39 UTC. Staging accepted Meta's HMAC and
+  persisted inbound message `e621a9af-b290-4930-8443-4fbab1cfe98f`, from the
+  controlled recipient to the test sender. No synthetic webhook was used.
+- Template lookup initially returned 502. Numeric-only Graph diagnostics showed
+  no upstream response; safe transport diagnostics identified a TypeError.
+  A credential-free local workerd reproduction proved `redirect: "error"` is
+  unsupported. `manual` constructs successfully and refuses redirect responses
+  through the existing non-2xx guard, without forwarding credentials.
+- Deployed corrected runtime `95ca03c9` to staging, Worker version
+  `bb95c378-8307-424e-99b8-080fbbf6c318`. Live authenticated template lookup now
+  returns 200 with zero supported utility templates; session intake remains the
+  explicit test mode. Focused messaging/intake tests: 194 passed; lint passed.
+  The preceding diagnostic revision passed all 6,273 tests, with 44 existing skips.
+- Manual helper execution `470` appended synthetic row `synthetic-meta-e2e-470`.
+  The first parameter mutation was rejected; the corrected parameter update was
+  published before the next poll. Verify the automatic trigger before treating
+  this row as processed. Original parameters are saved locally for restoration.
+
+## Successful end-to-end proof, 16 October 2026
+
+- Helper execution `470` appended `synthetic-meta-e2e-470`. Automatic trigger
+  [execution 471](https://move-37.app.n8n.cloud/workflow/VCvh0OvwyEa52rmo/executions/471)
+  ran 11:42:09–11:42:14 UTC. Intake returned `ok:true`, `status:created`,
+  `messageSent:true`; the sheet write-back recorded the same result.
+- Lead/case `5590a5c5-dd8f-434b-a616-17525fbff09a` belongs to synthetic address
+  `gabriel+meta-e2e-470@move37.fun`. Auth user and profile share ID
+  `0484c544-64d5-48f3-9be2-cf14ece6702d`. The case is the lead row; email ownership
+  matches. `verified_profile_id` remains null until verified account adoption,
+  as designed. Creating the account is not proof of email ownership.
+- Upload-link record `ab672ff4-55fb-44eb-b443-fd6be9bcdb91` resolves to that lead,
+  expiring 14 January 2027. The private URL is deliberately omitted here.
+- Outbound message `a3ee31ea-460a-41a8-8daf-677284707e6c` was accepted at
+  11:42:13 UTC and advanced to `delivered` through Meta's callback. Gabriel
+  confirmed **Message received; correct journey opens** on the handset.
+- Original workflow parameters were restored exactly and read back; workflow is
+  inactive. The temporary manual helper was archived. Production and Move37's
+  default Supabase webhook remain unchanged.
+- Final local full suite: **6,275 passed, 44 existing skips**; lint and typecheck
+  passed; Next/OpenNext build and staging deployment succeeded. PR #712 remains
+  open and unmerged; GitHub validation is still running on the latest code.
+- This proves a session-window test using Meta's free test sender. It does not
+  prove Facebook form-to-Sheets, an unsolicited approved-template send, real
+  Twilio-number migration, or live handset STOP/START and admin replies.
 
 ## Historical Things worklog
 
