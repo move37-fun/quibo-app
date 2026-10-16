@@ -435,9 +435,9 @@
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
-        // Prepared Meta test sender. Keep sending disabled while its token awaits
-        // approval; the cutover procedure verifies account-specific webhook routing.
-        "WHATSAPP_PROVIDER": "disabled",
+        // Controlled Meta test sender; only the allowlisted handset can be contacted.
+        // Restore "disabled" if test-account webhook verification fails.
+        "WHATSAPP_PROVIDER": "meta",
         "META_WHATSAPP_PHONE_NUMBER_ID": "1162597370267284",
         "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "2232799234125287",
         "META_WHATSAPP_FROM": "+15556485608",
