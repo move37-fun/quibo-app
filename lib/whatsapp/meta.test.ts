@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () => state.client,
 }));
 
-import { metaTemplates, verifyMetaSignature } from "./meta";
+import { fetchMetaTemplates, metaTemplates, verifyMetaSignature } from "./meta";
 import { sendWhatsAppMessage, sendWhatsAppTemplate } from "./send";
 
 const template = {
@@ -200,14 +200,19 @@ it("sends session text only from the current Meta sender after a received inboun
 });
 
 it("scrubs Meta errors and never falls back to Twilio", async () => {
-  const fetcher = vi
-    .fn()
-    .mockResolvedValue(
-      new Response(
-        JSON.stringify({ error: { message: "test-secret +33695409569" } }),
-        { status: 401 },
-      ),
-    );
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  const fetcher = vi.fn().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        error: {
+          code: 190,
+          error_subcode: 463,
+          message: "test-secret +33695409569",
+        },
+      }),
+      { status: 401 },
+    ),
+  );
   vi.stubGlobal("fetch", fetcher);
   const result = await sendWhatsAppTemplate(
     "+33695409569",
@@ -218,4 +223,38 @@ it("scrubs Meta errors and never falls back to Twilio", async () => {
   expect(result.error).not.toContain("test-secret");
   expect(result.error).not.toContain("+33695409569");
   expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(logged).toHaveBeenCalledExactlyOnceWith({
+    event: "meta_graph_request_failed",
+    requestId: expect.any(String),
+    status: 401,
+    code: 190,
+    subcode: 463,
+  });
+  expect(JSON.stringify(logged.mock.calls)).not.toContain("test-secret");
+  expect(JSON.stringify(logged.mock.calls)).not.toContain("+33695409569");
+  logged.mockRestore();
+});
+
+it("does not log provider strings disguised as diagnostic codes", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      Response.json(
+        {
+          error: { code: "test-secret", error_subcode: "+33695409569" },
+        },
+        { status: 403 },
+      ),
+    ),
+  );
+  expect((await fetchMetaTemplates()).ok).toBe(false);
+  expect(logged).toHaveBeenCalledExactlyOnceWith({
+    event: "meta_graph_request_failed",
+    requestId: expect.any(String),
+    status: 403,
+    code: undefined,
+    subcode: undefined,
+  });
+  logged.mockRestore();
 });

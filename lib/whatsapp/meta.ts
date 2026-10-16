@@ -28,7 +28,26 @@ async function graph(path: string, body?: unknown): Promise<unknown> {
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error("Meta request failed.");
+  if (!response.ok) {
+    const details = (await response.json().catch(() => null)) as {
+      error?: { code?: unknown; error_subcode?: unknown };
+    } | null;
+    // Provider text can echo credentials or recipients. Log numeric codes only.
+    console.error({
+      event: "meta_graph_request_failed",
+      requestId: crypto.randomUUID(),
+      status: response.status,
+      code:
+        typeof details?.error?.code === "number"
+          ? details.error.code
+          : undefined,
+      subcode:
+        typeof details?.error?.error_subcode === "number"
+          ? details.error.error_subcode
+          : undefined,
+    });
+    throw new Error("Meta request failed.");
+  }
   return response.json();
 }
 
