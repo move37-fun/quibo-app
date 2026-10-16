@@ -24,9 +24,36 @@ numbers, subject to the existing consent and service-window gates. Production ig
 `META_WHATSAPP_SESSION_INTAKE=true`: automated intake always needs approved templates.
 Neither real environment can use the Facebook test sender.
 
-These source changes have not been deployed. The preceding staging deployment still
-uses Meta's test number. The original test evidence remains in
+The reviewed real-number code was deployed to staging on 16 October as Worker
+version `d2ad0d2f-c7a6-4cc4-86f7-ce2a15259e62`, with a staging-only runtime override
+`WHATSAPP_PROVIDER=meta`. Its sender/account/database bindings are the real staging
+values above; only Gabriel's test recipient is allowed. Source flags remain disabled
+pending the complete handset proof, so a later normal deployment will disable Meta
+unless that activation is deliberately recorded in configuration. Production has not
+been deployed. The original test evidence remains in
 [the worklog](meta-whatsapp-e2e-worklog.md); it does not prove either real sender.
+
+Before the new deployment, staging's active Worker version was
+`bb95c378-8307-424e-99b8-080fbbf6c318` (test sender). Three consecutive challenge
+probes against the newly deployed callback returned 200 with the expected challenge;
+a deliberately invalid HMAC returned 403. This verifies the endpoint, not Meta's
+real event delivery. The full suite passed again with two workers: 6,290 tests,
+44 skips. Lint, typecheck and the OpenNext build passed.
+
+The staging-only installer subsequently installed the approved real-account access
+token into the preview Worker and completed Meta webhook configuration. Meta read-back
+confirmed the staging phone override is `https://staging.quibo.co.uk/api/meta/whatsapp`
+and Move37 is subscribed to real account `2210115749786416`. All three prior Twilio
+subscribers, the production phone's routing and the app's default callback were
+unchanged. Both phones' prior configurations were saved in an owner-only local
+baseline before mutation. The secret change published active Worker version
+`3f6109ed-8529-4fb1-92d5-a7ea00a3bb70` using the same deployed code.
+
+A follow-up text reply through the authenticated staging app stopped at its local
+recent-inbound guard. It did not reach Meta's sending endpoint and therefore does
+not prove that the earlier permission denial is resolved. A fresh handset Hello to
+the real staging number, inbound persistence, actual outbound acceptance and handset
+delivery remain the next checks. Production webhook configuration remains pending.
 
 ## Templates and image
 
@@ -129,11 +156,63 @@ Next build passed. OpenNext built and ran locally: homepage 200, unconfigured Me
 challenge 404. Independent review found no critical or important introduced issues.
 No visible application UI was changed. Real-number handset verification is pending.
 
-Account setup is paused at creation of the real-number system users. Automatic
-approval review rejected the System users Add control because it could not verify
-the target and treated it as a possible permission/token change. No user, token,
-asset grant or billing setting was changed. Explicit approval of the scoped account
-changes is required before resuming those actions.
+Account setup on 16 October created two employee system users and verified their
+assigned assets after reading the settings back:
+
+| User | ID | Move37 app | Quibo messaging account | Quibo WhatsApp presence |
+| --- | --- | --- | --- | --- |
+| Quibo staging | 61595670381744 | Full access / Manage app | Full access | Phone numbers (view only), Messages |
+| Quibo live | 61595373964481 | Full access / Manage app | Message templates (view only) | Phone numbers (view only), Messages |
+
+Both requested separate 60-day tokens for Move37 with only
+`whatsapp_business_messaging` and `whatsapp_business_management`. Meta initially
+required another Allen Living administrator's approval; the completed requests now
+show Approved. Gabriel manually generated and entered the staging credential into
+the hidden Terminal helpers. It was subsequently installed into staging during the
+webhook setup above. Production's credential has not been installed or tested. No
+token value was exposed to chat. The test system user's permissions remain unchanged.
+
+### Controlled staging send attempt
+
+The new staging token was subsequently generated and checked through Meta's API.
+It is a valid SYSTEM_USER token for Move37 (`971040175563797`) with both WhatsApp
+scopes. Its API identity is Quibo staging, app-scoped ID `122093407977522346`,
+which differs from the Business Settings ID above. Do not reject it by comparing
+those two namespaces directly. No token value is recorded here.
+
+Real-account phone reads and the two expected APPROVED / UTILITY / en_GB template
+checks passed. A single text-send attempt from `1156673040873524` to Gabriel's
+authorised test recipient was rejected with HTTP 400, code 10, subcode 2593181:
+“You do not have the necessary permissions to send messages on behalf of this
+WhatsApp Business Account.” Meta returned no message ID, and no message was sent.
+
+Further read-only diagnostics found:
+
+- WABA, business and Move37 app health each report `can_send_message=AVAILABLE`.
+- The staging phone reports CLOUD_API, CONNECTED, LIVE, but its OTP
+  `code_verification_status` is EXPIRED. This alone does not establish why sending
+  was refused or justify re-registering an already-connected number.
+- Real-WABA subscriptions contain only Twilio Voice App - prod
+  (`713285137508430`), Twilio Message Events (`7140899846025065`) and Twilio
+  (`178145949230870`). Move37 is not subscribed. This is a webhook setup gap;
+  its absence alone does not prove the cause of the send-permission error.
+- Business Settings separately confirms Quibo staging has full access to the
+  Quibo messaging account and message access to its WhatsApp presence. The
+  installed Move37 app lists both granted WhatsApp scopes.
+
+Do not attribute this error to an invalid token or definitively to billing. This
+initial test made no subscription, phone override, registration, credit-line or
+payment changes. The subsequent webhook setup above added Move37 and the staging
+phone override only. Neither real sender has passed delivery or the complete lead
+flow yet.
+
+Automatic approval review refused production's messaging-account Everything grant
+because it includes payment information, user assignment and settings management.
+The narrower template-view and message grants above were assigned instead. Their
+adequacy for Graph reads and phone-specific webhook setup remains unverified until
+the token is available. Broader phone-management access was not granted. Billing
+options inspection was also blocked by automatic approval review; no payment,
+credit-line, registration or partner settings were changed.
 
 1. Obtain the real-account credentials and settle registration/billing prerequisites.
    Review and publish the direct Meta/WhatsApp recipient and transfer disclosure before
@@ -162,6 +241,35 @@ suspended; selecting it is not a working delivery rollback. Preserve message and
 history. Restore only the affected phone's previous webhook override from its snapshot;
 leave the default app callback and the other environment untouched. SMS remains on
 Twilio and is outside this WhatsApp migration.
+
+## Remaining Twilio work, deferred until WhatsApp passes
+
+Gabriel chose WhatsApp/email wherever possible, then explicitly asked to keep SMS
+code pending and finish WhatsApp first. No SMS implementation or configuration was
+changed. Preserve these paths until a separately agreed replacement is verified:
+
+- Returning-customer journey SMS in `lib/leads/return-link.ts`, including its stored
+  recipient check and ten-minute throttle.
+- Manual staff SMS in the admin composer and `/api/admin/whatsapp/send`.
+- Phone authorisation codes in `/api/upload/authorize-code`. The requirement is
+  currently disabled in both environments; do not weaken the authentication gate.
+
+Read-only Supabase SMTP checks confirmed both environments already use Mailgun EU
+(`smtp.eu.mailgun.org`, port 587, `hello@quibo.co.uk`). Supabase's configured email
+limits were 30/hour for test and 100/hour for production. These checks confirm SMTP
+configuration, not delivery or the Mailgun plan's remaining allowance.
+
+The existing local Twilio credentials returned 401/code 20003 when attempting to
+read either Quibo telephone number. Ownership, current SMS/voice routing and porting
+eligibility therefore remain unverified. No ordinary voice implementation was found
+in the application. Keep the numbers and Twilio account until ownership/routing and
+any necessary port or release have been resolved; direct Meta does not replace the
+underlying telephone service.
+
+Retain historical message IDs, consent events and legacy callbacks while their
+remaining consumers are audited. The Twilio backfill/template submission scripts
+and SDK can be retired after the WhatsApp cutover and history requirements are
+verified. No Twilio account cancellation, number deletion or port request was made.
 
 References: [Meta webhook overrides](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/),
 [system-user setup](https://developers.facebook.com/documentation/business-messaging/whatsapp/get-started#step-5-create-a-system-user-and-generate-a-permanent-access-token),
