@@ -1,5 +1,5 @@
 /**
- * Send a WhatsApp or SMS message via the Twilio REST API using fetch (no SDK, so
+ * Send WhatsApp through the selected provider; SMS remains on Twilio. Uses fetch (no SDK, so
  * it runs on the Cloudflare Workers runtime — same reasoning as the Stripe
  * client). Basic auth with the account SID + auth token; the `From` is
  * TWILIO_WHATSAPP_FROM for WhatsApp and TWILIO_SMS_FROM for SMS. Never logs the
@@ -9,6 +9,8 @@
 import "server-only";
 import { readEnv } from "@/lib/env";
 import { twilioWebhookUrl } from "@/lib/whatsapp/webhook-url";
+import { sendMetaMessage } from "./meta";
+import { whatsappProvider } from "./provider";
 
 export interface SendResult {
   ok: boolean;
@@ -16,7 +18,8 @@ export interface SendResult {
   status?: string;
   error?: string;
   /**
-   * The message body as Twilio recorded it. For a free-form send this is what we
+   * The message body as sent. Meta templates are rendered from their fetched,
+   * approved body; Twilio returns its rendered text. For free-form this is what we
    * passed in; for a TEMPLATE send it is the body Twilio RENDERED from the
    * template plus its variables. That is why the template path needs no second
    * copy of the wording and no new column — the caller stores this in
@@ -125,6 +128,11 @@ export async function sendWhatsAppMessage(
   toE164: string,
   body: string,
 ): Promise<SendResult> {
+  const provider = whatsappProvider();
+  if (provider === "disabled")
+    return { ok: false, error: "WhatsApp provider is unavailable." };
+  if (provider === "meta")
+    return sendMetaMessage(toE164, { kind: "text", body });
   const from = readEnv("TWILIO_WHATSAPP_FROM");
   if (!from) {
     return { ok: false, error: "WhatsApp sending is not configured." };
@@ -149,6 +157,11 @@ export async function sendWhatsAppTemplate(
   contentSid: string,
   variables: Record<string, string>,
 ): Promise<SendResult> {
+  const provider = whatsappProvider();
+  if (provider === "disabled")
+    return { ok: false, error: "WhatsApp provider is unavailable." };
+  if (provider === "meta")
+    return sendMetaMessage(toE164, { kind: "template", contentSid, variables });
   const from = readEnv("TWILIO_WHATSAPP_FROM");
   if (!from) {
     return { ok: false, error: "WhatsApp sending is not configured." };
@@ -178,8 +191,11 @@ export async function sendSmsMessage(
   });
 }
 
-/** Normalise TWILIO_WHATSAPP_FROM to a bare +E164 for storing on the outbound row. */
+/** The active WhatsApp sender as bare +E164 for storing on the outbound row. */
 export function senderE164(): string | null {
+  if (whatsappProvider() === "meta")
+    return readEnv("META_WHATSAPP_FROM") ?? null;
+  if (whatsappProvider() === "disabled") return null;
   const from = readEnv("TWILIO_WHATSAPP_FROM");
   return from ? from.replace(/^whatsapp:/i, "") : null;
 }

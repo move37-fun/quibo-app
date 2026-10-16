@@ -1410,7 +1410,8 @@ describe("CategoryCardGroup", () => {
     ) as HTMLElement;
     await userEvent.click(
       within(shell).getByRole("checkbox", {
-        name: "Count SHELL on 2026-01-03 as a work payment",
+        // aria-labelledby gives the checkbox the visible merchant name.
+        name: "SHELL",
       }),
     );
     expect(onSaveDispositions).toHaveBeenCalledWith([

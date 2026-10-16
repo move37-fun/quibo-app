@@ -36,7 +36,8 @@ export interface OptOutApplication {
    * True when the STATE write failed. The caller returns 500 so Twilio retries — the
    * writes are idempotent, so a retry is safe and a lost STOP is not.
    *
-   * A failed EVENT insert deliberately does NOT set this: the permission has already
+   * An unmatched sender also retries a failed suppression-event insert.
+   * A matched sender's failed EVENT insert deliberately does NOT set this: the permission has already
    * changed, and re-running the whole webhook to recover a history row would risk
    * sending a second acknowledgement to someone who asked us to stop messaging them.
    */
@@ -192,6 +193,10 @@ export async function applyOptOutKeyword(
         "[whatsapp-opt-out] consent event insert failed",
         eventError.message,
       );
+      // With no matching lead, this event IS the permission state. A lost event
+      // would forget the STOP entirely, so the webhook must request a retry.
+      if (matches.length === 0)
+        return { changedLeadIds: [], writeFailed: true };
     }
   }
 

@@ -1,0 +1,259 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  env: {} as Record<string, string>,
+  client: null as unknown,
+  apply: vi.fn(),
+  send: vi.fn(),
+}));
+vi.mock("@/lib/env", () => ({ readEnv: (key: string) => state.env[key] }));
+vi.mock("@/lib/supabase/server", () => ({
+  getServiceSupabase: () => state.client,
+}));
+vi.mock("@/lib/whatsapp/apply-opt-out", () => ({
+  applyOptOutKeyword: state.apply,
+}));
+vi.mock("@/lib/whatsapp/send", () => ({ sendWhatsAppMessage: state.send }));
+
+import { GET, POST } from "./route";
+
+beforeEach(() => {
+  state.env = {
+    WHATSAPP_PROVIDER: "meta",
+    BASE_URL: "https://staging.quibo.co.uk",
+    META_WHATSAPP_VERIFY_TOKEN: "verify-secret",
+    META_WHATSAPP_APP_SECRET: "app-secret",
+    META_WHATSAPP_BUSINESS_ACCOUNT_ID: "456",
+    META_WHATSAPP_PHONE_NUMBER_ID: "123",
+    META_WHATSAPP_FROM: "+15555550100",
+    META_WHATSAPP_TEST_RECIPIENTS: "+33695409569",
+  };
+  state.client = null;
+  state.apply.mockReset();
+  state.send.mockReset().mockResolvedValue({ ok: false });
+});
+async function request(payload: unknown, secret = "app-secret") {
+  const body = JSON.stringify(payload);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(body),
+  );
+  return new Request("https://staging.quibo.co.uk/api/meta/whatsapp", {
+    method: "POST",
+    body,
+    headers: {
+      "x-hub-signature-256": `sha256=${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`,
+    },
+  });
+}
+function event(value: object, id = "456", phone = "123") {
+  return {
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id,
+        changes: [
+          {
+            field: "messages",
+            value: {
+              messaging_product: "whatsapp",
+              metadata: { phone_number_id: phone },
+              ...value,
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
+it("answers only the configured Meta verification challenge", async () => {
+  expect(
+    (
+      await GET(
+        new Request(
+          "https://staging.quibo.co.uk/api/meta/whatsapp?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=42",
+        ),
+      )
+    ).status,
+  ).toBe(403);
+  expect(
+    await (
+      await GET(
+        new Request(
+          "https://staging.quibo.co.uk/api/meta/whatsapp?hub.mode=subscribe&hub.verify_token=verify-secret&hub.challenge=42",
+        ),
+      )
+    ).text(),
+  ).toBe("42");
+  state.env.BASE_URL = "https://quibo.co.uk";
+  expect(
+    (await GET(new Request("https://quibo.co.uk/api/meta/whatsapp"))).status,
+  ).toBe(404);
+});
+it("rejects invalid signatures before accessing storage", async () => {
+  expect((await POST(await request(event({}), "wrong"))).status).toBe(403);
+});
+it("ignores signed events for a different account or phone", async () => {
+  expect((await POST(await request(event({}, "other")))).status).toBe(200);
+  expect((await POST(await request(event({}, "456", "other")))).status).toBe(
+    200,
+  );
+});
+it("preserves event time, retries a failed STOP, and skips completed duplicates", async () => {
+  let saved = false;
+  let completed = false;
+  const stored: Record<string, unknown>[] = [];
+  const chain = {
+    eq: vi.fn().mockReturnThis(),
+    maybeSingle: async () => ({
+      data: saved ? { status: completed ? "received" : "receiving" } : null,
+      error: null,
+    }),
+    // biome-ignore lint/suspicious/noThenProperty: Supabase builders are intentionally thenable.
+    then: (
+      resolve: (result: { error: null; data: { id: string }[] }) => unknown,
+    ) => {
+      completed = true;
+      return Promise.resolve(resolve({ error: null, data: [{ id: "row" }] }));
+    },
+    select: vi.fn().mockReturnThis(),
+  };
+  const client = {
+    from: vi.fn((table: string) => {
+      if (table === "leads")
+        return {
+          select: async () => ({
+            data: [{ id: "lead", mobile: "+33695409569" }],
+            error: null,
+          }),
+        };
+      return {
+        select: () => chain,
+        upsert: async (row: Record<string, unknown>, options: unknown) => {
+          stored.push(row);
+          expect(options).toMatchObject({ ignoreDuplicates: true });
+          saved = true;
+          return { error: null };
+        },
+        update: () => chain,
+      };
+    }),
+  };
+  state.client = client;
+  state.apply
+    .mockResolvedValueOnce({ changedLeadIds: [], writeFailed: true })
+    .mockResolvedValue({ changedLeadIds: ["lead"], writeFailed: false });
+  const payload = event({
+    messages: [
+      {
+        id: "wamid.in",
+        from: "33695409569",
+        timestamp: String(Math.floor(Date.now() / 1000) - 30),
+        type: "text",
+        text: { body: "STOP" },
+      },
+    ],
+  });
+  expect((await POST(await request(payload))).status).toBe(500);
+  expect(completed).toBe(false);
+  expect((await POST(await request(payload))).status).toBe(200);
+  expect(stored[0]).toMatchObject({
+    twilio_sid: "meta:wamid.in",
+    body: "STOP",
+    direction: "inbound",
+    channel: "whatsapp",
+    from_number: "+33695409569",
+    to_number: "+15555550100",
+    lead_id: "lead",
+  });
+  expect(new Date(stored[0].sent_at as string).getTime()).toBeLessThan(
+    Date.now() - 20000,
+  );
+  expect(state.apply).toHaveBeenCalledWith(
+    client,
+    "stop",
+    "+33695409569",
+    "meta:wamid.in",
+  );
+  expect((await POST(await request(payload))).status).toBe(200);
+  // Duplicate upserts must not refresh sent_at in storage or send acknowledgements.
+  expect(stored).toHaveLength(2);
+  expect(state.apply).toHaveBeenCalledTimes(2);
+  expect(state.send).toHaveBeenCalledTimes(1);
+  expect(state.send).toHaveBeenCalledWith(
+    "+33695409569",
+    expect.stringContaining("unsubscribed"),
+  );
+});
+it("applies delivery receipts conditionally so an old sent event cannot overwrite read", async () => {
+  const filter = vi.fn((_column: string, _values: string[]) => ({
+    select: async () => ({ data: [{ id: "row" }], error: null }),
+  }));
+  const eq = vi.fn().mockReturnThis();
+  const update = vi.fn(() => ({ eq, in: filter }));
+  const chain = { eq, in: filter };
+  eq.mockReturnValue(chain);
+  state.client = { from: () => ({ update }) };
+  expect(
+    (
+      await POST(
+        await request(
+          event({
+            statuses: [
+              {
+                id: "wamid.out",
+                status: "delivered",
+                recipient_id: "33695409569",
+              },
+            ],
+          }),
+        ),
+      )
+    ).status,
+  ).toBe(200);
+  expect(update).toHaveBeenCalledWith({ status: "delivered" });
+  expect(eq).toHaveBeenCalledWith("twilio_sid", "meta:wamid.out");
+  expect(filter).toHaveBeenCalledWith(
+    "status",
+    expect.arrayContaining(["accepted", "sent"]),
+  );
+  expect(filter.mock.calls[0][1]).not.toContain("read");
+});
+
+it("retries a delivery receipt that beats the outbound history insert", async () => {
+  const chain = {
+    eq: vi.fn().mockReturnThis(),
+    in: () => chain,
+    select: () => chain,
+    maybeSingle: async () => ({ data: null, error: null }),
+    // biome-ignore lint/suspicious/noThenProperty: Supabase builders are thenable.
+    then: (resolve: (value: unknown) => unknown) =>
+      Promise.resolve(resolve({ data: [], error: null })),
+  };
+  state.client = { from: () => ({ update: () => chain, select: () => chain }) };
+  expect(
+    (
+      await POST(
+        await request(
+          event({
+            statuses: [
+              {
+                id: "wamid.early",
+                status: "read",
+                recipient_id: "33695409569",
+              },
+            ],
+          }),
+        ),
+      )
+    ).status,
+  ).toBe(500);
+});

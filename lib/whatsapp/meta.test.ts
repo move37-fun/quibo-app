@@ -1,0 +1,221 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  env: {} as Record<string, string>,
+  client: null as unknown,
+}));
+vi.mock("@/lib/env", () => ({ readEnv: (key: string) => state.env[key] }));
+vi.mock("@/lib/supabase/server", () => ({
+  getServiceSupabase: () => state.client,
+}));
+
+import { metaTemplates, verifyMetaSignature } from "./meta";
+import { sendWhatsAppMessage, sendWhatsAppTemplate } from "./send";
+
+const template = {
+  name: "intake",
+  language: "en_GB",
+  status: "APPROVED",
+  category: "UTILITY",
+  components: [{ type: "BODY", text: "Hi {{1}}, your link: {{2}}" }],
+};
+beforeEach(() => {
+  state.env = {
+    WHATSAPP_PROVIDER: "meta",
+    BASE_URL: "https://staging.quibo.co.uk",
+    META_WHATSAPP_ACCESS_TOKEN: "test-secret",
+    META_WHATSAPP_PHONE_NUMBER_ID: "123",
+    META_WHATSAPP_BUSINESS_ACCOUNT_ID: "456",
+    META_WHATSAPP_FROM: "+15555550100",
+    META_WHATSAPP_GRAPH_VERSION: "v23.0",
+    META_WHATSAPP_TEST_RECIPIENTS: "+33695409569",
+  };
+  state.client = null;
+  vi.unstubAllGlobals();
+});
+
+it("sends an approved Meta utility template and preserves rendered history", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ data: [template] }))
+    .mockResolvedValueOnce(Response.json({ messages: [{ id: "wamid.1" }] }));
+  vi.stubGlobal("fetch", fetcher);
+  expect(
+    await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+      "1": "Test",
+      "2": "https://staging.quibo.co.uk/upload/token",
+    }),
+  ).toEqual({
+    ok: true,
+    sid: "meta:wamid.1",
+    status: "accepted",
+    body: "Hi Test, your link: https://staging.quibo.co.uk/upload/token",
+  });
+  const [url, init] = fetcher.mock.calls[1];
+  expect(url).toBe("https://graph.facebook.com/v23.0/123/messages");
+  expect(JSON.parse(init.body)).toMatchObject({
+    messaging_product: "whatsapp",
+    to: "33695409569",
+    type: "template",
+    template: {
+      name: "intake",
+      language: { code: "en_GB" },
+      components: [
+        {
+          type: "body",
+          parameters: [
+            { type: "text", text: "Test" },
+            { type: "text", text: "https://staging.quibo.co.uk/upload/token" },
+          ],
+        },
+      ],
+    },
+  });
+  expect(init.headers.Authorization).toBe("Bearer test-secret");
+});
+
+it.each(["https://quibo.co.uk", "https://staging.quibo.co.uk.evil.test"])(
+  "refuses Meta on %s without fallback",
+  async (origin) => {
+    state.env.BASE_URL = origin;
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    expect((await sendWhatsAppMessage("+33695409569", "hello")).ok).toBe(false);
+    expect(fetcher).not.toHaveBeenCalled();
+  },
+);
+
+it("refuses recipients outside the explicit allowlist", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  expect(
+    (await sendWhatsAppTemplate("+447700900001", "meta:intake:en_GB", {})).ok,
+  ).toBe(false);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("refuses text without a verified inbound customer-service window", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  expect((await sendWhatsAppMessage("+33695409569", "hello")).ok).toBe(false);
+  expect(fetcher).not.toHaveBeenCalled();
+});
+
+it("rejects marketing, richer templates and named or gapped placeholders", () => {
+  expect(
+    metaTemplates({
+      data: [
+        template,
+        { ...template, category: "MARKETING" },
+        {
+          ...template,
+          components: [...template.components, { type: "BUTTONS" }],
+        },
+        { ...template, components: [{ type: "BODY", text: "{{name}}" }] },
+        { ...template, components: [{ type: "BODY", text: "{{2}}" }] },
+      ],
+    }),
+  ).toHaveLength(1);
+});
+
+it("rejects missing or extra template variables before sending", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(Response.json({ data: [template] }));
+  vi.stubGlobal("fetch", fetcher);
+  expect(
+    (
+      await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+        "1": "Test",
+      })
+    ).ok,
+  ).toBe(false);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it("verifies the raw body HMAC and rejects tampering", async () => {
+  const raw = new TextEncoder().encode('{"entry":[]}');
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("secret"),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, raw);
+  const signature = `sha256=${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  expect(await verifyMetaSignature(raw, signature, "secret")).toBe(true);
+  expect(
+    await verifyMetaSignature(
+      new TextEncoder().encode("tampered"),
+      signature,
+      "secret",
+    ),
+  ).toBe(false);
+  expect(await verifyMetaSignature(raw, null, "secret")).toBe(false);
+});
+
+it("sends session text only from the current Meta sender after a received inbound", async () => {
+  const predicates: [string, unknown][] = [];
+  const chain = {
+    select: () => chain,
+    eq: (key: string, value: unknown) => {
+      predicates.push([key, value]);
+      return chain;
+    },
+    like: (key: string, value: unknown) => {
+      predicates.push([key, value]);
+      return chain;
+    },
+    gte: () => chain,
+    lte: () => chain,
+    limit: async () => ({
+      data: [{ sent_at: new Date().toISOString() }],
+      error: null,
+    }),
+  };
+  state.client = { from: () => chain };
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(Response.json({ messages: [{ id: "wamid.reply" }] }));
+  vi.stubGlobal("fetch", fetcher);
+  expect(await sendWhatsAppMessage("+33695409569", "Your link")).toMatchObject({
+    ok: true,
+    sid: "meta:wamid.reply",
+    body: "Your link",
+  });
+  expect(predicates).toEqual(
+    expect.arrayContaining([
+      ["direction", "inbound"],
+      ["channel", "whatsapp"],
+      ["status", "received"],
+      ["to_number", "+15555550100"],
+      ["twilio_sid", "meta:%"],
+    ]),
+  );
+  expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
+    type: "text",
+    text: { body: "Your link" },
+  });
+});
+
+it("scrubs Meta errors and never falls back to Twilio", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(
+      new Response(
+        JSON.stringify({ error: { message: "test-secret +33695409569" } }),
+        { status: 401 },
+      ),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  const result = await sendWhatsAppTemplate(
+    "+33695409569",
+    "meta:intake:en_GB",
+    {},
+  );
+  expect(result.ok).toBe(false);
+  expect(result.error).not.toContain("test-secret");
+  expect(result.error).not.toContain("+33695409569");
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});

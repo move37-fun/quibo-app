@@ -10,7 +10,7 @@
  * one door quietly stops honouring a STOP. There is now one sender and two callers.
  *
  * THE THREE GATES, ALL OF WHICH MUST PASS:
- *   1. Is a template configured for the branch we chose?      -> intakeTemplateFor
+ *   1. Is an approved template configured, or staging session mode explicitly enabled?
  *   2. Did the wording they agreed to NAME WhatsApp at all?   -> whatsappNamedInConsent
  *   3. Has this person since withdrawn?                       -> whatsAppSendAllowed
  *
@@ -41,8 +41,10 @@ import { whatsAppOptInFor } from "@/lib/whatsapp/opt-in-lookup";
 import {
   type SendResult,
   senderE164,
+  sendWhatsAppMessage,
   sendWhatsAppTemplate,
 } from "@/lib/whatsapp/send";
+import { metaSessionIntakeEnabled } from "./provider";
 
 /**
  * Which door captured this subbie.
@@ -88,7 +90,7 @@ export interface IntakeSendInput {
 }
 
 /**
- * Record a DELIVERED outbound template in `whatsapp_messages`, mirroring what
+ * Record an API-ACCEPTED outbound intake message in `whatsapp_messages`, mirroring what
  * POST /api/admin/whatsapp/send writes for a staff-composed message.
  *
  * WHY THIS EXISTS: without it Twilio delivers a real message to a real person and
@@ -192,7 +194,7 @@ async function recordOutboundTemplate(input: {
 /**
  * Run the three gates and, if they all pass, send.
  *
- * `messageSent` describes what TWILIO did, never what the database did. Reporting
+ * `messageSent` describes provider acceptance, never handset delivery or database persistence. Reporting
  * false after a real delivery would make an operator send the same subbie a second
  * message by hand.
  */
@@ -225,12 +227,20 @@ export async function sendIntakeLink(
   //
   // Decided BEFORE the consent gates because it is pure and cheap, so an unconfigured
   // template is reported without two Supabase reads first.
-  const template = intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
-    firstName,
-    link,
-    estimateSid: estimateTemplateSid(),
-    fallbackSid: intakeTemplateSid(),
-  });
+  // Free Meta test accounts may lack a custom template. This explicit staging mode
+  // sends only inside a verified customer-service window; sendWhatsAppMessage enforces it.
+  const sessionIntake = metaSessionIntakeEnabled();
+  const template = sessionIntake
+    ? {
+        contentSid: "meta:session-intake",
+        variables: { "1": firstName, "2": link },
+      }
+    : intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
+        firstName,
+        link,
+        estimateSid: estimateTemplateSid(),
+        fallbackSid: intakeTemplateSid(),
+      });
 
   if (!template) {
     console.error(`${prefix} no WhatsApp intake template is configured`, {
@@ -278,13 +288,18 @@ export async function sendIntakeLink(
   // placeholder values belong to the template that declares them, and a two-variable
   // payload sent against the three-variable template would render the link into the
   // amount.
-  const sent = await sendWhatsAppTemplate(
-    mobile,
-    template.contentSid,
-    template.variables,
-  );
+  const sent = sessionIntake
+    ? await sendWhatsAppMessage(
+        mobile,
+        `${firstName}, here is your Quibo link: ${link}`,
+      )
+    : await sendWhatsAppTemplate(
+        mobile,
+        template.contentSid,
+        template.variables,
+      );
   if (!sent.ok) {
-    console.error(`${prefix} template send failed`, {
+    console.error(`${prefix} intake send failed`, {
       lead: leadId,
       error: sent.error,
     });
