@@ -34,6 +34,33 @@ beforeEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("reports missing credentials without exposing their values", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  delete state.env.META_WHATSAPP_ACCESS_TOKEN;
+  expect((await fetchMetaTemplates()).ok).toBe(false);
+  expect(logged).toHaveBeenCalledWith({
+    event: "meta_graph_configuration_failed",
+    baseConfigured: true,
+    tokenConfigured: false,
+  });
+  logged.mockRestore();
+});
+
+it("classifies transport failures without logging exception text", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockRejectedValue(new TypeError("test-secret")),
+  );
+  expect((await fetchMetaTemplates()).ok).toBe(false);
+  expect(logged).toHaveBeenCalledWith({
+    event: "meta_graph_transport_failed",
+    kind: "TypeError",
+  });
+  expect(JSON.stringify(logged.mock.calls)).not.toContain("test-secret");
+  logged.mockRestore();
+});
+
 it("sends an approved Meta utility template and preserves rendered history", async () => {
   const fetcher = vi
     .fn()

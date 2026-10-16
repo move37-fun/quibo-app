@@ -17,7 +17,14 @@ function graphBase(): string | null {
 async function graph(path: string, body?: unknown): Promise<unknown> {
   const base = graphBase();
   const token = readEnv("META_WHATSAPP_ACCESS_TOKEN");
-  if (!base || !token) throw new Error("Meta is not configured.");
+  if (!base || !token) {
+    console.error({
+      event: "meta_graph_configuration_failed",
+      baseConfigured: Boolean(base),
+      tokenConfigured: Boolean(token),
+    });
+    throw new Error("Meta is not configured.");
+  }
   const response = await fetch(`${base}/${path}`, {
     method: body ? "POST" : "GET",
     redirect: "error",
@@ -27,6 +34,16 @@ async function graph(path: string, body?: unknown): Promise<unknown> {
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(15000),
+  }).catch((error: unknown) => {
+    // Never log exception text: invalid headers can include the credential.
+    const name = error instanceof Error ? error.name : "unknown";
+    console.error({
+      event: "meta_graph_transport_failed",
+      kind: ["TypeError", "TimeoutError", "AbortError"].includes(name)
+        ? name
+        : "unknown",
+    });
+    throw new Error("Meta transport failed.");
   });
   if (!response.ok) {
     const details = (await response.json().catch(() => null)) as {
