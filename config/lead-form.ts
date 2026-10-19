@@ -7,7 +7,8 @@
  *  the subbie last thought about us, so the first message out is necessarily
  *  OUTSIDE WhatsApp's 24-hour customer-service window. Only an approved
  *  template is deliverable there, and a template is identified by its Twilio
- *  Content SID.
+ *  Content SID. Direct Meta uses an opaque meta:<name>:<language> reference,
+ *  configured separately so an existing HX identifier never reaches Cloud API.
  *
  *  ENVIRONMENT CONFIG, NOT A LITERAL. The SID names a template approved against
  *  a particular WhatsApp Business account, so staging and production do not
@@ -23,6 +24,7 @@
  */
 
 import { readEnv } from "@/lib/env";
+import { whatsappProvider } from "@/lib/whatsapp/provider";
 
 /**
  * Content SID of the approved intake template that quotes NO refund figure, or
@@ -40,7 +42,9 @@ import { readEnv } from "@/lib/env";
  * every outcome that has no figure to quote.
  */
 export function intakeTemplateSid(): string | undefined {
-  return readEnv("LEAD_FORM_TEMPLATE_SID");
+  return whatsappProvider() === "meta"
+    ? readEnv("META_WHATSAPP_INTAKE_TEMPLATE")
+    : readEnv("LEAD_FORM_TEMPLATE_SID");
 }
 
 /**
@@ -59,5 +63,7 @@ export function intakeTemplateSid(): string | undefined {
  * `LEAD_FORM_TEMPLATE_SID`'s value.
  */
 export function estimateTemplateSid(): string | undefined {
-  return readEnv("LEAD_FORM_ESTIMATE_TEMPLATE_SID");
+  return whatsappProvider() === "meta"
+    ? readEnv("META_WHATSAPP_ESTIMATE_TEMPLATE")
+    : readEnv("LEAD_FORM_ESTIMATE_TEMPLATE_SID");
 }
