@@ -2,9 +2,9 @@
 
 ## Current status (19 October 2026)
 
-New intake messages now use the approved text-only formatted template
-`lead_form_intake_text_formatted_v1`; the earlier media-based tests below are
-historical evidence. Production remains disabled.
+Intake messages without a refund figure use the approved text-only template
+`lead_form_intake_text_formatted_v1`. The replacement estimate message described
+below has been submitted for review. Production remains disabled.
 
 Staging is deployed on direct Meta with real sender **+447414145403** and messaging
 account **1140247398511626**. A fresh synthetic Sheet row triggered n8n execution
@@ -14,8 +14,8 @@ received Meta's **delivered** receipt at this run. Gabriel confirmed handset
 receipt and the correct journey on 19 October. The first attempt (474) was accepted but later failed; its error code was
 not captured, so do not assert a root cause for it.
 
-Both one-shot append helpers are archived and the original Sheets workflow is
-inactive again to prevent unintended test sends. Its synthetic-only batch and
+Both one-shot append helpers are archived. The original Sheets workflow was
+already active when the refund-message change began and remains active. Its synthetic-only batch and
 recipient restrictions remain. Production **+447728327316** is prepared in source
 but disabled: install and validate its separate credentials, apply the reviewed
 consent-index migration and verify its own phone callback before controlled testing.
@@ -24,6 +24,41 @@ SMS still depends on Twilio and was explicitly deferred by Gabriel.
 The sections below retain setup history; later dated verification supersedes the
 earlier pending states. No Twilio balance, credit line or telephone ownership was
 changed.
+
+## Refund range and £99 message (19 October 2026)
+
+Gabriel confirmed the Facebook answer is **monthly pay after CIS deductions**.
+Submitted `lead_form_intake_refund_formatted_v1`, template ID **4198330323805631**,
+to Quibo direct Meta, Utility / `en_GB`, with no header, footer or buttons. Meta
+currently shows **In review**. The exact 964-character body is in
+[n8n/whatsapp-refund-template.txt](n8n/whatsapp-refund-template.txt). It preserves
+Gabriel's requested copy and adds the existing STOP instruction. Its positional
+variables are first name, calculated low-to-high refund range and private link;
+review samples use Alex, a synthetic range and a nonfunctional estimate URL.
+
+The existing `declaredEstimateFrom` and `intakeTemplateFor` already supply the
+refund range and private estimate link from the saved monthly answer. No second
+calculator was added. Missing pay, VAT-gated outcomes and no-refund outcomes retain
+the existing amount-free template. Invalid submitted pay is rejected before intake.
+
+The running staging n8n workflow `VCvh0OvwyEa52rmo` was missing the monthly-pay
+mapping. Published version **9225e8e8-0c13-4d0a-b695-4e75f687d23c** now passes
+`String($json.monthly_pay_net_cis ?? '')` as `monthlyPay`. Its existing credentials,
+synthetic batch, recipient restrictions, error workflow and activation were
+preserved. The checked-in workflow export was refreshed from the running instance.
+The future Facebook form must write its net monthly answer to `monthly_pay_net_cis`;
+this task does not create or publish that future form.
+
+The homepage's “Refund to your account” card now names the fixed £99 fee.
+Dedicated Edge desktop and mobile captures verified the copy and no horizontal
+overflow; the console had no errors or warnings. The submitted Meta preview was
+also inspected with synthetic samples. Evidence is under
+`.superpowers/browser-testing/evidence/refund-*.png`.
+
+Validation: **6,350 tests passed**, 44 skipped; typecheck, lint (existing warnings),
+Next build, OpenNext build and local Worker rendering passed. A separate review
+found no blocking code issues; its documentation correction was applied. No new
+WhatsApp message was sent to a recipient during this change.
 
 ## Text-only intake template (19 October 2026)
 
