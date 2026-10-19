@@ -2,6 +2,10 @@
 
 ## Current status (19 October 2026)
 
+New intake messages now use the approved text-only formatted template
+`lead_form_intake_text_formatted_v1`; the earlier media-based tests below are
+historical evidence. Production remains disabled.
+
 Staging is deployed on direct Meta with real sender **+447414145403** and messaging
 account **1140247398511626**. A fresh synthetic Sheet row triggered n8n execution
 **476**, created the staging lead and sent the approved image intake template.
@@ -20,6 +24,40 @@ SMS still depends on Twilio and was explicitly deferred by Gabriel.
 The sections below retain setup history; later dated verification supersedes the
 earlier pending states. No Twilio balance, credit line or telephone ownership was
 changed.
+
+## Text-only intake template (19 October 2026)
+
+Gabriel requested removal of the image after confirming the formatted message.
+Created **lead_form_intake_text_formatted_v1**, Meta template ID
+**1262311486083162**, on Quibo direct Meta as Utility / `en_GB`. Its 501-character
+body exactly matches the approved formatted message below, including both variables,
+bold headings, paragraph breaks, document bullets, tax year, 30-minute guidance,
+90-day return wording and STOP. The header is **None**, with no image, footer or
+buttons. Synthetic review samples remain Alex and a nonfunctional staging link.
+
+Meta approved the template as **Active - Quality pending**, category Utility.
+Both environment bindings now select
+`meta:lead_form_intake_text_formatted_v1:en_GB`. Production remains disabled. The existing sender already supports
+headerless approved templates, so no transport code change is needed. Previous
+media templates and the public sample asset remain available for historical
+references and rollback; the selected text-only template will not attach them.
+
+Deployed to staging as Worker **83ab6a6f-d929-4ea6-82d7-33159c9646b1**.
+One-shot append execution **481** added the new synthetic lead; original Sheets
+trigger execution **482** succeeded. Outbound message
+**1bf09f04-2b37-4bdd-8ad3-fae5b0c6ab57** received Meta's **delivered** receipt from
+**+447414145403**. Its audit row records
+`meta:lead_form_intake_text_formatted_v1:en_GB`, confirming the headerless template
+was selected. The stored body retains bold headings, blank lines, bullets, STOP
+and the staging upload link. Phone rendering confirmation is pending.
+
+The one-shot append helper was archived. The original workflow was already active
+when this task started, so its activation and saved configuration were preserved.
+The text-only preview was inspected in dedicated Edge, including zero images;
+focused evidence: `.superpowers/browser-testing/evidence/meta-text-only-message.png`.
+The full suite passed (**6,340 tests**, 44 skips), 28 focused sender/provider tests
+passed, lint passed with existing warnings, environment-binding assertions passed,
+and the Next/OpenNext build and staging deployment passed.
 
 ## Formatted intake template (19 October 2026)
 
