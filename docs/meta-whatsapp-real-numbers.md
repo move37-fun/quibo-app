@@ -3,8 +3,9 @@
 ## Current status (19 October 2026)
 
 Intake messages without a refund figure use the approved text-only template
-`lead_form_intake_text_formatted_v1`. The replacement estimate message described
-below has been submitted for review. Production remains disabled.
+`lead_form_intake_text_formatted_v1`. Both source estimate bindings now select the
+approved `lead_form_intake_refund_formatted_v1` replacement described below.
+Production remains disabled.
 
 Staging is deployed on direct Meta with real sender **+447414145403** and messaging
 account **1140247398511626**. A fresh synthetic Sheet row triggered n8n execution
@@ -30,11 +31,18 @@ changed.
 Gabriel confirmed the Facebook answer is **monthly pay after CIS deductions**.
 Submitted `lead_form_intake_refund_formatted_v1`, template ID **4198330323805631**,
 to Quibo direct Meta, Utility / `en_GB`, with no header, footer or buttons. Meta
-currently shows **In review**. The exact 964-character body is in
+approved it as **Active - Quality pending**, category **Utility**. Both source
+estimate bindings now select `meta:lead_form_intake_refund_formatted_v1:en_GB`.
+The exact 964-character body is in
 [n8n/whatsapp-refund-template.txt](n8n/whatsapp-refund-template.txt). It preserves
 Gabriel's requested copy and adds the existing STOP instruction. Its positional
 variables are first name, calculated low-to-high refund range and private link;
 review samples use Alex, a synthetic range and a nonfunctional estimate URL.
+
+Deployed the approved estimate binding to staging as Worker version
+**6240a8eb-d174-4a60-8a4d-ccfe61d7da78**. Production's source binding is prepared,
+but its provider remains disabled and production was not deployed. Read-back of
+the approved editor matched the checked-in body exactly, with variables 1, 2 and 3.
 
 The existing `declaredEstimateFrom` and `intakeTemplateFor` already supply the
 refund range and private estimate link from the saved monthly answer. No second
