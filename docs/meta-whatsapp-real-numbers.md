@@ -21,9 +21,12 @@ profile linking copied these assets or transferred billing for existing traffic.
 
 After Gabriel added the payment method and signed into the dedicated setup
 session, read-back confirmed a card on **Quibo direct Meta**. Both original phone
-IDs in the table below remain unchanged on the new account. Its template list is
-empty, so approvals must be recreated rather than assumed to transfer. System-user
-settings are temporarily blocked by Meta's new-device check (retry in 15 minutes).
+IDs in the table below remain unchanged on the new account. Its template list was
+initially empty, so approvals must be recreated rather than assumed to transfer.
+The new-device check subsequently cleared. Gabriel assigned **Quibo live** full
+access to the new messaging account; the assistant added the missing **Quibo
+staging** assignment under the approved setup and verified both in the account's
+People tab. Quibo staging test and the prior asset grants were left unchanged.
 No credentials, app subscriptions or deployed environment bindings have changed.
 The prepared source bindings now require the new account and reject the old one;
 both source provider flags remain disabled pending verification. The transport includes
@@ -36,12 +39,36 @@ See [Meta's account-selection documentation](https://developers.facebook.com/doc
 Submitted the utility estimate template on the new account as
 `lead_form_intake_estimate_expectations_v2_hx2e262fbd8be8271a2732bd62e26379ba`,
 language `en_GB`, three positional body variables, no header/buttons. Meta template
-ID **29215505141378950** reads **In review**. Its wording retains the existing
+ID **29215505141378950** now reads **Active - Quality pending**, category Utility.
+Its wording retains the existing
 estimate, preparation expectations and STOP instruction, replacing em dashes with
 ordinary punctuation. Review examples are synthetic and contain no live journey
-token. The image intake form is prepared but not submitted: the browser upload tool
-cannot access the repository file, so Gabriel was asked to upload
-`public/whatsapp/what-to-send.png` manually in the open creation tab.
+token. The public `public/whatsapp/what-to-send.png` sample was subsequently uploaded
+through the dedicated browser's local Playwright connection, because the MCP
+upload tool could not access the repository folder. The intake template was
+submitted as `lead_form_intake_media_hxc7605a5456c711d091598e96afe9d524`, `en_GB`,
+Utility, image header and two body variables. New template ID **1582112797019292**
+reads **In review**. No template was sent to a recipient.
+
+The staging credential must next pass a read-only preflight against the new
+account. A scoped hidden Terminal helper is awaiting Gabriel's existing approved
+Quibo staging token; no secret is read from the browser or pasted into chat. Only
+after validating the app, account membership, billing and templates may it install
+the staging credential and configure the new account's subscription. Its mutation
+step remains separate from the initial read-only check.
+
+Read-only n8n helper execution **472** confirmed the Sheet contains five prior
+synthetic rows, all for the approved test recipient, including duplicate old IDs.
+That helper (`lPgCpbApRfQBfK2L`) was archived after reading. The original workflow
+`VCvh0OvwyEa52rmo` remains inactive; its invalid old batch reference was replaced
+with the verified synthetic-only batch `850485ac-e2fd-40e4-b02c-649f0e653433` in
+preparation for a new uniquely identified row. No new row has been appended.
+
+The source privacy register now names WhatsApp LLC for direct messaging and the
+policy date is 19 October 2026. Official platform terms, the provider-region FAQ,
+Data Processing Terms and UK transfer addendum were checked; Twilio remains named
+while SMS paths remain. Desktop and mobile previews of the public entry were
+captured and inspected; temporary preview tabs and server were closed afterward.
 
 Validation of this code change: 6,292 tests passed, 44 skipped; focused sender,
 webhook and intake tests passed; typecheck, lint (existing warnings only) and Next

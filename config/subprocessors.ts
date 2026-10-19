@@ -178,6 +178,28 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
       "The app sends via api.twilio.com (US1 region), recorded in CLAUDE.md.",
   },
   {
+    name: "WhatsApp LLC",
+    purpose:
+      "Sending and receiving your WhatsApp messages through Meta Cloud API",
+    location:
+      "United States and other countries where WhatsApp and its service providers operate",
+    jurisdiction: "third-country",
+    transferMechanism: SCCS_PLUS_UK_ADDENDUM,
+    // Direct Meta already processes the staging test recipient's contact data.
+    // Keep Twilio disclosed while its remaining SMS paths are still present.
+    status: "active",
+    registrationNumber: null,
+    confirmed: true,
+    verifiedAgainst:
+      "Verified 19 October 2026. WhatsApp Terms for WhatsApp Business Platform " +
+      "(effective 23 September 2026), sections 1 and 6, identify the contracting " +
+      "entity and global processing. WhatsApp's provider-region Help Center article " +
+      "(faq.whatsapp.com/523679699550284/) explicitly assigns UK services to WhatsApp LLC. " +
+      "Business Data Processing Terms section 3.i and the UK Data Transfer Addendum " +
+      "(whatsapp.com/legal/business-data-transfer-addendum-uk, effective 27 April 2023) " +
+      "incorporate the SCCs and UK Addendum. No EU-only hosting or access is claimed.",
+  },
+  {
     name: ANTHROPIC_NAME,
     purpose: "Reading your bank and CIS statements to draft your claim",
     // Two legs, and the customer only cares where it ends up: the counterparty
