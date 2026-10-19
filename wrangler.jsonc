@@ -446,8 +446,9 @@
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
         // Real staging sender; only the allowlisted handset can be contacted.
-        // Closed until real-account credentials and the phone callback are verified.
-        "WHATSAPP_PROVIDER": "disabled",
+        // Direct Meta staging is restricted to Gabriel's approved test recipient.
+        // Production remains disabled until this sender's delivery is proven.
+        "WHATSAPP_PROVIDER": "meta",
         "META_WHATSAPP_PHONE_NUMBER_ID": "1156673040873524",
         "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "1140247398511626",
         "META_WHATSAPP_FROM": "+447414145403",

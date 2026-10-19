@@ -300,3 +300,52 @@ it("retries a delivery receipt that beats the outbound history insert", async ()
     ).status,
   ).toBe(500);
 });
+
+it("logs only numeric delivery failure codes after validating the account and recipient", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const chain = {
+    eq: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
+    select: async () => ({ data: [{ id: "row" }], error: null }),
+  };
+  state.client = { from: () => ({ update: () => chain }) };
+  const value = {
+    statuses: [
+      {
+        id: "wamid.failure",
+        recipient_id: "33695409569",
+        status: "failed",
+        errors: [
+          {
+            code: 131042,
+            title: "private provider text",
+            error_data: { details: "private details" },
+          },
+        ],
+      },
+    ],
+  };
+  try {
+    expect(
+      (await POST(await request(event(value, "wrong-account")))).status,
+    ).toBe(200);
+    expect(log).not.toHaveBeenCalled();
+    const otherRecipient = {
+      statuses: value.statuses.map((status) => ({
+        ...status,
+        recipient_id: "447700900123",
+      })),
+    };
+    expect((await POST(await request(event(otherRecipient)))).status).toBe(200);
+    expect(log).not.toHaveBeenCalled();
+    expect((await POST(await request(event(value)))).status).toBe(200);
+    expect(log).toHaveBeenCalledExactlyOnceWith({
+      event: "meta_message_delivery_failed",
+      codes: [131042],
+    });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("private");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("33695409569");
+  } finally {
+    log.mockRestore();
+  }
+});

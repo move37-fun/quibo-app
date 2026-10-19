@@ -1,6 +1,27 @@
 # Direct Meta WhatsApp with the real Quibo numbers
 
-## New messaging account linked to the existing profile (19 October 2026)
+## Current status (19 October 2026)
+
+Staging is deployed on direct Meta with real sender **+447414145403** and messaging
+account **1140247398511626**. A fresh synthetic Sheet row triggered n8n execution
+**476**, created the staging lead and sent the approved image intake template.
+The corresponding outbound history row **d952404c-8b88-4d1c-a4ce-5693bb341cc2**
+received Meta's **delivered** receipt at this run. Handset/journey confirmation is
+pending. The first attempt (474) was accepted but later failed; its error code was
+not captured, so do not assert a root cause for it.
+
+Both one-shot append helpers are archived and the original Sheets workflow is
+inactive again to prevent unintended test sends. Its synthetic-only batch and
+recipient restrictions remain. Production **+447728327316** is prepared in source
+but disabled: install and validate its separate credentials, apply the reviewed
+consent-index migration and verify its own phone callback before controlled testing.
+SMS still depends on Twilio and was explicitly deferred by Gabriel.
+
+The sections below retain setup history; later dated verification supersedes the
+earlier pending states. No Twilio balance, credit line or telephone ownership was
+changed.
+
+## New messaging account setup history (19 October 2026)
 
 With Gabriel's explicit approval, created **Quibo direct Meta**, messaging account
 **1140247398511626**, under Allen Living Limited, using Europe/London. Selected the
@@ -76,6 +97,60 @@ build passed. OpenNext/Cloudflare preview built and ran; its disabled webhook
 returned 404. An independent read-only review found no blocking issues. No new
 message was sent and neither environment was deployed in this step.
 
+## Staging activation on the independently billed account (19 October 2026)
+
+The approved Quibo staging system-user token passed read-only API checks for the
+existing Move37 app, the new account, both original phone IDs and both approved
+Utility templates (`en_GB`). The token has the WhatsApp management and messaging
+scopes. The image intake template is now approved as well as the estimate template.
+
+A billing-metadata probe requesting `primary_funding_id` returned HTTP 400/code 10
+because that field requires a Solution Provider business. Removing that unnecessary
+field allowed the account check to pass. This diagnostic failure does not establish
+an outbound messaging failure and does not require another Meta app or BSP.
+
+Staging now explicitly enables `WHATSAPP_PROVIDER=meta` in source configuration,
+using the new messaging account and the existing real staging number, restricted
+to Gabriel's approved test recipient. Production remains disabled. The OpenNext
+build and staging deployment succeeded (initial code version
+`037d4b1c-d4fd-403e-9534-7baacd446f7c`); the helper then installed the staging token,
+which publishes a subsequent Worker version, and allowed propagation before checks.
+
+The hidden helper verified the callback challenge repeatedly, subscribed Move37 to
+account `1140247398511626` and read back the staging phone override. Production
+phone routing, the app default callback and prior subscribers were preserved. A
+separate deliberately invalid webhook signature returned 403. Tokens and verification
+secrets were not written into this document or chat.
+
+Controlled append helper execution **473** successfully added one new Sheet row,
+`synthetic-direct-meta-e2e-473`, for "Synthetic Direct Meta E2E Test", using the
+synthetic-only consent batch above. That one-shot helper was archived immediately.
+The original staging Sheets workflow was activated to test its actual row-added
+trigger. Execution **474** succeeded with `ok=true`, `status=created`, and
+`messageSent=true`. The outbound history row subsequently became **failed** via
+a real Meta delivery webhook. API acceptance is therefore not handset delivery.
+The workflow was deactivated after this test.
+
+The failure exposed a diagnostic gap: the webhook discarded delivery error codes.
+Added numeric-only structured failure logging, with a regression test proving
+provider descriptions and recipient data are excluded and unrelated accounts are
+ignored. The test failed before implementation and passed after it. The update
+was deployed to staging as Worker `b0c7c775-76c8-4b86-990c-021f3a090120` for
+one controlled diagnostic repeat; production remains disabled.
+
+Append execution **475** and original row-trigger execution **476** succeeded with
+`ok=true`, `status=created`, `messageSent=true`. The second real-number message was
+**delivered**, confirmed by the authenticated Meta webhook and staging history.
+There was no failure-code event for this successful repeat. The first failure's
+cause remains unknown; do not attribute success to the logging-only change. Both
+append helpers were archived and the original workflow was deactivated again.
+
+Validation after the diagnostic change: **6,293 tests passed, 44 skipped**; all
+nine webhook tests passed, typecheck passed, lint passed with the existing five
+warnings and three informational notices, and OpenNext staging build/deploy passed.
+Unused Meta pages were closed; the browser's required final tab was navigated to
+`about:blank` to release the Meta page.
+
 ## Prepared configuration
 
 The existing Move37 app (`971040175563797`) can serve both environments. Sender
@@ -95,8 +170,8 @@ below describes that earlier configuration. On 16 October 2026 WhatsApp Manager 
 both numbers Connected, quality High, and the account Approved and business Verified.
 This confirms ownership and displayed status, not successful direct API sending.
 
-The source configuration prepares both environments with `WHATSAPP_PROVIDER=disabled`
-until their credentials, registration, billing and callbacks are verified. Staging
+The source configuration now enables staging with `WHATSAPP_PROVIDER=meta`;
+production remains `WHATSAPP_PROVIDER=disabled` pending its own verification. Staging
 retains the sole recipient allowlist `+33695409569`; production accepts valid customer
 numbers, subject to the existing consent and service-window gates. Production ignores
 `META_WHATSAPP_SESSION_INTAKE=true`: automated intake always needs approved templates.

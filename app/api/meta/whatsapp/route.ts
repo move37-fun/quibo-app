@@ -40,6 +40,9 @@ const envelope = z.object({
                   id: z.string().startsWith("wamid."),
                   recipient_id: z.string().regex(/^[1-9]\d{6,14}$/),
                   status: z.string(),
+                  errors: z
+                    .array(z.object({ code: z.number().int() }))
+                    .optional(),
                 }),
               )
               .optional(),
@@ -112,6 +115,13 @@ export async function POST(request: Request): Promise<Response> {
           const allowed = predecessors[status.status];
           if (!allowed || !metaRecipientAllowed(`+${status.recipient_id}`))
             continue;
+          if (status.status === "failed") {
+            // Provider descriptions can contain personal data. Keep numeric codes only.
+            console.error({
+              event: "meta_message_delivery_failed",
+              codes: status.errors?.map((error) => error.code) ?? [],
+            });
+          }
           // Conditional updates prevent a delayed 'sent' receipt overwriting 'read'.
           const { data: updated, error } = await client
             .from("whatsapp_messages")
