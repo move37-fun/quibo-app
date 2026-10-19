@@ -76,7 +76,8 @@ synthetic row; original Sheets-trigger execution **478** completed successfully 
 outbound row **26b507c8-76b4-4802-ad8d-e4a39e21507d** to **delivered** from
 **+447414145403**. Its stored body retains the exact bold headings, blank lines,
 bullets, staging upload link and bold STOP instruction. No private link is recorded
-here. Phone rendering confirmation of this formatted variant is pending.
+here. Gabriel confirmed that the formatted version displays correctly on his
+phone on 19 October.
 
 The append helper was archived and the original workflow was deactivated again.
 Production's template binding and disabled provider were verified unchanged. The
