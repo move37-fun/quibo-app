@@ -73,10 +73,9 @@ describe("createCustomer", () => {
 });
 
 describe("createSetupIntentForCustomer", () => {
-  it("pins allow_redirects to never", async () => {
-    // LOAD-BEARING, found by scripts/stripe-test-probe.mts. Stripe's default
-    // ("always") offers redirect methods that need a return_url CardMandateForm
-    // does not pass, and that cannot be charged off-session later.
+  it("allows only cards and prevents redirect methods", async () => {
+    // Cards can be charged off-session without offering redirect-only methods.
+    // Stripe rejects combining the allow-list with automatic_payment_methods.
     const stripe = {
       setupIntents: {
         create: vi
@@ -89,10 +88,8 @@ describe("createSetupIntentForCustomer", () => {
 
     const [params] = (stripe.setupIntents.create as ReturnType<typeof vi.fn>)
       .mock.calls[0];
-    expect(params.automatic_payment_methods).toEqual({
-      enabled: true,
-      allow_redirects: "never",
-    });
+    expect(params.automatic_payment_methods).toBeUndefined();
+    expect(params.allowed_payment_method_types).toEqual(["card"]);
     expect(params.usage).toBe("off_session");
     expect(params.customer).toBe("cus_1");
     // The `?? ""` fallback, pinned on this half too: Stripe metadata values must be

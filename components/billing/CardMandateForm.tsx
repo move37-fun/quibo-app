@@ -223,7 +223,18 @@ function MandateFields({
       </p>
 
       <div className="mt-4">
-        <PaymentElement />
+        {/* Card is the only allowed method; open its fields immediately. */}
+        <PaymentElement
+          options={{
+            layout: {
+              type: "accordion",
+              defaultCollapsed: false,
+              radios: "never",
+            },
+            paymentMethodOrder: ["card"],
+            wallets: { applePay: "never", googlePay: "never", link: "never" },
+          }}
+        />
       </div>
 
       <p className="text-muted-foreground mt-4 text-xs leading-snug">

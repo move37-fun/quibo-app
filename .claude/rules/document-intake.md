@@ -26,6 +26,15 @@ paths:
 
 # Document Intake
 
+## Restoring a removed statement
+
+`commit_canonical_document_upload` follows byte hashes and removal/re-upload
+successors to move surviving document IDs into the new batch. This restores one
+continuous processing manifest while retaining immutable parse evidence and held
+file decisions. Categorisation runs again for the complete manifest; never reuse
+an old partial batch verdict. Unrelated accounts remain separate. Apply
+`20261019140000_restore_statement_batch.sql` before relying on this behaviour.
+
 ## Shared case journey
 
 `CaseDocumentsPage`, `CaseQuestionsPage` and `CaseReturnPage` own the post-capture

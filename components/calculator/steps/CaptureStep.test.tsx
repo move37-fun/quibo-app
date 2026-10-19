@@ -184,14 +184,18 @@ describe("CaptureStep", () => {
     expect(screen.queryByLabelText("Tell us your trade")).toBeNull();
   });
 
-  it("lists every trade alphabetically, including Other", () => {
+  it("lists named trades alphabetically with Other last", () => {
     renderStep();
     openSelect(screen.getByRole("combobox", { name: /what.s your trade/i }));
     const labels = screen
       .getAllByRole("option")
       .map((option) => option.textContent);
-    expect(labels).toEqual(
-      [...labels].sort((a, b) => (a ?? "").localeCompare(b ?? "", "en-GB")),
+    expect(labels.at(-1)).toBe("Other");
+    const namedTrades = labels.slice(0, -1);
+    expect(namedTrades).toEqual(
+      [...namedTrades].sort((a, b) =>
+        (a ?? "").localeCompare(b ?? "", "en-GB"),
+      ),
     );
   });
 
