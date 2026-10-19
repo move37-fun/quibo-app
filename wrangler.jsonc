@@ -90,7 +90,7 @@
         "META_WHATSAPP_FROM": "+447728327316",
         "META_WHATSAPP_GRAPH_VERSION": "v25.0",
         "META_WHATSAPP_SESSION_INTAKE": "false",
-        "META_WHATSAPP_INTAKE_TEMPLATE": "meta:lead_form_intake_media_hxc7605a5456c711d091598e96afe9d524:en_GB",
+        "META_WHATSAPP_INTAKE_TEMPLATE": "meta:lead_form_intake_text_formatted_v1:en_GB",
         "META_WHATSAPP_ESTIMATE_TEMPLATE": "meta:lead_form_intake_estimate_expectations_v2_hx2e262fbd8be8271a2732bd62e26379ba:en_GB",
         // Admin dashboard ON for production. Requires (out-of-band): the admin_profiles
         // migration applied to quibo-live + admins seeded (npm run seed:admins) + the
@@ -455,8 +455,8 @@
         "META_WHATSAPP_GRAPH_VERSION": "v25.0",
         "META_WHATSAPP_TEST_RECIPIENTS": "+33695409569",
         "META_WHATSAPP_SESSION_INTAKE": "false",
-        // Formatted image intake approved as Utility on 19 October; prior template retained in Meta.
-        "META_WHATSAPP_INTAKE_TEMPLATE": "meta:lead_form_intake_media_formatted_v1:en_GB",
+        // Text-only formatted intake; the previous media template remains available in Meta.
+        "META_WHATSAPP_INTAKE_TEMPLATE": "meta:lead_form_intake_text_formatted_v1:en_GB",
         "META_WHATSAPP_ESTIMATE_TEMPLATE": "meta:lead_form_intake_estimate_expectations_v2_hx2e262fbd8be8271a2732bd62e26379ba:en_GB",
         "AI_CORPUS_TARGET": "staging",
         // Admin dashboard ON for staging (quibo-test already has admins seeded).
