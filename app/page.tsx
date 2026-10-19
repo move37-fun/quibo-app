@@ -107,7 +107,7 @@ const STEPS = [
   },
   {
     title: "Refund to your account",
-    body: "You file your own claim and HMRC pays the refund straight into your account. We charge a fixed fee when we hand you the finished return.",
+    body: "You file your own claim and HMRC pays the refund straight into your account. We charge a fixed fee of £99 when we hand you the finished return.",
   },
 ];
 
