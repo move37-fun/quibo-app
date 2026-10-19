@@ -11,6 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
 import { ReturnOfferDetails } from "@/components/upload/ReturnOfferDetails";
+import {
+  SA_ONLINE_FILING_DEADLINE,
+  SA_PAPER_FILING_DEADLINE,
+} from "@/config/hmrc-boxes";
+import { HMRC_ONLINE_FILING_URL } from "@/config/online-filing";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
@@ -19,6 +24,7 @@ import { rememberPaidCase } from "@/lib/journey/paid-navigation";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import { AMENDMENT_GUIDANCE_URL } from "@/lib/return-revisions/filing-guidance";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 type PaymentState =
@@ -31,6 +37,7 @@ type PaymentState =
 export function ReturnCloseBody({
   token,
   revisionId,
+  filed = false,
   ownership,
   reviewHref,
   result,
@@ -46,6 +53,7 @@ export function ReturnCloseBody({
 }: {
   token?: string;
   revisionId?: string;
+  filed?: boolean;
   ownership?: CaseOwnership;
   reviewHref?: string;
   result?: RecomputeResult;
@@ -202,10 +210,66 @@ export function ReturnCloseBody({
         </Badge>
         <ReturnOfferDetails refundPence={calculatedRefundPence} paid={paid} />
         <p className="text-sm leading-relaxed text-muted-foreground">
-          Your PDF includes your financial figures. After downloading, fill in
-          your personal details and the remaining blank fields, check the
-          return, then sign and file it with HMRC yourself.
+          {filed
+            ? "Use the revised figures to correct your existing return. Follow HMRC’s amendment guidance for how you originally filed. Updating Quibo does not amend your return with HMRC."
+            : "Your PDF contains the figures and instructions you need to file online. Transfer the figures into the matching fields on HMRC’s website and complete your personal details there. Paying Quibo does not submit your return."}
         </p>
+        <div
+          data-slot="online-filing-guidance"
+          className="space-y-4 rounded-2xl border border-primary/30 bg-primary/5 p-5"
+        >
+          <h3 className="text-lg font-semibold">
+            {filed ? "Update your filed return" : "File your return online"}
+          </h3>
+          {filed ? (
+            <p className="text-sm leading-relaxed">
+              You have already filed this return. Follow HMRC’s amendment
+              guidance and check the time limits for your return.
+            </p>
+          ) : (
+            <p className="text-sm leading-relaxed">
+              For 2025/26, the standard online deadline is{" "}
+              {SA_ONLINE_FILING_DEADLINE} at 11:59pm. The paper deadline is{" "}
+              {SA_PAPER_FILING_DEADLINE}. Posting after that date may lead to a
+              late-filing penalty.
+            </p>
+          )}
+          <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed">
+            <li>Download your PDF and keep it open as a reference.</li>
+            <li>
+              {filed
+                ? "Read HMRC’s amendment guidance for how you originally filed, online, on paper or through software."
+                : "Sign in to HMRC and choose your 2025/26 Self Assessment return."}
+            </li>
+            <li>
+              {filed
+                ? "Check the revised figures against your original return and your records."
+                : "Copy each figure into the matching field. The PDF guide shows where to find it."}
+            </li>
+            <li>
+              {filed
+                ? "Submit your amendment using the method HMRC requires. Keep confirmation or proof of posting."
+                : "Complete the remaining questions, check your return and submit it to HMRC. Save the confirmation."}
+            </li>
+          </ol>
+          <Button
+            render={
+              <a
+                href={filed ? AMENDMENT_GUIDANCE_URL : HMRC_ONLINE_FILING_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+              />
+            }
+          >
+            {filed ? "Amend your return with HMRC" : "File online with HMRC"}
+            <span className="sr-only"> (opens in a new tab)</span>
+          </Button>
+          <p className="text-sm text-muted-foreground">
+            {filed
+              ? "Check HMRC’s amendment time limits. If you originally filed on paper, follow its instructions for corrected pages."
+              : "Use the PDF as a guide. You do not need to print, sign, post or upload it to HMRC."}
+          </p>
+        </div>
         {!paid && (
           <a
             href={questionsHref}
@@ -230,8 +294,9 @@ export function ReturnCloseBody({
             <SupportDialog entryPoint="paid-return" label="Contact support" />
             {downloaded && (
               <p role="status" className="text-sm text-muted-foreground">
-                Your PDF download has started. Complete the blank fields before
-                filing.
+                {filed
+                  ? "Your PDF download has started. Follow HMRC’s amendment process for how you originally filed."
+                  : "Your PDF download has started. Use its guide to complete and submit your return on HMRC’s website."}
               </p>
             )}
             {downloadError && (

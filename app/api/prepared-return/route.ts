@@ -33,6 +33,7 @@ import { requireCustomerApiSession } from "@/lib/auth/customer-session";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
+import { onlineFilingPdf } from "@/lib/filing/online-filing-pdf";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
@@ -489,8 +490,11 @@ export async function POST(request: Request) {
       format === "pdf" && artifactId
         ? await store.readyById(artifactId, authorizedLeadId, digest)
         : null;
-    const pdfResponse = (bytes: Uint8Array) =>
-      new Response(new Uint8Array(bytes), {
+    // Replace obsolete cover instructions on delivery, including cached purchases.
+    // The stored original and all of its financial pages remain unchanged.
+    const purchasedTaxYear = authorized.taxYear;
+    const pdfResponse = async (bytes: Uint8Array) =>
+      new Response(await onlineFilingPdf(bytes, purchasedTaxYear), {
         status: 200,
         headers: {
           "content-type": "application/pdf",
@@ -1046,15 +1050,20 @@ export async function POST(request: Request) {
     }
     // Wrap the bytes in a Blob — a properly-typed BodyInit (a bare Uint8Array trips the
     // Response body types). Valid on the Workers runtime.
-    return new NextResponse(new Blob([pdf], { type: "application/pdf" }), {
-      status: 200,
-      headers: {
-        "content-type": "application/pdf",
-        // The tax year is "2025/26", and a "/" in a filename is a path separator — it leaves
-        // the browser to sanitise or mangle the download name. Use the hyphenated form.
-        "content-disposition": `attachment; filename="prepared-tax-return-${normalizeTaxYear(prepared.sa100.taxYear)}.pdf"`,
+    return new NextResponse(
+      new Blob([await onlineFilingPdf(pdf, prepared.sa100.taxYear)], {
+        type: "application/pdf",
+      }),
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/pdf",
+          // The tax year is "2025/26", and a "/" in a filename is a path separator — it leaves
+          // the browser to sanitise or mangle the download name. Use the hyphenated form.
+          "content-disposition": `attachment; filename="prepared-tax-return-${normalizeTaxYear(prepared.sa100.taxYear)}.pdf"`,
+        },
       },
-    });
+    );
   }
 
   // `?format=boxes` — the ONLINE handover: the same `prepared` object the PDF branch just

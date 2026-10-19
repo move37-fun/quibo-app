@@ -1,4 +1,5 @@
 import "server-only";
+import { onlineFilingPdf } from "@/lib/filing/online-filing-pdf";
 import type {
   PreparedArtifact,
   PreparedArtifactStore,
@@ -43,13 +44,22 @@ export async function downloadRevision(
     filingStatus: revision.filingStatus,
   };
   const digest = await revisionArtifactDigest(revision.digest, context);
+  // Delivery guidance may change without rewriting the purchased evidence.
+  const deliver = async (artifact: PreparedArtifact) => ({
+    ...artifact,
+    bytes: await onlineFilingPdf(
+      artifact.bytes,
+      revision.snapshot.taxYear,
+      context,
+    ),
+  });
   try {
     const existing = await deps.artifacts.readyById(
       revision.artifactId,
       owner.leadId,
       digest,
     );
-    if (existing) return existing;
+    if (existing) return await deliver(existing);
     const profile = profileFromLookup(
       await deps.profiles.lookup(revision.artifactId, owner.leadId, digest),
     );
@@ -59,7 +69,7 @@ export async function downloadRevision(
       revision.artifactId,
       profile,
     );
-    if (replacement) return replacement;
+    if (replacement) return await deliver(replacement);
     const artifact = await deps.stage(
       {
         snapshot: revision.snapshot,
@@ -77,17 +87,15 @@ export async function downloadRevision(
       !(await deps.artifacts.markReady(artifact, owner.leadId, digest))
     )
       return { kind: "error", code: "pdf_unavailable" };
-    return (
-      (await deps.artifacts.readyById(
-        artifact,
-        owner.leadId,
-        digest,
-        profile,
-      )) ?? {
-        kind: "error",
-        code: "pdf_unavailable",
-      }
+    const ready = await deps.artifacts.readyById(
+      artifact,
+      owner.leadId,
+      digest,
+      profile,
     );
+    return ready
+      ? await deliver(ready)
+      : { kind: "error", code: "pdf_unavailable" };
   } catch {
     return { kind: "error", code: "pdf_unavailable" };
   }

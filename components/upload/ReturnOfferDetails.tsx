@@ -49,7 +49,7 @@ export function ReturnOfferDetails({
             "Official SA100 and SA103S forms",
             "Your financial figures filled in",
             "A clear breakdown of your calculations",
-            "Download after successful payment",
+            "Step-by-step guide to filing online with HMRC",
           ].map((benefit) => (
             <li
               key={benefit}

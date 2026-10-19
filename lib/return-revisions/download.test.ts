@@ -179,6 +179,15 @@ it("ready_revision_download_ignores_renderer_outage", async () => {
   };
   vi.mocked(deps.artifacts.readyById).mockResolvedValue(exact);
   expect(await downloadRevision(owner, draft.id, deps)).toEqual(exact);
+  const { onlineFilingPdf } = await import("@/lib/filing/online-filing-pdf");
+  expect(onlineFilingPdf).toHaveBeenCalledWith(
+    exact.bytes,
+    owner.taxYear,
+    expect.objectContaining({
+      version: expect.any(Number),
+      filingStatus: expect.any(String),
+    }),
+  );
   expect(deps.profiles.lookup).not.toHaveBeenCalled();
   expect(deps.stage).not.toHaveBeenCalled();
 });
@@ -191,3 +200,8 @@ it("registry_read_failure_refuses_recovery", async () => {
   });
   expect(deps.stage).not.toHaveBeenCalled();
 });
+
+// PDF layout and preservation are tested with real packs in online-filing-pdf.test.
+vi.mock("@/lib/filing/online-filing-pdf", () => ({
+  onlineFilingPdf: vi.fn(async (bytes: Uint8Array) => bytes),
+}));
