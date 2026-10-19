@@ -1408,10 +1408,10 @@ describe("CategoryCardGroup", () => {
     const shell = document.querySelector(
       '[data-slot="vehicle-merchant-section"][data-merchant-key="shell"]',
     ) as HTMLElement;
-    // Base UI associates the visible description via aria-labelledby, which
-    // takes precedence over the checkbox's longer aria-label.
     await userEvent.click(
-      within(shell).getByRole("checkbox", { name: "SHELL" }),
+      within(shell).getByLabelText(
+        "Count SHELL on 2026-01-03 as a work payment",
+      ),
     );
     expect(onSaveDispositions).toHaveBeenCalledWith([
       expect.objectContaining({
