@@ -18,8 +18,9 @@
  *
  * Read for 2026-09-30 Endive: this integration uses Customers, SetupIntents,
  * PaymentIntents, PaymentMethods and Refunds. The Intent breaking change removes
- * `payment_method_types`; our SetupIntent already sends
- * `automatic_payment_methods`, and our PaymentIntent sends neither option. The
+ * `payment_method_types`; our SetupIntent sends
+ * `allowed_payment_method_types: ["card"]`,
+ * and our PaymentIntent sends neither option. The
  * other Endive breaking changes concern Checkout, Connect, Financial Connections,
  * SEPA, BLIK, PayTo and other products this integration does not use. The sandbox
  * probe below verifies our saved-card flow against this pinned version.

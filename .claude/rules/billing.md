@@ -198,3 +198,10 @@ All case-owned document formats require a confirmed stored payment. A free/unpri
 - **Requiring `mandate_saved` before reconciling a completed SetupIntent, or choosing a setup by insertion time alone** — inline Stripe confirmation does not update our database and concurrent development requests can insert an unused setup after the completed one. Carry the card form's payment-record selector through authorize/retry, verify it belongs to the server-resolved lead, and persist it only after Stripe reports `succeeded` with matching customer and lead metadata. Preserve existing charge reservations and the consent gate. Incident: [corrections log](../../docs/corrections-log.md).
 
 - **Verifying a payment binding with the same GET before and after a PATCH in a Server Component** — Next memoises the pre-write result within that render. **Do instead:** opt mutable verification reads out with an explicit abort signal; cover the real Supabase read/write/read sequence under render memoisation. The purchase bootstrap has the same requirement.
+
+## Card-only payment entry
+
+The SetupIntent uses `allowed_payment_method_types: ["card"]` on Endive.
+Do not combine that allow-list with `automatic_payment_methods`: Stripe rejects
+that request. `CardMandateForm` opens the card accordion and suppresses wallets.
+The sandbox probe verifies the real request and saved-card charge path.
