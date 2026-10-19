@@ -84,6 +84,7 @@ it("sends an approved Meta utility template and preserves rendered history", asy
   expect(url).toBe("https://graph.facebook.com/v23.0/123/messages");
   expect(JSON.parse(init.body)).toMatchObject({
     messaging_product: "whatsapp",
+    messaging_account_id: "456",
     to: "33695409569",
     type: "template",
     template: {
@@ -101,6 +102,29 @@ it("sends an approved Meta utility template and preserves rendered history", asy
     },
   });
   expect(init.headers.Authorization).toBe("Bearer test-secret");
+});
+
+it("refuses a send without an explicit messaging account before contacting Meta", async () => {
+  delete state.env.META_WHATSAPP_BUSINESS_ACCOUNT_ID;
+  // An open service window would otherwise allow text without fetching templates.
+  const chain = {
+    select: () => chain,
+    eq: () => chain,
+    like: () => chain,
+    gte: () => chain,
+    lte: () => chain,
+    limit: async () => ({
+      data: [{ sent_at: new Date().toISOString() }],
+      error: null,
+    }),
+  };
+  state.client = { from: () => chain };
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  expect((await sendWhatsAppMessage("+33695409569", "Your link")).ok).toBe(
+    false,
+  );
+  expect(fetcher).not.toHaveBeenCalled();
 });
 
 it.each(["https://quibo.co.uk", "https://staging.quibo.co.uk.evil.test"])(
@@ -183,7 +207,7 @@ it.each([
       SUPABASE_URL: `https://${project}.supabase.co`,
       META_WHATSAPP_PHONE_NUMBER_ID: phone,
       META_WHATSAPP_FROM: from,
-      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "2210115749786416",
+      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "1140247398511626",
       META_WHATSAPP_INTAKE_TEMPLATE: "meta:intake:en_GB",
     });
     const media = {
@@ -335,6 +359,7 @@ it("sends session text only from the current Meta sender after a received inboun
     ]),
   );
   expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
+    messaging_account_id: "456",
     type: "text",
     text: { body: "Your link" },
   });

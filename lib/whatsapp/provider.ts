@@ -37,7 +37,7 @@ export function whatsappProvider(): "twilio" | "meta" | "disabled" {
       readEnv("META_WHATSAPP_PHONE_NUMBER_ID") === expected.phone &&
       readEnv("META_WHATSAPP_FROM") === expected.from &&
       readEnv("SUPABASE_URL") === expected.database &&
-      readEnv("META_WHATSAPP_BUSINESS_ACCOUNT_ID") === "2210115749786416"
+      readEnv("META_WHATSAPP_BUSINESS_ACCOUNT_ID") === "1140247398511626"
       ? "meta"
       : "disabled";
   } catch {

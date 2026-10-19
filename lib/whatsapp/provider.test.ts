@@ -29,7 +29,7 @@ function configure(sender: typeof staging) {
         : "https://symmsokstcriudmhjdna.supabase.co",
     META_WHATSAPP_PHONE_NUMBER_ID: sender.phone,
     META_WHATSAPP_FROM: sender.from,
-    META_WHATSAPP_BUSINESS_ACCOUNT_ID: "2210115749786416",
+    META_WHATSAPP_BUSINESS_ACCOUNT_ID: "1140247398511626",
     META_WHATSAPP_TEST_RECIPIENTS: "+33695409569",
   });
 }
@@ -91,4 +91,12 @@ it("refuses an unknown host and mismatched database", () => {
   env.BASE_URL = staging.origin;
   env.SUPABASE_URL = "https://symmsokstcriudmhjdna.supabase.co";
   expect(whatsappProvider()).toBe("disabled");
+});
+
+it("refuses the old Twilio-funded messaging account on either deployed origin", () => {
+  for (const sender of [staging, production]) {
+    configure(sender);
+    env.META_WHATSAPP_BUSINESS_ACCOUNT_ID = "2210115749786416";
+    expect(whatsappProvider()).toBe("disabled");
+  }
 });

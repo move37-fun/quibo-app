@@ -177,9 +177,11 @@ export async function sendMetaMessage(
   const to = contact.replace(/^whatsapp:/i, "");
   const phone = readEnv("META_WHATSAPP_PHONE_NUMBER_ID");
   const from = readEnv("META_WHATSAPP_FROM");
+  const account = readEnv("META_WHATSAPP_BUSINESS_ACCOUNT_ID");
   if (
     !graphBase() ||
     !/^\d+$/.test(phone ?? "") ||
+    !/^\d+$/.test(account ?? "") ||
     !/^\+[1-9]\d{6,14}$/.test(from ?? "") ||
     !metaRecipientAllowed(to)
   )
@@ -253,6 +255,8 @@ export async function sendMetaMessage(
     }
     const result = (await graph(`${phone}/messages`, {
       messaging_product: "whatsapp",
+      // One phone can carry several billing accounts. Never let Meta select Twilio's.
+      messaging_account_id: account,
       recipient_type: "individual",
       to: to.slice(1),
       ...message,

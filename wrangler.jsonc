@@ -86,7 +86,7 @@
         // registration and the per-phone callback are verified. No Twilio fallback.
         "WHATSAPP_PROVIDER": "disabled",
         "META_WHATSAPP_PHONE_NUMBER_ID": "1283969978125193",
-        "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "2210115749786416",
+        "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "1140247398511626",
         "META_WHATSAPP_FROM": "+447728327316",
         "META_WHATSAPP_GRAPH_VERSION": "v25.0",
         "META_WHATSAPP_SESSION_INTAKE": "false",
@@ -449,7 +449,7 @@
         // Closed until real-account credentials and the phone callback are verified.
         "WHATSAPP_PROVIDER": "disabled",
         "META_WHATSAPP_PHONE_NUMBER_ID": "1156673040873524",
-        "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "2210115749786416",
+        "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "1140247398511626",
         "META_WHATSAPP_FROM": "+447414145403",
         "META_WHATSAPP_GRAPH_VERSION": "v25.0",
         "META_WHATSAPP_TEST_RECIPIENTS": "+33695409569",

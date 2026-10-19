@@ -130,7 +130,7 @@ it.each([
       SUPABASE_URL: `https://${project}.supabase.co`,
       META_WHATSAPP_PHONE_NUMBER_ID: phone,
       META_WHATSAPP_FROM: from,
-      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "2210115749786416",
+      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "1140247398511626",
     });
     expect(
       (
@@ -143,10 +143,10 @@ it.each([
     ).toBe(200);
     // No DB client: a matching callback needs storage; the other phone is ignored first.
     expect(
-      (await POST(await request(event({}, "2210115749786416", phone)))).status,
+      (await POST(await request(event({}, "1140247398511626", phone)))).status,
     ).toBe(503);
     expect(
-      (await POST(await request(event({}, "2210115749786416", other)))).status,
+      (await POST(await request(event({}, "1140247398511626", other)))).status,
     ).toBe(200);
   },
 );

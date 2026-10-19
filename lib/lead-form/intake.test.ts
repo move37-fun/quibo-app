@@ -720,7 +720,7 @@ describe("Meta staging session intake", () => {
       META_WHATSAPP_SESSION_INTAKE: "true",
       META_WHATSAPP_PHONE_NUMBER_ID: "1156673040873524",
       META_WHATSAPP_FROM: "+447414145403",
-      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "2210115749786416",
+      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "1140247398511626",
       SUPABASE_URL: "https://jrfyfzmvrepjnlefimwm.supabase.co",
     };
     h.sendWhatsAppMessage.mockReset().mockResolvedValue({

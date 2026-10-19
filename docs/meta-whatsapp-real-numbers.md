@@ -1,5 +1,54 @@
 # Direct Meta WhatsApp with the real Quibo numbers
 
+## New messaging account linked to the existing profile (19 October 2026)
+
+With Gabriel's explicit approval, created **Quibo direct Meta**, messaging account
+**1140247398511626**, under Allen Living Limited, using Europe/London. Selected the
+existing Quibo WhatsApp profile rather than creating a new profile. The creation
+form explicitly included both existing numbers, `+447414145403` and
+`+447728327316`. Read-back of the new account's WhatsApp accounts tab confirmed one
+linked Quibo profile, status Connected and quality High. The new account summary
+showed business Verified, account Approved and **No payment method found**.
+
+This establishes the profile link, not working independent billing or outbound
+delivery. The billing tab requires Gabriel's passkey reauthentication before its
+options can be inspected. No payment method was added, number purchased, existing
+credit line revoked or application sender configuration changed. Existing deployed
+bindings below still reference messaging account `2210115749786416`. Before cutover,
+verify the new account's API phone IDs, app/system-user access, templates and webhook
+routing, then update the environment bindings and prove delivery. Do not assume
+profile linking copied these assets or transferred billing for existing traffic.
+
+After Gabriel added the payment method and signed into the dedicated setup
+session, read-back confirmed a card on **Quibo direct Meta**. Both original phone
+IDs in the table below remain unchanged on the new account. Its template list is
+empty, so approvals must be recreated rather than assumed to transfer. System-user
+settings are temporarily blocked by Meta's new-device check (retry in 15 minutes).
+No credentials, app subscriptions or deployed environment bindings have changed.
+The prepared source bindings now require the new account and reject the old one;
+both source provider flags remain disabled pending verification. The transport includes
+the configured account as `messaging_account_id` on every Messages API send. This
+explicit billing selection is needed when a token can reach multiple messaging
+accounts on one phone; changing environment variables alone is not a billing
+cutover. A regression test asserts the outgoing request's account selection.
+See [Meta's account-selection documentation](https://developers.facebook.com/documentation/business-messaging/whatsapp/account-model-evolution/messaging/).
+
+Submitted the utility estimate template on the new account as
+`lead_form_intake_estimate_expectations_v2_hx2e262fbd8be8271a2732bd62e26379ba`,
+language `en_GB`, three positional body variables, no header/buttons. Meta template
+ID **29215505141378950** reads **In review**. Its wording retains the existing
+estimate, preparation expectations and STOP instruction, replacing em dashes with
+ordinary punctuation. Review examples are synthetic and contain no live journey
+token. The image intake form is prepared but not submitted: the browser upload tool
+cannot access the repository file, so Gabriel was asked to upload
+`public/whatsapp/what-to-send.png` manually in the open creation tab.
+
+Validation of this code change: 6,292 tests passed, 44 skipped; focused sender,
+webhook and intake tests passed; typecheck, lint (existing warnings only) and Next
+build passed. OpenNext/Cloudflare preview built and ran; its disabled webhook
+returned 404. An independent read-only review found no blocking issues. No new
+message was sent and neither environment was deployed in this step.
+
 ## Prepared configuration
 
 The existing Move37 app (`971040175563797`) can serve both environments. Sender
@@ -12,8 +61,10 @@ back to Twilio. Loopback remains available for isolated development.
 | Staging | +447414145403 | 1156673040873524 | quibo-test, jrfyfzmvrepjnlefimwm | https://staging.quibo.co.uk/api/meta/whatsapp |
 | Production | +447728327316 | 1283969978125193 | quibo-live, symmsokstcriudmhjdna | https://quibo.co.uk/api/meta/whatsapp |
 
-Both belong to Quibo messaging account **2210115749786416**, owned by Allen Living
-Limited, portfolio **1693100295675184**. On 16 October 2026 WhatsApp Manager showed
+Both are now linked to **Quibo direct Meta**, messaging account **1140247398511626**,
+owned by Allen Living Limited, portfolio **1693100295675184**. The earlier account
+**2210115749786416** remains separate and Twilio-funded. The deployment history
+below describes that earlier configuration. On 16 October 2026 WhatsApp Manager showed
 both numbers Connected, quality High, and the account Approved and business Verified.
 This confirms ownership and displayed status, not successful direct API sending.
 
@@ -49,11 +100,24 @@ unchanged. Both phones' prior configurations were saved in an owner-only local
 baseline before mutation. The secret change published active Worker version
 `3f6109ed-8529-4fb1-92d5-a7ea00a3bb70` using the same deployed code.
 
-A follow-up text reply through the authenticated staging app stopped at its local
-recent-inbound guard. It did not reach Meta's sending endpoint and therefore does
-not prove that the earlier permission denial is resolved. A fresh handset Hello to
-the real staging number, inbound persistence, actual outbound acceptance and handset
-delivery remain the next checks. Production webhook configuration remains pending.
+A first follow-up text reply through the authenticated staging app stopped at its
+local recent-inbound guard. Gabriel then sent a fresh Hello to the real staging
+number. The signed Meta webhook persisted it as received at 15:40:38 UTC on 16
+October (message row `5fe4397d-4947-4c86-ac0e-e94f1fbd9798`, from the authorised
+test recipient to `+447414145403`). This proves real-number inbound delivery and
+the deployed handler's account, phone and signature checks.
+
+The next app reply passed the local guards but returned HTTP 502 / Meta request
+failed. No successful-send message row or provider message ID was returned.
+Gabriel explicitly approved one diagnostic retry after automatic approval review
+blocked an additional send because of the possible duplicate risk. Logging was
+confirmed live with a harmless GET before that single retry at 16:34:06 UTC.
+The Worker captured Meta HTTP 400, code 10, subcode 2593181, request correlation
+`d67752ba-3c31-4e40-85ea-5048012c9d9d`. This confirms that the sending-permission
+denial persists after successful real-number webhook configuration and inbound
+receipt. Diagnostic tailing was stopped, and no further send was attempted.
+Outbound acceptance, handset delivery and the full lead flow remain unproven.
+Production webhook configuration remains pending.
 
 ## Templates and image
 
