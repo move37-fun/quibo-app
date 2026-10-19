@@ -945,6 +945,47 @@ function DocumentFamilyGroups({
     group.uploads.flatMap((upload) => upload.files),
   );
 
+  // Empty families and CIS need no second disclosure inside the family toggle.
+  const bankUploader = (
+    <AddMoreStatements
+      ownership={ownership}
+      inline={emptyUploadersOpen && bankRows.length === 0}
+      family="bank"
+      newAccount
+      triggerText={
+        bankRows.length ? "Add another bank account" : "Add a bank account"
+      }
+      onSent={onUploaded ?? onRestart}
+    />
+  );
+  const cisUploader = (
+    <AddMoreStatements
+      ownership={ownership}
+      inline={emptyUploadersOpen}
+      family="cis"
+      onSent={onUploaded ?? onRestart}
+      triggerText={
+        cisRows.some((file) => file.state === "failed")
+          ? "Send it again"
+          : cis
+            ? "Add more documents"
+            : "Add CIS statements"
+      }
+    />
+  );
+  const cardUploader = (
+    <AddMoreStatements
+      ownership={ownership}
+      inline={emptyUploadersOpen && cardRows.length === 0}
+      family="credit_card"
+      newAccount
+      triggerText={
+        cardRows.length ? "Add another credit card" : "Add a credit card"
+      }
+      onSent={onUploaded ?? onRestart}
+    />
+  );
+
   return (
     <div className="mt-4 space-y-4">
       {(bankRows.length > 0 || showAddMore) && (
@@ -952,23 +993,8 @@ function DocumentFamilyGroups({
           documentFamily="bank"
           title="Bank statements"
           count={bankRows.length}
-          defaultOpen={familiesDefaultOpen}
-          trailing={
-            showAddMore ? (
-              <AddMoreStatements
-                ownership={ownership}
-                family="bank"
-                newAccount
-                defaultOpen={emptyUploadersOpen && bankRows.length === 0}
-                triggerText={
-                  bankRows.length
-                    ? "Add another bank account"
-                    : "Add a bank account"
-                }
-                onSent={onUploaded ?? onRestart}
-              />
-            ) : undefined
-          }
+          defaultOpen={emptyUploadersOpen || familiesDefaultOpen}
+          trailing={showAddMore ? bankUploader : undefined}
         >
           <UploadBatchFiles
             groups={bankGroups}
@@ -994,23 +1020,7 @@ function DocumentFamilyGroups({
           title="CIS statements"
           count={cisRows.length || undefined}
           defaultOpen={familiesDefaultOpen}
-          trailing={
-            showAddMore ? (
-              <AddMoreStatements
-                ownership={ownership}
-                family="cis"
-                defaultOpen={emptyUploadersOpen && !cis}
-                onSent={onUploaded ?? onRestart}
-                triggerText={
-                  cisRows.some((file) => file.state === "failed")
-                    ? "Send it again"
-                    : cis
-                      ? "Add more documents"
-                      : "Add CIS statements"
-                }
-              />
-            ) : undefined
-          }
+          trailing={showAddMore ? cisUploader : undefined}
         >
           {cisRows.length > 0 ? (
             <div className="space-y-3">
@@ -1066,22 +1076,7 @@ function DocumentFamilyGroups({
           title="Credit card statements"
           count={cardRows.length}
           defaultOpen={familiesDefaultOpen}
-          trailing={
-            showAddMore ? (
-              <AddMoreStatements
-                ownership={ownership}
-                family="credit_card"
-                newAccount
-                defaultOpen={emptyUploadersOpen && cardRows.length === 0}
-                triggerText={
-                  cardRows.length
-                    ? "Add another credit card"
-                    : "Add a credit card"
-                }
-                onSent={onUploaded ?? onRestart}
-              />
-            ) : undefined
-          }
+          trailing={showAddMore ? cardUploader : undefined}
         >
           <UploadBatchFiles
             groups={cardGroups}
@@ -1627,6 +1622,10 @@ function OwnedParseProgressList(
   props: { ownership: CaseOwnership } & ParseProgressNext,
 ) {
   const video = useJourneyVideo();
+  const videoControls = useRef(video);
+  videoControls.current = video;
+  // Only a successful upload arms playback; a later receipt confirms both families.
+  const walkthroughPending = useRef(false);
   // Empty UI comes from the authenticated server page, not an API response that
   // would distinguish an unused valid token from an unknown one.
   const emptyProgress: WatchedProgress = {
@@ -1711,6 +1710,14 @@ function OwnedParseProgressList(
         if (canceled) return;
 
         const next = body?.progress ?? null;
+        if (
+          walkthroughPending.current &&
+          next?.files.some((file) => (file.family ?? "bank") === "bank") &&
+          ((next.cis?.files.length ?? 0) > 0 || next.cis?.receivedAt)
+        ) {
+          walkthroughPending.current = false;
+          videoControls.current?.afterUpload();
+        }
         if (next && lastCompletion.current !== next.reviewComplete) {
           const changed = lastCompletion.current !== undefined;
           lastCompletion.current = next.reviewComplete;
@@ -1930,6 +1937,24 @@ function OwnedParseProgressList(
   // The CIS state copy moved to `CIS_STATE_COPY`, beside the mark that has to
   // agree with it, when the group moved into the shared card (21 Sep 2026).
 
+  // Documents leads with uploads; other presentations keep their coverage order.
+  const statementCoverage = taxYear ? (
+    <StatementCoverage
+      files={progress.files.map((file) => ({
+        name: file.name,
+        family: file.family,
+        state: file.state,
+        periodStart: file.periodStart,
+        periodEnd: file.periodEnd,
+        address: file.fileRef
+          ? { kind: "token_ref" as const, fileRef: file.fileRef }
+          : null,
+      }))}
+      taxYear={taxYear}
+      ownership={ownership}
+    />
+  ) : null;
+
   return (
     <div className="space-y-6">
       {(presentation === "destination" ||
@@ -1958,23 +1983,7 @@ function OwnedParseProgressList(
           with something else between them. The CIS group now sits inside the
           one document card below, between bank and credit card — see
           `DocumentFamilyGroups`. */}
-      {/* Keep coverage visible alongside processing and document uploads. */}
-      {taxYear && (
-        <StatementCoverage
-          files={progress.files.map((file) => ({
-            name: file.name,
-            family: file.family,
-            state: file.state,
-            periodStart: file.periodStart,
-            periodEnd: file.periodEnd,
-            address: file.fileRef
-              ? { kind: "token_ref" as const, fileRef: file.fileRef }
-              : null,
-          }))}
-          taxYear={taxYear}
-          ownership={ownership}
-        />
-      )}
+      {presentation !== "documents" && statementCoverage}
 
       {/* ⚠️ `hasBank || cis`, NOT `hasBank` (21 Sep 2026). The CIS group lives
           inside this card now, so gating the card on bank files alone would
@@ -1991,8 +2000,8 @@ function OwnedParseProgressList(
             onUploaded={
               presentation === "documents"
                 ? () => {
-                    // Upload success opens once; polling and page refreshes never do.
-                    video?.afterUpload();
+                    // Wait for the refreshed receipt to prove CIS and bank uploads.
+                    walkthroughPending.current = true;
                     restartRef.current?.();
                     refreshNavigation.current();
                     const card = document.getElementById("ai-review");
@@ -2251,6 +2260,7 @@ function OwnedParseProgressList(
             )}
           </section>
         ))}
+      {presentation === "documents" && statementCoverage}
     </div>
   );
 }

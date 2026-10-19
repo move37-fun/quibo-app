@@ -633,12 +633,12 @@ describe("ParseProgressList", () => {
       expect(document.getElementById("ai-review")).toBeNull();
       expect(screen.queryByRole("progressbar")).toBeNull();
       expect(
-        screen.getByRole("button", { name: "Add a bank account" }),
-      ).toBeTruthy();
+        screen.queryByRole("button", { name: "Add a bank account" }),
+      ).toBeNull();
     },
   );
 
-  it("shows the AI review card and coverage above the Documents upload manager", async () => {
+  it("shows the Documents upload manager directly above coverage", async () => {
     answer(progress({ read: 32, total: 36 }));
 
     render(
@@ -658,6 +658,12 @@ describe("ParseProgressList", () => {
     const card = document.getElementById("ai-review");
     expect(card?.getAttribute("data-slot")).toBe("ai-review-progress");
     expect(card?.parentElement?.firstElementChild).toBe(card);
+    const documents = screen
+      .getByRole("heading", { name: "Your documents" })
+      .closest('[data-slot="parse-destination"]');
+    expect(documents?.nextElementSibling).toBe(
+      screen.getByRole("region", { name: "Statement coverage for 2025/26" }),
+    );
     expect(
       screen.queryByRole("link", { name: "Continue to AI review" }),
     ).toBeNull();
@@ -2215,7 +2221,12 @@ it.each([false, true])(
         ok: true,
         json: async () =>
           url === "/api/upload/parse-status"
-            ? progress()
+            ? progress({
+                cis: {
+                  files: [{ name: "cis.pdf", state: "waiting" }],
+                  receivedAt: null,
+                },
+              })
             : url === "/api/journey-video"
               ? { url: "https://youtu.be/4TYv2PhG89A" }
               : { ok: true, id: "batch-new" },
@@ -2533,3 +2544,238 @@ it("uses account ownership for polling, opening and failed-file decisions", asyn
   );
   windowOpen.mockRestore();
 });
+
+it("shows empty uploaders without account buttons", async () => {
+  answer(progress({ files: [], total: 0, cis: null }));
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      showAddMore
+      initiallyEmpty
+    />,
+  );
+  await screen.findByRole("heading", { name: "Your documents" });
+  expect(
+    screen
+      .getByRole("button", { name: "Toggle Bank statements" })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(
+    screen
+      .getByRole("button", { name: "Toggle CIS statements" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(
+    screen
+      .getByRole("button", { name: "Toggle Credit card statements" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(
+    screen.queryByRole("button", { name: "Add a bank account" }),
+  ).toBeNull();
+  expect(screen.getByText("Upload bank statements")).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Toggle CIS statements" }),
+  );
+  expect(screen.getByText("Add more CIS statements")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Add more CIS statements" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Toggle Credit card statements" }),
+  );
+  expect(screen.getByText("Upload credit card statements")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Add a credit card" }),
+  ).toBeNull();
+});
+
+it.each(["bank", "cis", "credit_card"])(
+  "does not auto-open the walkthrough with only %s uploaded",
+  async (family) => {
+    localStorage.clear();
+    const body = progress({
+      files:
+        family === "cis"
+          ? []
+          : [{ name: "statement.pdf", state: "waiting", family }],
+      cis:
+        family === "cis"
+          ? { files: [{ name: "cis.pdf", state: "waiting" }], receivedAt: null }
+          : null,
+    });
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => body,
+    }));
+    render(
+      <JourneyVideoProvider caseId={`single-${family}`}>
+        <ParseProgressList token="tok" presentation="documents" showAddMore />
+      </JourneyVideoProvider>,
+    );
+    await screen.findByRole("heading", { name: "Your documents" });
+    if (family !== "bank")
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `Toggle ${family === "cis" ? "CIS statements" : "Credit card statements"}`,
+        }),
+      );
+    const trigger = screen.queryByRole("button", {
+      name:
+        family === "bank"
+          ? "Add another bank account"
+          : family === "credit_card"
+            ? "Add another credit card"
+            : "Add more CIS statements",
+    });
+    if (trigger) fireEvent.click(trigger);
+    const familyTitle =
+      family === "cis"
+        ? "CIS statements"
+        : family === "bank"
+          ? "Bank statements"
+          : "Credit card statements";
+    const section = screen
+      .getByRole("button", { name: `Toggle ${familyTitle}` })
+      .closest('[data-slot="collapsible-section"]');
+    if (!section) throw new Error("Document family is missing");
+    const input = section.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    pick(input, [pdf("extra.pdf")]);
+    const fieldset = input.closest("fieldset");
+    if (!fieldset) throw new Error("Upload fieldset is missing");
+    const upload = within(fieldset);
+    fireEvent.click(
+      upload.getByRole("checkbox", { name: /i agree to quibo/i }),
+    );
+    fireEvent.click(upload.getByRole("button", { name: /^send/i }));
+    await waitFor(() => expect(navigation.refresh).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url]) => url === "/api/upload/parse-status",
+        ).length,
+      ).toBeGreaterThan(1),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([url]) => url === "/api/journey-video"),
+    ).toBe(false);
+  },
+);
+
+it.each(["bank", "credit_card"])(
+  "preserves a replacement draft when the last %s statement disappears",
+  async (family) => {
+    let current = progress({
+      files: [{ name: "old.pdf", state: "waiting", family }],
+    });
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => current,
+    }));
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="documents"
+        showAddMore
+        nextHref="/questions"
+      />,
+    );
+    await screen.findByRole("heading", { name: "Your documents" });
+    const title =
+      family === "bank" ? "Bank statements" : "Credit card statements";
+    const toggle = screen.getByRole("button", { name: `Toggle ${title}` });
+    if (toggle.getAttribute("aria-expanded") !== "true")
+      fireEvent.click(toggle);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name:
+          family === "bank"
+            ? "Add another bank account"
+            : "Add another credit card",
+      }),
+    );
+    const section = toggle.closest('[data-slot="collapsible-section"]');
+    if (!section) throw new Error("Missing family");
+    const input = section.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    pick(input, [pdf("replacement.pdf")]);
+    const consent = within(section as HTMLElement).getByRole("checkbox", {
+      name: /i agree to quibo/i,
+    }) as HTMLInputElement;
+    fireEvent.click(consent);
+    current = progress({ files: [], total: 0 });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to Questions" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByText("old.pdf")).toBeNull());
+    expect(screen.getByText("replacement.pdf")).toBeTruthy();
+    expect(consent.getAttribute("aria-checked")).toBe("true");
+  },
+);
+
+it.each(["bank", "cis"])(
+  "opens the walkthrough after %s completes the required pair",
+  async (family) => {
+    localStorage.clear();
+    let sent = false;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/journey-video")
+        return {
+          ok: true,
+          json: async () => ({ url: "https://youtu.be/4TYv2PhG89A" }),
+        };
+      if (url !== "/api/upload/parse-status") {
+        sent = true;
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+      return {
+        ok: true,
+        json: async () =>
+          progress({
+            files:
+              family === "bank" && !sent
+                ? []
+                : [{ name: "bank.pdf", state: "waiting", family: "bank" }],
+            cis:
+              family === "cis" && !sent
+                ? null
+                : {
+                    files: [{ name: "cis.pdf", state: "waiting" }],
+                    receivedAt: null,
+                  },
+          }),
+      };
+    });
+    render(
+      <JourneyVideoProvider caseId={`pair-${family}`}>
+        <ParseProgressList token="tok" presentation="documents" showAddMore />
+      </JourneyVideoProvider>,
+    );
+    await screen.findByRole("heading", { name: "Your documents" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const toggle = screen.getByRole("button", {
+      name: `Toggle ${family === "bank" ? "Bank statements" : "CIS statements"}`,
+    });
+    if (toggle.getAttribute("aria-expanded") !== "true")
+      fireEvent.click(toggle);
+    const section = toggle.closest('[data-slot="collapsible-section"]');
+    if (!section) throw new Error("Missing family");
+    const input = section.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    pick(input, [pdf("new.pdf")]);
+    const upload = within(section as HTMLElement);
+    fireEvent.click(
+      upload.getByRole("checkbox", { name: /i agree to quibo/i }),
+    );
+    fireEvent.click(upload.getByRole("button", { name: /^send/i }));
+    await screen.findByTitle("Quibo video walkthrough");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  },
+);

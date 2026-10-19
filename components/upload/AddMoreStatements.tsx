@@ -113,6 +113,7 @@ export function AddMoreStatements({
   accountId,
   newAccount = false,
   defaultOpen = false,
+  inline = false,
   onSent,
   triggerText = "Add more documents",
 }: {
@@ -125,6 +126,8 @@ export function AddMoreStatements({
   accountId?: string;
   newAccount?: boolean;
   defaultOpen?: boolean;
+  /** Show the picker directly inside its family instead of a second disclosure. */
+  inline?: boolean;
   /**
    * Called once the batch is stored. The review list restarts its poll here, so
    * the new files appear as "waiting to be read" and animate exactly like the
@@ -224,31 +227,33 @@ export function AddMoreStatements({
 
   return (
     <Collapsible
-      open={open}
+      open={inline || open}
       onOpenChange={(value) => {
         if (!sending) setOpen(value);
       }}
     >
-      <CollapsibleTrigger
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            ref={triggerRef}
-            disabled={sending}
-            aria-label={
-              accountLabel
-                ? `${triggerText} for ${accountLabel}`
-                : newAccount
-                  ? triggerText
-                  : TRIGGER_LABEL[family]
-            }
-          />
-        }
-      >
-        {triggerText}
-      </CollapsibleTrigger>
+      {!inline && (
+        <CollapsibleTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              ref={triggerRef}
+              disabled={sending}
+              aria-label={
+                accountLabel
+                  ? `${triggerText} for ${accountLabel}`
+                  : newAccount
+                    ? triggerText
+                    : TRIGGER_LABEL[family]
+              }
+            />
+          }
+        >
+          {triggerText}
+        </CollapsibleTrigger>
+      )}
       <CollapsibleContent className="mt-4">
         <fieldset disabled={sending} aria-busy={sending} className="min-w-0">
           <legend className="sr-only">{accountLabel ?? triggerText}</legend>
@@ -317,14 +322,16 @@ export function AddMoreStatements({
                 "Send"
               )}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={sending}
-              onClick={close}
-            >
-              Cancel
-            </Button>
+            {!inline && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={sending}
+                onClick={close}
+              >
+                Cancel
+              </Button>
+            )}
           </div>
         </fieldset>
       </CollapsibleContent>
