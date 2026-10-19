@@ -3,6 +3,7 @@
 import { CreditCard, FileText, Landmark } from "lucide-react";
 import Link from "next/link";
 import { Fragment, type ReactNode, useRef, useState } from "react";
+import { AdminTableRow as TableRow } from "@/components/admin/AdminTable";
 import {
   DocumentDetails,
   documentSize,
@@ -14,7 +15,7 @@ import type { ParseRowView } from "@/components/admin/ParseRunner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
-import { TableBody, TableCell, TableRow } from "@/components/ui/table";
+import { TableBody, TableCell } from "@/components/ui/table";
 import type { DocumentType } from "@/lib/documents/types";
 
 const categories = [

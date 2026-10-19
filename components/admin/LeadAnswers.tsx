@@ -1,6 +1,18 @@
+"use client";
+
 import { ClipboardList } from "lucide-react";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { TableBody, TableCell } from "@/components/ui/table";
 import { expenseCategoryById } from "@/config/expense-categories";
+import { useTableSort } from "@/hooks/use-table-sort";
 import type {
   AdminExpenseGroup,
   AdminExpenseMerchant,
@@ -19,6 +31,7 @@ import { formatPence } from "@/lib/statement-parse/money";
 const dateTime = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
+  timeZone: "Europe/London",
 });
 
 function humanize(value: string): string {
@@ -109,61 +122,93 @@ function TransactionTable({
 }: {
   transactions: readonly AdminExpenseTransaction[];
 }) {
+  const sorting = useTableSort(transactions, {
+    date: (row) => row.date,
+    payment: (row) => row.description,
+    amount: (row) => row.amountPence,
+    category: (row) =>
+      row.category
+        ? (expenseCategoryById(row.category)?.label ?? row.category)
+        : "Not for the business",
+    work: (row) => row.workUsePercent,
+    decision: (row) => decisionLabel(row.decision),
+  });
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-left text-sm">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b">
-            <th scope="col" className="py-2 pr-4 font-medium">
+      <Table
+        columns={["date", "payment", "amount", "category", "work", "decision"]}
+        className="min-w-[720px]"
+      >
+        <AdminTableHeader>
+          <TableRow className="border-b">
+            <AdminTableHead
+              {...sorting.headerProps("date")}
+              className="py-2 pr-4 font-medium"
+            >
               Date
-            </th>
-            <th scope="col" className="py-2 pr-4 font-medium">
+            </AdminTableHead>
+            <AdminTableHead
+              {...sorting.headerProps("payment")}
+              className="py-2 pr-4 font-medium"
+            >
               Payment
-            </th>
-            <th scope="col" className="py-2 pr-4 text-right font-medium">
+            </AdminTableHead>
+            <AdminTableHead
+              {...sorting.headerProps("amount")}
+              className="py-2 pr-4 text-right font-medium"
+            >
               Amount
-            </th>
-            <th scope="col" className="py-2 pr-4 font-medium">
+            </AdminTableHead>
+            <AdminTableHead
+              {...sorting.headerProps("category")}
+              className="py-2 pr-4 font-medium"
+            >
               Effective category
-            </th>
-            <th scope="col" className="py-2 pr-4 font-medium">
+            </AdminTableHead>
+            <AdminTableHead
+              {...sorting.headerProps("work")}
+              className="py-2 pr-4 font-medium"
+            >
               Work use
-            </th>
-            <th scope="col" className="py-2 font-medium">
+            </AdminTableHead>
+            <AdminTableHead
+              {...sorting.headerProps("decision")}
+              className="py-2 font-medium"
+            >
               Decision
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {transactions.map((transaction) => (
-            <tr key={transaction.id} className="border-b last:border-0">
-              <td className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
+            </AdminTableHead>
+          </TableRow>
+        </AdminTableHeader>
+        <TableBody>
+          {sorting.rows.map((transaction) => (
+            <TableRow key={transaction.id} className="border-b last:border-0">
+              <TableCell className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
                 {transaction.date || "–"}
-              </td>
-              <td className="max-w-72 break-words py-2 pr-4">
+              </TableCell>
+              <TableCell className="max-w-72 break-words py-2 pr-4">
                 {transaction.description}
-              </td>
-              <td className="whitespace-nowrap py-2 pr-4 text-right tabular-nums">
+              </TableCell>
+              <TableCell className="whitespace-nowrap py-2 pr-4 text-right tabular-nums">
                 {formatPence(transaction.amountPence)}
-              </td>
-              <td className="py-2 pr-4">
+              </TableCell>
+              <TableCell className="py-2 pr-4">
                 {transaction.category
                   ? (expenseCategoryById(transaction.category)?.label ??
                     transaction.category)
                   : "Not for the business"}
-              </td>
-              <td className="whitespace-nowrap py-2 pr-4">
+              </TableCell>
+              <TableCell className="whitespace-nowrap py-2 pr-4">
                 {transaction.workUsePercent === null
                   ? "Not recorded"
                   : `${transaction.workUsePercent}% work use`}
-              </td>
-              <td className="py-2">
+              </TableCell>
+              <TableCell className="py-2">
                 <DecisionBadge decision={transaction.decision} />
-              </td>
-            </tr>
+              </TableCell>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }

@@ -7,7 +7,7 @@
  * hand-kept list would drift the first time someone adds a nav link and forgets the
  * palette, and the failure mode is silent (a page you can reach by clicking but not by
  * typing). The three palette groups collapse the sidebar's four: "Go to" covers the
- * primary links and Admins, "Records" is the submenu, "Account" is the footer menu.
+ * primary links and Users, "Records" is the submenu, "Account" is the footer menu.
  */
 
 import { LogOut, type LucideIcon, SunMoon } from "lucide-react";
@@ -43,7 +43,7 @@ const NAV_KEYWORDS: Record<string, string[]> = {
   "/admin/return-declarations": ["declarations"],
   "/admin/contact-enquiries": ["messages", "contact form"],
   "/admin/audit": ["trail", "history", "who did what"],
-  "/admin/admins": ["staff", "team", "invite", "roles"],
+  "/admin/admins": ["admins", "accounts", "staff", "team", "invite", "roles"],
   "/admin/profile": ["me", "my name", "avatar", "settings"],
 };
 

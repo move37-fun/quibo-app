@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@/test/dom-stubs";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BatchReviewClient } from "@/components/admin/BatchReviewClient";
@@ -83,7 +84,7 @@ describe("CategorizeReviewTable's source link", () => {
     expect(
       screen.getAllByRole("columnheader").map((cell) => cell.textContent),
     ).toEqual([
-      "",
+      "Expand",
       "Merchant",
       "Total",
       "Payments",
@@ -206,4 +207,43 @@ describe("CategorizeReviewTable's source link", () => {
       screen.getAllByRole("button", { name: "Statement" }).length,
     ).toBeGreaterThan(0);
   });
+});
+
+it("sorts whole merchant groups without detaching their expandable source transactions", () => {
+  const base = review();
+  const first = base.groups[0];
+  const alpha = {
+    ...first,
+    merchantKey: "alpha",
+    exampleDescription: "ALPHA MERCHANT",
+    totalPence: 100,
+    lines: [
+      outLine({
+        merchantKey: "alpha",
+        description: "Alpha source payment",
+        amountPence: 100,
+      }),
+    ],
+  };
+  render(
+    <CategorizeReviewTable review={{ ...base, groups: [first, alpha] }} />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Merchant" }));
+  const headers = screen.getAllByRole("row").slice(1);
+  expect(headers[0].textContent).toContain("ALPHA MERCHANT");
+  expect(
+    screen
+      .getByRole("columnheader", { name: "Merchant" })
+      .getAttribute("aria-sort"),
+  ).toBe("ascending");
+  fireEvent.click(screen.getByRole("button", { name: "Total" }));
+  const sorted = screen.getAllByRole("row").slice(1);
+  expect(sorted[0].textContent).toContain("ALPHA MERCHANT");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Show payments to ALPHA MERCHANT" }),
+  );
+  expect(screen.getByText("Alpha source payment")).toBeTruthy();
+  expect(
+    screen.queryByText("SCREWFIX DIRECT 1234", { selector: "li span" }),
+  ).toBeNull();
 });

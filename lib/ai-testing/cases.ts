@@ -1,3 +1,4 @@
+import { parseListSort } from "@/lib/admin/list-sort";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ADMIN_ROLE } from "@/config/admin";
@@ -66,7 +67,10 @@ export async function createTestCase(
 export async function listTestCases(
   client: SupabaseClient,
   actor: Profile,
-  page: { offset: number; limit: number } = { offset: 0, limit: 50 },
+  page: { offset: number; limit: number; sort?: string } = {
+    offset: 0,
+    limit: 50,
+  },
 ) {
   requireActor(actor);
   if (
@@ -77,13 +81,17 @@ export async function listTestCases(
     page.limit > 100
   )
     throw new TestCaseError("invalid");
+  const sort = parseListSort(page.sort, ["name", "created_at"] as const);
   const { data, error, count } = await client
     .from("leads")
     .select("id,name,tax_year,created_at,test_deletion_started_at", {
       count: "exact",
     })
     .eq("is_test", true)
-    .order("created_at", { ascending: false })
+    .order(sort?.column ?? "created_at", {
+      ascending: sort?.direction === "asc",
+    })
+    .order("id", { ascending: true })
     .range(page.offset, page.offset + page.limit - 1);
   if (error || !data || count === null) throw new TestCaseError("unavailable");
   const ids = data.map((row) => row.id as string);

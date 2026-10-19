@@ -19,6 +19,14 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
+## Shared data-table headers and sorting
+
+Use `AdminTableHeader` and `AdminTableHead` from `components/admin/AdminTableHeader.tsx` for admin tables. They share the Leads table's muted surface, uppercase labels, sort indicators, keyboard controls and `aria-sort`.
+
+Wrap data tables in `AdminTable` from `components/admin/AdminTable.tsx`, with stable column IDs in source order, and use `AdminTableRow` for their header/body rows. It reorders whole cells together, preserves full-width spanning rows, and supplies the shared drag grips and pointer/keyboard resize edges. Keep cells as direct row children (arrays and conditional cells are supported); do not hide cells inside fragments or opaque components. Nested tables need their own `AdminTable`. TanStack record lists pass their controlled layout and explicit header `columnId` instead of using `AdminTableRow`, since TanStack already orders their cells. Do not add another drag/resize implementation. Record preferences must finish restoring before being persisted, including under Strict Mode.
+
+Use `useTableSort` for complete loaded collections: it preserves source records, keeps missing values last and restores the incoming order when sorting is cleared. Sort before applying display limits. Keep action/editing columns static. Paginated lists must sort before pagination on the server, with allowlisted columns and a stable tie-breaker; never silently sort only the current page. Document lists retain their existing batch grouping and authoritative source indices.
+
 - **Statement review is view-only.** Keep merchant expansion, source-file access, category decisions and reasoning; do not restore the Correct it column, category overrides or merchant-confirmation writes. Historical proposals and audit records remain readable.
 
 - **Using a shadcn Input with `type="date"` for date filters** — the calendar stays browser-native and does not follow the design system. Use the shared shadcn `DatePicker` (Button + Popover + Calendar) for From/To dates and other date selection; use shadcn components consistently for admin controls.

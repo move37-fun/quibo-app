@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { parseListSort } from "@/lib/admin/list-sort";
 import type { CorpusResult } from "./types";
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -136,7 +137,7 @@ export async function listCorpusModelResponses(
 
 export async function listCorpusReports(
   client: SupabaseClient,
-  options: { caseId?: string; offset: number; limit: number },
+  options: { caseId?: string; offset: number; limit: number; sort?: string },
 ): Promise<{ total: number; reports: Record<string, unknown>[] }> {
   if (
     !Number.isSafeInteger(options.offset) ||
@@ -146,6 +147,12 @@ export async function listCorpusReports(
     options.limit > 100
   )
     throw new Error("Invalid corpus report page");
+  const sort = parseListSort(options.sort, [
+    "scenario_id",
+    "status",
+    "fixture_version",
+    "created_at",
+  ] as const);
   let query = client
     .from("ai_corpus_reports")
     .select(
@@ -154,7 +161,10 @@ export async function listCorpusReports(
     );
   if (options.caseId) query = query.eq("case_id", options.caseId);
   const { data, count, error } = await query
-    .order("created_at", { ascending: false })
+    .order(sort?.column ?? "created_at", {
+      ascending: sort?.direction === "asc",
+    })
+    .order("id", { ascending: true })
     .range(options.offset, options.offset + options.limit - 1);
   if (error || count === null) throw new Error("Corpus reports unavailable");
   return { total: count, reports: (data ?? []) as Record<string, unknown>[] };

@@ -164,7 +164,10 @@ it("lists only reports through a bounded, test-case-scoped query", async () => {
       calls.push(["eq", ...args]);
       return query;
     },
-    order: () => query,
+    order: (...args: unknown[]) => {
+      calls.push(["order", ...args]);
+      return query;
+    },
     range: async () => ({
       data: [{ id: "report-a", report }],
       count: 1,
@@ -179,6 +182,18 @@ it("lists only reports through a bounded, test-case-scoped query", async () => {
   });
   expect(listed).toMatchObject({ total: 1, reports: [{ id: "report-a" }] });
   expect(calls).toContainEqual(["eq", "case_id", "case-a"]);
+  await listCorpusReports(client, {
+    offset: 0,
+    limit: 20,
+    sort: "status:desc",
+  });
+  expect(calls).toContainEqual(["order", "status", { ascending: false }]);
+  await listCorpusReports(client, {
+    offset: 0,
+    limit: 20,
+    sort: "untrusted:asc",
+  });
+  expect(calls).not.toContainEqual(["order", "untrusted", { ascending: true }]);
   await expect(
     listCorpusReports(client, { offset: 0, limit: 1000 }),
   ).rejects.toThrow();

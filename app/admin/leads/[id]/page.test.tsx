@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@/test/dom-stubs";
 import {
   cleanup,
   fireEvent,

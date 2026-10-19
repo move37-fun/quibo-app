@@ -27,9 +27,14 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const offset = Number(url.searchParams.get("offset") ?? "0");
   const limit = Number(url.searchParams.get("limit") ?? "50");
+  const sort = url.searchParams.get("sort");
   try {
     return NextResponse.json(
-      await listTestCases(client, gate.session.profile, { offset, limit }),
+      await listTestCases(client, gate.session.profile, {
+        offset,
+        limit,
+        ...(sort ? { sort } : {}),
+      }),
     );
   } catch (error) {
     return failure(error);

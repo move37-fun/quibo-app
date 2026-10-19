@@ -129,6 +129,16 @@ it("filters and pages test cases in the database", async () => {
   });
   expect(calls).toContainEqual(["eq", "is_test", true]);
   expect(calls).toContainEqual(["range", 50, 99]);
+  calls.length = 0;
+  await listTestCases(client, admin, {
+    offset: 0,
+    limit: 50,
+    sort: "name:asc",
+  });
+  expect(calls).toContainEqual(["order", "name", { ascending: true }]);
+  expect(calls.findIndex((call) => call[0] === "order")).toBeLessThan(
+    calls.findIndex((call) => call[0] === "range"),
+  );
 });
 
 it("loads only a flagged case's canonical files and saved runs", async () => {

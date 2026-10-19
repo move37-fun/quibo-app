@@ -87,3 +87,19 @@ it("validates creation, uses the verified actor, and audits the internal case", 
     expect.objectContaining({ action: "ai_test_case_created", leadId: "case" }),
   );
 });
+
+it("passes requested sorting to the complete paginated case query", async () => {
+  h.listTestCases.mockResolvedValue({ total: 0, cases: [] });
+  expect(
+    (
+      await GET(
+        new Request("http://localhost?offset=50&limit=25&sort=name%3Aasc"),
+      )
+    ).status,
+  ).toBe(200);
+  expect(h.listTestCases).toHaveBeenCalledWith(
+    {},
+    { id: "admin", role: "admin" },
+    { offset: 50, limit: 25, sort: "name:asc" },
+  );
+});
