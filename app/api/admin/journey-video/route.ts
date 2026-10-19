@@ -14,7 +14,7 @@ export async function PUT(request: Request) {
   const video = parseJourneyVideo(body?.url);
   if (!video)
     return NextResponse.json(
-      { error: "Enter a YouTube video URL or a OneDrive embed URL." },
+      { error: "Enter a valid YouTube, OneDrive or Vimeo video URL." },
       { status: 400 },
     );
   if (!(await saveJourneyVideo(video.url, gate.session.profile.id))) {
