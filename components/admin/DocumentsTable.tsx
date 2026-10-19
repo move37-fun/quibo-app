@@ -2,26 +2,20 @@
 
 import Link from "next/link";
 import { type ReactNode, useId, useState } from "react";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import type { HeaderDirection } from "@/components/admin/AdminTableHeader";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { DocumentBatchTable } from "@/components/admin/DocumentBatchTable";
 import { ParseRunner } from "@/components/admin/ParseRunner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableBody, TableCell } from "@/components/ui/table";
 import type { DocumentTransactionReview } from "@/lib/admin/document-transactions";
 import type { BankFile } from "@/lib/admin/lead-detail";
 import type { ParseFileView } from "@/lib/admin/parse-view";
@@ -51,17 +45,6 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit",
   minute: "2-digit",
 });
-const sortOptions = [
-  { value: "uploaded_at:desc", label: "Newest uploads" },
-  { value: "uploaded_at:asc", label: "Oldest uploads" },
-  { value: "name:asc", label: "Name A to Z" },
-  { value: "name:desc", label: "Name Z to A" },
-  { value: "size_bytes:desc", label: "Largest files" },
-  { value: "size_bytes:asc", label: "Smallest files" },
-  { value: "document_type:asc", label: "Document type" },
-  { value: "lead_name:asc", label: "Lead A to Z" },
-];
-
 /** Compact document list; each row opens its AI summary and existing actions. */
 export function DocumentsTable({
   batches,
@@ -84,10 +67,26 @@ export function DocumentsTable({
   const controlId = useId();
   const [search, setSearch] = useState(initialSearch);
   const [sort, setSort] = useState(initialSort);
-  const filterHref = (value: string) => {
-    const params = new URLSearchParams({ q: search, sort });
+  const filterHref = (value: string, nextSort = sort) => {
+    const params = new URLSearchParams({ q: search, sort: nextSort });
     if (value !== "all") params.set("type", value);
     return `${filterHrefBase}?${params}`;
+  };
+  // Global lists navigate to the server; local lists retain their batch/source indices.
+  const headerProps = (column: string) => {
+    const direction: HeaderDirection =
+      sort === `${column}:asc`
+        ? "asc"
+        : sort === `${column}:desc`
+          ? "desc"
+          : false;
+    const nextSort = `${column}:${direction === "asc" ? "desc" : "asc"}`;
+    return {
+      direction,
+      ...(filterHrefBase
+        ? { href: filterHref(type, nextSort) }
+        : { onSort: () => setSort(nextSort) }),
+    };
   };
   // Local lead views contain the complete inventory. Global views delegate the
   // same criteria to the server so searching cannot miss files on another page.
@@ -155,34 +154,7 @@ export function DocumentsTable({
             onChange={(event) => setSearch(event.target.value)}
           />
         </label>
-        <div className="min-w-48 space-y-1.5">
-          <Label htmlFor={`${controlId}-sort`}>Sort documents</Label>
-          <Select
-            name="sort"
-            items={sortOptions.filter(
-              (option) => showLead || option.value !== "lead_name:asc",
-            )}
-            value={sort}
-            onValueChange={(value) => {
-              if (value) setSort(value);
-            }}
-          >
-            <SelectTrigger id={`${controlId}-sort`}>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {sortOptions
-                .filter(
-                  (option) => showLead || option.value !== "lead_name:asc",
-                )
-                .map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <input type="hidden" name="sort" value={sort} />
         {filterHrefBase ? (
           <Button type="submit" variant="outline">
             Apply
@@ -218,22 +190,50 @@ export function DocumentsTable({
           </Button>
         ))}
       </fieldset>
-      <Table>
-        <TableHeader>
+      <Table
+        columns={[
+          "name",
+          ...(showLead ? ["lead"] : []),
+          "type",
+          "format",
+          "account",
+          "period",
+          "size",
+          "uploaded",
+          "status",
+          "categorization",
+          "actions",
+        ]}
+      >
+        <AdminTableHeader>
           <TableRow>
-            <TableHead>Document name</TableHead>
-            {showLead ? <TableHead>Lead</TableHead> : null}
-            <TableHead>Document type</TableHead>
-            <TableHead>File format</TableHead>
-            <TableHead>Account</TableHead>
-            <TableHead>Period</TableHead>
-            <TableHead>File size</TableHead>
-            <TableHead>Upload date</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Categorisation (batch)</TableHead>
-            <TableHead>Actions</TableHead>
+            <AdminTableHead {...headerProps("name")}>
+              Document name
+            </AdminTableHead>
+            {showLead ? (
+              <AdminTableHead {...headerProps("lead_name")}>
+                Lead
+              </AdminTableHead>
+            ) : null}
+            <AdminTableHead
+              {...(filterHrefBase ? headerProps("document_type") : {})}
+            >
+              Document type
+            </AdminTableHead>
+            <AdminTableHead>File format</AdminTableHead>
+            <AdminTableHead>Account</AdminTableHead>
+            <AdminTableHead>Period</AdminTableHead>
+            <AdminTableHead {...headerProps("size_bytes")}>
+              File size
+            </AdminTableHead>
+            <AdminTableHead {...headerProps("uploaded_at")}>
+              Upload date
+            </AdminTableHead>
+            <AdminTableHead>Status</AdminTableHead>
+            <AdminTableHead>Categorisation (batch)</AdminTableHead>
+            <AdminTableHead>Actions</AdminTableHead>
           </TableRow>
-        </TableHeader>
+        </AdminTableHeader>
         {visibleBatches.length === 0 ? (
           <TableBody>
             <TableRow>

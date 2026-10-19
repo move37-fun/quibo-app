@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
@@ -62,17 +62,28 @@ export function Workbench() {
     null,
   );
 
-  const loadCases = useCallback(async (nextPage: number) => {
-    const response = await fetch(
-      `/api/admin/ai-testing/cases?offset=${nextPage * 50}&limit=50`,
-    );
-    const result = await readJson<{ cases: TestCaseSummary[]; total: number }>(
-      response,
-    );
-    setCases(result.cases);
-    setTotal(result.total);
-    setPage(nextPage);
-  }, []);
+  const [caseSort, setCaseSort] = useState<string | null>(null);
+  const [reportSort, setReportSort] = useState<string | null>(null);
+  // Stable loaders preserve ordering on pagination without retriggering initial data loads.
+  const caseSortRef = useRef<string | null>(null);
+  const reportSortRef = useRef<string | null>(null);
+  const loadCases = useCallback(
+    async (nextPage: number, nextSort: string | null = caseSortRef.current) => {
+      const response = await fetch(
+        `/api/admin/ai-testing/cases?offset=${nextPage * 50}&limit=50${nextSort ? `&sort=${encodeURIComponent(nextSort)}` : ""}`,
+      );
+      const result = await readJson<{
+        cases: TestCaseSummary[];
+        total: number;
+      }>(response);
+      caseSortRef.current = nextSort;
+      setCaseSort(nextSort);
+      setCases(result.cases);
+      setTotal(result.total);
+      setPage(nextPage);
+    },
+    [],
+  );
   const loadPrompts = useCallback(async () => {
     setPrompts(
       await readJson<PromptSummary[]>(
@@ -80,29 +91,39 @@ export function Workbench() {
       ),
     );
   }, []);
-  const loadReports = useCallback(async (nextPage: number) => {
-    setReportLoading(true);
-    setReportError(null);
-    try {
-      const result = await readJson<{
-        reports: CorpusReportRow[];
-        total: number;
-      }>(
-        await fetch(
-          `/api/admin/ai-testing/corpus?offset=${nextPage * 50}&limit=50`,
-        ),
-      );
-      setReports(result.reports);
-      setReportTotal(result.total);
-      setReportPage(nextPage);
-    } catch (cause) {
-      setReportError(
-        cause instanceof Error ? cause.message : "Corpus reports unavailable.",
-      );
-    } finally {
-      setReportLoading(false);
-    }
-  }, []);
+  const loadReports = useCallback(
+    async (
+      nextPage: number,
+      nextSort: string | null = reportSortRef.current,
+    ) => {
+      setReportLoading(true);
+      setReportError(null);
+      try {
+        const result = await readJson<{
+          reports: CorpusReportRow[];
+          total: number;
+        }>(
+          await fetch(
+            `/api/admin/ai-testing/corpus?offset=${nextPage * 50}&limit=50${nextSort ? `&sort=${encodeURIComponent(nextSort)}` : ""}`,
+          ),
+        );
+        reportSortRef.current = nextSort;
+        setReportSort(nextSort);
+        setReports(result.reports);
+        setReportTotal(result.total);
+        setReportPage(nextPage);
+      } catch (cause) {
+        setReportError(
+          cause instanceof Error
+            ? cause.message
+            : "Corpus reports unavailable.",
+        );
+      } finally {
+        setReportLoading(false);
+      }
+    },
+    [],
+  );
   const loadDetail = useCallback(async (id: string) => {
     const loaded = await readJson<TestCaseDetail>(
       await fetch(`/api/admin/ai-testing/cases/${id}`),
@@ -302,6 +323,10 @@ export function Workbench() {
           <CasesTab
             key={detail?.testCase.id ?? "empty"}
             cases={cases}
+            sort={caseSort}
+            onSort={(next) => {
+              void safe(() => loadCases(0, next));
+            }}
             total={total}
             page={page}
             detail={detail}
@@ -348,6 +373,10 @@ export function Workbench() {
         <TabsContent value="corpus" className="pt-4">
           <CorpusTab
             reports={reports}
+            sort={reportSort}
+            onSort={(next) => {
+              void loadReports(0, next);
+            }}
             total={reportTotal}
             page={reportPage}
             loading={reportLoading}

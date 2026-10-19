@@ -1,17 +1,19 @@
 "use client";
 
 import { useState } from "react";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import type { HeaderDirection } from "@/components/admin/AdminTableHeader";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableBody, TableCell } from "@/components/ui/table";
 import type { CorpusReportRow } from "./types";
 
 const PAGE_SIZE = 50;
@@ -41,6 +43,8 @@ function metadata(report: CorpusReportRow): {
 
 export function CorpusTab({
   reports,
+  sort,
+  onSort,
   total,
   page,
   loading,
@@ -49,6 +53,8 @@ export function CorpusTab({
   onOpenCase,
 }: {
   reports: CorpusReportRow[];
+  sort?: string | null;
+  onSort?: (sort: string | null) => void;
   total: number;
   page: number;
   loading: boolean;
@@ -56,6 +62,28 @@ export function CorpusTab({
   onPage: (page: number) => void;
   onOpenCase: (caseId: string, runId: string | null) => void;
 }) {
+  const headerProps = (column: string) => {
+    const direction: HeaderDirection =
+      sort === `${column}:asc`
+        ? "asc"
+        : sort === `${column}:desc`
+          ? "desc"
+          : false;
+    return {
+      direction,
+      disabled: loading,
+      onSort: onSort
+        ? () =>
+            onSort(
+              direction === "asc"
+                ? `${column}:desc`
+                : direction === "desc"
+                  ? null
+                  : `${column}:asc`,
+            )
+        : undefined,
+    };
+  };
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = reports.find((item) => item.id === selectedId) ?? null;
   return (
@@ -72,17 +100,32 @@ export function CorpusTab({
       ) : (
         <Card>
           <CardContent className="overflow-x-auto pt-6">
-            <Table>
-              <TableHeader>
+            <Table
+              columns={[
+                "scenario",
+                "result",
+                "executor",
+                "fixture",
+                "difference",
+                "calls",
+              ]}
+            >
+              <AdminTableHeader>
                 <TableRow>
-                  <TableHead>Scenario</TableHead>
-                  <TableHead>Result</TableHead>
-                  <TableHead>Executor</TableHead>
-                  <TableHead>Fixture</TableHead>
-                  <TableHead>First difference</TableHead>
-                  <TableHead>Model calls</TableHead>
+                  <AdminTableHead {...headerProps("scenario_id")}>
+                    Scenario
+                  </AdminTableHead>
+                  <AdminTableHead {...headerProps("status")}>
+                    Result
+                  </AdminTableHead>
+                  <AdminTableHead>Executor</AdminTableHead>
+                  <AdminTableHead {...headerProps("fixture_version")}>
+                    Fixture
+                  </AdminTableHead>
+                  <AdminTableHead>First difference</AdminTableHead>
+                  <AdminTableHead>Model calls</AdminTableHead>
                 </TableRow>
-              </TableHeader>
+              </AdminTableHeader>
               <TableBody>
                 {reports.map((row) => (
                   <TableRow key={row.id}>

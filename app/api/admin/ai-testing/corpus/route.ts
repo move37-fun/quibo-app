@@ -14,10 +14,16 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const offset = Number(url.searchParams.get("offset") ?? "0");
   const limit = Number(url.searchParams.get("limit") ?? "50");
+  const sort = url.searchParams.get("sort");
   const caseId = url.searchParams.get("caseId") ?? undefined;
   try {
     return NextResponse.json(
-      await listCorpusReports(client, { caseId, offset, limit }),
+      await listCorpusReports(client, {
+        caseId,
+        offset,
+        limit,
+        ...(sort ? { sort } : {}),
+      }),
     );
   } catch {
     return NextResponse.json({ error: "unavailable" }, { status: 503 });

@@ -1,6 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,14 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableBody, TableCell } from "@/components/ui/table";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { TAX_YEAR_OPTIONS } from "@/config/tax-rates";
 import type { TestDocumentType } from "@/lib/ai-testing/cases";
@@ -36,6 +37,8 @@ export interface TypedFile {
 
 export function CasesTab({
   cases,
+  sort,
+  onSort,
   total,
   page,
   detail,
@@ -53,6 +56,8 @@ export function CasesTab({
   onToggleBatch,
 }: {
   cases: TestCaseSummary[];
+  sort?: string | null;
+  onSort?: (sort: string | null) => void;
   total: number;
   page: number;
   detail: TestCaseDetail | null;
@@ -147,15 +152,38 @@ export function CasesTab({
                 No test cases yet.
               </p>
             ) : (
-              <Table>
-                <TableHeader>
+              <Table columns={["name", "files", "run", "prompts"]}>
+                <AdminTableHeader>
                   <TableRow>
-                    <TableHead>Case</TableHead>
-                    <TableHead>Files</TableHead>
-                    <TableHead>Latest run</TableHead>
-                    <TableHead>Prompts</TableHead>
+                    <AdminTableHead
+                      disabled={busy}
+                      direction={
+                        sort === "name:asc"
+                          ? "asc"
+                          : sort === "name:desc"
+                            ? "desc"
+                            : false
+                      }
+                      onSort={
+                        onSort
+                          ? () =>
+                              onSort(
+                                sort === "name:asc"
+                                  ? "name:desc"
+                                  : sort === "name:desc"
+                                    ? null
+                                    : "name:asc",
+                              )
+                          : undefined
+                      }
+                    >
+                      Case
+                    </AdminTableHead>
+                    <AdminTableHead>Files</AdminTableHead>
+                    <AdminTableHead>Latest run</AdminTableHead>
+                    <AdminTableHead>Prompts</AdminTableHead>
                   </TableRow>
-                </TableHeader>
+                </AdminTableHeader>
                 <TableBody>
                   {cases.map((testCase) => (
                     <TableRow key={testCase.id}>

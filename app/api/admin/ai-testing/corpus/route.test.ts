@@ -61,3 +61,18 @@ it("fails closed when the service client is unavailable", async () => {
   expect((await GET(new Request("http://localhost"))).status).toBe(503);
   expect(h.listCorpusReports).not.toHaveBeenCalled();
 });
+
+it("passes requested sorting to the complete paginated report query", async () => {
+  h.listCorpusReports.mockResolvedValue({ total: 0, reports: [] });
+  expect(
+    (
+      await GET(
+        new Request("http://localhost?offset=50&limit=25&sort=status%3Adesc"),
+      )
+    ).status,
+  ).toBe(200);
+  expect(h.listCorpusReports).toHaveBeenCalledWith(
+    {},
+    { caseId: undefined, offset: 50, limit: 25, sort: "status:desc" },
+  );
+});

@@ -515,3 +515,48 @@ it("requires deletion confirmation and keeps a failed cleanup available to retry
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(onDelete).toHaveBeenCalledTimes(2);
 });
+
+it("sorts the full case list on the server and retains its order on the next page", async () => {
+  const fetcher = vi.fn(
+    async (url: string) =>
+      new Response(
+        JSON.stringify(
+          url.includes("/cases?")
+            ? {
+                cases: [
+                  {
+                    id: "case-sort",
+                    name: "Sortable case",
+                    taxYear: "2025/26",
+                    createdAt: "2026-10-01",
+                  },
+                ],
+                total: 120,
+              }
+            : [],
+        ),
+      ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  render(<Workbench />);
+  await screen.findByRole("button", { name: "Sortable case" });
+  fireEvent.click(screen.getByRole("button", { name: "Case" }));
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/admin/ai-testing/cases?offset=0&limit=50&sort=name%3Aasc",
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("columnheader", { name: "Case" })
+        .getAttribute("aria-sort"),
+    ).toBe("ascending"),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/admin/ai-testing/cases?offset=50&limit=50&sort=name%3Aasc",
+    ),
+  );
+});

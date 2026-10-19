@@ -4,7 +4,7 @@ export const DEFAULT_JOURNEY_VIDEO_URL = "https://youtu.be/4TYv2PhG89A";
 export type JourneyVideo = {
   url: string;
   embedUrl: string;
-  provider: "YouTube" | "OneDrive";
+  provider: "YouTube" | "OneDrive" | "Vimeo";
 };
 
 /** Allow recognised players only, never arbitrary HTML, scripts or iframe hosts. */
@@ -49,6 +49,19 @@ export function parseJourneyVideo(value: unknown): JourneyVideo | null {
     // OneDrive's generated embed URL includes the public file's access key.
     url.hash = "";
     return { url: url.href, embedUrl: url.href, provider: "OneDrive" };
+  }
+  const vimeo =
+    host === "vimeo.com" || host === "www.vimeo.com"
+      ? url.pathname.match(/^\/(\d+)(?:\/([a-zA-Z0-9]+))?\/?$/)
+      : host === "player.vimeo.com"
+        ? url.pathname.match(/^\/video\/(\d+)\/?$/)
+        : null;
+  if (vimeo) {
+    const embed = new URL(`https://player.vimeo.com/video/${vimeo[1]}`);
+    // Unlisted videos need their access hash in the player URL to remain viewable.
+    const accessHash = vimeo[2] || url.searchParams.get("h");
+    if (accessHash) embed.searchParams.set("h", accessHash);
+    return { url: embed.href, embedUrl: embed.href, provider: "Vimeo" };
   }
   return null;
 }

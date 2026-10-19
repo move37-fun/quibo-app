@@ -4,30 +4,21 @@
  *   1. "Who just came in?" — the lead total, trend and newest leads.
  *   2. "Where do leads fall out?" — the pipeline funnels.
  *
- * A compact records strip at the foot keeps the per-table navigation the old tiles
- * provided.
+ * Grouped activity cards at the foot present record totals with separate navigation
+ * to documents, filing and customer contact.
  *
  * A thin renderer by design — all fetching, grouping and arithmetic live in
  * getOverview() (service-role, each metric independently guarded, so a
  * not-yet-migrated table degrades to "–"/empty rather than crashing the page).
  */
 
-import {
-  CreditCard,
-  FileCheck2,
-  FileText,
-  Landmark,
-  LayoutDashboard,
-  Mail,
-  MessageCircle,
-  Users,
-} from "lucide-react";
+import { LayoutDashboard, Users } from "lucide-react";
 import { FunnelCard } from "@/components/admin/FunnelCard";
 import { JourneyFunnelCard } from "@/components/admin/JourneyFunnelCard";
+import { OverviewActivityCards } from "@/components/admin/OverviewActivityCards";
 import { LeadsTrendChart } from "@/components/admin/OverviewCharts";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { RecentLeadsCard } from "@/components/admin/RecentLeadsCard";
-import { type RecordLink, RecordsStrip } from "@/components/admin/RecordsStrip";
 import { StatCard } from "@/components/admin/StatCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { getJourneyCounts } from "@/lib/admin/journey-counts";
@@ -51,47 +42,6 @@ export default async function AdminOverviewPage() {
     getOverview(),
     getJourneyCounts(30),
   ]);
-
-  // Leads is deliberately absent: it gets its own StatCard with a trend, and the
-  // funnel's first stage already carries the live count.
-  const records: RecordLink[] = [
-    {
-      label: "CIS documents",
-      icon: FileText,
-      href: "/admin/cis-documents",
-      count: overview.counts.cis_files,
-    },
-    {
-      label: "Bank statements",
-      icon: Landmark,
-      href: "/admin/bank-statements",
-      count: overview.counts.statement_batches,
-    },
-    {
-      label: "Payments",
-      icon: CreditCard,
-      href: "/admin/payments",
-      count: overview.counts.payments,
-    },
-    {
-      label: "Declarations",
-      icon: FileCheck2,
-      href: "/admin/return-declarations",
-      count: overview.counts.return_declarations,
-    },
-    {
-      label: "Contact enquiries",
-      icon: Mail,
-      href: "/admin/contact-enquiries",
-      count: overview.counts.contact_enquiries,
-    },
-    {
-      label: "WhatsApp",
-      icon: MessageCircle,
-      href: "/admin/whatsapp",
-      count: overview.counts.whatsapp_messages,
-    },
-  ];
 
   return (
     <div className="space-y-6">
@@ -136,8 +86,8 @@ export default async function AdminOverviewPage() {
         windowDays={journey.windowDays}
       />
 
-      {/* 3. Navigation to the raw records. */}
-      <RecordsStrip records={records} />
+      {/* 3. Record totals, grouped into meaningful operational summaries. */}
+      <OverviewActivityCards counts={overview.counts} />
     </div>
   );
 }

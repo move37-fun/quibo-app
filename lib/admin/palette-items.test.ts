@@ -47,7 +47,7 @@ describe("paletteDestinations", () => {
     }
     expect(byHref.get("/admin")?.group).toBe("Go to");
     expect(byHref.get("/admin/leads")?.group).toBe("Go to");
-    // Admins comes from ADMIN_NAV_SECONDARY but is still just a destination.
+    // Users comes from ADMIN_NAV_SECONDARY but is still just a destination.
     expect(byHref.get("/admin/admins")?.group).toBe("Go to");
   });
 

@@ -108,7 +108,7 @@ describe("breadcrumbTrail", () => {
     ]);
     expect(breadcrumbTrail("/admin/admins")).toEqual([
       OVERVIEW_LINK,
-      { label: "Admins" },
+      { label: "Users" },
     ]);
   });
 

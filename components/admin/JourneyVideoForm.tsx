@@ -75,19 +75,13 @@ export function JourneyVideoForm({
           required
         />
         <p id="journey-video-help" className="text-sm text-muted-foreground">
-          Paste a YouTube video link, including youtu.be links, or a OneDrive
-          embed URL. In OneDrive, choose Embed and copy the URL from the
-          generated iframe’s src attribute. The video must be viewable without
+          Embed a video from YouTube, OneDrive, Vimeo or another supported video
+          provider. Make sure the URL works and is publicly accessible without
           signing in.
-        </p>
-        <p className="text-sm text-muted-foreground">
-          This is the single walkthrough shown after uploads and reopened from
-          Documents, Questions and Return. Video files stay with their hosting
-          provider.
         </p>
         {!video ? (
           <p role="alert" className="text-sm text-destructive">
-            Enter a YouTube video URL or a OneDrive embed URL.
+            Enter a valid YouTube, OneDrive or Vimeo video URL.
           </p>
         ) : null}
       </div>

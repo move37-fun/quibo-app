@@ -1409,9 +1409,9 @@ describe("CategoryCardGroup", () => {
       '[data-slot="vehicle-merchant-section"][data-merchant-key="shell"]',
     ) as HTMLElement;
     await userEvent.click(
-      within(shell).getByRole("checkbox", {
-        name: "Count SHELL on 2026-01-03 as a work payment",
-      }),
+      within(shell).getByLabelText(
+        "Count SHELL on 2026-01-03 as a work payment",
+      ),
     );
     expect(onSaveDispositions).toHaveBeenCalledWith([
       expect.objectContaining({

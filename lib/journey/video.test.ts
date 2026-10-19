@@ -16,6 +16,24 @@ describe("journey video URLs", () => {
     });
   });
 
+  it.each([
+    ["https://vimeo.com/76979871", "https://player.vimeo.com/video/76979871"],
+    [
+      "https://player.vimeo.com/video/76979871?h=abc123",
+      "https://player.vimeo.com/video/76979871?h=abc123",
+    ],
+    [
+      "https://vimeo.com/76979871/abc123",
+      "https://player.vimeo.com/video/76979871?h=abc123",
+    ],
+  ])("embeds Vimeo link %s without losing its access hash", (url, embedUrl) => {
+    expect(parseJourneyVideo(url)).toEqual({
+      url: embedUrl,
+      embedUrl,
+      provider: "Vimeo",
+    });
+  });
+
   it("preserves OneDrive embed access parameters", () => {
     expect(
       parseJourneyVideo(
@@ -35,6 +53,9 @@ describe("journey video URLs", () => {
     "https://user:password@youtube.com/watch?v=4TYv2PhG89A",
     "https://youtube.com:1234/watch?v=4TYv2PhG89A",
     "https://youtu.be/bad",
+    "https://vimeo.com.evil.test/76979871",
+    "https://vimeo.com/not-a-video",
+    "https://player.vimeo.com/video/76979871/extra",
     "https://youtube.com/playlist?list=123",
     "https://onedrive.live.com/?id=ABC",
     "https://1drv.ms/v/s!123",

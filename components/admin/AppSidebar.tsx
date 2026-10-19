@@ -3,7 +3,7 @@
 /**
  * Admin sidebar (base-nova, collapses to icons). Header = brandmark + "Quibo".
  * Primary links + a collapsible "Records" group of the read-only tables, then
- * Admins. Footer = account menu (current user → theme switch + log out).
+ * Users. Footer = account menu (current user → theme switch + log out).
  */
 
 import {
