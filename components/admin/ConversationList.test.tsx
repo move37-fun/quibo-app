@@ -8,7 +8,7 @@
  * this file is about the branching ConversationList does with them, not the helpers.
  *
  * Renders next/link directly (no router mock needed — see ChatThread.test.tsx, which does
- * the same for its "View lead" link) and never calls scrollIntoView, so no test/dom-stubs.
+ * the same for its lead-name link) and never calls scrollIntoView, so no test/dom-stubs.
  */
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
