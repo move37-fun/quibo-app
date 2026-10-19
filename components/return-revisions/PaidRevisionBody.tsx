@@ -77,6 +77,7 @@ export async function paidRevisionBody(
         ownership={owner.proof}
         reviewHref={questionsHref}
         revisionId={publication?.id}
+        filed={publication?.filingStatus === "filed"}
         refundPence={authorizedRefundPence(snapshot)}
         calculationRows={authorizedCalculationRows(snapshot)}
         needsCard={false}

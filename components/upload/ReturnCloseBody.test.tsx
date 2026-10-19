@@ -405,3 +405,35 @@ it("retries the exact replacement setup confirmed by the card form", async () =>
     paymentId: "replacement-1",
   });
 });
+
+it.each(["card_required", "ready"] as const)(
+  "explains online filing before and after payment (%s)",
+  (initialPaymentState) => {
+    renderBody({
+      initialPaymentState,
+      alreadyAuthorized: initialPaymentState === "ready",
+    });
+    expect(
+      screen
+        .getByRole("link", { name: /File online with HMRC/ })
+        .getAttribute("href"),
+    ).toBe("https://www.gov.uk/log-in-file-self-assessment-tax-return");
+    expect(screen.getByText(/31 January 2027/)).toBeTruthy();
+    expect(screen.getByText(/does not submit your return/)).toBeTruthy();
+    expect(screen.queryByText(/then sign and file/)).toBeNull();
+  },
+);
+
+it("links a filed revision to HMRC's amendment process", () => {
+  renderBody({
+    initialPaymentState: "ready",
+    alreadyAuthorized: true,
+    filed: true,
+  });
+  expect(
+    screen
+      .getByRole("link", { name: /Amend your return with HMRC/ })
+      .getAttribute("href"),
+  ).toBe("https://www.gov.uk/self-assessment-tax-returns/corrections");
+  expect(screen.queryByText(/standard online deadline/)).toBeNull();
+});

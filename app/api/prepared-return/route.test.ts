@@ -6,6 +6,21 @@ import { FILING_DRAFT_KEYS } from "@/lib/filing/filing-draft-values";
 // live import binding at call time) sees whatever `state.flag` is for the current test — no
 // module re-import needed. Everything else (the generator, the UTR/NI validators) is real, so
 // this exercises the route's own gating + validation, not the already-tested generator.
+async function storedPdfFixture() {
+  const { PDF } = await import("@libpdf/core");
+  const { readFileSync } = await import("node:fs");
+  const doc = await PDF.load(
+    new Uint8Array(readFileSync("public/hmrc/SA103S-2026.pdf")),
+  );
+  doc
+    .addPage({ size: "a4", insertAt: 0 })
+    .drawText("Obsolete posting instructions");
+  return new Uint8Array(await doc.save());
+}
+async function deliveredPdf(bytes: Uint8Array) {
+  const { onlineFilingPdf } = await import("@/lib/filing/online-filing-pdf");
+  return onlineFilingPdf(bytes, "2025/26");
+}
 const state = vi.hoisted(() => ({ flag: false }));
 vi.mock("@/config/paper-post", () => ({
   get PAPER_POST_FLOW_ENABLED() {
@@ -150,7 +165,7 @@ vi.mock("@/lib/pdf-rendering/render-pack", async (importOriginal) => {
       await rendering.render(input);
       return input.profile === "legacy-v1"
         ? actual.renderPreparedPack(input)
-        : new TextEncoder().encode("prepared branded PDF");
+        : await storedPdfFixture();
     },
   };
 });
@@ -1394,7 +1409,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
         tokenWithAuthorization();
         authState.preparedArtifactId = "original";
         rendering.lookup.mockResolvedValue({ kind: "unavailable" });
-        const bytes = new TextEncoder().encode("exact purchased branded PDF");
+        const bytes = await storedPdfFixture();
         artifactStore.readyById.mockResolvedValueOnce({
           id: "original",
           leadId: TOKEN_LEAD,
@@ -1402,7 +1417,9 @@ describe("POST /api/prepared-return — the token figure source", () => {
         });
         const response = await POST(request("pdf"));
         expect(response.status).toBe(200);
-        expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+        expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+          await deliveredPdf(bytes),
+        );
         expect(rendering.render).not.toHaveBeenCalled();
         expect(rendering.lookup).not.toHaveBeenCalled();
       });
@@ -1607,10 +1624,10 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect(boxes["38"]).toBe("6200");
   });
 
-  it("releases the exact stored PDF after payment without asking for identity again", async () => {
+  it("updates the stored PDF guidance after payment without asking for identity again", async () => {
     tokenWithAuthorization();
     authState.preparedArtifactId = "artifact-1";
-    const bytes = new TextEncoder().encode("stored PDF bytes");
+    const bytes = await storedPdfFixture();
     artifactStore.readyById.mockResolvedValueOnce({
       id: "artifact-1",
       leadId: TOKEN_LEAD,
@@ -1627,7 +1644,9 @@ describe("POST /api/prepared-return — the token figure source", () => {
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/pdf");
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+      await deliveredPdf(bytes),
+    );
     expect(artifactStore.readyById).toHaveBeenCalledWith(
       "artifact-1",
       TOKEN_LEAD,
@@ -2120,7 +2139,7 @@ it("regenerates an expired original from the bound original instead of a later a
           .join(" "),
       )
       .join(" ");
-    expect(text).toContain("5000");
+    expect(text).toContain("SA103S box 20 allowable expenses: £5,000");
     expect(text).not.toContain("revision");
   } finally {
     revisionDownload.original.mockResolvedValue(null);

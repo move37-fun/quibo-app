@@ -31,6 +31,18 @@ re-derives every printed `£` from the template and asserts it falls outside eve
 configured pound cell, and the short-form turnover ceiling is a 400 in
 [app/api/prepared-return/route.ts](../../app/api/prepared-return/route.ts).
 
+## Online filing handoff (October 2026)
+
+Customer downloads replace the old keep-back cover with `onlineFilingPdf`, including
+already-stored purchases and published revisions. Stored artifact bytes, ownership,
+payment checks, figure digests and all financial pages remain unchanged. Do not
+remove this delivery step when changing renderers: a generator-only copy fix leaves
+historical paid downloads with obsolete posting instructions. Filed revisions must
+link to HMRC's amendment process. For 2025/26, the standard paper deadline is
+31 October 2026 and online deadline is 31 January 2027; sources are the GOV.UK links
+in `config/online-filing.ts`. Keep the signed-off official pages as reference, and
+tell customers to enter figures on HMRC's website rather than upload or post the PDF.
+
 ## Traps
 
 - **Reading live case readiness after a return has been authorized** — later uploads or removed documents can block a paid download or change its displayed refund. Both Form doors must use the immutable authorization for recovery, refund and calculation rows.
