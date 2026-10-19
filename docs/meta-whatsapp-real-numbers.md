@@ -6,8 +6,8 @@ Staging is deployed on direct Meta with real sender **+447414145403** and messag
 account **1140247398511626**. A fresh synthetic Sheet row triggered n8n execution
 **476**, created the staging lead and sent the approved image intake template.
 The corresponding outbound history row **d952404c-8b88-4d1c-a4ce-5693bb341cc2**
-received Meta's **delivered** receipt at this run. Handset/journey confirmation is
-pending. The first attempt (474) was accepted but later failed; its error code was
+received Meta's **delivered** receipt at this run. Gabriel confirmed handset
+receipt and the correct journey on 19 October. The first attempt (474) was accepted but later failed; its error code was
 not captured, so do not assert a root cause for it.
 
 Both one-shot append helpers are archived and the original Sheets workflow is
@@ -20,6 +20,69 @@ SMS still depends on Twilio and was explicitly deferred by Gabriel.
 The sections below retain setup history; later dated verification supersedes the
 earlier pending states. No Twilio balance, credit line or telephone ownership was
 changed.
+
+## Formatted intake template (19 October 2026)
+
+Gabriel approved the clearer layout after confirming the real-number journey.
+Submitted **lead_form_intake_media_formatted_v1**, template ID
+**1791469642172625**, to Quibo direct Meta as Utility / `en_GB`. It retains the
+existing image header, first-name and journey-link variables, tax year, 30-minute
+preparation guidance, 90-day return wording and STOP instruction. The new layout
+uses blank lines, bold section headings and bullet characters, with the journey
+URL on its own line. No buttons or footer were added. Review samples use Alex and
+a nonfunctional synthetic URL. The original approved template is retained.
+
+Meta approved the new template as **Active - Quality pending**, category Utility.
+Only preview's `META_WHATSAPP_INTAKE_TEMPLATE` now selects
+`meta:lead_form_intake_media_formatted_v1:en_GB`. The estimate variant and production
+activation are outside this formatting change. The previous template remains
+approved and available for rollback.
+
+Approved body:
+
+```text
+Hi {{1}}, it's Quibo. Thanks for asking for your CIS refund check.
+
+*Your next step*
+Open your secure link:
+{{2}}
+
+*Before you start*
+Please set aside about *30 minutes*, somewhere you can sit down with your paperwork.
+
+You'll need:
+• Your CIS statements
+• Your bank statements
+
+*Tax year:* 6 April 2025 to 5 April 2026.
+
+*You can come back later*
+Your link stays live for 90 days. Whatever you send is saved, so you can pick up where you left off.
+
+Reply *STOP* if you'd rather we didn't message you.
+```
+
+The Meta preview was visually inspected in dedicated Edge; screenshot:
+`.superpowers/browser-testing/evidence/meta-formatted-preview.png` and the focused
+`.superpowers/browser-testing/evidence/meta-formatted-message.png` (synthetic data).
+The editor's fill operation did not initially update its preview; real keyboard
+input plus placeholder correction was checked against the exact approved text
+before submission. No token or customer journey URL was used in the review sample.
+
+Deployment and verification: staging Worker **f3730271-e6b0-4f42-abc9-c98b292f8805**
+uses the formatted template. Append execution **477** added the uniquely identified
+synthetic row; original Sheets-trigger execution **478** completed successfully with
+`ok=true`, `status=created`, `messageSent=true`. The authenticated Meta webhook set
+outbound row **26b507c8-76b4-4802-ad8d-e4a39e21507d** to **delivered** from
+**+447414145403**. Its stored body retains the exact bold headings, blank lines,
+bullets, staging upload link and bold STOP instruction. No private link is recorded
+here. Phone rendering confirmation of this formatted variant is pending.
+
+The append helper was archived and the original workflow was deactivated again.
+Production's template binding and disabled provider were verified unchanged. The
+full suite passed (6,293 tests, 44 skipped); the sender/provider focused tests,
+lint (existing warnings only), explicit environment-binding checks and OpenNext
+staging build/deploy also passed. The old template remains available for rollback.
 
 ## New messaging account setup history (19 October 2026)
 
