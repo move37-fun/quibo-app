@@ -123,6 +123,8 @@ export interface CategoryCardGroupProps {
   gate?: React.ReactNode;
   vehicleQuestionsHere?: boolean;
   showDetails?: boolean;
+  /** Prepare van payment controls before the customer reveals them. */
+  preloadDetails?: boolean;
   initiallyOpen?: boolean;
 }
 
@@ -151,6 +153,7 @@ export function CategoryCardGroup({
   gate,
   vehicleQuestionsHere = false,
   showDetails = true,
+  preloadDetails = false,
   initiallyOpen,
 }: CategoryCardGroupProps) {
   // Customers choose which group to complete; validation can reveal missing work.
@@ -469,8 +472,8 @@ export function CategoryCardGroup({
         className="border-border flex flex-col gap-4 border-t px-3 pb-3 pt-3"
       >
         {gate}
-        {showDetails ? (
-          <>
+        {showDetails || preloadDetails ? (
+          <div hidden={!showDetails} className="flex flex-col gap-4">
             {hasPaymentSelection ? <PaymentSelectionNotice /> : null}
             {description && hasNeverAllowableCard ? (
               <Alert role="note" className="bg-muted/30 px-3 py-2.5">
@@ -554,7 +557,7 @@ export function CategoryCardGroup({
                 </strong>
               </div>
             ) : null}
-          </>
+          </div>
         ) : null}
       </CollapsibleContent>
     </Collapsible>
