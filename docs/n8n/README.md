@@ -5,6 +5,12 @@ workflow lives in n8n Cloud, and this directory is how it gets reviewed in a PR 
 rebuilt if the instance is lost. After changing the workflow in n8n, re-export it here in
 the same PR as any endpoint change it depends on.
 
+## Failure email policy
+
+The shared error handler is exported in [email-workflow-failures.json](email-workflow-failures.json).
+See [email-alert-policy.md](email-alert-policy.md) for thresholds, state, recovery, and verification.
+Verify its exported policy with `node --test docs/n8n/verify-email-alert-policy.cjs`.
+
 ## `facebook-leads-workflow.json`
 
 **This workflow already exists** on `move-37.app.n8n.cloud`, id **`VCvh0OvwyEa52rmo`** —
