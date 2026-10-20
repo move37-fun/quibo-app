@@ -37,8 +37,10 @@ import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { loadCaseFigure } from "@/lib/recompute/load-case-figure";
 import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import { cn } from "@/lib/utils";
 
-const PAGE_SHELL = JOURNEY_PAGE_SHELL;
+// Bring the Form title 8px closer to the navbar at both responsive sizes.
+const PAGE_SHELL = cn(JOURNEY_PAGE_SHELL, "pt-8 sm:pt-12");
 
 /**
  * One panel for anything we could not read on our side.

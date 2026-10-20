@@ -80,6 +80,11 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
   if (stations.length === 0) return null;
 
   const current = stations.find((s) => s.state === "current");
+  // Estimate screens go straight from the rail to the calculator, without a caption gap.
+  const caption =
+    current && current.station !== "estimate"
+      ? journeyCaption(current, CASE_RESPONSE_TIME)
+      : null;
   return (
     <section
       data-slot="journey-rail"
@@ -115,12 +120,9 @@ export function JourneyRail({ stations }: { stations: JourneyRailModel[] }) {
         </StepperNav>
       </Stepper>
 
-      {current && (
+      {caption && (
         <p className="text-muted-foreground mt-3 text-sm leading-relaxed">
-          {/* The WHOLE model, not `current.station`: the caption is chosen from
-              whether this station's artefact has actually arrived, and the
-              position alone cannot answer that. */}
-          {journeyCaption(current, CASE_RESPONSE_TIME)}
+          {caption}
         </p>
       )}
     </section>

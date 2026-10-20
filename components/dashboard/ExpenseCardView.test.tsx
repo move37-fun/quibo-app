@@ -4064,3 +4064,58 @@ it("selects Some work immediately while its save is still pending and restores i
       .getAttribute("aria-checked"),
   ).toBe("false");
 });
+
+// Count the merchant's full source list, not a narrowed/selected payment list.
+it.each([false, true])(
+  "offers only All work and All personal for one payment (compact: %s)",
+  async (compact) => {
+    const original = screwfixCardWithLines();
+    const group = {
+      ...original.groups[0],
+      lines: original.groups[0].lines.slice(0, 1),
+    };
+    const card = { ...original, groups: [group] };
+    const onSave = vi.fn(async () => true);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={new Map()}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          compact={compact}
+          ledgerRows={screwfixCaseLedgerRows(card)}
+        />
+      </Collapsible>,
+    );
+    expect(screen.queryByRole("radio", { name: "Some work" })).toBeNull();
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    await userEvent.click(screen.getByRole("radio", { name: "All work" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ accepted: true }),
+    );
+    await userEvent.click(screen.getByRole("radio", { name: "All personal" }));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({ accepted: false }),
+    );
+  },
+);
+
+it("keeps Some work available for multiple payments", () => {
+  const card = screwfixCardWithLines();
+  render(
+    <Collapsible defaultOpen>
+      <ExpenseCardView
+        card={card}
+        values={new Map()}
+        onChange={noop}
+        onSave={noop}
+        onSavePair={noop}
+        compact
+        ledgerRows={screwfixCaseLedgerRows(card)}
+      />
+    </Collapsible>,
+  );
+  expect(screen.getByRole("radio", { name: "Some work" })).toBeTruthy();
+});

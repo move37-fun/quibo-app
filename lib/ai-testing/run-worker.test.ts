@@ -174,6 +174,16 @@ it("retains only a document ID in CIS parse audit when the filename is sensitive
   );
   try {
     await advanceTestRun(db as unknown as SupabaseClient, "run-2", actor);
+    expect(mocks.cisSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        costContext: {
+          leadId: "case-1",
+          documentId: cis.documentId,
+          batchId: cis.batchId,
+          testRunId: "run-2",
+        },
+      }),
+    );
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({ subjectId: cis.documentId }),
     );

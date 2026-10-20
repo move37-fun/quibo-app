@@ -617,6 +617,14 @@ export async function runParseFile(
   // shape.
   const family = PARSE_FAMILY[sourceType];
   const sent = await family.send({
+    costContext: batch.leadId
+      ? {
+          leadId: batch.leadId,
+          batchId,
+          documentId: file.id,
+          testRunId: testRun?.id,
+        }
+      : undefined,
     bytes,
     mime: file.type,
     apiKey,
@@ -1114,6 +1122,7 @@ export async function runCategorize(
   }
 
   const sent = await sendGroupsForCategorize({
+    costContext: { leadId: batch.leadId, batchId, testRunId: testRun?.id },
     groups,
     apiKey,
     promptVersion,

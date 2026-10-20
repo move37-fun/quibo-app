@@ -29,7 +29,7 @@ import { formatGBP } from "@/lib/format";
  * opposite is true. The two gates look alike and mean opposite things; both test
  * files pin their own half.
  */
-function VatGateStep({ onEdit }: { onEdit: () => void }) {
+function VatGateStep() {
   return (
     <div>
       <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
@@ -42,18 +42,9 @@ function VatGateStep({ onEdit }: { onEdit: () => void }) {
         justice. Get in touch and we’ll work it out with you properly.
       </p>
 
-      {/* PRIMARY, and above "Edit my numbers" deliberately: getting in touch is
-          what the sentence above just offered, and editing the figure is the
-          lesser action (it only helps someone who mistyped). `render` rather than
-          `asChild`: this is shadcn's base-nova style on Base UI, which has no
-          `asChild`. An ordinary in-app navigation, so next/link is right here and
-          the subbie's figures survive in sessionStorage if they come back. */}
+      {/* Contact remains the primary action for income outside the estimator. */}
       <Button render={<Link href="/contact" />} className="w-full mt-5">
         Get in touch
-      </Button>
-
-      <Button variant="subtle-link" onClick={onEdit} className="w-full mt-3">
-        Edit my numbers
       </Button>
 
       <p className="text-muted-foreground mt-3 text-center text-xs">

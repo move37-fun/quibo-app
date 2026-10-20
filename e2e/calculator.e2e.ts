@@ -37,3 +37,41 @@ test("calculator returns a refund range with the estimate disclaimer", async ({
   // The range renders as two GBP figures separated by an en dash; assert a £ figure shows.
   await expect(calc.getByText(/£[\d,]+/).first()).toBeVisible();
 });
+
+// The result replaces the lower marketing page immediately, including after reload.
+for (const path of ["/", "/electrician-tax-calculator"]) {
+  test(`result keeps only the hero, calculator and footer on ${path}`, async ({
+    page,
+  }) => {
+    await page.goto(path);
+    const calc = page.locator("#calculator");
+    await calc.getByLabel(/what's your average monthly pay/i).fill("2800");
+    await calc.getByRole("button", { name: /see my estimate/i }).click();
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      await expect(calc.getByText(/you could be owed around/i)).toBeVisible();
+      await expect(
+        calc.getByRole("button", { name: /edit my numbers/i }),
+      ).toHaveCount(0);
+      await expect(
+        calc.getByText(/Not right\? Edit your numbers below/),
+      ).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: "How it works", exact: true }),
+      ).toBeHidden();
+      await expect(
+        page.locator("main > #calculator ~ :not(footer)").first(),
+      ).toBeHidden();
+      await expect(page.locator("main h1")).toBeVisible();
+      await expect(page.locator("main > footer")).toBeVisible();
+    }
+    // Back must not reopen the input form for an existing result.
+    await page.goBack();
+    await expect(calc.getByText(/you could be owed around/i)).toBeVisible();
+    await expect(
+      calc.getByLabel(/what's your average monthly pay/i),
+    ).toHaveCount(0);
+    await calc.getByRole("button", { name: /want the exact figure/i }).click();
+    await expect(page).toHaveURL(/step=capture/);
+  });
+}

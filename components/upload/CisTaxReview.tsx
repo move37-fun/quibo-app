@@ -253,7 +253,7 @@ export function CisTaxReview(
         </FormValidationField>
         <FormValidationField id="validation-cis-materials">
           <div className="text-sm">
-            <label htmlFor="cis-materials-pence">Materials shown</label>
+            <label htmlFor="cis-materials-pence">CIS Cost of Materials</label>
             <div className="mt-1">
               <CurrencyInput
                 id="cis-materials-pence"

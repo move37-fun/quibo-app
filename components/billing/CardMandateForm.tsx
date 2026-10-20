@@ -29,7 +29,7 @@ import {
   useElements,
   useStripe,
 } from "@stripe/react-stripe-js";
-import type { Stripe } from "@stripe/stripe-js";
+import type { Stripe, StripeElementsOptions } from "@stripe/stripe-js";
 // The default entry point injects Stripe.js at import time, before consent.
 import { loadStripe } from "@stripe/stripe-js/pure";
 import { LoaderCircle } from "lucide-react";
@@ -42,6 +42,7 @@ import {
 } from "@/config/billing";
 import { formatGBP } from "@/lib/format";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import { paymentAppearance } from "./payment-appearance";
 
 // Layout only. Height comes from the Button's stock default size — this string
 // used to carry height, radius and weight by hand, which is how it stayed at the
@@ -91,6 +92,9 @@ export function CardMandateForm({
   onPay?: (paymentId: string, amountPence: number) => Promise<void>;
 }) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
+  const [design, setDesign] = useState<
+    Pick<StripeElementsOptions, "fonts" | "appearance">
+  >({});
   const [paymentId, setPaymentId] = useState<string | null>(null);
   const [amountPence, setAmountPence] = useState<number | null>(null);
   const [stripePromise, setStripePromise] =
@@ -139,6 +143,9 @@ export function CardMandateForm({
           setError(data.error ?? "Could not start payment setup.");
           return;
         }
+        const appearance = await paymentAppearance();
+        if (canceled) return;
+        setDesign(appearance);
         setClientSecret(data.clientSecret);
         setPaymentId(data.paymentId);
         setAmountPence(data.amountPence);
@@ -170,7 +177,7 @@ export function CardMandateForm({
 
   return (
     <Card className="rounded-3xl p-5 sm:p-6">
-      <Elements stripe={stripePromise} options={{ clientSecret }}>
+      <Elements stripe={stripePromise} options={{ ...design, clientSecret }}>
         <MandateFields
           paymentId={paymentId}
           amountPence={amountPence}
@@ -245,14 +252,12 @@ function MandateFields({
       </p>
 
       <div className="mt-4">
-        {/* Card is the only allowed method; open its fields immediately. */}
+        {/* A single-method tabs layout shows the fields without a Card heading.
+            Keep Stripe's layout padding so focus rings fit inside the iframe. */}
         <PaymentElement
           options={{
-            layout: {
-              type: "accordion",
-              defaultCollapsed: false,
-              radios: "never",
-            },
+            layout: "tabs",
+            terms: { card: "never" },
             paymentMethodOrder: ["card"],
             wallets: { applePay: "never", googlePay: "never", link: "never" },
           }}
@@ -261,11 +266,9 @@ function MandateFields({
 
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
         {onPay
-          ? `By clicking Pay, you authorise a one-off charge of ${formatGBP(amountPence / 100)} to this card. A successful payment unlocks your completed return PDF. There is no subscription.`
-          : `Saving your card does not take payment. If you continue, you can confirm a one-off charge of ${formatGBP(amountPence / 100)} to this card. We charge when you confirm payment. A successful payment lets you continue to your completed return. There is no subscription.`}
-      </p>
-
-      {/*
+          ? `By clicking Pay, you authorise Quibo to save your card and take a one-off payment of ${formatGBP(amountPence / 100)}. A successful payment unlocks your completed return PDF. There is no subscription.`
+          : `Saving your card does not take payment. If you continue, you can confirm a one-off charge of ${formatGBP(amountPence / 100)} to this card. We charge when you confirm payment. A successful payment lets you continue to your completed return. There is no subscription.`}{" "}
+        {/*
         Statement-line disclosure. Quibo bills through a Stripe account shared
         with other products, whose account-wide descriptor is not ours to change,
         so the charge reads MOVE37 first and QUIBO only as a suffix. Saying so
@@ -274,7 +277,6 @@ function MandateFields({
         QUIBO_STATEMENT_DESCRIPTOR_SUFFIX in config/billing.ts; do not remove one
         without the other.
       */}
-      <p className="text-muted-foreground mt-2 text-xs leading-snug">
         On your bank statement this payment appears as{" "}
         <span className="text-foreground font-semibold">
           {QUIBO_STATEMENT_DESCRIPTOR_PREFIX}{" "}

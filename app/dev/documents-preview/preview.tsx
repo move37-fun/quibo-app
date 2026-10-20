@@ -4,7 +4,17 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 
-type PreviewMode = "original" | "success" | "failure";
+type PreviewMode =
+  | "original"
+  | "success"
+  | "failure"
+  | "parsing"
+  | "categorizing"
+  | "paused"
+  | "attention"
+  | "gap"
+  | "processing_paused"
+  | "status_error";
 type PreviewFile = {
   name: string;
   family: "bank" | "cis" | "credit_card";
@@ -58,31 +68,85 @@ export function DocumentsPreview() {
           { error: "Preview is read-only" },
           { status: 403 },
         );
-      if (mode.current === "original")
+      if (mode.current !== "success" && mode.current !== "failure") {
+        const scenario = mode.current;
+        const processingPaused = scenario === "processing_paused";
+        const waiting = scenario === "parsing" || processingPaused;
+        const attention = scenario === "attention";
+        const file = {
+          name: "Example bank statement.pdf",
+          family: "bank",
+          state: waiting ? "waiting" : attention ? "unreadable" : "read",
+          removeRef: "preview-bank-statement",
+          ...(attention ? { reason: "does_not_add_up" } : {}),
+          ...(processingPaused ? { processingPaused: true } : {}),
+        };
+        const includeCis = [
+          "paused",
+          "processing_paused",
+          "attention",
+          "gap",
+        ].includes(scenario);
+        const statementFiles =
+          scenario === "gap"
+            ? [
+                { ...file, name: "Example April bank statement.pdf" },
+                {
+                  ...file,
+                  name: "Example June bank statement.pdf",
+                  removeRef: "preview-bank-statement-june",
+                },
+              ]
+            : [file];
+        const sortingState = {
+          original: "done",
+          parsing: "pending",
+          categorizing: "running",
+          paused: "paused",
+          attention: "blocked",
+          gap: "unchained",
+          processing_paused: "paused",
+          status_error: "unknown",
+        } as const;
         return Response.json({
           ok: true,
           progress: {
-            files: [
-              {
-                name: "Example bank statement.pdf",
-                family: "bank",
-                state: "read",
-                removeRef: "preview-bank-statement",
-              },
-            ],
-            uploads: [],
-            read: 1,
-            total: 1,
+            files: statementFiles,
+            uploads:
+              scenario === "gap"
+                ? [
+                    {
+                      receivedAt: null,
+                      accountLabel: "Example account",
+                      sortingState: "unchained",
+                      files: statementFiles,
+                    },
+                  ]
+                : [],
+            read:
+              (waiting || attention ? 0 : statementFiles.length) +
+              (includeCis ? 1 : 0),
+            total: statementFiles.length + (includeCis ? 1 : 0),
             spendLines: 12,
             merchants: 3,
             sorting: [],
-            categorised: "done",
-            reviewComplete: true,
+            categorised: sortingState[scenario],
+            reviewComplete: scenario === "original",
             blockedFamilies: [],
-            cis: null,
+            cis: {
+              files: includeCis
+                ? [{ name: "Example CIS statement.pdf", state: "reconciled" }]
+                : [],
+              receivedAt: null,
+              ...(scenario === "status_error" ? { stateReadFailed: true } : {}),
+            },
+            ...(processingPaused
+              ? { processingPauses: [{ retryAt: null }] }
+              : {}),
             restarted: false,
           },
         });
+      }
       const row = (file: PreviewFile) => ({
         name: file.name,
         family: file.family,
@@ -141,10 +205,32 @@ export function DocumentsPreview() {
     <main className="mx-auto max-w-3xl space-y-6 px-4 py-10">
       <h1 className="text-2xl font-semibold">Documents</h1>
       <p className="text-muted-foreground text-sm">
-        Local preview with synthetic data. Select a retry scenario to check each
-        document family.
+        Local preview with synthetic data. Choose a scenario to see processing,
+        warnings, or document recovery. Select Continue to Questions in a
+        blocked scenario to reveal its requirements inside the card.
       </p>
       <div className="flex flex-wrap gap-2">
+        {(
+          [
+            ["parsing", "Parsing"],
+            ["categorizing", "Categorizing"],
+            ["original", "Completed"],
+            ["paused", "Sorting paused"],
+            ["processing_paused", "Processing paused"],
+            ["attention", "Needs attention"],
+            ["gap", "Statement gap"],
+            ["status_error", "Status unavailable"],
+          ] as const
+        ).map(([scenario, label]) => (
+          <Button
+            key={scenario}
+            variant="outline"
+            disabled={!ready}
+            onClick={() => reset(scenario)}
+          >
+            {label}
+          </Button>
+        ))}
         <Button variant="outline" onClick={() => reset("success")}>
           Preview successful retry
         </Button>

@@ -593,7 +593,10 @@ describe("outcomes", () => {
 
     await callPost(0);
     expect(sendCisStatementForParse).toHaveBeenCalledWith(
-      expect.objectContaining({ mime: "application/pdf" }),
+      expect.objectContaining({
+        mime: "application/pdf",
+        costContext: expect.objectContaining({ leadId: "lead-1" }),
+      }),
     );
   });
 });

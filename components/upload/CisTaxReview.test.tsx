@@ -180,7 +180,7 @@ describe("CisTaxReview — the materials declaration", () => {
     )) as HTMLInputElement;
     const deducted = screen.getByLabelText("CIS deducted") as HTMLInputElement;
     const materials = screen.getByLabelText(
-      "Materials shown",
+      "CIS Cost of Materials",
     ) as HTMLInputElement;
     expect(gross.value).toBe("42,000.00");
     expect(deducted.value).toBe("8,400.00");

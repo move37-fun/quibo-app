@@ -982,7 +982,18 @@ function ExpenseFormBody({
         excludedSummary ?? undefined,
       ),
     );
-    const existingGroups = mergeTravelFoodGroups(reviewGroups(form));
+    // Reveal the already-loaded merchants from the current Yes selection,
+    // including a correction to a saved No. Claim figures still use saved form.
+    const displayForm =
+      usesVanDraft === true
+        ? {
+            ...form,
+            cards: form.cards.map((card) =>
+              card.noVanAnswer ? { ...card, noVanAnswer: false } : card,
+            ),
+          }
+        : form;
+    const existingGroups = mergeTravelFoodGroups(reviewGroups(displayForm));
     const allReviewGroups = REVIEW_COST_GROUPS.filter(
       (group) => group.id !== "food",
     ).flatMap((group) => {
@@ -1004,7 +1015,7 @@ function ExpenseFormBody({
         },
       ];
     });
-    const allExcludedCategories = excludedReviewGroups(form);
+    const allExcludedCategories = excludedReviewGroups(displayForm);
     const excludedCount = allExcludedCategories.reduce(
       (sum, group) => sum + group.cards.length,
       0,
@@ -1284,6 +1295,7 @@ function ExpenseFormBody({
                           </FormValidationField>
                         ) : undefined
                       }
+                      preloadDetails={group.id === "van"}
                       showDetails={
                         group.id === "van"
                           ? vanSetup === undefined || usesVanDraft === true

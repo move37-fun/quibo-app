@@ -94,9 +94,11 @@ const ALL_CONTEXTS: Array<{ label: string; context: ResumeContext }> = [
 ];
 
 describe("clampStep", () => {
-  describe("always allows the input step", () => {
+  describe("keeps estimates final when input is requested", () => {
     it.each(ALL_CONTEXTS)("in $label", ({ context }) => {
-      expect(clampStep("input", context)).toBe("input");
+      expect(clampStep("input", context)).toBe(
+        context.outcome.kind === "estimate" ? "result" : "input",
+      );
     });
   });
 
@@ -139,7 +141,7 @@ describe("clampStep", () => {
     it("does not honour a stale region token once the figures estimate fine", () => {
       // The other direction: a subbie who switched their region back to rest-of-UK
       // must not keep the "we don't cover Scotland" screen on a reload.
-      expect(clampStep("region", ESTIMATED)).toBe("input");
+      expect(clampStep("region", ESTIMATED)).toBe("result");
       expect(clampStep("region", VAT_GATED)).toBe("vat");
       expect(clampStep("region", EMPTY)).toBe("input");
     });
@@ -151,8 +153,8 @@ describe("clampStep", () => {
       ["capture", "capture"],
       // Neither gate screen is reachable for figures that produced an estimate, so a
       // token saying otherwise is stale.
-      ["vat", "input"],
-      ["region", "input"],
+      ["vat", "result"],
+      ["region", "result"],
     ];
     for (const [requested, expected] of cases) {
       it(`clamps ${requested} to ${expected}`, () => {
@@ -187,7 +189,7 @@ describe("clampStep", () => {
       // estimate exists, and it is the component's `captured` state, not
       // clampStep, that decides whether that renders the form or the
       // acknowledgement.
-      ESTIMATED: ["input", "result", "capture"],
+      ESTIMATED: ["result", "capture"],
     };
 
     const cases = ALL_CONTEXTS.flatMap(({ label, context }) => {
