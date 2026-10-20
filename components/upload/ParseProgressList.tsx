@@ -15,6 +15,7 @@ import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsN
 import { useJourneyVideo } from "@/components/journey/JourneyVideo";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { OrbitalLoader } from "@/components/ui/orbital-loader";
 import { Progress, ProgressValue } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -1392,6 +1393,17 @@ function AiReviewProgressCard({
     if (ready) setShowRequirements(false);
   }, [ready]);
   const showSortingDetails = showSorting && progress.total > 0;
+  const reading = documentsAwaitingRead(progress);
+  // A durable pause takes precedence over outstanding work, which also drives polling.
+  const animating =
+    !ready &&
+    !progress.cis?.stateReadFailed &&
+    !progress.processingPauses?.length &&
+    progress.categorised !== "paused" &&
+    (reading ||
+      (showSortingDetails &&
+        (progress.categorised === "running" ||
+          progress.categorised === "queued")));
   // Reading progress stays separate from the later payment-sorting stage.
   const percentage =
     progress.total > 0
@@ -1456,6 +1468,18 @@ function AiReviewProgressCard({
         >
           <ProgressValue />
         </Progress>
+      )}
+      {animating && (
+        <div className="mt-4 flex items-center gap-3" role="status">
+          <OrbitalLoader size={80} className="text-foreground" />
+          <p className="text-muted-foreground text-sm">
+            {reading
+              ? "Reading your documents…"
+              : progress.categorised === "queued"
+                ? "Waiting to categorize your payments…"
+                : "Categorizing your payments…"}
+          </p>
+        </div>
       )}
       {(nextHref ||
         (showSortingDetails && showCheckAgain && outstanding(progress))) && (

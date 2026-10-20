@@ -17,6 +17,12 @@ import {
 import { pdf, pick } from "../../test/stubs/file-picker";
 import { ParseProgressList } from "./ParseProgressList";
 
+vi.mock("@/components/ui/orbital-loader", () => ({
+  OrbitalLoader: () => (
+    <canvas data-slot="orbital-loader" tabIndex={-1} aria-hidden="true" />
+  ),
+}));
+
 const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 
@@ -608,9 +614,56 @@ describe("ParseProgressList", () => {
       });
       const reviewCard = bar.closest('[data-slot="ai-review-progress"]');
       if (read === 36) expect(reviewCard?.lastElementChild).toBe(bar);
-      else expect(bar.nextElementSibling?.textContent).toContain("Check again");
+      else {
+        expect(bar.nextElementSibling?.querySelector("canvas")).toBeTruthy();
+        expect(
+          bar.nextElementSibling?.nextElementSibling?.textContent,
+        ).toContain("Check again");
+      }
       expect(reviewCard?.nextElementSibling).toBe(coverage);
       expect(reviewCard?.parentElement?.firstElementChild).toBe(reviewCard);
+    },
+  );
+
+  it.each([
+    ["pending", "waiting", true],
+    ["running", "read", true],
+    ["queued", "read", true],
+    ["paused", "read", false],
+    ["blocked", "read", false],
+    ["done", "read", false],
+    ["pending", "unreadable", false],
+  ])(
+    "shows orbital activity for %s with a %s file: %s",
+    async (categorised, state, active) => {
+      answer(
+        progress({
+          files: [{ name: "example.pdf", family: "bank", state }],
+          read: state === "read" ? 1 : 0,
+          categorised,
+        }),
+      );
+      const { container } = render(
+        <ParseProgressList token="tok" presentation="documents" />,
+      );
+      const bar = await screen.findByRole("progressbar", {
+        name: "Document parsing progress",
+      });
+      await waitFor(() =>
+        expect(
+          Boolean(container.querySelector('[data-slot="orbital-loader"]')),
+        ).toBe(active),
+      );
+      if (active) {
+        expect(bar.nextElementSibling?.querySelector("canvas")).toBeTruthy();
+        expect(bar.nextElementSibling?.textContent).toContain(
+          state === "waiting"
+            ? "Reading your documents"
+            : categorised === "queued"
+              ? "Waiting to categorize your payments"
+              : "Categorizing your payments",
+        );
+      }
     },
   );
 

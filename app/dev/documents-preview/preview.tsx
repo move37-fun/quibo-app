@@ -4,7 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 
-type PreviewMode = "original" | "success" | "failure";
+type PreviewMode =
+  | "original"
+  | "success"
+  | "failure"
+  | "parsing"
+  | "categorizing"
+  | "paused";
 type PreviewFile = {
   name: string;
   family: "bank" | "cis" | "credit_card";
@@ -58,7 +64,9 @@ export function DocumentsPreview() {
           { error: "Preview is read-only" },
           { status: 403 },
         );
-      if (mode.current === "original")
+      if (
+        ["original", "parsing", "categorizing", "paused"].includes(mode.current)
+      )
         return Response.json({
           ok: true,
           progress: {
@@ -66,18 +74,25 @@ export function DocumentsPreview() {
               {
                 name: "Example bank statement.pdf",
                 family: "bank",
-                state: "read",
+                state: mode.current === "parsing" ? "waiting" : "read",
                 removeRef: "preview-bank-statement",
               },
             ],
             uploads: [],
-            read: 1,
+            read: mode.current === "parsing" ? 0 : 1,
             total: 1,
             spendLines: 12,
             merchants: 3,
             sorting: [],
-            categorised: "done",
-            reviewComplete: true,
+            categorised:
+              mode.current === "categorizing"
+                ? "running"
+                : mode.current === "paused"
+                  ? "paused"
+                  : mode.current === "parsing"
+                    ? "pending"
+                    : "done",
+            reviewComplete: mode.current === "original",
             blockedFamilies: [],
             cis: null,
             restarted: false,
@@ -145,6 +160,23 @@ export function DocumentsPreview() {
         document family.
       </p>
       <div className="flex flex-wrap gap-2">
+        {(["parsing", "categorizing", "paused", "original"] as const).map(
+          (scenario) => (
+            <Button
+              key={scenario}
+              variant="outline"
+              onClick={() => reset(scenario)}
+            >
+              {scenario === "original"
+                ? "Completed"
+                : scenario === "parsing"
+                  ? "Parsing"
+                  : scenario === "categorizing"
+                    ? "Categorizing"
+                    : "Paused"}
+            </Button>
+          ),
+        )}
         <Button variant="outline" onClick={() => reset("success")}>
           Preview successful retry
         </Button>
