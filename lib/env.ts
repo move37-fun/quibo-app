@@ -23,6 +23,9 @@ export interface AppEnv {
   META_WHATSAPP_TEST_RECIPIENTS?: string;
   META_WHATSAPP_INTAKE_TEMPLATE?: string;
   META_WHATSAPP_ESTIMATE_TEMPLATE?: string;
+  /** Approved utility receipt template; unset keeps automatic payment confirmations off. */
+  META_WHATSAPP_PAYMENT_TEMPLATE?: string;
+  WHATSAPP_PAYMENT_TEMPLATE_SID?: string;
   /** Explicit staging/local test mode only; production always uses approved templates. */
   META_WHATSAPP_SESSION_INTAKE?: string;
   /** Scoped AI corpus runner. Only "staging" or explicit loopback "local" is accepted. */

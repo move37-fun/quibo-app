@@ -187,6 +187,7 @@ export async function sendMetaMessage(
   )
     return {
       ok: false,
+      submission: "not_submitted",
       error: "Meta sending is not configured for this recipient.",
     };
   try {
@@ -196,6 +197,7 @@ export async function sendMetaMessage(
       if (!payload.body.trim() || !(await customerWindowOpen(to)))
         return {
           ok: false,
+          submission: "not_submitted",
           error:
             "Meta requires a recent inbound WhatsApp message before a text reply.",
         };
@@ -207,7 +209,11 @@ export async function sendMetaMessage(
         ? available.templates.find((t) => t.sid === payload.contentSid)
         : undefined;
       if (!template)
-        return { ok: false, error: "Meta utility template is unavailable." };
+        return {
+          ok: false,
+          submission: "not_submitted",
+          error: "Meta utility template is unavailable.",
+        };
       const keys = Object.keys(template.variables);
       if (
         keys.length !== Object.keys(payload.variables).length ||
@@ -217,20 +223,32 @@ export async function sendMetaMessage(
             !payload.variables[key].trim(),
         )
       )
-        return { ok: false, error: "Meta template variables do not match." };
+        return {
+          ok: false,
+          submission: "not_submitted",
+          error: "Meta template variables do not match.",
+        };
       body = renderTemplateBody(template.body, payload.variables);
       const components: Record<string, unknown>[] = [];
       if (template.headerImage) {
         // Only the configured intake may use our fixed public CIS guide image.
         // Provider sample handles are for template approval, never send-time media.
         if (template.sid !== readEnv("META_WHATSAPP_INTAKE_TEMPLATE"))
-          return { ok: false, error: "Meta image template is not configured." };
+          return {
+            ok: false,
+            submission: "not_submitted",
+            error: "Meta image template is not configured.",
+          };
         const image = new URL(
           "/whatsapp/what-to-send.png",
           readEnv("BASE_URL"),
         );
         if (image.protocol !== "https:")
-          return { ok: false, error: "Meta intake image requires HTTPS." };
+          return {
+            ok: false,
+            submission: "not_submitted",
+            error: "Meta intake image requires HTTPS.",
+          };
         components.push({
           type: "header",
           parameters: [{ type: "image", image: { link: image.href } }],

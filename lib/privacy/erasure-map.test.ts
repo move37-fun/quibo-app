@@ -23,6 +23,7 @@ import {
  * places, and the second one fails loudly if they don't.
  */
 const KNOWN_LEAD_LINKED_STORES = [
+  "payment_receipts",
   "ai_test_runs",
   "ai_prompt_versions",
   "document_pipeline_steps",

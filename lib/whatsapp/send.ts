@@ -14,6 +14,8 @@ import { whatsappProvider } from "./provider";
 
 export interface SendResult {
   ok: boolean;
+  /** Only set when the provider definitely received NO message submission. */
+  submission?: "not_submitted";
   sid?: string;
   status?: string;
   error?: string;
@@ -58,7 +60,11 @@ async function postTwilioMessage(
   const accountSid = readEnv("TWILIO_ACCOUNT_SID");
   const authToken = readEnv("TWILIO_AUTH_TOKEN");
   if (!accountSid || !authToken) {
-    return { ok: false, error: "Twilio is not configured." };
+    return {
+      ok: false,
+      submission: "not_submitted",
+      error: "Twilio is not configured.",
+    };
   }
 
   const form = new URLSearchParams({ From: from, To: to });
@@ -130,12 +136,20 @@ export async function sendWhatsAppMessage(
 ): Promise<SendResult> {
   const provider = whatsappProvider();
   if (provider === "disabled")
-    return { ok: false, error: "WhatsApp provider is unavailable." };
+    return {
+      ok: false,
+      submission: "not_submitted",
+      error: "WhatsApp provider is unavailable.",
+    };
   if (provider === "meta")
     return sendMetaMessage(toE164, { kind: "text", body });
   const from = readEnv("TWILIO_WHATSAPP_FROM");
   if (!from) {
-    return { ok: false, error: "WhatsApp sending is not configured." };
+    return {
+      ok: false,
+      submission: "not_submitted",
+      error: "WhatsApp sending is not configured.",
+    };
   }
   const to = toE164.startsWith("whatsapp:") ? toE164 : `whatsapp:${toE164}`;
   return postTwilioMessage(from, to, { kind: "text", body });
@@ -159,12 +173,20 @@ export async function sendWhatsAppTemplate(
 ): Promise<SendResult> {
   const provider = whatsappProvider();
   if (provider === "disabled")
-    return { ok: false, error: "WhatsApp provider is unavailable." };
+    return {
+      ok: false,
+      submission: "not_submitted",
+      error: "WhatsApp provider is unavailable.",
+    };
   if (provider === "meta")
     return sendMetaMessage(toE164, { kind: "template", contentSid, variables });
   const from = readEnv("TWILIO_WHATSAPP_FROM");
   if (!from) {
-    return { ok: false, error: "WhatsApp sending is not configured." };
+    return {
+      ok: false,
+      submission: "not_submitted",
+      error: "WhatsApp sending is not configured.",
+    };
   }
   const to = toE164.startsWith("whatsapp:") ? toE164 : `whatsapp:${toE164}`;
   return postTwilioMessage(from, to, {
@@ -181,7 +203,11 @@ export async function sendSmsMessage(
 ): Promise<SendResult> {
   const from = readEnv("TWILIO_SMS_FROM");
   if (!from) {
-    return { ok: false, error: "SMS sending is not configured." };
+    return {
+      ok: false,
+      submission: "not_submitted",
+      error: "SMS sending is not configured.",
+    };
   }
   // Strip any WhatsApp prefix so both ends are bare +E164 for SMS.
   const to = toE164.replace(/^whatsapp:/i, "");

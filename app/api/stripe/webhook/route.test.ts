@@ -6,6 +6,10 @@ const h = vi.hoisted(() => ({
   get: vi.fn(),
   updateChargeStatus: vi.fn(),
   recordChargeAttempt: vi.fn(),
+  receipt: vi.fn(),
+}));
+vi.mock("@/lib/billing/payment-receipt", () => ({
+  sendPaymentReceipt: h.receipt,
 }));
 vi.mock("@/lib/env", () => ({ readEnv: () => "whsec_fixture" }));
 vi.mock("@/lib/stripe/server", () => ({
@@ -30,6 +34,7 @@ const request = () =>
   });
 beforeEach(() => {
   vi.resetAllMocks();
+  h.receipt.mockResolvedValue("done");
   h.verify.mockResolvedValue({
     type: "payment_intent.succeeded",
     data: { object: intent },
@@ -82,4 +87,40 @@ it("does not read payment metadata until the signature is verified", async () =>
   expect((await POST(request())).status).toBe(400);
   expect(h.get).not.toHaveBeenCalled();
   expect(h.recordChargeAttempt).not.toHaveBeenCalled();
+  expect(h.receipt).not.toHaveBeenCalled();
+});
+
+it("sends the receipt after the recovered successful payment is persisted", async () => {
+  h.updateChargeStatus
+    .mockReset()
+    .mockResolvedValue({ ok: true, id: "pay_local" });
+  expect((await POST(request())).status).toBe(200);
+  expect(h.receipt).toHaveBeenCalledWith("pay_local", "pi_paid");
+  expect(h.updateChargeStatus.mock.invocationCallOrder[0]).toBeLessThan(
+    h.receipt.mock.invocationCallOrder[0],
+  );
+});
+it("asks Stripe to retry a receipt that could not be reserved", async () => {
+  h.updateChargeStatus
+    .mockReset()
+    .mockResolvedValue({ ok: true, id: "pay_local" });
+  h.receipt.mockResolvedValue("retry");
+  expect((await POST(request())).status).toBe(503);
+});
+it("never sends a receipt for a declined payment", async () => {
+  h.verify.mockResolvedValue({
+    type: "payment_intent.payment_failed",
+    data: { object: intent },
+  });
+  expect((await POST(request())).status).toBe(200);
+  expect(h.receipt).not.toHaveBeenCalled();
+});
+it("still attempts the receipt when the payment is already settled after a failed status write", async () => {
+  h.get.mockResolvedValue({
+    id: "pay_local",
+    status: "succeeded",
+    stripePaymentIntentId: "pi_paid",
+  });
+  expect((await POST(request())).status).toBe(200);
+  expect(h.receipt).toHaveBeenCalledWith("pay_local", "pi_paid");
 });

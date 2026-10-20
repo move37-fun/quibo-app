@@ -30,6 +30,7 @@ import { newPreparationProfile } from "@/config/pdf-rendering";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { resolvePaymentReceiptPurchase } from "@/lib/billing/payment-receipt-store";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
@@ -191,6 +192,32 @@ export async function POST(request: Request) {
     );
   }
   const format = new URL(request.url).searchParams.get("format");
+  // A receipt is a read-only PDF capability, never another case ownership proof.
+  // Reject mixed claims and other formats before resolving it, so it cannot reach
+  // preparation, revision publishing, or the anonymous body-supplied figure branch.
+  let receiptPurchase: Awaited<
+    ReturnType<typeof resolvePaymentReceiptPurchase>
+  > = null;
+  if (body.downloadToken !== undefined) {
+    if (
+      format !== "pdf" ||
+      body.ownership !== undefined ||
+      body.authorizedCase !== undefined ||
+      body.authorisedCase !== undefined ||
+      body.revisionId !== undefined
+    )
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    try {
+      receiptPurchase = await resolvePaymentReceiptPurchase(body.downloadToken);
+    } catch {
+      return NextResponse.json(
+        { error: "download_unavailable" },
+        { status: 503 },
+      );
+    }
+    if (!receiptPurchase)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
 
   // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
   // difference is the whole point of this branch:
@@ -281,99 +308,103 @@ export async function POST(request: Request) {
   let authorized: AuthorizedFigures | null = null;
   let hadAuthorizationBeforePreflight = false;
   let preflightSubject: CaseFigureSubject | null = null;
-  if (ownership) {
+  if (ownership || receiptPurchase) {
     /** Narrowed to a real lead by every branch of the exhaustive switch below. */
-    let resolvedLeadId: string;
-    switch (ownership.kind) {
-      case "session": {
-        // The lead id is client-controlled, so it is checked against THIS
-        // session's own lookup rather than trusted — the same discipline as
-        // /dashboard's `?case=` re-check. findAdoptableCases has no session of
-        // its own and trusts its caller to have verified the address, which
-        // the customer API gate has. 404 on a case they don't own,
-        // so the response does not confirm that the lead exists.
-        const gate = await requireCustomerApiSession();
-        if (gate.status === "mfa-required") return gate.response;
-        const profile = gate.status === "ok" ? gate.profile : null;
-        const cases = profile?.email
-          ? await findAdoptableCases(profile.email)
-          : [];
-        const matched = cases.find((c) => c.leadId === ownership.leadId);
-        if (!matched || !profile) {
-          return NextResponse.json(
-            { ok: false, error: "Not found." },
-            { status: 404 },
-          );
+    let resolvedLeadId: string = receiptPurchase?.leadId ?? "";
+    if (ownership)
+      switch (ownership.kind) {
+        case "session": {
+          // The lead id is client-controlled, so it is checked against THIS
+          // session's own lookup rather than trusted — the same discipline as
+          // /dashboard's `?case=` re-check. findAdoptableCases has no session of
+          // its own and trusts its caller to have verified the address, which
+          // the customer API gate has. 404 on a case they don't own,
+          // so the response does not confirm that the lead exists.
+          const gate = await requireCustomerApiSession();
+          if (gate.status === "mfa-required") return gate.response;
+          const profile = gate.status === "ok" ? gate.profile : null;
+          const cases = profile?.email
+            ? await findAdoptableCases(profile.email)
+            : [];
+          const matched = cases.find((c) => c.leadId === ownership.leadId);
+          if (!matched || !profile) {
+            return NextResponse.json(
+              { ok: false, error: "Not found." },
+              { status: 404 },
+            );
+          }
+          resolvedLeadId = ownership.leadId;
+          preflightSubject = {
+            kind: "profile",
+            leadId: ownership.leadId,
+            profileId: profile.id,
+            taxYear: matched.taxYear,
+            taxRegion: matched.taxRegion,
+          };
+          break;
         }
-        resolvedLeadId = ownership.leadId;
-        preflightSubject = {
-          kind: "profile",
-          leadId: ownership.leadId,
-          profileId: profile.id,
-          taxYear: matched.taxYear,
-          taxRegion: matched.taxRegion,
-        };
-        break;
-      }
-      case "token": {
-        // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
-        // 2026). The route's own `PAPER_POST_FLOW_ENABLED` guard at the top is
-        // shared with the dashboard and with the anonymous mode, and it is TRUE
-        // in production. The only screen that offers a token holder this route is
-        // `/upload/<token>/return`, which also needs `TOKEN_JOURNEY_STEPPED` —
-        // deliberately absent from production's `wrangler.jsonc`. So without this
-        // check the page was dark in production while this branch stayed live,
-        // and a holder of ANY production upload link could take the clean,
-        // unstamped 11-page pack with no page and no sign-in. Before Stage 4
-        // there was no token branch, so the reachability was new.
-        //
-        // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
-        // does, so the gate cannot become an oracle for which tokens are real.
-        //
-        // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
-        // dashboard must keep working in production exactly as it does today.
-        // The paid PDF is an existing entitlement even when new token purchases are off.
-        if (!TOKEN_JOURNEY_STEPPED && format !== "pdf") {
-          return NextResponse.json(
-            { ok: false, error: "Not found." },
-            { status: 404 },
-          );
-        }
+        case "token": {
+          // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
+          // 2026). The route's own `PAPER_POST_FLOW_ENABLED` guard at the top is
+          // shared with the dashboard and with the anonymous mode, and it is TRUE
+          // in production. The only screen that offers a token holder this route is
+          // `/upload/<token>/return`, which also needs `TOKEN_JOURNEY_STEPPED` —
+          // deliberately absent from production's `wrangler.jsonc`. So without this
+          // check the page was dark in production while this branch stayed live,
+          // and a holder of ANY production upload link could take the clean,
+          // unstamped 11-page pack with no page and no sign-in. Before Stage 4
+          // there was no token branch, so the reachability was new.
+          //
+          // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
+          // does, so the gate cannot become an oracle for which tokens are real.
+          //
+          // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
+          // dashboard must keep working in production exactly as it does today.
+          // The paid PDF is an existing entitlement even when new token purchases are off.
+          if (!TOKEN_JOURNEY_STEPPED && format !== "pdf") {
+            return NextResponse.json(
+              { ok: false, error: "Not found." },
+              { status: 404 },
+            );
+          }
 
-        // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
-        // `TokenCaseOwnership` carries no lead id by construction, so there is
-        // nothing here for a caller to assert — the same rule the authorise,
-        // preview and declaration routes state on their own token branches.
-        const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
-          ownership.token,
-        );
-        if (
-          !TOKEN_JOURNEY_STEPPED &&
-          resolved &&
-          (await returnEntitlement(resolved)).kind !== "ready"
-        )
-          return NextResponse.json(
-            { ok: false, error: "Not found." },
-            { status: 404 },
-          );
-        if (!resolved) {
-          // Unknown, expired and revoked all land here, indistinguishable, and
-          // on the SAME refusal a session caller gets for a case they do not
-          // own: `findLeadForUnexpiredToken` already collapses the three into
-          // one null and this keeps that property.
-          return NextResponse.json(
-            { ok: false, error: "Not found." },
-            { status: 404 },
-          );
+          // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
+          // `TokenCaseOwnership` carries no lead id by construction, so there is
+          // nothing here for a caller to assert — the same rule the authorise,
+          // preview and declaration routes state on their own token branches.
+          const resolved =
+            await getCisDocumentStore().findLeadForUnexpiredToken(
+              ownership.token,
+            );
+          if (
+            !TOKEN_JOURNEY_STEPPED &&
+            resolved &&
+            (await returnEntitlement(resolved)).kind !== "ready"
+          )
+            return NextResponse.json(
+              { ok: false, error: "Not found." },
+              { status: 404 },
+            );
+          if (!resolved) {
+            // Unknown, expired and revoked all land here, indistinguishable, and
+            // on the SAME refusal a session caller gets for a case they do not
+            // own: `findLeadForUnexpiredToken` already collapses the three into
+            // one null and this keeps that property.
+            return NextResponse.json(
+              { ok: false, error: "Not found." },
+              { status: 404 },
+            );
+          }
+          resolvedLeadId = resolved;
+          preflightSubject = { kind: "lead", leadId: resolved };
+          break;
         }
-        resolvedLeadId = resolved;
-        preflightSubject = { kind: "lead", leadId: resolved };
-        break;
       }
-    }
     authorizedLeadId = resolvedLeadId;
 
-    const original = await readOriginalPaidReturn(authorizedLeadId);
+    const original =
+      receiptPurchase?.original ??
+      (await readOriginalPaidReturn(authorizedLeadId));
     if (original === "unavailable")
       return NextResponse.json(
         { ok: false, error: "Please try again shortly." },
