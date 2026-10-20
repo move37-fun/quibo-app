@@ -41,6 +41,8 @@ it("simulates payment locally and reveals the table only after confirmation", as
   fireEvent.click(
     screen.getByRole("button", { name: "Pay £99 and open my filing table" }),
   );
+  expect(screen.queryByRole("table")).toBeNull();
+  fireEvent.click(await screen.findByRole("radio", { name: "No" }));
   await screen.findByRole("table", { name: "Figures to enter on HMRC" });
   expect(transport).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox", { name: "Full name" })).toBeNull();

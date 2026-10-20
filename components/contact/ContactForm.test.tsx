@@ -13,12 +13,21 @@
  * trigger through Floating UI, which jsdom cannot satisfy.
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
 import { ContactForm } from "@/components/contact/ContactForm";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 async function chooseTrade(label: string) {
   render(<ContactForm />);
@@ -51,4 +60,66 @@ describe("ContactForm trade picker", () => {
       screen.getByRole("combobox", { name: /your trade/i }).textContent,
     ).toContain("Select your trade");
   });
+});
+
+it("sends the inline message and selected PDFs together, preserving them after a failed attempt", async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ ok: false, error: "Please try again." }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true, id: "enquiry" }),
+    });
+  vi.stubGlobal("fetch", send);
+  render(
+    <ContactForm
+      framed={false}
+      entryPoint="return-additional-pages"
+      documentOwnership={{ kind: "token", token: "private-fixture" }}
+    />,
+  );
+  fireEvent.change(screen.getByLabelText("Your name"), {
+    target: { value: "Synthetic Customer" },
+  });
+  fireEvent.change(screen.getByLabelText("Email"), {
+    target: { value: "synthetic@example.com" },
+  });
+  fireEvent.change(screen.getByLabelText("Message"), {
+    target: { value: "I also had a PAYE job." },
+  });
+  fireEvent.change(screen.getByLabelText("Supporting documents"), {
+    target: {
+      files: [new File(["%PDF-1.4"], "p60.pdf", { type: "application/pdf" })],
+    },
+  });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Send message and documents" }),
+  );
+  await screen.findByText("Please try again.");
+  const [, init] = send.mock.calls[0];
+  expect(init.headers).toBeUndefined();
+  expect(init.body).toBeInstanceOf(FormData);
+  expect(init.body.get("ownership")).toBe(
+    JSON.stringify({ kind: "token", token: "private-fixture" }),
+  );
+  expect(init.body.get("message")).toBe("I also had a PAYE job.");
+  expect(init.body.getAll("files").map((file: File) => file.name)).toEqual([
+    "p60.pdf",
+  ]);
+  expect(screen.getByText("p60.pdf")).toBeTruthy();
+  expect((screen.getByLabelText("Message") as HTMLTextAreaElement).value).toBe(
+    "I also had a PAYE job.",
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Send message and documents" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("status").textContent).toContain(
+      "Your message and documents have been received",
+    ),
+  );
 });

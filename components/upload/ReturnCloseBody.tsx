@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { AdditionalPagesQuestion } from "@/components/upload/AdditionalPagesQuestion";
 import { PaidFilingGuide } from "@/components/upload/PaidFilingGuide";
 import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
 import { ReturnOfferDetails } from "@/components/upload/ReturnOfferDetails";
@@ -89,6 +90,9 @@ export function ReturnCloseBody({
   const [retrying, setRetrying] = useState(false);
   const retryInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [additionalPages, setAdditionalPages] = useState<"yes" | "no" | null>(
+    null,
+  );
   const paid = paymentState === "ready";
   useEffect(() => {
     // Protection lasts for this browser document, even after navigating away from
@@ -174,12 +178,23 @@ export function ReturnCloseBody({
             className="border-t border-border pt-6"
             data-slot="paid-filing-table"
           >
-            <PaidFilingGuide
-              key={JSON.stringify([proof, revisionId ?? "original"])}
+            <AdditionalPagesQuestion
+              value={additionalPages}
+              onChange={setAdditionalPages}
               ownership={proof}
-              revisionId={revisionId}
-              filed={filed}
             />
+            {additionalPages === "no" ? (
+              <PaidFilingGuide
+                key={JSON.stringify([proof, revisionId ?? "original"])}
+                ownership={proof}
+                revisionId={revisionId}
+                filed={filed}
+              />
+            ) : additionalPages === null ? (
+              <p className="text-sm text-muted-foreground">
+                Answer the question above to open your filing table.
+              </p>
+            ) : null}
           </div>
         ) : !billingAvailable ? (
           <p role="status" className="text-sm text-muted-foreground">
@@ -278,7 +293,7 @@ export function ReturnCloseBody({
             </Button>
           </div>
         )}
-        {paid && (
+        {paid && additionalPages !== "yes" && (
           <SupportDialog
             entryPoint="paid-return"
             label="Need a correction? Contact support"

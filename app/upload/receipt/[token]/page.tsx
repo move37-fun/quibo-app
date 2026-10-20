@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { POST as prepareReturn } from "@/app/api/prepared-return/route";
 import { SupportDialog } from "@/components/contact/SupportDialog";
-import { OnlineFilingTable } from "@/components/upload/OnlineFilingTable";
-import { OnlineFilingWalkthrough } from "@/components/upload/OnlineFilingWalkthrough";
+import { ReceiptFilingGuide } from "@/components/upload/ReceiptFilingGuide";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 
 export const dynamic = "force-dynamic";
@@ -42,10 +41,7 @@ export default async function PaidReceiptPage({
       <div className="space-y-6 rounded-3xl border border-border bg-card p-5 sm:p-8">
         <h1 className="text-2xl font-bold">Your paid filing table</h1>
         {data ? (
-          <>
-            <OnlineFilingTable handover={data.handover} />
-            <OnlineFilingWalkthrough handover={data.handover} />
-          </>
+          <ReceiptFilingGuide handover={data.handover} />
         ) : (
           <p role="alert" className="text-sm leading-relaxed">
             Your payment is saved. We couldn’t load your filing table just now.

@@ -37,8 +37,13 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { DocumentUploadZone } from "@/components/upload/DocumentUploadZone";
+import { MAX_CONTACT_DOCUMENT_FILES } from "@/config/contact";
 import { TRADES } from "@/config/trades";
+import { MAX_STATEMENT_FILE_MB } from "@/config/uploads";
 import { sanitizeEntryPoint, sanitizeSourcePage } from "@/lib/contact/source";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
 // Same shape as the server validates in app/api/contact/route.ts — kept friendly
 // and plain for a non-technical tradesperson. name/email/message required;
@@ -89,9 +94,12 @@ const TRADE_OPTIONS: readonly { value: string; label: string }[] = [
 export function ContactForm({
   entryPoint = "contact-page",
   framed = true,
+  documentOwnership,
 }: {
   entryPoint?: string;
   framed?: boolean;
+  /** Enables private support attachments for a verified paid case only. */
+  documentOwnership?: CaseOwnership;
 } = {}) {
   const form = useForm<ContactValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -110,6 +118,7 @@ export function ContactForm({
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const selected = useSelectedFiles(MAX_CONTACT_DOCUMENT_FILES);
   // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
   // and the consent action must be deliberate). zod also re-validates consent on
   // submit, so bypassing the disabled state still can't post without consent.
@@ -117,25 +126,42 @@ export function ContactForm({
 
   async function onSubmit(values: ContactValues) {
     setServerError(null);
+    if (documentOwnership && selected.files.length > 0 && selected.validate())
+      return;
 
     let result: { ok: boolean; id?: string; error?: string };
     try {
+      const payload = {
+        name: values.name,
+        email: values.email,
+        phone: values.phone || undefined,
+        trade: values.trade || undefined,
+        message: values.message,
+        // Only a route template leaves the browser, never the private journey URL.
+        sourcePage: sanitizeSourcePage(window.location.pathname),
+        entryPoint: sanitizeEntryPoint(entryPoint),
+        consent: values.consent,
+      };
+      // Existing contact forms keep their JSON contract. Case documents travel
+      // with the same message in multipart, never as public or browser-supplied URLs.
+      const multipart = documentOwnership ? new FormData() : null;
+      if (multipart) {
+        for (const [key, value] of Object.entries(payload)) {
+          if (value !== undefined && value !== null)
+            multipart.set(key, String(value));
+        }
+        multipart.set("ownership", JSON.stringify(documentOwnership));
+        for (const file of selected.files) multipart.append("files", file);
+      }
       const res = await fetch("/api/contact", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: values.name,
-          email: values.email,
-          phone: values.phone || undefined,
-          trade: values.trade || undefined,
-          message: values.message,
-          // Only a route template leaves the browser, never the private journey URL.
-          sourcePage: sanitizeSourcePage(window.location.pathname),
-          entryPoint: sanitizeEntryPoint(entryPoint),
-          consent: values.consent,
-        }),
+        ...(multipart
+          ? {}
+          : { headers: { "Content-Type": "application/json" } }),
+        body: multipart ?? JSON.stringify(payload),
       });
       result = await res.json();
+      if (!res.ok) result.ok = false;
     } catch {
       result = { ok: false, error: "Network error. Please try again." };
     }
@@ -160,6 +186,13 @@ export function ContactForm({
           A real person will read this and get back to you, usually within a
           working day. No bots, no call centre.
         </p>
+        {documentOwnership && (
+          <p role="status" className="mt-3 text-sm text-muted-foreground">
+            Your message{selected.files.length ? " and documents have" : " has"}{" "}
+            been received. Please wait for our email before submitting your
+            return.
+          </p>
+        )}
       </div>
     );
   }
@@ -176,7 +209,7 @@ export function ContactForm({
       >
         <FormErrorSummary className="mb-4" />
 
-        <div className="grid gap-4">
+        <fieldset disabled={form.formState.isSubmitting} className="grid gap-4">
           <FormField
             control={form.control}
             name="name"
@@ -289,7 +322,23 @@ export function ContactForm({
               </FormItem>
             )}
           />
-        </div>
+          {documentOwnership && (
+            <DocumentUploadZone
+              label="Supporting documents"
+              description={`Attach the documents that relate to your additional income or circumstances. PDF only, up to ${MAX_CONTACT_DOCUMENT_FILES} files, ${MAX_STATEMENT_FILE_MB}MB each.`}
+              prompt="Add your supporting documents"
+              optional
+              files={selected.files}
+              error={selected.error}
+              maxFiles={MAX_CONTACT_DOCUMENT_FILES}
+              disabled={selected.atLimit || form.formState.isSubmitting}
+              accept="application/pdf"
+              onFiles={selected.add}
+              onRemove={selected.remove}
+              onClear={selected.clear}
+            />
+          )}
+        </fieldset>
 
         <FormField
           control={form.control}
@@ -326,6 +375,8 @@ export function ContactForm({
               <Spinner />
               Sending…
             </>
+          ) : documentOwnership ? (
+            "Send message and documents"
           ) : (
             "Send message"
           )}

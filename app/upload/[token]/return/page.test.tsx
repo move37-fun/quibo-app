@@ -470,6 +470,7 @@ describe("/upload/[token]/return — what the close renders", () => {
       taxDuePence: 150000,
     };
     const ui = await renderPage("tok");
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
       await within(ui).findByRole("table", {
         name: "Figures to enter on HMRC",
@@ -497,6 +498,7 @@ describe("/upload/[token]/return — what the close renders", () => {
       taxDuePence: 150000,
     };
     const ui = await renderPage("tok");
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
       await within(ui).findByRole("table", {
         name: "Figures to enter on HMRC",
@@ -587,6 +589,7 @@ it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     const ui = await renderPage("tok");
     expect(within(ui).getByText("£4,500.00")).toBeTruthy();
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
       await within(ui).findByRole("table", {
         name: "Figures to enter on HMRC",

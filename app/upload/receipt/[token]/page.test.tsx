@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import "../../../../test/dom-stubs";
 
@@ -31,6 +31,8 @@ it("uses only the paid receipt capability and protects its URL from referrers an
     });
   });
   render(await Page({ params }));
+  expect(screen.queryByRole("table")).toBeNull();
+  fireEvent.click(screen.getByRole("radio", { name: "No" }));
   expect(
     screen.getByRole("table", { name: "Figures to enter on HMRC" }),
   ).toBeTruthy();
@@ -48,4 +50,22 @@ it("offers recovery after a store failure rather than asking for another payment
     "You do not need to pay again",
   );
   expect(screen.queryByRole("table")).toBeNull();
+});
+
+it("keeps the receipt read-only and sends additional-page cases to inline support", async () => {
+  read.mockResolvedValue(
+    Response.json({
+      ok: true,
+      handover: { taxYear: "2025/26", business: [], figures: [] },
+    }),
+  );
+  render(await Page({ params }));
+  fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: /File online with HMRC/ }),
+  ).toBeNull();
+  expect(screen.getByLabelText("Your name")).toBeTruthy();
+  expect(screen.queryByLabelText("Supporting documents")).toBeNull();
+  expect(screen.queryByText(/attach your supporting documents/)).toBeNull();
 });

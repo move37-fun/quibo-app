@@ -12,7 +12,11 @@ import "server-only";
 import { getAdminSupabase } from "@/lib/admin/data";
 
 /** Buckets an admin may read. A hard allowlist so the signed-URL route can't be pointed elsewhere. */
-export const ADMIN_BUCKETS = ["cis-statements", "bank-statements"] as const;
+export const ADMIN_BUCKETS = [
+  "cis-statements",
+  "bank-statements",
+  "contact-documents",
+] as const;
 export type AdminBucket = (typeof ADMIN_BUCKETS)[number];
 
 export function isAdminBucket(value: string): value is AdminBucket {

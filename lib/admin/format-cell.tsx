@@ -9,6 +9,7 @@
  */
 
 import Link from "next/link";
+import { FileLink } from "@/components/admin/FileLink";
 import { Badge } from "@/components/ui/badge";
 import { statusStyle } from "@/lib/admin/status";
 import type { ColumnKind } from "@/lib/admin/tables";
@@ -43,6 +44,22 @@ export function formatCell(
     return <span className="text-muted-foreground">–</span>;
   }
   switch (kind) {
+    case "contact-attachments":
+      return Array.isArray(value) && value.length ? (
+        <div className="flex flex-col gap-2">
+          {value.map((file) => (
+            <FileLink
+              key={file.path}
+              bucket="contact-documents"
+              path={file.path}
+              name={file.name}
+              appearance="link"
+            />
+          ))}
+        </div>
+      ) : (
+        <span className="text-muted-foreground">–</span>
+      );
     case "list":
       // An EMPTY array is not "no value" — it reaches the guard above as a
       // truthy [], so it lands here and must render as the em dash a reader
@@ -109,6 +126,10 @@ export function plainCellText(
 ): string {
   if (value === null || value === undefined || value === "") return "–";
   switch (kind) {
+    case "contact-attachments":
+      return Array.isArray(value) && value.length
+        ? value.map((file) => file.name).join(", ")
+        : "–";
     case "date":
       return dateFmt.format(new Date(String(value)));
     case "datetime":
