@@ -103,11 +103,11 @@ const REMOVED_SENTENCE =
  * template that means a made-up refund amount, so all three must be supplied at send time.
  */
 const BODY =
-  "Hi {{1}}, it's Quibo — thanks for asking for your CIS refund check. " +
+  "Hi {{1}}, it's Quibo - thanks for asking for your CIS refund check. " +
   "From the monthly pay you gave us, your estimated refund is {{2}}. " +
   "Here's your link to see the full figure: {{3}}. " +
   "Please set aside about 30 minutes and do it sat down with your paperwork rather " +
-  "than on the go — it's not a five-minute job, and you'll need your CIS and bank " +
+  "than on the go - it's not a five-minute job, and you'll need your CIS and bank " +
   "statements for the tax year 6 April 2025 to 5 April 2026. " +
   "Reply STOP if you'd rather we didn't message you.";
 
@@ -171,7 +171,8 @@ async function preflightBody(headers) {
     return false;
   }
 
-  const expected = approved.replace(REMOVED_SENTENCE, "");
+  // Preserve the historical deletion while applying the approved hyphen-only copy.
+  const expected = approved.replace(REMOVED_SENTENCE, "").replace(/[—–]/g, "-");
   if (expected !== BODY) {
     console.error(
       "\n✗ BODY is not the approved body minus that one sentence.\n\n" +

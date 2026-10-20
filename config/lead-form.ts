@@ -81,3 +81,10 @@ export function calculatorEstimateTemplateSid(): string | undefined {
     ? readEnv("META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE")
     : readEnv("CALCULATOR_ESTIMATE_TEMPLATE_SID");
 }
+
+/** Returning-case template has one positional variable: the existing private link. */
+export function returnLinkTemplateSid(): string | undefined {
+  return whatsappProvider() === "meta"
+    ? readEnv("META_WHATSAPP_RETURN_TEMPLATE")
+    : readEnv("RETURN_LINK_TEMPLATE_SID");
+}

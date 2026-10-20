@@ -26,6 +26,9 @@ export interface AppEnv {
   /** Calculator-only templates, separate from the Facebook capture wording. */
   META_WHATSAPP_CALCULATOR_TEMPLATE?: string;
   META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE?: string;
+  /** Approved returning-case utility template, separate from signup wording. */
+  META_WHATSAPP_RETURN_TEMPLATE?: string;
+  RETURN_LINK_TEMPLATE_SID?: string;
   CALCULATOR_TEMPLATE_SID?: string;
   CALCULATOR_ESTIMATE_TEMPLATE_SID?: string;
   /** Explicit staging/local test mode only; production always uses approved templates. */

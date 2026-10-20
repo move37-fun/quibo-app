@@ -30,7 +30,7 @@ if (withRange.kind !== "estimate") throw new Error("fixture must estimate");
  * THE SAFETY PROPERTY THIS FILE EXISTS FOR: Twilio substitutes a variable's SAMPLE
  * when the variable is undefined at send time, so a template carrying an amount
  * placeholder with no amount to put in it would send the sample figure
- * ("£2,000 – £3,000") to a subbie we never calculated anything for. Every non-range
+ * ("£2,000 - £3,000") to a subbie we never calculated anything for. Every non-range
  * outcome must therefore route to the figure-free template rather than to the
  * estimate one with a blank.
  */
@@ -41,14 +41,14 @@ describe("intakeTemplateFor", () => {
     expect(choice?.contentSid).toBe(ESTIMATE_SID);
     expect(choice?.variables).toEqual({
       "1": "Dave",
-      "2": `${formatGBP(withRange.estimate.low)} – ${formatGBP(withRange.estimate.high)}`,
+      "2": `${formatGBP(withRange.estimate.low)} - ${formatGBP(withRange.estimate.high)}`,
       "3": ctx.link,
     });
   });
 
   it("formats the amount as the estimate page renders it — low to high, never central", () => {
     // The subbie reads this range in WhatsApp and then lands on /estimate/[token],
-    // which renders `formatGBP(low) – formatGBP(high)` from the SAME declared figure.
+    // which renders `formatGBP(low) - formatGBP(high)` from the SAME declared figure.
     // Quoting `central` here would show them two different numbers a tap apart.
     const amount = intakeTemplateFor(withRange, ctx)?.variables["2"];
 

@@ -15,10 +15,10 @@ it("renders the approved calculator estimate payload with WhatsApp emphasis and 
   expect(templates).toHaveLength(2);
   const body = renderTemplateBody(templates[0].body, {
     "1": "Alex",
-    "2": "£900 – £1,100",
+    "2": "£900 - £1,100",
     "3": "https://example.com/estimate/synthetic-token",
   });
-  expect(body).toContain("your *estimated CIS refund* is *£900 – £1,100*");
+  expect(body).toContain("your *estimated CIS refund* is *£900 - £1,100*");
   expect(body).toContain(
     "Continue here: https://example.com/estimate/synthetic-token",
   );
@@ -43,4 +43,19 @@ it("renders the no-figure template without sample refund amounts", () => {
     "Continue here: https://example.com/upload/synthetic-token",
   );
   expect(body).not.toMatch(/£|estimated CIS refund|\{\{/);
+});
+
+it("keeps every template body and sample free of long dashes", async () => {
+  const { returningCaseWhatsAppTemplate } = await import(
+    "./calculator-whatsapp-templates"
+  );
+  for (const template of [
+    ...calculatorWhatsAppTemplates,
+    returningCaseWhatsAppTemplate,
+  ]) {
+    expect(JSON.stringify(template)).not.toMatch(/[—–]/);
+  }
+  expect(returningCaseWhatsAppTemplate.components[0].text).toContain(
+    "same email address associated with your case",
+  );
 });
