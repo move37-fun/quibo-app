@@ -1324,6 +1324,15 @@ function ParseTimeEstimate({
       title = "Payment sorting is paused";
       copy =
         "Your documents are saved. Check the document statuses below for anything that needs attention.";
+    } else if (progress.categorised === "done") {
+      // Failed or excluded files must not inherit an all-statements success claim.
+      if (progress.read === progress.total) {
+        title = "Documents processed";
+        copy =
+          "Your statements have been read and checked, and your payments categorized.";
+      } else {
+        copy = `${progress.read} of ${progress.total} statements read and checked. Available payments have been categorized. See the document statuses below for details.`;
+      }
     }
   }
   if (!copy) return null;
@@ -1451,14 +1460,16 @@ function AiReviewProgressCard({
     ["blocked", "unchained", "partial", "unknown"].includes(
       progress.categorised,
     );
-  // Avoid repeating the active stage beneath its own header, retaining chain warnings.
+  // The header covers active stages and completion; retain separate chain warnings and totals.
   const sortingSummary = !(
     (reading && progress.categorised === "pending") ||
-    ["running", "queued", "paused"].includes(progress.categorised)
+    ["running", "queued", "paused"].includes(progress.categorised) ||
+    (!reading && progress.categorised === "done")
   );
   const sortingDetails =
     showSortingDetails &&
     (sortingSummary ||
+      progress.categorised === "done" ||
       progress.restarted ||
       progress.uploads?.some((upload) => upload.sortingState === "unchained"));
   // Reading progress stays separate from the later payment-sorting stage.

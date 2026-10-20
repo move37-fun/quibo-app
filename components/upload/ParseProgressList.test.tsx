@@ -111,14 +111,20 @@ describe("ParseProgressList", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByText("Document reading complete")).toBeTruthy(),
+      expect(screen.getByText("Documents processed")).toBeTruthy(),
     );
     expect(
       screen.getByRole("heading", {
         level: 2,
-        name: "Document reading complete",
+        name: "Documents processed",
       }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your statements have been read and checked, and your payments categorized.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Payments categorized.")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Sorting" })).toBeNull();
     expect(
       screen.getByText(/12 payments · Apr 2025 to May 2025/i),
@@ -702,6 +708,29 @@ describe("ParseProgressList", () => {
       expect(container.querySelector("canvas")).toBeNull();
     },
   );
+
+  it("does not claim every document was processed when categorization finishes with an unreadable file", async () => {
+    answer(
+      progress({
+        files: [{ name: "example.pdf", family: "bank", state: "unreadable" }],
+        read: 0,
+        categorised: "done",
+      }),
+    );
+    render(<ParseProgressList token="tok" presentation="documents" />);
+    await screen.findByText(
+      "0 of 1 statements read and checked. Available payments have been categorized. See the document statuses below for details.",
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Documents processed" }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(
+        "Your statements have been read and checked, and your payments categorized.",
+      ),
+    ).toBeNull();
+    expect(screen.queryByText("Payments categorized.")).toBeNull();
+  });
 
   it.each([null, { files: [], receivedAt: null }])(
     "hides the Documents AI review card before any uploads (CIS: %j)",
