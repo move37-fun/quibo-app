@@ -67,3 +67,17 @@ export function estimateTemplateSid(): string | undefined {
     ? readEnv("META_WHATSAPP_ESTIMATE_TEMPLATE")
     : readEnv("LEAD_FORM_ESTIMATE_TEMPLATE_SID");
 }
+
+/** Calculator-only wording; missing config must never select a Facebook template. */
+export function calculatorIntakeTemplateSid(): string | undefined {
+  return whatsappProvider() === "meta"
+    ? readEnv("META_WHATSAPP_CALCULATOR_TEMPLATE")
+    : readEnv("CALCULATOR_TEMPLATE_SID");
+}
+
+/** Three positional variables: first name, estimated refund range, private link. */
+export function calculatorEstimateTemplateSid(): string | undefined {
+  return whatsappProvider() === "meta"
+    ? readEnv("META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE")
+    : readEnv("CALCULATOR_ESTIMATE_TEMPLATE_SID");
+}
