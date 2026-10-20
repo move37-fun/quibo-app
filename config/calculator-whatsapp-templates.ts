@@ -64,9 +64,9 @@ export const returningCaseWhatsAppTemplate = {
       type: "BODY",
       text:
         "It's Quibo. You asked to return to your existing CIS refund case.\n\n" +
-        "*Your sign-in link*\nOpen your private link to pick up where you left off:\n{{1}}\n\n" +
+        "*Your case link*\nOpen your private link to pick up where you left off:\n{{1}}\n\n" +
         "Keep this message and don't share your private link.\n\n" +
-        "*Prefer email?*\nSelect Sign in in the navigation bar at quibo.co.uk, enter the same email address associated with your case, and click the sign-in link sent to your email inbox.\n\n" +
+        "*Prefer email?*\nSelect Sign in in the navigation bar at quibo.co.uk, enter the same email address associated with your case, and click the link sent to your email inbox.\n\n" +
         "Reply STOP to stop WhatsApp messages.",
       example: { body_text: [["https://quibo.co.uk/upload/exampletoken"]] },
     },

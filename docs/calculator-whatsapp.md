@@ -100,7 +100,21 @@ now uses a standard ASCII hyphen for Facebook and calculator messages. Calculato
 approval samples and the historical Twilio submission bodies also use hyphens.
 Historical delivered messages are preserved.
 
-**External verification outstanding:** automatic approval review blocked filling
-the new template form. No returning template was created or submitted, no customer
-messages were sent, and handset delivery has not been proved. Production's
-`WHATSAPP_PROVIDER` remains disabled; this change does not activate or deploy it.
+## Returning-case submission record, 20 October 2026
+
+Submitted `returning_case_link_v1` on Quibo direct Meta, template ID
+**2253269142253751**, category **Utility**, language **English (UK)**. Read-back
+confirmed **In review**. Its body matches `returningCaseWhatsAppTemplate`, including
+paragraph breaks, WhatsApp emphasis, one private-link variable, the email alternative
+and STOP. The only sample is the nonfunctional synthetic
+`https://quibo.co.uk/upload/exampletoken`. No messages were sent.
+
+Meta's pre-submission category check recommended Authentication for the initial
+"Your sign-in link" heading. The submission was cancelled at that warning, before
+creation. The heading now says "Your case link", accurately describing the existing
+private case URL, and the email alternative says "click the link sent to your email
+inbox". The revised wording was accepted for Utility review. Neither the credential
+model nor the application's sign-in acknowledgement has changed.
+
+Template approval and handset delivery remain unverified. Production's
+`WHATSAPP_PROVIDER` remains disabled; this submission does not activate or deploy it.
