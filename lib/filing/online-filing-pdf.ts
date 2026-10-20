@@ -12,6 +12,7 @@ import {
   AMENDMENT_GUIDANCE_URL,
   type RevisionPdfContext,
 } from "@/lib/return-revisions/filing-guidance";
+import { BRANDMARK_PNG_BASE64 } from "./brandmark-png";
 
 function color(hex: string) {
   return rgb(
@@ -66,7 +67,20 @@ export async function onlineFilingPdf(
       borderWidth: 0,
     });
   };
-  text("Quibo", 23, true);
+  // Match the print pages' 34px mark and 10px gap (CSS pixels to PDF points).
+  // Draw only on this replacement cover, never on the retained HMRC pages.
+  const logo = doc.embedPng(
+    Uint8Array.from(atob(BRANDMARK_PNG_BASE64), (char) => char.charCodeAt(0)),
+  );
+  page.drawImage(logo, { x: left, y: y - 5, width: 25.5, height: 25.5 });
+  page.drawText("Quibo", {
+    x: left + 25.5 + 7.5,
+    y,
+    size: 23,
+    font: StandardFonts.HelveticaBold,
+    color: ink,
+  });
+  y -= 23 * 1.35 + 6;
   page.drawRectangle({
     x: left,
     y: y + 2,
