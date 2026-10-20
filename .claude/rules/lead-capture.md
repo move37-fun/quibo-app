@@ -76,8 +76,7 @@ Four properties, each of which a change here can quietly break:
     a visible edit at the call site.
   - **Never fatal, exactly like provisioning.** An unconfigured template, a decline or a
     Twilio outage all degrade to an unsent message; the lead is still a 201.
-  - ⚠️ **NOT on the returning branch**, which returns long before this line. See the
-    trap below on why that link goes by SMS.
+  - ⚠️ **NOT on the returning branch**, which returns long before this line. That branch uses its own returning-case WhatsApp template.
 
 ⚠️ **The token is the CREDENTIAL.** It is returned to the browser that captured and must
 never be logged or put in audit metadata from the route. (The in-memory dev stub in
@@ -102,7 +101,7 @@ branches:
 | Address | What happens | Status | Body |
 | --- | --- | --- | --- |
 | never seen | insert, then `provisionCapturedLead` | **201** | `{ ok, id, account, token? }` |
-| already on file | **no insert, no provision**, SMS to the mobile already on the lead | **200** | `{ ok: true, returning: true, maskedMobile }` |
+| already on file | **no insert, no provision**, WhatsApp to the mobile already on the lead | **200** | `{ ok: true, returning: true, maskedMobile, returnLinkStatus }` |
 
 - **The lookup matches `ilike` + `escapeForIlike`**, the latter now exported from
   [lib/live-questions/adopt.ts](../../lib/live-questions/adopt.ts) rather than copied a third
@@ -122,6 +121,7 @@ branches:
 - **The send is [lib/leads/return-link.ts](../../lib/leads/return-link.ts)**, in this order:
   throttle, reuse the live token (`findActiveTokenForLead`) or mint on **this** lead, build the
   link, send, then audit and stamp. Stamping last means a failed send never consumes the window.
+  The shared WhatsApp sender enforces STOP, records the outbound message and audits the send.
   A mint is audited as `upload_link_generated` with `systemActor: true` and a
   `via: "return_link_automation"`; a reuse is not, because nothing was generated.
 - **The throttle is ten minutes on its own column**, `leads.last_return_link_sent_at`
@@ -142,8 +142,17 @@ branches:
   counting one subbie as two corrupts Meta's bid optimisation, the reported CPA and
   `lead_captured.consentAnalytics`. `Calculator` paints a live-only `ReturningAcknowledgement`
   and sets **neither** `captured` nor anything in `sessionStorage`, so a reload returns to the
-  form — a genuine returner already has their SMS and can leave, and someone who mistyped a
+  form — a genuine returner already has their WhatsApp message and can leave, and someone who mistyped a
   stranger's address can correct it.
+
+**Returning-link contract (20 October 2026):** `returnLinkStatus` is `sent` only after
+provider acceptance, `recent` during the ten-minute resend window, and `failed` when
+nothing was sent. The UI always offers `/login` and points to its email sign-in button.
+The mask exposes only the last **four** digits. The existing known/new-address
+200/201 distinction remains; no token or full number is returned. Use the dedicated
+`META_WHATSAPP_RETURN_TEMPLATE` through the shared sender, with STOP enforcement.
+Never infer success from the presence of a phone mask. Template creation, approval
+and actual handset delivery must be verified separately from code tests.
 
 ### The tax year is mandatory (since 12 Aug 2026)
 
@@ -242,9 +251,7 @@ belongs to this area.
 
 - **Assuming a returning subbie's freshly typed monthly figure is stored, or that it chooses the link** — it is discarded, and deliberately. The link is chosen from the latest stored `capture.monthly_pay_net_cis` answer, because [lib/estimate/store.ts](../../lib/estimate/store.ts) resolves the estimate from that submission: choosing on an unstored figure would send them to an estimate page that renders nothing. A returning lead without a stored figure gets the UPLOAD link. **Do instead:** if the newly typed figure should win, append a new capture submission for that lead and decide explicitly whether a returning unauthenticated caller may replace the earlier answer.
 
-- **"Fixing" the returning response so it reflects whether the SMS actually went** — it deliberately does not vary. `sendReturnLink` reports `sent: false` for a lead with no mobile, an unset `BASE_URL` and a Twilio failure, and the route reads that flag for none of those: a response that moved with it would be an oracle for probing which addresses Quibo holds, and the throttle branch (which returns `sent: true` having sent nothing) would read as a different outcome from a fresh send. So the screen can honestly say "We have sent your link" when nothing was sent. **That is the accepted cost of non-enumeration, not a bug**, and it is the same shape as the throttle branch of `POST /api/upload/sign-in-link`. **Do instead:** surface a failed send through the server logs (`[leads] return link ...`, lead id only, never the token, link or mobile), never through the body. The 200-versus-201 asymmetry against the insert branch is accepted in the spec for the same reason: do not try to mask it, and do not widen it.
 
-- **Switching the return link to a WhatsApp template because the consent statement names WhatsApp** — it goes by **SMS** on purpose. A returning subbie has not messaged us, so Meta's 24-hour free-form window is closed and the send would need an approved template `contentSid`; a rejected template submission burns that template name for **30 days**. The single `deliver` call in `return-link.ts` is the seam for swapping one in once it is approved, which is why the caller knows nothing about channels. And the WhatsApp opt-in guard is **deliberately not consulted on this path**: that guard is WhatsApp-only, and **a WhatsApp refusal must never block an SMS** (see CLAUDE.md's Lead Capture section). **Do instead:** leave the channel alone until a template is approved, and do not add the opt-in check to an SMS send.
 
 - **Reading `leads.source` as the campaign (or as the calculator slug) without checking which writer made the row** — it used to be *both*: the web capture wrote the slug, the importer wrote the campaign name, so the column's own `COMMENT` was a false statement for every production row and a `group by source` mixed two vocabularies. Since [20260730130000](supabase/migrations/20260730130000_split_lead_campaign_from_source.sql) they're split — `source` = journey (slug \| `'meta_lead_ads'`), `campaign` = cohort name. Query `campaign` for cohort reporting, and never re-fold one into the other: the importer's adopt path scopes email matching on `campaign`, so collapsing them would let one Meta cohort's export adopt another's rows (and, on a live run against unstamped rows, insert duplicates instead).
 

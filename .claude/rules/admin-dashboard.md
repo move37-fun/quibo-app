@@ -28,6 +28,17 @@ coverage; missing usage is unknown, not zero. Anthropic's external cost link is
 a workspace report, not a lead-specific breakdown. Runbook:
 [AI processing costs](../../docs/ai-processing-costs.md).
 
+## Lead trade and journey
+
+The lead profile and header resolve the customer's trade from the current
+`capture.selfDescribedTrade` answer, falling back to `lead.product` for older leads.
+Reuse `lib/admin/capture-answers.ts` so capture clears and replacements agree with Answers.
+
+Customer rails, lead journey cards and the journey funnel share
+`VISIBLE_JOURNEY_STATIONS` from `lib/journey/stations.ts`. AI processing remains an
+internal state within Documents; normalise historical visits with `visibleJourneyStation`.
+Keep staff's opened/completed distinction and unknown-read handling.
+
 ## Shared data-table headers and sorting
 
 Use `AdminTableHeader` and `AdminTableHead` from `components/admin/AdminTableHeader.tsx` for admin tables. They share the Leads table's muted surface, uppercase labels, sort indicators, keyboard controls and `aria-sort`.

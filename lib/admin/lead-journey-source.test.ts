@@ -5,6 +5,7 @@ describe("visitedStationsFrom", () => {
   it("normalizes legacy document visits into the shared Documents station", () => {
     const visited = visitedStationsFrom([
       { type: "station_viewed", payload: { station: "cis_documents" } },
+      { type: "station_viewed", payload: { station: "ai_review" } },
       { type: "station_viewed", payload: { station: "bank_documents" } },
       { type: "station_viewed", payload: { station: "documents" } },
       { type: "station_viewed", payload: { station: "questions" } },

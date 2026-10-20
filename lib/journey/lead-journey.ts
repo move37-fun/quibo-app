@@ -15,9 +15,10 @@
 import {
   hasArtifact,
   JOURNEY_STATION_COPY,
-  JOURNEY_STATIONS,
   type JourneyKnowledge,
   type JourneyStation,
+  VISIBLE_JOURNEY_STATIONS,
+  visibleJourneyStation,
 } from "@/lib/journey/stations";
 
 /**
@@ -41,7 +42,7 @@ export interface LeadJourneyStation {
 }
 
 /**
- * Resolve all five stations for one lead.
+ * Resolve the customer-visible stations for one lead.
  *
  * `knowledge` is `unreadable` when the lead exists but the counts failed.
  * Every station then reports `unknown`, never `not_reached` (or `reached`,
@@ -58,7 +59,8 @@ export function leadJourneyFrom(
   knowledge: JourneyKnowledge,
   visited: ReadonlySet<JourneyStation>,
 ): LeadJourneyStation[] {
-  return JOURNEY_STATIONS.map((station) => ({
+  const visibleVisits = new Set([...visited].map(visibleJourneyStation));
+  return VISIBLE_JOURNEY_STATIONS.map((station) => ({
     station,
     label: JOURNEY_STATION_COPY[station].label,
     progress:
@@ -66,7 +68,7 @@ export function leadJourneyFrom(
         ? "unknown"
         : hasArtifact(station, knowledge)
           ? "completed"
-          : visited.has(station)
+          : visibleVisits.has(station)
             ? "reached"
             : "not_reached",
   }));

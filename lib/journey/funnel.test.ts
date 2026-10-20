@@ -84,10 +84,15 @@ describe("buildStationBand", () => {
     ...over,
   });
 
-  it("returns all five stations in order", () => {
+  it("returns the four customer-visible stations in order", () => {
     const rows = buildStationBand(counts());
 
-    expect(rows.map((r) => r.station)).toEqual([...JOURNEY_STATIONS]);
+    expect(rows.map((r) => r.station)).toEqual([
+      "estimate",
+      "documents",
+      "questions",
+      "form",
+    ]);
   });
 
   it("carries reached and completed side by side", () => {
@@ -114,11 +119,11 @@ describe("buildStationBand", () => {
   // tells staff nobody reached a step when the truth is we could not tell.
   it("carries null through rather than flattening it to zero", () => {
     const rows = buildStationBand(
-      counts({ reached: { ...zeros(), ai_review: null } }),
+      counts({ reached: { ...zeros(), documents: null } }),
     );
-    const review = rows.find((r) => r.station === "ai_review");
+    const documents = rows.find((r) => r.station === "documents");
 
-    expect(review?.reached).toBeNull();
-    expect(review?.completed).toBe(0);
+    expect(documents?.reached).toBeNull();
+    expect(documents?.completed).toBe(0);
   });
 });

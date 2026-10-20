@@ -10,6 +10,7 @@ import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { JourneyRailClient } from "@/components/journey/JourneyRailClient";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   annualGrossFromMonthlyNet,
@@ -99,20 +100,21 @@ export function Calculator({
   // The restore effect used to set it too, which is the dead end described above.
   const [showAcknowledgement, setShowAcknowledgement] = useState(false);
   // Set only when the capture recognised an address ALREADY ON FILE: no lead was
-  // created, no token reached the browser, and the journey link went by SMS to the
+  // created, no token reached the browser, and the journey link went by WhatsApp to the
   // number we already hold. `null` means "this was an ordinary capture"; the object's
   // own `maskedMobile` is null when the lead has no mobile, which is a different
   // fact and gets different wording.
   //
   // ⚠️ DELIBERATELY NOT PERSISTED, AND THE MASK MUST NOT BE. resume.ts's allow-list
   // carries no PII and a masked mobile is still personal data. A cold reload lands
-  // back on the capture FORM: a returning subbie already has their SMS and can simply
+  // back on the capture FORM: a returning subbie already has their WhatsApp message and can simply
   // leave, while someone who mistyped a stranger's address can correct it. Do not
   // "fix" either half by adding the mask to the allow-list or by persisting this
   // state. Every capture outcome now restores to the form, so this branch is no
   // longer the exception it once was.
   const [returning, setReturning] = useState<{
     maskedMobile: string | null;
+    returnLinkStatus: "sent" | "recent" | "failed";
   } | null>(null);
   // The 90-day upload token is never held in state: `onCaptured` uses it once, for
   // the document navigation to /upload/[token], and nothing else in the calculator
@@ -231,7 +233,7 @@ export function Calculator({
       //
       //  1. Web capture DEDUPLICATES (15 Sep 2026). Re-submitting an address on
       //     file inserts nothing, re-enters the returning branch, and the
-      //     ten-minute throttle stops even a second SMS. There is no duplicate
+      //     ten-minute throttle stops even a second WhatsApp message. There is no duplicate
       //     left to guard against.
       //  2. The screen it chose was WRONG. `CaptureAcknowledgement` says "we will
       //     be in touch shortly with a link", which is the no-token fallback's
@@ -477,7 +479,7 @@ export function Calculator({
           // persists it, so a reload deliberately returns to the capture form below
           // rather than to either acknowledgement, precisely so that a mistyped
           // address can be corrected.
-          <ReturningAcknowledgement maskedMobile={returning.maskedMobile} />
+          <ReturningAcknowledgement {...returning} />
         ) : showAcknowledgement ? (
           // Reached ONE way: the tokenless-capture fallback below, live in this
           // mount. That subbie's lead is saved but no link was minted, so there is
@@ -507,7 +509,7 @@ export function Calculator({
             onBack={() => setStep("result")}
             onCaptured={(outcome) => {
               // AN ADDRESS ALREADY ON FILE. No lead, no token, nowhere to navigate:
-              // the link went by SMS server-side, so the only thing left to do is say
+              // the link went by WhatsApp server-side, so the only thing left to do is say
               // where it went. Handled first because there is no token here by
               // construction, and the outcome union makes reading one a compile error
               // rather than an empty string.
@@ -518,15 +520,18 @@ export function Calculator({
               // SECOND LEAD, which it had to do "while /api/leads still has no
               // dedupe" (Stage 1). That dedupe shipped, so no lead is created here,
               // a re-submission of the same address re-enters this same branch, and
-              // the ten-minute throttle means not even a second SMS goes out. The
+              // the ten-minute throttle means not even a second WhatsApp message goes out. The
               // flag bought nothing and cost a great deal: persisted, the restore
               // effect turned it into the generic acknowledgement, parking a subbie
               // who mistyped a STRANGER'S address permanently in that browser, told
               // they already have a claim they never made. Recording nothing means a
               // reload returns them to the form, where a genuine returner can simply
-              // leave (they have their SMS) and a mistyper can correct the address.
+              // leave (they have their WhatsApp message) and a mistyper can correct the address.
               if (outcome.returning) {
-                setReturning({ maskedMobile: outcome.maskedMobile });
+                setReturning({
+                  maskedMobile: outcome.maskedMobile,
+                  returnLinkStatus: outcome.returnLinkStatus,
+                });
                 return;
               }
               const { leadId: id, token } = outcome;
@@ -589,49 +594,47 @@ export function Calculator({
  * already hold, so all this screen can do is tell the right person where to look.
  *
  * ⚠️ SHOW THE MASK ONCE, HERE. The capture route is unauthenticated, so anyone who
- * guesses an address on file learns these three digits; that is the spec'd shape and
+ * guesses an address on file learns these four digits; that is the spec'd shape and
  * is bounded by a per-lead throttle, but it must not be amplified. Keep it out of the
  * heading, out of any `title` attribute, out of every analytics payload and out of
  * every URL.
  */
 function ReturningAcknowledgement({
   maskedMobile,
+  returnLinkStatus,
 }: {
-  /** Server-masked, e.g. `•••123`; null when the lead has no mobile on file. */
   maskedMobile: string | null;
+  returnLinkStatus: "sent" | "recent" | "failed";
 }) {
-  // The sentence supplies its own wording ("ending"), so the server's bullets would
-  // read as part of the number. Stripping every non-digit rather than a fixed prefix
-  // keeps this correct if the mask's shape ever changes, and yields "" for a null or
-  // digitless mask, which selects the fallback below.
-  const lastDigits = maskedMobile?.replace(/\D/g, "") ?? "";
+  // The mask is shown only here, never in storage, a URL or analytics.
+  const lastDigits = maskedMobile?.replace(/\D/g, "").slice(-4) ?? "";
+  const sent = returnLinkStatus !== "failed" && lastDigits.length === 4;
   return (
     <Card className="p-6">
       <h2 className="text-xl font-semibold">You have already started</h2>
-      {/* ⛔ A NULL MASK MEANS NOTHING WAS SENT, SO DO NOT SAY IT WAS.
-          `sendReturnLink` returns `{ sent: false, maskedMobile: null }` from its
-          "nothing we can text" branch, which covers a lead with no mobile and one
-          whose stored free-text number cannot be normalised to E.164. This screen
-          used to answer that with "We have sent your link to the mobile we have on
-          file", which asserts both a send that was declined and a number we do not
-          hold, to someone who would then wait for a text that was never going to
-          arrive. The mask is already null-or-present in the response, so wording
-          the two cases differently discloses nothing new. */}
-      <p className="mt-2 text-muted-foreground">
-        {lastDigits
-          ? `We have sent your link to the mobile ending ${lastDigits}.`
-          : "We do not have a mobile number we can text, so we have not been able to send your link."}
+      <p className="mt-2 text-muted-foreground" role="status">
+        {sent
+          ? returnLinkStatus === "recent"
+            ? `We recently sent your sign-in link via WhatsApp to your phone number ending ${lastDigits}. Check your WhatsApp messages. Please wait 10 minutes before requesting another link.`
+            : `We have sent your sign-in link via WhatsApp to your phone number ending ${lastDigits}. Open the link to return to your case.`
+          : "We could not send your WhatsApp sign-in link. You can still return to your case by email."}
       </p>
-      {/* NEVER TERMINAL. Even when the text did go, it can fail after we hand it to
-          Twilio, and BASE_URL being unset sends nothing while still returning a
-          mask. This screen held no control at all, so any of those left the subbie
-          with their claim on file and no way to reach it. */}
+      <div className="mt-4 space-y-3">
+        <h3 className="font-semibold">Sign in with your email instead</h3>
+        <p className="text-sm text-muted-foreground">
+          You can also click the button below, enter the email address
+          associated with your case, and click the sign-in link sent to your
+          inbox.
+        </p>
+        {/* Full navigation removes any resident marketing pixel before /login. */}
+        <Button render={<a href="/login" />}>Sign in by email</Button>
+      </div>
       <p className="mt-3 text-sm text-muted-foreground">
-        {lastDigits ? "Not received it? " : ""}
+        Need help?{" "}
         <Link href="/contact" className="underline">
           Get in touch
-        </Link>{" "}
-        and we will get it to you.
+        </Link>
+        .
       </p>
     </Card>
   );

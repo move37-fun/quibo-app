@@ -18,10 +18,8 @@ const h = vi.hoisted(() => ({
         leadId: string,
       ) => Promise<{ ok: boolean; token?: string; link?: string }>
     >(),
-  sendSmsMessage:
-    vi.fn<
-      (to: string, body: string) => Promise<{ ok: boolean; error?: string }>
-    >(),
+  sendIntakeLink:
+    vi.fn<(input: unknown) => Promise<{ messageSent: boolean }>>(),
   whatsAppOptInFor: vi.fn(),
   whatsAppSendAllowed: vi.fn(),
   logAdminAction: vi.fn<(entry: unknown) => Promise<boolean>>(),
@@ -43,7 +41,9 @@ vi.mock("@/lib/cis-documents/store", () => ({
   }),
 }));
 
-vi.mock("@/lib/whatsapp/send", () => ({ sendSmsMessage: h.sendSmsMessage }));
+vi.mock("@/lib/whatsapp/intake-send", () => ({
+  sendIntakeLink: h.sendIntakeLink,
+}));
 
 vi.mock("@/lib/admin/audit", () => ({ logAdminAction: h.logAdminAction }));
 
@@ -66,11 +66,11 @@ import { maskMobile, sendReturnLink } from "@/lib/leads/return-link";
  * `POST /api/leads` stores `body.mobile.trim()` raw — only the sibling
  * `from-lead-form` route normalises on write. Giving the existing lead an E.164
  * number here encoded the OTHER route's normalisation into a test of this one, which
- * is exactly how the send-to-a-national-number bug survived the suite: Twilio rejects
+ * is exactly how the send-to-a-national-number bug survived the suite: the provider rejects
  * `07700 900123` with error 21211, and the response deliberately never varies on
  * `sent`, so the subbie was told their link had gone when nothing went.
  *
- * So: `MOBILE` is what is STORED, `DIALABLE` is what must reach Twilio.
+ * So: `MOBILE` is what is STORED, `DIALABLE` is what must reach the provider.
  *
  * ⚠️ NOT an `07700 900xxx` number, which is Ofcom's range reserved for drama: it is
  * the obvious fixture, it is what this file used before, and `normalizeE164` rejects
@@ -92,7 +92,7 @@ beforeEach(() => {
     token: "tok_fresh",
     link: "https://quibo.co.uk/upload/tok_fresh",
   });
-  h.sendSmsMessage.mockResolvedValue({ ok: true });
+  h.sendIntakeLink.mockResolvedValue({ messageSent: true });
   h.logAdminAction.mockResolvedValue(true);
 });
 
@@ -106,12 +106,20 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: 3000,
     });
 
-    // E.164, NOT the free-text form on the lead: Twilio gets `To` verbatim.
-    expect(h.sendSmsMessage).toHaveBeenCalledWith(
-      DIALABLE,
-      expect.stringContaining("https://quibo.co.uk/estimate/tok_live"),
+    // E.164, NOT the free-text form on the lead: the provider gets `To` verbatim.
+    expect(h.sendIntakeLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mobile: DIALABLE,
+        link: "https://quibo.co.uk/estimate/tok_live",
+        source: "returning",
+        whatsappNamedInConsent: true,
+      }),
     );
-    expect(result).toEqual({ sent: true, maskedMobile: "•••123" });
+    expect(result).toEqual({
+      sent: true,
+      status: "sent",
+      maskedMobile: "•••0123",
+    });
   });
 
   it("sends the upload link when no figure is on file", async () => {
@@ -121,9 +129,11 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: null,
     });
 
-    expect(h.sendSmsMessage).toHaveBeenCalledWith(
-      DIALABLE,
-      expect.stringContaining("https://quibo.co.uk/upload/tok_live"),
+    expect(h.sendIntakeLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mobile: DIALABLE,
+        link: "https://quibo.co.uk/upload/tok_live",
+      }),
     );
   });
 
@@ -150,16 +160,18 @@ describe("sendReturnLink", () => {
     });
 
     expect(h.createUploadLink).toHaveBeenCalledWith("lead-1");
-    expect(h.sendSmsMessage).toHaveBeenCalledWith(
-      DIALABLE,
-      expect.stringContaining("https://quibo.co.uk/upload/tok_fresh"),
+    expect(h.sendIntakeLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mobile: DIALABLE,
+        link: "https://quibo.co.uk/upload/tok_fresh",
+      }),
     );
   });
 
   it("audits the mint, with the lifetime and the origin and nothing else", async () => {
     // The mint is auditable HERE even though createUploadLink writes no row of its
     // own: that omission is justified by the token never leaving the server, and on
-    // this path it leaves by SMS. Precedent: lib/lead-form/intake.ts.
+    // this path it leaves by WhatsApp. Precedent: lib/lead-form/intake.ts.
     h.findActiveTokenForLead.mockResolvedValue(null);
 
     await sendReturnLink({
@@ -198,9 +210,8 @@ describe("sendReturnLink", () => {
   });
 
   it("still sends and stamps when the audit write fails", async () => {
-    // DELIBERATELY NOT FAIL-CLOSED, unlike intake.ts. This response is
-    // success-shaped by design for non-enumeration, so withholding on a failed
-    // audit write would promise a link that never went out.
+    // The provider has accepted the message already, so an audit failure must
+    // not turn acceptance into a failed-send claim or prevent the throttle stamp.
     h.findActiveTokenForLead.mockResolvedValue(null);
     h.logAdminAction.mockResolvedValue(false);
 
@@ -210,16 +221,20 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: null,
     });
 
-    expect(h.sendSmsMessage).toHaveBeenCalled();
+    expect(h.sendIntakeLink).toHaveBeenCalled();
     expect(h.recordReturnLinkSent).toHaveBeenCalledWith("lead-1");
-    expect(result).toEqual({ sent: true, maskedMobile: "•••123" });
+    expect(result).toEqual({
+      sent: true,
+      status: "sent",
+      maskedMobile: "•••0123",
+    });
   });
 
   it("does not audit a mint whose send then failed", async () => {
     // The trail must never claim a disclosure that did not happen, which is why
     // the row is written after the send, exactly as the throttle stamp is.
     h.findActiveTokenForLead.mockResolvedValue(null);
-    h.sendSmsMessage.mockResolvedValue({ ok: false, error: "Twilio down" });
+    h.sendIntakeLink.mockResolvedValue({ messageSent: false });
 
     await sendReturnLink({
       leadId: "lead-1",
@@ -240,9 +255,13 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: null,
     });
 
-    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.sendIntakeLink).not.toHaveBeenCalled();
     expect(h.recordReturnLinkSent).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: false, maskedMobile: "•••123" });
+    expect(result).toEqual({
+      sent: false,
+      status: "failed",
+      maskedMobile: "•••0123",
+    });
   });
 
   it("does not send twice inside the throttle window", async () => {
@@ -260,11 +279,14 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: null,
     });
 
-    expect(h.sendSmsMessage).not.toHaveBeenCalled();
-    // Byte-identical to a real send: a distinguishable throttle response is an
-    // oracle telling anyone who can POST an address whether it is on file.
-    expect(throttled).toEqual({ sent: true, maskedMobile: "•••123" });
-    expect(throttled).toEqual(fresh);
+    expect(h.sendIntakeLink).not.toHaveBeenCalled();
+    // A recent send gets accurate wording without another provider request.
+    expect(throttled).toEqual({
+      sent: true,
+      status: "recent",
+      maskedMobile: "•••0123",
+    });
+    expect(fresh.status).toBe("sent");
   });
 
   it("sends again once the throttle window has passed", async () => {
@@ -278,7 +300,7 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: null,
     });
 
-    expect(h.sendSmsMessage).toHaveBeenCalled();
+    expect(h.sendIntakeLink).toHaveBeenCalled();
   });
 
   it("stamps the throttle only after the send succeeded", async () => {
@@ -294,7 +316,7 @@ describe("sendReturnLink", () => {
   it("does not stamp the throttle when the send failed", async () => {
     // Stamping up front would burn the window on a message that never left, and
     // the next attempt would then take the throttle branch and report success.
-    h.sendSmsMessage.mockResolvedValue({ ok: false, error: "Twilio down" });
+    h.sendIntakeLink.mockResolvedValue({ messageSent: false });
 
     const result = await sendReturnLink({
       leadId: "lead-1",
@@ -303,7 +325,11 @@ describe("sendReturnLink", () => {
     });
 
     expect(h.recordReturnLinkSent).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: false, maskedMobile: "•••123" });
+    expect(result).toEqual({
+      sent: false,
+      status: "failed",
+      maskedMobile: "•••0123",
+    });
   });
 
   it("never texts a lead with no mobile on file", async () => {
@@ -313,15 +339,19 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: null,
     });
 
-    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.sendIntakeLink).not.toHaveBeenCalled();
     expect(h.findActiveTokenForLead).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: false, maskedMobile: null });
+    expect(result).toEqual({
+      sent: false,
+      status: "failed",
+      maskedMobile: null,
+    });
   });
 
   it("normalises the stored free-text mobile to E.164 before sending", async () => {
     // `leads.mobile` is free text BY DESIGN and /api/leads stores it raw, so every
-    // spelling a subbie can type in the capture form has to reach Twilio dialable.
-    // Twilio posts `To` verbatim and rejects anything else with error 21211.
+    // spelling a subbie can type in the capture form has to reach the provider dialable.
+    // the provider posts `To` verbatim and rejects anything else with error 21211.
     for (const stored of [
       "07400 900123",
       "07400900123",
@@ -331,7 +361,7 @@ describe("sendReturnLink", () => {
       vi.clearAllMocks();
       h.lastReturnLinkSentAt.mockResolvedValue(null);
       h.findActiveTokenForLead.mockResolvedValue("tok_live");
-      h.sendSmsMessage.mockResolvedValue({ ok: true });
+      h.sendIntakeLink.mockResolvedValue({ messageSent: true });
 
       const result = await sendReturnLink({
         leadId: "lead-1",
@@ -339,17 +369,20 @@ describe("sendReturnLink", () => {
         declaredMonthlyPay: null,
       });
 
-      expect(h.sendSmsMessage).toHaveBeenCalledWith(
-        DIALABLE,
-        expect.any(String),
+      expect(h.sendIntakeLink).toHaveBeenCalledWith(
+        expect.objectContaining({ mobile: DIALABLE }),
       );
-      expect(result).toEqual({ sent: true, maskedMobile: "•••123" });
+      expect(result).toEqual({
+        sent: true,
+        status: "sent",
+        maskedMobile: "•••0123",
+      });
     }
   });
 
   it("sends nothing, and names no digits, for a mobile it cannot normalise", async () => {
     // A stored number that will not parse is unusable, and the honest answer is the
-    // same as having none: no Twilio call, no credential minted, and a NULL mask so
+    // same as having none: no the provider call, no credential minted, and a NULL mask so
     // the screen says "to the mobile we have on file" rather than reading back three
     // digits from a number we could not dial.
     const result = await sendReturnLink({
@@ -358,11 +391,15 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: 3000,
     });
 
-    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.sendIntakeLink).not.toHaveBeenCalled();
     expect(h.findActiveTokenForLead).not.toHaveBeenCalled();
     expect(h.createUploadLink).not.toHaveBeenCalled();
     expect(h.recordReturnLinkSent).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: false, maskedMobile: null });
+    expect(result).toEqual({
+      sent: false,
+      status: "failed",
+      maskedMobile: null,
+    });
   });
 
   it("refuses to send a base-less link when BASE_URL is unset", async () => {
@@ -376,25 +413,24 @@ describe("sendReturnLink", () => {
       declaredMonthlyPay: 3000,
     });
 
-    expect(h.sendSmsMessage).not.toHaveBeenCalled();
+    expect(h.sendIntakeLink).not.toHaveBeenCalled();
     expect(h.recordReturnLinkSent).not.toHaveBeenCalled();
-    expect(result).toEqual({ sent: false, maskedMobile: "•••123" });
+    expect(result).toEqual({
+      sent: false,
+      status: "failed",
+      maskedMobile: "•••0123",
+    });
   });
 
-  it("never consults the WhatsApp consent guard on this SMS path", async () => {
-    // THE GUARD IS WHATSAPP-ONLY. The main consent statement already covers
-    // "phone, text or email", so a WhatsApp refusal must never block an SMS: that
-    // would withdraw a permission the subbie never withdrew, and the cost of
-    // wrongly refusing is an escalatable blocked message. The guard exists for the
-    // opposite failure — wrongly messaging someone on WhatsApp who declined it is
-    // an unrecoverable breach — which is exactly why it must not be borrowed here.
+  it("delegates consent enforcement to the shared WhatsApp sender", async () => {
+    // Consent and STOP live in the shared sender; do not duplicate its lookup here.
     await sendReturnLink({
       leadId: "lead-1",
       mobile: MOBILE,
       declaredMonthlyPay: null,
     });
 
-    expect(h.sendSmsMessage).toHaveBeenCalled();
+    expect(h.sendIntakeLink).toHaveBeenCalled();
     expect(h.whatsAppOptInFor).not.toHaveBeenCalled();
     expect(h.whatsAppSendAllowed).not.toHaveBeenCalled();
   });
@@ -402,15 +438,10 @@ describe("sendReturnLink", () => {
   it("never puts the token, the link or the mobile in a log line", async () => {
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
     const logs = vi.spyOn(console, "log").mockImplementation(() => {});
-    // A REALISTIC TWILIO FAILURE: its `message` quotes the `To` number, which is
-    // exactly the leak this test exists to catch. Given as both a bare string and,
-    // below, an Error — an interpolated Error is the vector, and it is the one a
-    // JSON.stringify-based assertion would miss, because JSON.stringify drops an
-    // Error's `message` and prints `{}`. Hence `inspect` rather than stringify.
-    // Quotes the E.164 form, because that is the `To` we actually send.
-    h.sendSmsMessage.mockResolvedValue({
-      ok: false,
-      error: `The 'To' number ${DIALABLE} is not a valid phone number.`,
+    // This layer logs a fixed failure. Provider-detail privacy is covered by
+    // intake-send.test.ts at the actual transport boundary.
+    h.sendIntakeLink.mockResolvedValue({
+      messageSent: false,
     });
 
     await sendReturnLink({
@@ -442,15 +473,15 @@ describe("sendReturnLink", () => {
     logs.mockRestore();
   });
 
-  it("lets a thrown Twilio error propagate rather than logging it", async () => {
+  it("lets a thrown the provider error propagate rather than logging it", async () => {
     // THE VECTOR THE REVIEWER MUTATION-TESTED, pinned from the other side. A
-    // Twilio Error's `message` quotes the `To` number, so the dangerous refactor
+    // the provider Error's `message` quotes the `To` number, so the dangerous refactor
     // is a catch here that logs the caught value: `inspect` below would surface
     // the leak, where a JSON.stringify assertion would print `{}` and miss it.
     // Today nothing catches it, and this test is what keeps that true.
     const errors = vi.spyOn(console, "error").mockImplementation(() => {});
-    h.sendSmsMessage.mockRejectedValue(
-      new Error(`Twilio refused ${DIALABLE} for tok_live`),
+    h.sendIntakeLink.mockRejectedValue(
+      new Error(`the provider refused ${DIALABLE} for tok_live`),
     );
 
     await expect(
@@ -471,12 +502,15 @@ describe("sendReturnLink", () => {
 });
 
 describe("maskMobile", () => {
-  it("shows only the last three digits", () => {
+  it("preserves the default mask used by SMS authorisation codes", () => {
     expect(maskMobile("+447700900123")).toBe("•••123");
   });
+  it("shows only the last four digits", () => {
+    expect(maskMobile("+447700900123", 4)).toBe("•••0123");
+  });
 
-  it("ignores separators when finding the last three digits", () => {
-    expect(maskMobile("+44 7700 900 123")).toBe("•••123");
+  it("ignores separators when finding the last four digits", () => {
+    expect(maskMobile("+44 7700 900 123", 4)).toBe("•••0123");
   });
 
   it("returns null when there is nothing safe to show", () => {

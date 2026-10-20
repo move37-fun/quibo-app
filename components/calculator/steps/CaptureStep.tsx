@@ -124,12 +124,13 @@ export interface CapturedOutcome {
 
 /**
  * The address was already on file: NO lead was created and the journey link went
- * by SMS to the number we already hold (app/api/leads' returning branch).
+ * by WhatsApp to the number we already hold (app/api/leads' returning branch).
  */
 export interface ReturningOutcome {
   returning: true;
+  returnLinkStatus: "sent" | "recent" | "failed";
   /**
-   * Where the link went, masked server-side to `•••123` at most — enough for the
+   * Where the link went, masked server-side to `•••0123` at most — enough for the
    * right person to recognise their own phone, and `null` when the lead has no
    * mobile on file.
    *
@@ -243,6 +244,7 @@ function CaptureStep({
        * neither an id nor a token because it created no lead.
        */
       returning?: boolean;
+      returnLinkStatus?: "sent" | "recent" | "failed";
       /** Where the link was sent, masked server-side; null when none is on file. */
       maskedMobile?: string | null;
     };
@@ -307,11 +309,12 @@ function CaptureStep({
     //
     // `maskedMobile` is coalesced to null rather than left undefined so the screen
     // has two states and not three: a destination we can name, or the honest
-    // fallback wording. The journey link itself went by SMS server-side; there is
+    // fallback wording. The journey link itself is sent by WhatsApp server-side; there is
     // no token in this response and nothing for the container to navigate to.
     if (result.returning) {
       onCaptured({
         returning: true,
+        returnLinkStatus: result.returnLinkStatus ?? "failed",
         maskedMobile: result.maskedMobile ?? null,
       });
       return;

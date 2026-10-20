@@ -1,6 +1,7 @@
 import { AiProcessingCostCard } from "@/components/admin/AiProcessingCostCard";
 import { LeadConsentEvidence } from "@/components/admin/LeadConsentEvidence";
 import { loadLeadAiCosts } from "@/lib/admin/ai-costs";
+import { displayTradeFor } from "@/lib/admin/capture-answers";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 /**
  * Lead detail — a lead joined to its CIS documents, bank-statement batches,
@@ -158,6 +159,11 @@ export default async function LeadDetailPage({
     artifacts,
   } = detail;
 
+  const trade = displayTradeFor(
+    submissions,
+    typeof lead.product === "string" ? lead.product : null,
+  );
+
   // Resolve owner ids to display names once, server-side.
   const owners = admins.map((a) => ({ id: a.id, name: displayNameFor(a) }));
   const activity = buildLeadActivity(id, {
@@ -200,7 +206,7 @@ export default async function LeadDetailPage({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {lead.is_test === true && <Badge variant="warning">Test</Badge>}
-            <Badge variant="outline">{fmt(lead.product)}</Badge>
+            <Badge variant="outline">{fmt(trade)}</Badge>
             <Badge variant={lead.consent ? "default" : "secondary"}>
               {lead.consent ? "Consented" : "No consent"}
             </Badge>
@@ -216,7 +222,7 @@ export default async function LeadDetailPage({
             name={typeof lead.name === "string" ? lead.name : null}
             email={typeof lead.email === "string" ? lead.email : null}
             mobile={typeof lead.mobile === "string" ? lead.mobile : null}
-            trade={typeof lead.product === "string" ? lead.product : null}
+            trade={trade}
             captured={fmtDate(lead.created_at)}
             documentCount={documentBatches.reduce(
               (count, batch) =>
@@ -264,7 +270,7 @@ export default async function LeadDetailPage({
               </CardHeader>
               <CardContent>
                 <dl className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-                  <Field label="Trade" value={fmt(lead.product)} />
+                  <Field label="Trade" value={fmt(trade)} />
                   <Field label="Source" value={fmt(lead.source)} />
                   {/* Separate from Source: imports share one channel but differ by campaign. */}
                   <Field label="Campaign" value={fmt(lead.campaign)} />
