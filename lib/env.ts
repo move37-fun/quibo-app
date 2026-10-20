@@ -23,6 +23,11 @@ export interface AppEnv {
   META_WHATSAPP_TEST_RECIPIENTS?: string;
   META_WHATSAPP_INTAKE_TEMPLATE?: string;
   META_WHATSAPP_ESTIMATE_TEMPLATE?: string;
+  /** Calculator-only templates, separate from the Facebook capture wording. */
+  META_WHATSAPP_CALCULATOR_TEMPLATE?: string;
+  META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE?: string;
+  CALCULATOR_TEMPLATE_SID?: string;
+  CALCULATOR_ESTIMATE_TEMPLATE_SID?: string;
   /** Explicit staging/local test mode only; production always uses approved templates. */
   META_WHATSAPP_SESSION_INTAKE?: string;
   /** Scoped AI corpus runner. Only "staging" or explicit loopback "local" is accepted. */

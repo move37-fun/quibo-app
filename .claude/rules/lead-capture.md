@@ -63,12 +63,13 @@ Four properties, each of which a change here can quietly break:
     gates belong "attached to the sender, so the next caller inherits it rather than
     having to remember it"; web capture became that next caller. Re-inlining either
     caller's copy is how one door quietly stops honouring a STOP.
-  - **It is a TEMPLATE send, necessarily.** A freshly captured subbie has not messaged
-    us, so Meta's 24-hour free-form window is closed — the same constraint that keeps
-    the *returning* link on SMS. The difference is that an approved template already
-    exists for this message (`LEAD_FORM_TEMPLATE_SID`, and
-    `LEAD_FORM_ESTIMATE_TEMPLATE_SID` when there is a figure to quote), which is exactly
-    what the return link still lacks.
+  - **It is a TEMPLATE send, necessarily.** New calculator captures select dedicated
+    `calculator_intake_refund_v1` / `calculator_intake_link_v1` wording, never the Facebook
+    templates. Both retain the shared consent and STOP gates. The range uses
+    `declaredEstimateFrom`, matching the linked estimate page. Calculator templates carry
+    WhatsApp emphasis, a return-later reminder and the configured 90-day expiry. Missing
+    calculator template configuration withholds the message instead of borrowing Facebook
+    wording. See [the activation runbook](../../docs/calculator-whatsapp.md).
   - **`whatsappNamedInConsent: true` is passed explicitly**, resting on the same fact as
     `whatsapp_opt_in: true`: `WEB_CONSENT_STATEMENT` names WhatsApp. It is a required
     parameter rather than a default so that dropping the channel from that statement is
