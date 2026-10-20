@@ -52,6 +52,12 @@ Stripe delivery semantics: [webhooks](https://docs.stripe.com/webhooks).
 
 ## Current customer flow, 12 October 2026
 
+On Form, the priced card-entry button confirms Stripe setup and immediately awaits
+authorisation/charge using that exact payment record, including replacement cards.
+Keep the button disabled with an inline spinner throughout both requests. Never
+charge before Stripe confirms setup or bypass the declaration and phone-code gates.
+Save-only card callers retain their separate confirmation.
+
 The final priced action follows the saved card and declaration directly. High-figure thresholds no longer gate payment or create customer warning acknowledgements. Successful payment unlocks the frozen PDF immediately. Paid customers must contact support for changes: Documents and Questions redirect to Form, answer/disposition edits and customer amendment start/publish requests are refused. Existing published versions remain downloadable. Paid token PDF downloads remain available when `TOKEN_JOURNEY_STEPPED` is off; that exception never enables a new purchase.
 
 The upload RPC also refuses new paid-case evidence. Apply `20261012160000_paid_case_document_lock.sql` before deploying, alongside the token upload routes' early paid checks.

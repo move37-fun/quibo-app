@@ -87,7 +87,7 @@ export function ReturnCloseBody({
   // including replacement cards. Historical evidence never preselects the boxes.
   const [declared, setDeclared] = useState(false);
   const [paymentState, setPaymentState] = useState(initialPaymentState);
-  const [replacementSaved, setReplacementSaved] = useState(false);
+  const [cardAttempt, setCardAttempt] = useState(0);
   const [replacementPaymentId, setReplacementPaymentId] = useState<
     string | null
   >(null);
@@ -152,7 +152,7 @@ export function ReturnCloseBody({
     }
   }, [paid, automaticDownload, download]);
 
-  async function retryPayment() {
+  async function retryPayment(paymentId = replacementPaymentId) {
     if (retryInFlight.current) return;
     retryInFlight.current = true;
     setRetrying(true);
@@ -163,7 +163,7 @@ export function ReturnCloseBody({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           ownership: proof,
-          ...(replacementPaymentId ? { paymentId: replacementPaymentId } : {}),
+          ...(paymentId ? { paymentId } : {}),
         }),
       });
       const body = (await response.json().catch(() => null)) as {
@@ -189,7 +189,8 @@ export function ReturnCloseBody({
         setPaymentState(
           body?.charge === "failed" ? "payment_failed" : "payment_pending",
         );
-        setReplacementSaved(false);
+        // A declined card needs a fresh setup, so replacement details are confirmed again.
+        if (body?.charge === "failed") setCardAttempt((attempt) => attempt + 1);
       }
     } catch {
       setError("Payment was not taken. Please try again.");
@@ -359,8 +360,7 @@ export function ReturnCloseBody({
               <Alert variant="destructive">
                 <AlertTitle>Payment was not taken</AlertTitle>
                 <AlertDescription>
-                  Save a replacement card, then confirm the £99 fee to download
-                  your PDF.
+                  Enter a replacement card, then pay £99 to download your PDF.
                 </AlertDescription>
               </Alert>
             )}
@@ -369,28 +369,22 @@ export function ReturnCloseBody({
                 Your bank is confirming payment. Your PDF will be available once
                 it succeeds.
               </p>
-            ) : !replacementSaved ? (
+            ) : (
               <CardMandateForm
+                key={cardAttempt}
                 ownership={proof}
                 claimPence={calculatedRefundPence}
-                onSaved={(paymentId, amountPence) => {
+                onPay={async (paymentId, amountPence) => {
                   setReplacementPaymentId(paymentId);
                   if (amountPence !== 9900) {
                     setError("Please refresh to confirm the £99 download fee.");
                     return;
                   }
-                  setReplacementSaved(true);
                   setError(null);
+                  // Charge the exact card just confirmed without another payment click.
+                  await retryPayment(paymentId);
                 }}
               />
-            ) : (
-              <Button
-                className="w-full"
-                disabled={retrying}
-                onClick={() => void retryPayment()}
-              >
-                {retrying ? "Checking payment…" : "Pay £99 and download my PDF"}
-              </Button>
             )}
             {error && (
               <p role="alert" className="text-sm text-destructive">
