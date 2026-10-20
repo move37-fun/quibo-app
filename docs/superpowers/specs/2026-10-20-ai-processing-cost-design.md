@@ -1,7 +1,7 @@
 # Per-lead AI processing cost
 
 Date: 20 October 2026
-Status: Design direction approved; written specification awaiting review.
+Status: Written specification approved by Gabriel's request to prepare the implementation plan.
 
 ## Intent and agreed scope
 
@@ -248,7 +248,6 @@ Verified against the repository and official documentation on 20 October 2026:
 
 ## Review state
 
-Self-review completed for placeholders, consistency, scope and ambiguity. The
-next gate is Gabriel's review of this written specification. After approval,
-write the implementation plan; implementation starts only after that plan is
-reviewed and its execution method selected.
+Self-review completed for placeholders, consistency, scope and ambiguity. Gabriel
+approved proceeding to the implementation plan on 20 October 2026. Implementation
+starts only after that plan is reviewed and its execution method selected.
