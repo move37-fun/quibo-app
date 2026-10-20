@@ -56,3 +56,18 @@ back to Facebook's templates.
 Submission uses [Meta's template creation endpoint](https://www.postman.com/meta/whatsapp-business-platform/request/uvx80vi/create-template-w-text-header-text-body-text-footer-and-2-quick-reply-buttons).
 If the token lifetime or approved wording changes, submit a newly versioned
 template and update the bindings after approval.
+
+## Submission record, 20 October 2026
+
+Both templates were submitted through WhatsApp Manager on the Quibo direct Meta
+account (`1140247398511626`), using the dedicated Edge profile. The saved bodies
+match the source wording, including single-asterisk emphasis, and use synthetic
+variable samples only. Both were observed as **In review**, category **Utility**,
+language **English (UK)**. No customer messages were sent.
+
+| Template | Meta template ID |
+| --- | --- |
+| `calculator_intake_refund_v1` | `1613458643572088` |
+| `calculator_intake_link_v1` | `1612537657553573` |
+
+Template approval, handset delivery and provider activation remain outstanding.
