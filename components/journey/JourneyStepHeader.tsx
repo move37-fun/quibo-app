@@ -17,7 +17,7 @@ export function JourneyStepHeader({
 }: {
   header: JourneyHeaderModel | null;
   stations: JourneyRailModel[] | null;
-  step: string;
+  step?: string;
   title: string;
   description?: string;
   detail?: ReactNode;
@@ -28,12 +28,14 @@ export function JourneyStepHeader({
       {header ? <JourneyHeader {...header} /> : null}
 
       <header className="relative pb-8 text-center sm:pb-10">
-        <Badge
-          variant="outline"
-          className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
-        >
-          {step}
-        </Badge>
+        {step ? (
+          <Badge
+            variant="outline"
+            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
+          >
+            {step}
+          </Badge>
+        ) : null}
         <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
           {title}
         </h1>

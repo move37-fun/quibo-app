@@ -8,8 +8,13 @@
  */
 
 import { NextResponse } from "next/server";
+import { MAX_CONTACT_DOCUMENT_FILES } from "@/config/contact";
+import { getPaymentStore } from "@/lib/billing/store";
+import { saveContactDocuments } from "@/lib/contact/documents";
 import { sanitizeEntryPoint, sanitizeSourcePage } from "@/lib/contact/source";
 import { type ContactEnquiry, getContactStore } from "@/lib/contact/store";
+import { resolveCaseRequest } from "@/lib/upload/resolve-case-request";
+import { validateStatementFiles } from "@/lib/uploads/files";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -22,8 +27,22 @@ const looksLikeEmail = (v: string): boolean =>
 
 export async function POST(request: Request) {
   let body: Record<string, unknown>;
+  let files: File[] | null = null;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    if (request.headers.get("content-type")?.includes("multipart/form-data")) {
+      const form = await request.formData();
+      body = Object.fromEntries(form.entries());
+      body.consent = form.get("consent") === "true";
+      body.ownership = JSON.parse(String(form.get("ownership")));
+      const entries = form.getAll("files");
+      if (entries.some((file) => !(file instanceof File)))
+        throw new Error("Invalid files");
+      files = entries as File[];
+    } else {
+      body = (await request.json()) as Record<string, unknown>;
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body))
+      throw new Error("Invalid request");
   } catch {
     return NextResponse.json(
       { ok: false, error: "Invalid request." },
@@ -70,6 +89,44 @@ export async function POST(request: Request) {
     // submission (trustworthy, not dependent on the client clock).
     consentAt: new Date().toISOString(),
   };
+
+  if (files !== null) {
+    try {
+      // A form-supplied lead id or email never establishes ownership. Resolve
+      // the existing token/session proof, including MFA, before storing anything.
+      const owner = await resolveCaseRequest(body);
+      if (owner instanceof Response) return owner;
+      if (!owner)
+        return NextResponse.json(
+          { ok: false, error: "Not found." },
+          { status: 404 },
+        );
+      if (!(await getPaymentStore().successfulPaymentForLead(owner.leadId)))
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Please complete payment before sending return documents.",
+          },
+          { status: 409 },
+        );
+      const error = files.length
+        ? validateStatementFiles(files, MAX_CONTACT_DOCUMENT_FILES)
+        : null;
+      if (error)
+        return NextResponse.json({ ok: false, error }, { status: 400 });
+      const result = await saveContactDocuments(enquiry, files, owner.leadId);
+      return NextResponse.json(result, { status: result.ok ? 201 : 503 });
+    } catch {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "We couldn't send your message and documents. Please try again.",
+        },
+        { status: 503 },
+      );
+    }
+  }
 
   const result = await getContactStore().save(enquiry);
   return NextResponse.json(result, { status: result.ok ? 201 : 500 });

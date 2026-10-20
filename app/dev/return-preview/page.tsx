@@ -1,4 +1,11 @@
 import { notFound } from "next/navigation";
+import { SupportDialog } from "@/components/contact/SupportDialog";
+import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
+import { JourneyVideoTrigger } from "@/components/journey/JourneyVideo";
+import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
+import { Footer } from "@/components/site/Footer";
+import { Navbar } from "@/components/site/Navbar";
+import { journeyStationsFrom } from "@/lib/journey/stations";
 import { ReturnPreviewFixture } from "./preview";
 
 export const dynamic = "force-dynamic";
@@ -25,10 +32,38 @@ export default async function ReturnPreviewPage({
       ? mode
       : undefined;
   return (
-    <ReturnPreviewFixture
-      profile={query.profile === "gotenberg-v1" ? "gotenberg-v1" : "legacy-v1"}
-      revisionMode={revisionMode}
-      lostResponse={query.lostResponse === "true"}
-    />
+    <main className="relative min-h-dvh overflow-hidden">
+      <div
+        aria-hidden
+        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+      />
+      <Navbar />
+      <section className={JOURNEY_PAGE_SHELL}>
+        {/* Match the production Form introduction and progress without case data. */}
+        <JourneyStepHeader
+          header={null}
+          stations={journeyStationsFrom({ kind: "no_lead" }, "form", {
+            formReachable: true,
+            stepped: true,
+            here: "form",
+          })}
+          title="Your return"
+          actions={
+            <>
+              <JourneyVideoTrigger />
+              <SupportDialog entryPoint="step-header" />
+            </>
+          }
+        />
+        <ReturnPreviewFixture
+          profile={
+            query.profile === "gotenberg-v1" ? "gotenberg-v1" : "legacy-v1"
+          }
+          revisionMode={revisionMode}
+          lostResponse={query.lostResponse === "true"}
+        />
+      </section>
+      <Footer />
+    </main>
   );
 }

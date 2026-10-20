@@ -17,6 +17,10 @@ test("downloads both confirmed versions without changing the purchase or chargin
       paymentRequests.push(request.url());
   });
   await page.goto("/dev/return-preview?revisionMode=original");
+  await expect(
+    page.getByRole("button", { name: "Download my PDF", exact: true }),
+  ).toBeDisabled();
+  await page.getByRole("radio", { name: "No", exact: true }).check();
   const originalDownload = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Download my PDF", exact: true })
@@ -46,6 +50,7 @@ test("downloads both confirmed versions without changing the purchase or chargin
     ),
   ).toBe("1");
   await page.getByRole("link", { name: "Original", exact: true }).click();
+  await page.getByRole("radio", { name: "No", exact: true }).check();
   const afterDownload = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "Download my PDF", exact: true })

@@ -1,9 +1,17 @@
 // @vitest-environment jsdom
-import { render, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { CardMandateForm } from "./CardMandateForm";
 
 const paymentElement = vi.hoisted(() => vi.fn());
+const confirmSetup = vi.hoisted(() => vi.fn());
 vi.mock("@stripe/stripe-js/pure", () => ({
   loadStripe: () => Promise.resolve({}),
 }));
@@ -13,11 +21,13 @@ vi.mock("@stripe/react-stripe-js", () => ({
     paymentElement(props);
     return <div />;
   },
-  useStripe: () => ({}),
+  useStripe: () => ({ confirmSetup }),
   useElements: () => ({}),
 }));
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
+  vi.clearAllMocks();
 });
 
 it("opens card entry immediately without wallet alternatives", async () => {
@@ -47,4 +57,96 @@ it("opens card entry immediately without wallet alternatives", async () => {
       wallets: { applePay: "never", googlePay: "never", link: "never" },
     },
   });
+});
+
+it("saves and pays on one click, keeping the priced button busy until payment settles", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      json: async () => ({
+        ok: true,
+        clientSecret: "fixture",
+        publishableKey: "pk_test_fixture",
+        paymentId: "exact-payment",
+        amountPence: 9900,
+      }),
+    }),
+  );
+  let confirmCard!: (result: object) => void;
+  confirmSetup.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        confirmCard = resolve;
+      }),
+  );
+  let finish!: () => void;
+  const onPay = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      }),
+  );
+  render(
+    <CardMandateForm
+      ownership={{ kind: "token", token: "fixture" }}
+      claimPence={100000}
+      onPay={onPay}
+    />,
+  );
+  const button = await screen.findByRole("button", {
+    name: "Pay £99 and download my PDF",
+  });
+  fireEvent.click(button);
+  expect(onPay).not.toHaveBeenCalled();
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  await act(async () => confirmCard({}));
+  await waitFor(() =>
+    expect(onPay).toHaveBeenCalledWith("exact-payment", 9900),
+  );
+  expect(button.getAttribute("aria-busy")).toBe("true");
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(button.querySelector("svg.animate-spin")).toBeTruthy();
+  const form = button.closest("form");
+  if (!form) throw new Error("Missing card form");
+  fireEvent.submit(form);
+  expect(confirmSetup).toHaveBeenCalledTimes(1);
+  expect(onPay).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  expect(button.getAttribute("aria-busy")).toBe("false");
+});
+
+it("does not charge when Stripe rejects the card and allows correction", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      json: async () => ({
+        ok: true,
+        clientSecret: "fixture",
+        publishableKey: "pk_test_fixture",
+        paymentId: "exact-payment",
+        amountPence: 9900,
+      }),
+    }),
+  );
+  confirmSetup.mockResolvedValue({
+    error: { message: "Your card was declined." },
+  });
+  const onPay = vi.fn();
+  render(
+    <CardMandateForm
+      ownership={{ kind: "token", token: "fixture" }}
+      claimPence={100000}
+      onPay={onPay}
+    />,
+  );
+  const button = await screen.findByRole("button", {
+    name: "Pay £99 and download my PDF",
+  });
+  fireEvent.click(button);
+  await screen.findByText("Your card was declined.");
+  expect(onPay).not.toHaveBeenCalled();
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  confirmSetup.mockResolvedValue({});
+  fireEvent.click(button);
+  await waitFor(() => expect(onPay).toHaveBeenCalledTimes(1));
 });

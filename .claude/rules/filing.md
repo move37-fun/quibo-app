@@ -7,6 +7,16 @@ paths:
 
 # HMRC paper-post returns — filling SA100/SA103S
 
+## Post-payment additional pages question
+
+Both case journeys ask the shared `AdditionalPagesQuestion` after successful payment.
+Neither answer is preselected. `ReturnCloseBody` enables download only after an explicit
+No and never downloads automatically after charging. Yes hides the download and filing
+actions and shows the warning and contact form inline, with private supporting PDFs.
+These files belong to support enquiries, not the statement-processing pipeline.
+Apply `20261020180000_contact_support_documents.sql` before accepting support attachments.
+Staff open them from Contact enquiries through the existing audited file access route.
+
 ## Saved calculation breakdown (October 2026)
 
 Apply `20261008130000_return_calculation_breakdown.sql` before deploying the breakdown writer. New authorizations save a version-1 `calculation_breakdown` containing the exact Form-page explanation. Preflight and authorization fingerprint the same detail before charging; paid downloads and paid-page explanations use the saved rows, never later document inputs.

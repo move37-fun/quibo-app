@@ -33,10 +33,17 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/components/billing/CardMandateForm", () => ({
   CardMandateForm: ({
     onSaved,
+    onPay,
   }: {
+    onPay?: (paymentId: string, amountPence: number) => Promise<void>;
     onSaved: (paymentId: string, amountPence: number) => void;
   }) => (
-    <button type="button" onClick={() => onSaved("payment-1", 4900)}>
+    <button
+      type="button"
+      onClick={() =>
+        onPay ? void onPay("payment-1", 4900) : onSaved("payment-1", 4900)
+      }
+    >
       Save test card
     </button>
   ),
@@ -288,18 +295,17 @@ describe("AuthorizationFlow", () => {
     ).toBeNull();
   });
 
-  it("shows the exact saved-card fee on the final payment button", () => {
+  it("charges immediately after the card is confirmed without a second click", async () => {
+    const fetchMock = stubAuthorize({ charge: "succeeded", feePence: 4900 });
     const onCardSaved = vi.fn();
     renderFlow({ needsCard: true, payToDownload: true, onCardSaved });
-
     fireEvent.click(screen.getByRole("button", { name: "Save test card" }));
-
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(onCardSaved).toHaveBeenCalledWith(4900);
-    expect(
-      screen.getByRole("button", {
-        name: "Pay £49.00 and download my return",
-      }),
-    ).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      paymentId: "payment-1",
+    });
+    await screen.findByText(/taken the £49.00 filing fee/i);
   });
 
   it("sends ONLY the proof of ownership — never a figure", async () => {

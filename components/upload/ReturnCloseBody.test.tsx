@@ -80,14 +80,14 @@ vi.mock("@/components/dashboard/AuthorizationFlow", () => ({
 }));
 vi.mock("@/components/billing/CardMandateForm", () => ({
   CardMandateForm: ({
-    onSaved,
+    onPay,
   }: {
-    onSaved: (paymentId: string, amountPence: number) => void;
+    onPay: (paymentId: string, amountPence: number) => Promise<void>;
   }) => (
     <button
       type="button"
       data-testid="new-card"
-      onClick={() => onSaved("replacement-1", 9900)}
+      onClick={() => void onPay("replacement-1", 9900)}
     >
       Save another card
     </button>
@@ -228,7 +228,7 @@ it("shows the exact calculated refund, flat fee and guarantee with no Form quest
   expect(screen.getByText("£99")).toBeTruthy();
   expect(
     screen.getByText(
-      "Claim a full refund of your £99 fee within three months of your filing date if HMRC pays you nothing or less than £99.",
+      "No subscription. No percentage of your refund. Claim a full refund of your £99 fee within three months of your filing date if HMRC pays you nothing or less than £99.",
     ),
   ).toBeTruthy();
   expect(
@@ -323,7 +323,7 @@ it("starts the calculation explanation collapsed", () => {
   ).toBe("false");
 });
 it.each(["token", "session"])(
-  "downloads automatically only after payment succeeds for %s",
+  "waits for an explicit No after payment before downloading for %s",
   async (kind) => {
     renderBody(
       kind === "session"
@@ -331,7 +331,17 @@ it.each(["token", "session"])(
         : {},
     );
     await confirmDeclaration();
+    expect(screen.queryByRole("radio", { name: "Yes" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Pay successfully" }));
+    const downloadButton = await screen.findByRole("button", {
+      name: "Download my PDF",
+    });
+    expect((downloadButton as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(([url]) => url.includes("format=pdf")),
+    ).toBe(false);
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    fireEvent.click(downloadButton);
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/prepared-return?format=pdf",
@@ -371,6 +381,7 @@ it("keeps pending payment locked", () => {
 });
 it("offers a paid download after reload without charging or collecting details", async () => {
   renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
+  fireEvent.click(screen.getByRole("radio", { name: "No" }));
   fireEvent.click(screen.getByRole("button", { name: "Download my PDF" }));
   await waitFor(() =>
     expect(fetchMock).toHaveBeenCalledWith(
@@ -382,6 +393,30 @@ it("offers a paid download after reload without charging or collecting details",
   expect(screen.queryByTestId("payment-control")).toBeNull();
 });
 
+it("shows the warning, contact form and document uploader inline for Yes and keeps the PDF locked", () => {
+  renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
+  expect(
+    screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
+  ).toBe("false");
+  expect(
+    screen.getByRole("radio", { name: "No" }).getAttribute("aria-checked"),
+  ).toBe("false");
+  fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+  expect(screen.getByText(/Your return needs additional pages/)).toBeTruthy();
+  expect(screen.getByLabelText("Your name")).toBeTruthy();
+  expect(screen.getByLabelText("Email")).toBeTruthy();
+  expect(screen.getByLabelText("Supporting documents")).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Send message and documents" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Download my PDF" })).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: /File online with HMRC/ }),
+  ).toBeNull();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
 it("retries the exact replacement setup confirmed by the card form", async () => {
   renderBody({
     alreadyAuthorized: true,
@@ -389,9 +424,7 @@ it("retries the exact replacement setup confirmed by the card form", async () =>
   });
   await confirmDeclaration();
   fireEvent.click(screen.getByRole("button", { name: "Save another card" }));
-  fireEvent.click(
-    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
-  );
+
   await waitFor(() =>
     expect(
       fetchMock.mock.calls.some(([url]) => url === "/api/billing/retry"),
