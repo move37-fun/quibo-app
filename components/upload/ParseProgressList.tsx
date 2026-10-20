@@ -13,6 +13,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsNotice";
 import { useJourneyVideo } from "@/components/journey/JourneyVideo";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Progress, ProgressValue } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
@@ -1357,6 +1358,42 @@ function ParseTimeEstimate({
   );
 }
 
+/** Every manual check refreshes the shared status poll, across all documents. */
+function CheckAgainButton({
+  checking,
+  onClick,
+  className,
+}: {
+  checking: boolean;
+  onClick: () => void;
+  className?: string;
+}) {
+  const tooltipId = useId();
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        data-slot="button"
+        aria-describedby={tooltipId}
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            className={className}
+            onClick={onClick}
+            disabled={checking}
+          >
+            {checking ? "Checking…" : "Check again"}
+          </Button>
+        }
+      />
+      <TooltipContent id={tooltipId} role="tooltip">
+        Refresh the status of all your uploaded documents and try to resume any
+        stalled bank or card processing.
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function AiReviewProgressCard({
   progress,
   nextHref,
@@ -1472,46 +1509,32 @@ function AiReviewProgressCard({
               </Button>
             ))}
           {showCheckAgain && outstanding(progress) && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onRestart}
-              disabled={checking}
-            >
-              {checking ? "Checking…" : "Check again"}
-            </Button>
+            <CheckAgainButton checking={checking} onClick={onRestart} />
           )}
         </div>
       )}
       {nextHref && showRequirements && !ready && (
-        <div
+        <Alert
           id={requirementsId}
-          className="mt-3 space-y-2"
+          className="mt-3"
           role="status"
           aria-label="Requirements to continue to Questions"
         >
-          <p className="text-muted-foreground flex items-center gap-2 text-sm">
-            <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
-            Before you continue to Questions:
-          </p>
-          <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm">
-            {requirements.map((requirement) => (
-              <li key={requirement} className="break-words">
-                {requirement}
-              </li>
-            ))}
-          </ul>
-          {!showCheckAgain && (
-            <Button
-              type="button"
-              variant="outline"
-              onClick={onRestart}
-              disabled={checking}
-            >
-              {checking ? "Checking…" : "Check again"}
-            </Button>
-          )}
-        </div>
+          <TriangleAlert aria-hidden="true" />
+          <AlertTitle>Before you continue to Questions:</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <ul className="list-disc space-y-1 pl-5">
+              {requirements.map((requirement) => (
+                <li key={requirement} className="break-words">
+                  {requirement}
+                </li>
+              ))}
+            </ul>
+            {!showCheckAgain && (
+              <CheckAgainButton checking={checking} onClick={onRestart} />
+            )}
+          </AlertDescription>
+        </Alert>
       )}
     </div>
   );
@@ -1843,15 +1866,11 @@ function OwnedParseProgressList(
             : "Loading your documents…"}
         </p>
         {loaded && (
-          <Button
-            type="button"
-            variant="outline"
-            className="mt-4"
-            disabled={checking}
+          <CheckAgainButton
+            checking={checking}
             onClick={() => restartRef.current?.()}
-          >
-            {checking ? "Checking…" : "Check again"}
-          </Button>
+            className="mt-4"
+          />
         )}
       </section>
     );
@@ -2227,15 +2246,11 @@ function OwnedParseProgressList(
           it to find, and a button that cannot change anything is a lie about
           control. */}
             {outstanding(progress) && (
-              <Button
-                type="button"
-                variant="outline"
-                className="mt-4"
+              <CheckAgainButton
+                checking={checking}
                 onClick={() => restartRef.current?.()}
-                disabled={checking}
-              >
-                {checking ? "Checking…" : "Check again"}
-              </Button>
+                className="mt-4"
+              />
             )}
             {explainCheckAgain && outstanding(progress) && (
               <p className="text-muted-foreground mt-2 text-sm">
