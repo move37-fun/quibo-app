@@ -13,6 +13,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { TableBody, TableCell } from "@/components/ui/table";
 import { expenseCategoryById } from "@/config/expense-categories";
 import { useTableSort } from "@/hooks/use-table-sort";
+import { latestCaptureAnswers } from "@/lib/admin/capture-answers";
 import type {
   AdminExpenseGroup,
   AdminExpenseMerchant,
@@ -22,10 +23,7 @@ import type {
 import { describeSubmissionEntry } from "@/lib/admin/submission-entry";
 import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import type { Answer } from "@/lib/live-questions/types";
-import type {
-  QuestionSubmission,
-  SubmissionEntry,
-} from "@/lib/question-submissions/store";
+import type { QuestionSubmission } from "@/lib/question-submissions/store";
 import { formatPence } from "@/lib/statement-parse/money";
 
 const dateTime = new Intl.DateTimeFormat("en-GB", {
@@ -285,32 +283,6 @@ function ExpenseGroups({
       ) : null}
     </div>
   );
-}
-
-function latestCaptureAnswers(submissions: readonly QuestionSubmission[]): {
-  entry: Extract<SubmissionEntry, { type: "capture" }>;
-  submittedAt: string;
-}[] {
-  const latest = new Map<
-    string,
-    {
-      entry: Extract<SubmissionEntry, { type: "capture" }>;
-      submittedAt: string;
-    }
-  >();
-  for (const submission of submissions) {
-    for (const entry of submission.entries) {
-      if (entry.type === "clear" && entry.target === "capture") {
-        latest.delete(entry.questionId);
-      } else if (entry.type === "capture") {
-        latest.set(entry.questionId, {
-          entry,
-          submittedAt: submission.submittedAt,
-        });
-      }
-    }
-  }
-  return [...latest.values()];
 }
 
 export function LeadAnswers({
