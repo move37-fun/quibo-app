@@ -29,6 +29,7 @@ export type ColumnKind =
   | "token"
   | "lead-ref"
   | "status"
+  | "contact-attachments"
   /**
    * A Postgres array column, rendered as a comma-separated list.
    *
@@ -161,6 +162,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "source_page", label: "Page" },
       { key: "entry_point", label: "Entry point" },
       { key: "message", label: "Message" },
+      { key: "attachments", label: "Documents", kind: "contact-attachments" },
       { key: "consent", label: "Consent", kind: "bool" },
     ],
   },

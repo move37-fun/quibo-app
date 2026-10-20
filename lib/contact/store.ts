@@ -13,6 +13,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface ContactEnquiry {
+  /** Server-verified case reference, present only for paid-return support. */
+  leadId?: string;
+  attachments?: readonly ContactAttachment[];
   name: string;
   email: string;
   /** Optional phone number to call back on. */
@@ -28,6 +31,12 @@ export interface ContactEnquiry {
   consent: boolean;
   /** ISO-8601 timestamp of the moment consent was given (form submission time). */
   consentAt: string;
+}
+
+export interface ContactAttachment {
+  name: string;
+  path: string;
+  size: number;
 }
 
 /** Result of a capture attempt. */
@@ -89,6 +98,11 @@ export class SupabaseContactStore implements ContactStore {
       message: enquiry.message,
       consent: enquiry.consent,
       consent_at: enquiry.consentAt,
+      // Leave the old contact insert compatible until the additive migration is
+      // deployed. Document enquiries fail closed if their manifest cannot save.
+      ...(enquiry.leadId
+        ? { lead_id: enquiry.leadId, attachments: enquiry.attachments ?? [] }
+        : {}),
     };
     let { data, error } = await this.client
       .from("contact_enquiries")

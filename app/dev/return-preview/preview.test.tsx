@@ -18,7 +18,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("simulates payment locally and downloads only after confirmation", async () => {
+it("simulates payment locally and waits for the additional-pages answer before download", async () => {
   const transport = vi.fn(
     async () => new Response(new Blob(["%PDF"], { type: "application/pdf" })),
   );
@@ -45,6 +45,13 @@ it("simulates payment locally and downloads only after confirmation", async () =
   fireEvent.click(
     screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
   );
+  const download = await screen.findByRole("button", {
+    name: "Download my PDF",
+  });
+  expect((download as HTMLButtonElement).disabled).toBe(true);
+  expect(transport).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("radio", { name: "No" }));
+  fireEvent.click(download);
   await waitFor(() =>
     expect(transport).toHaveBeenCalledWith("/dev/return-preview/pdf"),
   );

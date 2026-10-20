@@ -9,6 +9,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { AdditionalPagesQuestion } from "@/components/upload/AdditionalPagesQuestion";
 import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
 import { ReturnOfferDetails } from "@/components/upload/ReturnOfferDetails";
 import {
@@ -97,7 +98,9 @@ export function ReturnCloseBody({
   const [downloading, setDownloading] = useState(false);
   const downloadInFlight = useRef(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [automaticDownload, setAutomaticDownload] = useState(false);
+  const [additionalPages, setAdditionalPages] = useState<"yes" | "no" | null>(
+    null,
+  );
   const paid = paymentState === "ready";
   useEffect(() => {
     // Protection lasts for this browser document, even after navigating away from
@@ -107,7 +110,8 @@ export function ReturnCloseBody({
   const calculatedRefundPence = refundPence ?? result?.overpaidPence ?? 0;
 
   const download = useCallback(async () => {
-    if (downloadInFlight.current) return;
+    // Payment alone never starts a download. Require the post-payment scope answer.
+    if (!paid || additionalPages !== "no" || downloadInFlight.current) return;
     downloadInFlight.current = true;
     setDownloading(true);
     setDownloadError(null);
@@ -141,14 +145,7 @@ export function ReturnCloseBody({
       downloadInFlight.current = false;
       setDownloading(false);
     }
-  }, [proof, revisionId]);
-
-  useEffect(() => {
-    if (paid && automaticDownload) {
-      setAutomaticDownload(false);
-      void download();
-    }
-  }, [paid, automaticDownload, download]);
+  }, [proof, revisionId, paid, additionalPages]);
 
   async function retryPayment(paymentId = replacementPaymentId) {
     if (retryInFlight.current) return;
@@ -182,7 +179,6 @@ export function ReturnCloseBody({
       }
       if (body?.charge === "succeeded") {
         setPaymentState("ready");
-        setAutomaticDownload(true);
       } else {
         setPaymentState(
           body?.charge === "failed" ? "payment_failed" : "payment_pending",
@@ -228,24 +224,39 @@ export function ReturnCloseBody({
             className="space-y-4 border-t border-border pt-6"
             data-slot="paid-download"
           >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-                {filed
-                  ? "Your revised forms are ready. Updating Quibo does not amend your return with HMRC."
-                  : "Your forms and filing guide are ready. Quibo does not submit your return to HMRC."}
-              </p>
-              <Button
-                className="w-full shrink-0 sm:w-auto"
-                disabled={downloading}
-                onClick={() => void download()}
-              >
-                {downloading ? "Downloading…" : "Download my PDF"}
-              </Button>
-            </div>
-            {downloadError && (
-              <p role="alert" className="text-sm text-destructive">
-                {downloadError}
-              </p>
+            <AdditionalPagesQuestion
+              value={additionalPages}
+              onChange={setAdditionalPages}
+              ownership={proof}
+              disabled={downloading}
+            />
+            {additionalPages !== "yes" && (
+              <>
+                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
+                    {filed
+                      ? "Your revised forms are ready. Updating Quibo does not amend your return with HMRC."
+                      : "Your forms and filing guide are ready. Quibo does not submit your return to HMRC."}
+                  </p>
+                  <Button
+                    className="w-full shrink-0 sm:w-auto"
+                    disabled={downloading || additionalPages !== "no"}
+                    onClick={() => void download()}
+                  >
+                    {downloading ? "Downloading…" : "Download my PDF"}
+                  </Button>
+                </div>
+                {additionalPages === null && (
+                  <p className="text-sm text-muted-foreground">
+                    Answer the question above to continue to your PDF.
+                  </p>
+                )}
+                {downloadError && (
+                  <p role="alert" className="text-sm text-destructive">
+                    {downloadError}
+                  </p>
+                )}
+              </>
             )}
           </div>
         ) : !billingAvailable ? (
@@ -293,7 +304,6 @@ export function ReturnCloseBody({
                     ? "payment_failed"
                     : "payment_pending",
               );
-              if (charge === "succeeded") setAutomaticDownload(true);
             }}
           />
         ) : (
@@ -346,7 +356,7 @@ export function ReturnCloseBody({
           </div>
         )}
         {/* Filing follows the paid PDF download, never an unpaid checkout. */}
-        {paid && (
+        {paid && additionalPages !== "yes" && (
           <div
             data-slot="online-filing-guidance"
             className="space-y-4 rounded-2xl border border-primary/30 bg-primary/5 p-5"
@@ -406,7 +416,7 @@ export function ReturnCloseBody({
             </p>
           </div>
         )}
-        {paid && (
+        {paid && additionalPages !== "yes" && (
           <SupportDialog
             entryPoint="paid-return"
             label="Need a correction? Contact support"

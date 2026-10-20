@@ -68,6 +68,20 @@ export interface ErasureTarget {
  */
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   {
+    name: "contact_enquiries",
+    kind: "table",
+    linkedBy: "lead_id (SET NULL), plus email for older enquiries",
+    disposition: "orphaned",
+    why: "Support messages and their document manifests survive lead deletion. Remove eligible enquiries by case and email, and delete their private objects separately.",
+  },
+  {
+    name: "contact-documents",
+    kind: "storage",
+    linkedBy: "object path prefix {lead_id}/",
+    disposition: "explicit",
+    why: "Supporting tax documents uploaded with a contact enquiry. No row deletion removes these private objects.",
+  },
+  {
     name: "payment_receipts",
     kind: "table",
     linkedBy: "payment_id (FK to retained payments)",
