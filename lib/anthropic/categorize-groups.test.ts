@@ -1,5 +1,5 @@
 import type Anthropic from "@anthropic-ai/sdk";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   renderPromptTemplate,
   seedPromptTemplate,
@@ -190,4 +190,33 @@ describe("sendGroupsForCategorize", () => {
       error: "Categorise request failed: boom",
     });
   });
+});
+
+const costSend = vi.hoisted(() => vi.fn());
+vi.mock("./tracked-message", () => ({ createTrackedMessage: costSend }));
+vi.mock("@anthropic-ai/sdk", () => ({
+  default: class {
+    messages = {
+      stream: () => {
+        throw new Error("Untracked request");
+      },
+    };
+  },
+}));
+it("tracks one categorisation request with lead and batch attribution", async () => {
+  const costContext = {
+    leadId: "10000000-0000-4000-8000-000000000001",
+    batchId: "20000000-0000-4000-8000-000000000001",
+  };
+  costSend.mockResolvedValue(okReply);
+  expect(
+    (await sendGroupsForCategorize({ groups, apiKey: "fixture", costContext }))
+      .ok,
+  ).toBe(true);
+  expect(costSend).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      context: costContext,
+      stage: "merchant_category",
+    }),
+  );
 });

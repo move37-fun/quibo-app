@@ -639,6 +639,11 @@ describe("POST /api/admin/bank-statements/[batchId]/categorize", () => {
     expect(sendGroupsForCategorize).toHaveBeenCalledWith({
       groups: [GROUP],
       apiKey: "sk-ant-test",
+      costContext: {
+        leadId: "lead-1",
+        batchId: "batch-1",
+        testRunId: undefined,
+      },
       promptVersion: expect.objectContaining({ kind: "merchant_category" }),
     });
     expect(categorizeGroups).toHaveBeenCalledWith([GROUP], "raw-text");

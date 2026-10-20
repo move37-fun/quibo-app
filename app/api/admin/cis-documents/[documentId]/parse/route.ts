@@ -259,6 +259,9 @@ export async function POST(
   }
 
   const sent = await sendCisStatementForParse({
+    costContext: target.leadId
+      ? { leadId: target.leadId, documentId: file.id, batchId: file.batchId }
+      : undefined,
     bytes,
     mime,
     apiKey,

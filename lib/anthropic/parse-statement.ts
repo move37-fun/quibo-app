@@ -17,13 +17,15 @@
  * reconciliation gate rather than the sampler.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import type { AiCostContext, AiStage } from "@/lib/ai-costs/types";
 import type { ResolvedPromptVersion } from "@/lib/ai-testing/prompts";
 import {
   assembleRequest,
   type RequestDocumentMetadata,
 } from "@/lib/ai-testing/request-snapshot";
 import { buildStatementBlock } from "@/lib/anthropic/document-block";
+import { createTrackedMessage } from "@/lib/anthropic/tracked-message";
 import {
   BANK_RESPONSE_JSON_SCHEMA,
   CARD_RESPONSE_JSON_SCHEMA,
@@ -80,6 +82,8 @@ interface SendInput {
   bytes: Uint8Array;
   mime: string;
   apiKey: string;
+  /** Server-resolved attribution; never read from a customer body. */
+  costContext?: AiCostContext;
   /** Server-resolved and batch-pinned. Never read a version id from a customer body. */
   promptVersion?: ResolvedPromptVersion;
   document?: RequestDocumentMetadata;
@@ -98,15 +102,14 @@ interface FinalMessage {
   usage?: { input_tokens?: number; output_tokens?: number };
 }
 
-function defaultClient(apiKey: string): MessageCreator {
-  const anthropic = new Anthropic({ apiKey });
-  // Streaming, not create(): at a 64000-token ceiling a non-streaming request risks an
-  // HTTP timeout, and finalMessage() gives us the assembled message either way.
-  // `params` is already Anthropic.MessageStreamParams, so this passes straight
-  // through to messages.stream() with no assertion.
+function defaultClient(
+  apiKey: string,
+  context: AiCostContext | undefined,
+  stage: AiStage,
+): MessageCreator {
   return async (params) => {
-    const stream = anthropic.messages.stream(params);
-    return await stream.finalMessage();
+    if (!context) throw new Error("AI cost attribution unavailable");
+    return createTrackedMessage({ apiKey, context, stage, params });
   };
 }
 
@@ -160,7 +163,8 @@ async function sendForParse(input: ParseRequest): Promise<TransportResult> {
     return { ok: false, error: "Request snapshot unavailable" };
   }
 
-  const create = input.client ?? defaultClient(input.apiKey);
+  const create =
+    input.client ?? defaultClient(input.apiKey, input.costContext, input.kind);
 
   let message: FinalMessage;
   try {

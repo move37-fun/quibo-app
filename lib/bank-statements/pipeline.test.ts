@@ -481,6 +481,12 @@ describe("runParseFile", () => {
       expect.objectContaining({
         promptVersion: expect.objectContaining({ text: "test prompt" }),
         document: expect.objectContaining({ id: "doc-1", sha256: hash }),
+        costContext: {
+          leadId: LEAD,
+          batchId: BATCH,
+          documentId: "doc-1",
+          testRunId: "run-2",
+        },
         onRequestPrepared: expect.any(Function),
       }),
     );
@@ -1209,6 +1215,7 @@ describe("runCategorize", () => {
     expect(resolveLivePromptVersion).not.toHaveBeenCalled();
     expect(sendGroupsForCategorize).toHaveBeenCalledWith(
       expect.objectContaining({
+        costContext: { leadId: LEAD, batchId: BATCH, testRunId: "run-2" },
         promptVersion: expect.objectContaining({ text: "test prompt" }),
         onRequestPrepared: expect.any(Function),
       }),
