@@ -221,3 +221,15 @@
     );
   }
 }
+
+/* Result pages keep their header, hero, calculator and footer. Derive this from
+   the rendered step so the lower page disappears in the same render as the result,
+   without waiting for a URL effect or a second navigation. */
+#calculator:has([data-calculator-step="result"]) ~ :not(footer) {
+  display: none;
+}
+
+/* Keep the result card visually separate from the retained footer. */
+#calculator:has([data-calculator-step="result"]) ~ footer {
+  @apply mt-10 sm:mt-16;
+}

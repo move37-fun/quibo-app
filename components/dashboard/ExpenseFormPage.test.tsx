@@ -2782,13 +2782,15 @@ describe('ExpenseFormPage — "Some work" holds its amount box open', () => {
     const line = {
       date: "2026-01-01",
       description: "TRAVIS PERKINS",
-      moneyOutPence: 20_000,
+      moneyOutPence: 10_000,
     };
+    // Partial-work selection requires at least two transactions.
+    const lines = [line, { ...line, date: "2026-01-02" }];
     const proposal = asProposal({
       group: {
         merchantKey: "materials",
         exampleDescription: "TRAVIS PERKINS",
-        lines: [line],
+        lines,
         totalPence: 20_000,
       },
       outcome: {
@@ -2832,7 +2834,7 @@ describe('ExpenseFormPage — "Some work" holds its amount box open', () => {
       });
     }
 
-    const applied = formScopedTo(scopeDigest(lineKeys([line])));
+    const applied = formScopedTo(scopeDigest(lineKeys(lines)));
     const demoted = formScopedTo(scopeDigest(["an-earlier-transaction"]));
     // Both premises checked, or this test proves nothing: the first form really
     // applies the answers, the second really demotes them.

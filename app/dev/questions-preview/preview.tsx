@@ -3,10 +3,15 @@
 import { useState } from "react";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
 import {
+  ConfirmAnswersButton,
+  QuestionsFormNavigation,
+} from "@/components/dashboard/QuestionsFormNavigation";
+import {
   type StatementOpener,
   StatementSourceProvider,
 } from "@/components/dashboard/StatementOpener";
 import { CisFiguresSummary } from "@/components/upload/CisFiguresSummary";
+import { CisTaxReview } from "@/components/upload/CisTaxReview";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
 import { buildLedger } from "@/lib/dispositions/ledger";
 import type { Disposition, DispositionEdit } from "@/lib/dispositions/store";
@@ -46,12 +51,15 @@ function savedAnswer(draft: AnswerDraft): Answer {
 }
 
 export function QuestionsPreview({
+  confirmationPreview = false,
   proposals,
   initialAnswers,
   fileNames,
   fileFamilies,
   van,
 }: {
+  /** A complete synthetic case for checking CIS labels and Form navigation. */
+  confirmationPreview?: boolean;
   proposals: readonly Proposal[];
   initialAnswers: readonly Answer[];
   fileNames: readonly string[];
@@ -70,6 +78,20 @@ export function QuestionsPreview({
     isSpecimen: true,
     dispositions,
   });
+  const completeForm = confirmationPreview
+    ? buildExpenseForm({
+        proposals: [],
+        answers: [
+          {
+            questionId: "vehicle_roster",
+            kind: "vehicle_roster",
+            vehicles: [],
+          },
+        ],
+        taxYear: "2025/26",
+        isSpecimen: true,
+      })
+    : null;
   const applied = applyAnswers(proposals, answers, [], [van], dispositions);
   const ledgerRows = buildLedger(
     proposals.map((proposal) => proposal.group),
@@ -165,7 +187,7 @@ export function QuestionsPreview({
       );
     tab.opener = null;
   };
-  return (
+  const content = (
     <main className="mx-auto w-full max-w-6xl space-y-6 p-6">
       <div className="rounded-xl border border-border bg-secondary p-4 text-sm">
         <strong>Questions design preview</strong>
@@ -219,6 +241,7 @@ export function QuestionsPreview({
           claimMaterials: false,
         }}
       />
+      {confirmationPreview ? <CisTaxReview token="preview-only" /> : null}
       <StatementSourceProvider
         opener={openSourceFile}
         fileNames={fileNames}
@@ -226,10 +249,11 @@ export function QuestionsPreview({
       >
         <ExpenseFormPage
           ownership={{ kind: "token", token: "preview-only" }}
-          form={form}
+          form={completeForm ?? form}
           proposals={proposals}
           applied={applied}
-          ledgerRows={ledgerRows}
+          ledgerRows={confirmationPreview ? [] : ledgerRows}
+          nextStepHref={confirmationPreview ? "/dev/return-preview" : undefined}
           presentation="review"
           manualVanEligible={manualVanEligible(
             [van],
@@ -239,6 +263,18 @@ export function QuestionsPreview({
           onSaveDispositions={saveDispositions}
         />
       </StatementSourceProvider>
+      {confirmationPreview ? (
+        <div className="mx-auto w-full max-w-sm">
+          <ConfirmAnswersButton />
+        </div>
+      ) : null}
     </main>
+  );
+  return confirmationPreview ? (
+    <QuestionsFormNavigation formHref="/dev/return-preview">
+      {content}
+    </QuestionsFormNavigation>
+  ) : (
+    content
   );
 }

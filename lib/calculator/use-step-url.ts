@@ -86,20 +86,18 @@ export function useStepUrl(getContext: () => ResumeContext): {
 
   /**
    * Adopt the step the URL asks for, as far as `context` allows. Call once, after
-   * rehydrating from storage. A genuine no-op when the URL carries no step
-   * parameter at all — the common clean-landing-page case must write nothing.
+   * rehydrating from storage. Fresh visitors keep the clean landing URL; stored
+   * estimates resume their result even when an old history entry has no step.
    *
    * A parameter that IS present but doesn't parse (stale, hand-edited, or a token
    * from a future build) is treated as an "input" request rather than a second
-   * no-op: it clamps to "input" same as any other unreachable step, and — unlike
+   * no-op: it clamps to the current outcome, and — unlike
    * the old behaviour — the bad token still gets stripped below. Leaving it in the
    * address bar would ask the same question on every refresh.
    */
   const restore = useCallback(
     (context: ResumeContext) => {
       const raw = rawStepParam();
-      if (raw === null) return;
-
       const clamped = clampStep(parseStep(raw) ?? "input", context);
       apply(clamped);
 
@@ -122,9 +120,11 @@ export function useStepUrl(getContext: () => ResumeContext): {
       // is reachable at all, so there is no longer an in-step pane to preserve
       // and no PII form whose Back needs a veto), so every popstate simply
       // re-reads the parameter, re-clamps it and applies it.
-      apply(clampStep(asked, contextRef.current()));
-      // Deliberately no history write — the browser has already moved the entry,
-      // and writing back would fight it.
+      const clamped = clampStep(asked, contextRef.current());
+      apply(clamped);
+      // Replace only a retired input entry; do not create a new Back-loop entry.
+      if (clamped !== asked)
+        window.history.replaceState(null, "", stepUrl(clamped));
     }
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);

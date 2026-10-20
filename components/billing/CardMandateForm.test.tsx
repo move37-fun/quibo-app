@@ -52,11 +52,15 @@ it("opens card entry immediately without wallet alternatives", async () => {
   await waitFor(() => expect(paymentElement).toHaveBeenCalled());
   expect(paymentElement.mock.lastCall?.[0]).toMatchObject({
     options: {
-      layout: { type: "accordion", defaultCollapsed: false, radios: "never" },
+      layout: "tabs",
+      terms: { card: "never" },
       paymentMethodOrder: ["card"],
       wallets: { applePay: "never", googlePay: "never", link: "never" },
     },
   });
+  const disclosure = screen.getByText(/Saving your card does not take payment/);
+  expect(disclosure.tagName).toBe("P");
+  expect(disclosure.textContent).toContain("MOVE37 QUIBO");
 });
 
 it("saves and pays on one click, keeping the priced button busy until payment settles", async () => {
@@ -96,6 +100,12 @@ it("saves and pays on one click, keeping the priced button busy until payment se
   const button = await screen.findByRole("button", {
     name: "Pay £99 and download my PDF",
   });
+  const disclosure = screen.getByText(/By clicking Pay, you authorise Quibo/);
+  expect(disclosure.tagName).toBe("P");
+  expect(disclosure.textContent).toContain("save your card");
+  expect(disclosure.textContent).toContain("one-off payment of £99");
+  expect(disclosure.textContent).toContain("There is no subscription.");
+  expect(disclosure.textContent).toContain("MOVE37 QUIBO");
   fireEvent.click(button);
   expect(onPay).not.toHaveBeenCalled();
   expect(button.getAttribute("aria-busy")).toBe("true");

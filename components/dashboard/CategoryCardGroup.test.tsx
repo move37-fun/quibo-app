@@ -113,6 +113,21 @@ function twoSameCategoryCards(): readonly ExpenseCard[] {
   );
 }
 
+/** Partial-work fixtures need multiple payments; keep their original £500 total. */
+function twoPaymentToolsCard(): ExpenseCard {
+  const card = twoSameCategoryCards()[0];
+  return {
+    ...card,
+    groups: card.groups.map((group) => ({
+      ...group,
+      lines: [
+        { ...group.lines[0], moneyOutPence: 25_000 },
+        { ...group.lines[0], date: "2026-01-06", moneyOutPence: 25_000 },
+      ],
+    })),
+  };
+}
+
 /**
  * The same two same-category groups as `twoSameCategoryCards`, but with
  * Travis Perkins' `confirm_batch` accepted (high confidence -> "confirm_batch",
@@ -472,7 +487,7 @@ describe("CategoryCardGroup", () => {
   });
 
   it("keeps the work percentage visible and saves a partial amount with the chosen category", async () => {
-    const card = twoSameCategoryCards()[0];
+    const card = twoPaymentToolsCard();
     const savePair = vi.fn();
     function InteractiveGroup() {
       const [values, setValues] = useState<
@@ -502,7 +517,7 @@ describe("CategoryCardGroup", () => {
     render(<InteractiveGroup />);
 
     const payments = screen.getByRole("button", {
-      name: "View 1 payment from TRAVIS PERKINS",
+      name: "View 2 payments from TRAVIS PERKINS",
     });
     await userEvent.click(screen.getByRole("radio", { name: "Some work" }));
     chooseSelectOption(
@@ -540,7 +555,7 @@ describe("CategoryCardGroup", () => {
   });
 
   it("uses one percentage input without shortcut buttons or redundant merchant help", async () => {
-    const card = twoSameCategoryCards()[0];
+    const card = twoPaymentToolsCard();
     const savePair = vi.fn();
     function InteractiveGroup() {
       const [values, setValues] = useState<
@@ -579,7 +594,7 @@ describe("CategoryCardGroup", () => {
     ).toBe("50");
     expect(
       screen.getByRole("button", {
-        name: "Hide 1 payment from TRAVIS PERKINS",
+        name: "Hide 2 payments from TRAVIS PERKINS",
       }),
     ).toBeTruthy();
     expect(screen.getAllByRole("spinbutton")).toHaveLength(1);

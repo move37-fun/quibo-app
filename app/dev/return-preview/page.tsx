@@ -6,6 +6,7 @@ import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import { journeyStationsFrom } from "@/lib/journey/stations";
+import { cn } from "@/lib/utils";
 import { ReturnPreviewFixture } from "./preview";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,7 @@ export default async function ReturnPreviewPage({
         className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
       />
       <Navbar />
-      <section className={JOURNEY_PAGE_SHELL}>
+      <section className={cn(JOURNEY_PAGE_SHELL, "pt-8 sm:pt-12")}>
         {/* Match the production Form introduction and progress without case data. */}
         <JourneyStepHeader
           header={null}

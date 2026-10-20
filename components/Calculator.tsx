@@ -67,7 +67,6 @@ export function Calculator({
    */
   accountsEnabled?: boolean;
 }) {
-  const [showAdvanced, setShowAdvanced] = useState(false);
   // The submitted figures are the single source of truth for everything downstream:
   // the estimate is DERIVED from them (below), and they're the only thing written to
   // sessionStorage for resume. null until the first successful calculate.
@@ -186,17 +185,10 @@ export function Calculator({
   // town's figures must not restore onto the canonical trade page.
   const resumeSlug = town ? `${trade.slug}/${town}` : trade.slug;
 
-  // The input form lives here (not in <InputStep>) so the entered figures
-  // survive the result → "edit my numbers" round-trip, which unmounts the form.
+  // The input is collected once; the submitted snapshot drives result and capture.
   const form = useForm<InputValues>({
     resolver: zodResolver(inputSchema),
-    defaultValues: {
-      monthlyPay: "",
-      cis: "",
-      materials: "",
-      expenses: "",
-      assetPurchases: "",
-    },
+    defaultValues: { monthlyPay: "" },
   });
 
   // Capture ?ref= from the URL once on mount (no Suspense boundary needed).
@@ -226,7 +218,6 @@ export function Calculator({
       // Absent on any session stored before the region question shipped; those were
       // estimated against rest-of-UK, which is exactly what the default restores.
       setRegion(stored.region ?? DEFAULT_TAX_REGION);
-      setShowAdvanced(stored.showAdvanced);
       // ⛔ A COLD RELOAD RESTORES THE CAPTURE FORM, EVEN AFTER A CAPTURE. It used
       // to read `stored.captured` here and paint the acknowledgement instead, to
       // stop a refresh creating a second lead. Two things ended that:
@@ -245,8 +236,6 @@ export function Calculator({
       // address again answers "we have sent your link to the mobile ending ...".
       // That is exactly why the returning branch stores nothing (see `returning`),
       // and this now matches it. Do not "fix" a reload by remembering the capture.
-      // So "Edit my numbers" shows what they actually typed, not empty fields.
-      form.reset(stored.figures);
     }
 
     // Built from what we just read, not from render-time state — those setters
@@ -274,9 +263,8 @@ export function Calculator({
       figures: submitted,
       taxYear,
       region,
-      showAdvanced,
     });
-  }, [resumeSlug, submitted, taxYear, region, showAdvanced]);
+  }, [resumeSlug, submitted, taxYear, region]);
 
   // Drop the returning acknowledgement on the way OUT of the capture step, so
   // re-entering capture always shows the form.
@@ -294,43 +282,20 @@ export function Calculator({
   }, [step]);
 
   function onCalculate(values: InputValues) {
-    // The submitted figures drive everything downstream — the derived estimate and
-    // the persisted resume state. Capital items are among them and are recorded for
-    // the accountant, but NEVER fed to the engine: capital assets have no single tax
-    // treatment (AIA in-year / written-down carry-forward / no claim), so the
-    // estimate is identical with or without them.
-    //
-    // Spelled out field-by-field rather than `setSubmitted(values)`: InputValues is
-    // only ACCIDENTALLY the same shape as ResumeFigures today (both are six money
-    // strings), and a variable is exempt from excess-property checking — tsc would
-    // stay green if inputSchema ever grew a non-money field, silently carrying it
-    // into sessionStorage. The literal makes that a compile error instead.
-    //
-    // The literal alone only catches a field ADDED to inputSchema and threaded
-    // into the literal above; it says nothing if ResumeFigures itself falls
-    // behind. This assertion catches the other direction: it fails to compile
-    // unless ResumeFigures covers exactly the same keys as InputValues, so a new
-    // input field forces a ResumeFigures update before it can silently feed the
-    // live estimate while staying absent from a restored one.
-    type _FiguresCoverInputs =
-      Record<keyof InputValues, string> extends ResumeFigures
-        ? ResumeFigures extends Record<keyof InputValues, string>
-          ? true
-          : never
-        : never;
-    const _figuresCoverInputs: _FiguresCoverInputs = true;
-
-    setSubmitted({
+    // Keep the legacy resume snapshot shape for sessions already in progress.
+    // New submissions collect monthly pay only and always use signed-off defaults.
+    const figures: ResumeFigures = {
       monthlyPay: values.monthlyPay,
-      cis: values.cis,
-      materials: values.materials,
-      expenses: values.expenses,
-      assetPurchases: values.assetPurchases,
-    });
+      cis: "",
+      materials: "",
+      expenses: "",
+      assetPurchases: "",
+    };
+    setSubmitted(figures);
 
     // The same call the derived `outcome` memo makes on the next render. Pure and
     // deterministic, so the figures we track and the figures we render can't disagree.
-    const result = estimateFrom(values, {
+    const result = estimateFrom(figures, {
       trade: trade.id,
       expenseRate,
       region,
@@ -414,7 +379,10 @@ export function Calculator({
   }
 
   return (
-    <Card className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
+    <Card
+      data-calculator-step={step}
+      className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6"
+    >
       {/* THE WHOLE JOURNEY, FROM THE FIRST SCREEN. Gabriel, 11 Sep 2026: a train
           station map, so a subbie can see how close they are and the job looks less
           daunting. It starts on the input step deliberately, before any engagement,
@@ -438,15 +406,7 @@ export function Calculator({
         formReachable={paperPostEnabled ?? false}
       />
 
-      {step === "input" && (
-        <InputStep
-          form={form}
-          onSubmit={onCalculate}
-          showAdvanced={showAdvanced}
-          setShowAdvanced={setShowAdvanced}
-          trade={trade}
-        />
-      )}
+      {step === "input" && <InputStep form={form} onSubmit={onCalculate} />}
 
       {step === "result" && estimate && (
         <ResultStep
@@ -455,22 +415,13 @@ export function Calculator({
           taxYear={taxYear}
           assetsEntered={assetPurchases !== undefined}
           monthlyPay={submitted?.monthlyPay ?? ""}
-          // "Edit my numbers" is now the ONLY door to the optional refinement
-          // figures — the input step stopped offering a toggle of its own, so that
-          // a subbie arriving from an ad meets one question. Opening them here is
-          // what makes the four fields reachable at all; drop the setShowAdvanced
-          // and they become dead code.
-          onEdit={() => {
-            setShowAdvanced(true);
-            setStep("input");
-          }}
           onWantExact={() => setStep("capture")}
         />
       )}
 
-      {step === "vat" && <VatGateStep onEdit={() => setStep("input")} />}
+      {step === "vat" && <VatGateStep />}
 
-      {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
+      {step === "region" && <RegionGateStep />}
 
       {step === "capture" &&
         (returning ? (

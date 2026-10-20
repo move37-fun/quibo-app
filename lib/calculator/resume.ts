@@ -64,8 +64,8 @@ export const RESUME_STORAGE_KEY = "qb_calc_v3";
 /**
  * The money fields exactly as the input form holds them — strings, because that's
  * what the user typed ("42,000", "£8,400") and parseMoney is the single source of
- * truth for what a valid figure is. Mirrors the shape of `InputValues` in
- * components/Calculator.tsx.
+ * truth for what a valid figure is. Optional fields survive only for previously
+ * submitted snapshots; the current form collects monthlyPay alone.
  */
 const figuresSchema = z.strictObject({
   // One month's pay, as received (net of CIS) — NOT the year, and NOT gross. See
@@ -116,7 +116,8 @@ const resumeStateSchema = z.strictObject({
       message: "region must be one of the regions the calculator offers",
     })
     .optional(),
-  showAdvanced: z.boolean(),
+  // Legacy storage only: the optional editing form has been removed.
+  showAdvanced: z.boolean().optional(),
   /**
    * ⛔ NO LONGER WRITTEN OR READ. Retained as OPTIONAL for one reason only: to
    * keep payloads stored before 15 Sep 2026 parsing, so a subbie mid-journey on
@@ -321,9 +322,10 @@ export interface ResumeContext {
  * reached with the same context ("restore ⊆ reachable").
  */
 export function clampStep(requested: Step, ctx: ResumeContext): Step {
-  // Always legitimate: it's where the flow starts and where "edit my numbers"
-  // returns to, whatever was stored.
-  if (requested === "input") return "input";
+  // A submitted estimate is final within this session: Back and old URLs cannot
+  // reopen the retired editing flow. A fresh visitor can still enter monthly pay.
+  if (requested === "input")
+    return ctx.outcome.kind === "estimate" ? "result" : "input";
 
   // The floor. With no rebuildable estimate the only screens the live flow could be
   // showing are one of the two out-of-scope gates — VAT (total at/above the threshold)
@@ -336,7 +338,9 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
       ? "vat"
       : ctx.outcome.kind === "region"
         ? "region"
-        : "input";
+        : ctx.outcome.kind === "estimate"
+          ? "result"
+          : "input";
   // A gate token is only honest when the figures really were gated by THAT gate;
   // otherwise it's stale. Sending both tokens to `floor` rather than honouring the
   // token itself is what stops a hand-edited `?step=region` showing the "we don't
@@ -345,7 +349,7 @@ export function clampStep(requested: Step, ctx: ResumeContext): Step {
   if (requested === "region") return floor;
   // A "vat" token is only honest when the figures really were gated; otherwise
   // it's stale. Must be decided BEFORE the no-estimate check below, so a stale
-  // "vat" token in a context that DOES hold an estimate still floors to "input"
+  // "vat" token in a context that DOES hold an estimate still floors to "result"
   // rather than reaching the final `return requested` below, which would hand
   // the stale gate token straight back instead of flooring it.
   if (requested === "vat") return floor;

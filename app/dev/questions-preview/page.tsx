@@ -13,10 +13,10 @@ export const dynamic = "force-dynamic";
 export default async function QuestionsPreviewPage({
   searchParams,
 }: {
-  searchParams: Promise<{ excluded?: string }>;
+  searchParams: Promise<{ excluded?: string; confirmation?: string }>;
 }) {
   if (process.env.NODE_ENV !== "development") notFound();
-  const { excluded } = await searchParams;
+  const { excluded, confirmation } = await searchParams;
   const proposals = specimenPreviewProposals({
     includeExcluded: excluded === "1",
   });
@@ -61,6 +61,7 @@ export default async function QuestionsPreviewPage({
   ];
   return (
     <QuestionsPreview
+      confirmationPreview={confirmation === "1"}
       proposals={proposals}
       initialAnswers={initialAnswers}
       fileNames={specimenPreviewStatementFiles().map(
