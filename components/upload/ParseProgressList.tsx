@@ -1471,7 +1471,7 @@ function AiReviewProgressCard({
       )}
       {animating && (
         <div className="mt-4 flex items-center gap-3" role="status">
-          <OrbitalLoader size={80} className="text-foreground" />
+          <OrbitalLoader size={80} className="text-primary" />
           <p className="text-muted-foreground text-sm">
             {reading
               ? "Reading your documents…"
