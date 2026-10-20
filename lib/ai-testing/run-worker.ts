@@ -230,6 +230,12 @@ async function parseCisTestDocument(
   });
   if (!audited) return { ...base, code: "audit_unavailable" };
   const sent = await sendCisStatementForParse({
+    costContext: {
+      leadId: run.testLeadId,
+      documentId: file.documentId,
+      batchId: file.batchId,
+      testRunId: run.id,
+    },
     bytes,
     mime,
     apiKey,

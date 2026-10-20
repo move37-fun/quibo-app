@@ -227,6 +227,9 @@ export async function advanceCisPipeline(input: {
     return;
   }
   const sent = await sendCisStatementForParse({
+    costContext: target.leadId
+      ? { leadId: target.leadId, documentId: file.id, batchId: file.batchId }
+      : undefined,
     bytes,
     mime,
     apiKey: readEnv("ANTHROPIC_API_KEY") ?? "",

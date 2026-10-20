@@ -1,4 +1,6 @@
+import { AiProcessingCostCard } from "@/components/admin/AiProcessingCostCard";
 import { LeadConsentEvidence } from "@/components/admin/LeadConsentEvidence";
+import { loadLeadAiCosts } from "@/lib/admin/ai-costs";
 import { displayTradeFor } from "@/lib/admin/capture-answers";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 /**
@@ -129,6 +131,7 @@ export default async function LeadDetailPage({
     listAdminProfiles(),
   ]);
   if (!detail) notFound();
+  const aiCosts = await loadLeadAiCosts(id);
   const verifiedProfileId = detail.lead.verified_profile_id;
   const leadAnswers = await loadAdminLeadAnswers({
     leadId: id,
@@ -213,7 +216,7 @@ export default async function LeadDetailPage({
 
       {/* The profile panel and tabs follow the supplied User View block's layout.
           Every control below is backed by this lead's real records and routes. */}
-      <div className="grid items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
         <aside className="space-y-4 xl:sticky xl:top-6">
           <LeadProfilePanel
             name={typeof lead.name === "string" ? lead.name : null}
@@ -257,6 +260,8 @@ export default async function LeadDetailPage({
                 visitedStationsFrom(events),
               )}
             />
+
+            <AiProcessingCostCard leadId={id} initialData={aiCosts} />
 
             {/* Contact & capture — full width, the primary summary. */}
             <Card>

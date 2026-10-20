@@ -19,6 +19,15 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
+## AI processing cost
+
+The lead Overview reads `ai_api_requests` through the guarded `loadLeadAiCosts`
+reader and `read_lead_ai_costs` RPC. Totals cover every recorded request, never
+just the visible page or active documents. Display USD estimates and historical
+coverage; missing usage is unknown, not zero. Anthropic's external cost link is
+a workspace report, not a lead-specific breakdown. Runbook:
+[AI processing costs](../../docs/ai-processing-costs.md).
+
 ## Lead trade and journey
 
 The lead profile and header resolve the customer's trade from the current
