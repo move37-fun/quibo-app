@@ -18,8 +18,8 @@
  */
 import {
   JOURNEY_STATION_COPY,
-  JOURNEY_STATIONS,
   type JourneyStation,
+  VISIBLE_JOURNEY_STATIONS,
 } from "@/lib/journey/stations";
 
 /** Raw pre-capture counts. `null` = the read failed (never 0-as-unknown). */
@@ -104,7 +104,7 @@ export function buildPreCaptureBand(counts: PreCaptureCounts): PreCaptureRow[] {
 
 /** Shape the per-lead half. Counts only: see the header. */
 export function buildStationBand(counts: StationCounts): StationRow[] {
-  return JOURNEY_STATIONS.map((station) => ({
+  return VISIBLE_JOURNEY_STATIONS.map((station) => ({
     station,
     label: JOURNEY_STATION_COPY[station].label,
     reached: counts.reached[station],

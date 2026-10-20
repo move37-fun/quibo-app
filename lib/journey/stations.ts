@@ -28,6 +28,16 @@ export const JOURNEY_STATIONS: readonly JourneyStation[] = [
   "form",
 ];
 
+/** AI processing belongs to Documents in every customer and staff progress view. */
+export function visibleJourneyStation(station: JourneyStation): JourneyStation {
+  return station === "ai_review" ? "documents" : station;
+}
+
+export const VISIBLE_JOURNEY_STATIONS: readonly JourneyStation[] =
+  JOURNEY_STATIONS.filter(
+    (station) => visibleJourneyStation(station) === station,
+  );
+
 /** The one linear state machine rendered by every journey rail. */
 export type JourneyStationState = "done" | "current" | "upcoming";
 
@@ -453,13 +463,13 @@ export function journeyStationsFrom(
   if (knowledge.kind === "unreadable") return null;
   if (!position) return null;
 
-  const stations = JOURNEY_STATIONS.filter(
-    (station) =>
-      station !== "ai_review" &&
-      !(options.nav?.kind === "session" && station === "estimate"),
+  const stations = VISIBLE_JOURNEY_STATIONS.filter(
+    (station) => !(options.nav?.kind === "session" && station === "estimate"),
   );
-  const visiblePosition = position === "ai_review" ? "documents" : position;
-  const visibleHere = options.here === "ai_review" ? "documents" : options.here;
+  const visiblePosition = visibleJourneyStation(position);
+  const visibleHere = options.here
+    ? visibleJourneyStation(options.here)
+    : undefined;
 
   const raw = stations.indexOf(visiblePosition);
   const lastReachable = options.formReachable

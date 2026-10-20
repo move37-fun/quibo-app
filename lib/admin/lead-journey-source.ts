@@ -8,7 +8,11 @@
  * the lead.
  */
 import { STATION_VISIT_EVENT } from "@/lib/events/station-visit";
-import { JOURNEY_STATIONS, type JourneyStation } from "@/lib/journey/stations";
+import {
+  JOURNEY_STATIONS,
+  type JourneyStation,
+  visibleJourneyStation,
+} from "@/lib/journey/stations";
 
 const isStation = (v: unknown): v is JourneyStation =>
   typeof v === "string" && (JOURNEY_STATIONS as readonly string[]).includes(v);
@@ -29,7 +33,7 @@ export function stationFromPayload(payload: unknown): JourneyStation | null {
   if (typeof station === "string" && LEGACY_DOCUMENT_STATIONS.has(station)) {
     return "documents";
   }
-  return isStation(station) ? station : null;
+  return isStation(station) ? visibleJourneyStation(station) : null;
 }
 
 /** The set of stations this lead has been served a page for. */
