@@ -195,6 +195,7 @@ beforeEach(() => {
       status: 200,
       json: async () => ({
         ok: true,
+        handover: { taxYear: "2025/26", business: [], figures: [] },
         artifactId: "artifact",
         figureDigest: "digest",
       }),
@@ -323,7 +324,7 @@ it("starts the calculation explanation collapsed", () => {
   ).toBe("false");
 });
 it.each(["token", "session"])(
-  "downloads automatically only after payment succeeds for %s",
+  "loads the filing table only after payment succeeds for %s",
   async (kind) => {
     renderBody(
       kind === "session"
@@ -334,12 +335,12 @@ it.each(["token", "session"])(
     fireEvent.click(screen.getByRole("button", { name: "Pay successfully" }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        "/api/prepared-return?format=pdf",
+        "/api/prepared-return?format=boxes",
         expect.anything(),
       ),
     );
     const call = fetchMock.mock.calls.find(
-      ([url]) => url === "/api/prepared-return?format=pdf",
+      ([url]) => url === "/api/prepared-return?format=boxes",
     );
     if (!call) throw new Error("Missing paid download request");
     const [, init] = call;
@@ -369,17 +370,14 @@ it("keeps pending payment locked", () => {
   expect(screen.getByText(/Your bank is confirming/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Download my PDF" })).toBeNull();
 });
-it("offers a paid download after reload without charging or collecting details", async () => {
+it("recovers the filing table after reload without offering a PDF or charging", async () => {
   renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
-  fireEvent.click(screen.getByRole("button", { name: "Download my PDF" }));
-  await waitFor(() =>
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/prepared-return?format=pdf",
-      expect.anything(),
-    ),
-  );
-  expect(screen.queryByTestId("identity-form")).toBeNull();
+  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
   expect(screen.queryByTestId("payment-control")).toBeNull();
+  expect(
+    fetchMock.mock.calls.every(([url]) => url.endsWith("format=boxes")),
+  ).toBe(true);
 });
 
 it("retries the exact replacement setup confirmed by the card form", async () => {
@@ -417,36 +415,32 @@ it.each(["card_required", "payment_pending", "payment_failed"] as const)(
   },
 );
 
-it("shows the PDF download before online filing after payment", () => {
+it("shows the filing table before the HMRC link after payment", async () => {
   renderBody({ initialPaymentState: "ready", alreadyAuthorized: true });
-  const download = screen.getByRole("button", { name: "Download my PDF" });
-  const online = screen.getByRole("link", { name: /File online with HMRC/ });
-  const support = screen.getByRole("button", {
-    name: "Need a correction? Contact support",
+  const table = await screen.findByRole("table", {
+    name: "Figures to enter on HMRC",
   });
+  const online = screen.getByRole("link", { name: /File online with HMRC/ });
   expect(
-    online.compareDocumentPosition(support) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  expect(
-    download.compareDocumentPosition(online) & Node.DOCUMENT_POSITION_FOLLOWING,
+    table.compareDocumentPosition(online) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(online.getAttribute("href")).toBe(
     "https://www.gov.uk/log-in-file-self-assessment-tax-return",
   );
+  expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
   expect(screen.getByText(/31 January 2027/)).toBeTruthy();
-  expect(screen.getByText(/does not submit your return/)).toBeTruthy();
 });
 
-it("links a filed revision to HMRC's amendment process", () => {
+it("links a filed revision to HMRC's amendment process", async () => {
   renderBody({
     initialPaymentState: "ready",
     alreadyAuthorized: true,
     filed: true,
   });
   expect(
-    screen
-      .getByRole("link", { name: /Amend your return with HMRC/ })
-      .getAttribute("href"),
+    (
+      await screen.findByRole("link", { name: /Amend your return with HMRC/ })
+    ).getAttribute("href"),
   ).toBe("https://www.gov.uk/self-assessment-tax-returns/corrections");
   expect(screen.queryByText(/standard online deadline/)).toBeNull();
 });

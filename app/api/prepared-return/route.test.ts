@@ -1656,6 +1656,30 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(1000);
     expect(receiptState.resolve).toHaveBeenCalledWith("a".repeat(64));
   });
+  it("returns only the receipt’s purchased figures as a private table without rendering", async () => {
+    tokenWithAuthorization();
+    const figures = { ...authState.authorised };
+    receiptState.resolve.mockResolvedValue({
+      leadId: TOKEN_LEAD,
+      original: { figures, artifactId: "original" },
+    });
+    tokenWithAuthorization({ box9: 70000 });
+    rendering.render.mockClear();
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=boxes", {
+        method: "POST",
+        body: JSON.stringify({ downloadToken: "a".repeat(64) }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    const body = await response.json();
+    expect(
+      body.handover.figures.find((r: { box: string }) => r.box === "9").action
+        .copyValue,
+    ).toBe("31000");
+    expect(rendering.render).not.toHaveBeenCalled();
+  });
   it("delivers the receipt's purchased original rather than a later authorization", async () => {
     tokenWithAuthorization();
     const figures = { ...authState.authorised };
@@ -1683,7 +1707,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
       }),
     );
   });
-  it.each(["preflight", "boxes", "html"])(
+  it.each(["preflight", "html"])(
     "a download receipt cannot prepare or access %s",
     async (format) => {
       tokenWithAuthorization();
@@ -1792,6 +1816,8 @@ describe("POST /api/prepared-return — the token figure source", () => {
   it("refuses a token EXACTLY as it refuses an unknown one while the stepped journey is off", async () => {
     tokenWithAuthorization();
 
+    entitlementState.kind = "unpaid";
+
     // ⚠️ The flag-off probe uses a token that RESOLVES, so removing the gate
     // makes this a 200 with a prepared return. A bogus token would 404 either
     // way and the test would pass against no gate at all.
@@ -1819,6 +1845,18 @@ describe("POST /api/prepared-return — the token figure source", () => {
     // enumeration oracle.
     expect(gated).toEqual(unknown);
     expect(gated.status).toBe(404);
+  });
+
+  it("keeps the paid filing table available when new token purchases are disabled", async () => {
+    tokenWithAuthorization();
+    journeyState.stepped = false;
+    entitlementState.kind = "ready";
+    const response = await POST(
+      boxesPost({ ownership: { kind: "token", token: "tok_live" } }),
+    );
+    expect(response.status).toBe(200);
+    expect((await boxValues(response))["20"]).toBe("7250");
+    expect(response.headers.get("cache-control")).toContain("no-store");
   });
 
   it("allows only a confirmed paid PDF download when the stepped journey is disabled", async () => {
@@ -2122,6 +2160,7 @@ describe("question-free paid pack", () => {
 
 const revisionDownload = vi.hoisted(() => ({
   owned: true,
+  view: vi.fn(),
   result: { kind: "error", code: "revision_required" } as Record<
     string,
     unknown
@@ -2234,4 +2273,63 @@ it("regenerates an expired original from the bound original instead of a later a
   } finally {
     revisionDownload.original.mockResolvedValue(null);
   }
+});
+
+vi.mock("@/lib/return-revisions/view", () => ({
+  loadRevisionView: revisionDownload.view,
+}));
+describe("paid revision filing table", () => {
+  const request = () =>
+    new Request("http://localhost/api/prepared-return?format=boxes", {
+      method: "POST",
+      body: JSON.stringify({
+        ownership: { kind: "token", token: "private" },
+        revisionId: "revision",
+      }),
+    });
+  beforeEach(() => {
+    state.flag = true;
+    revisionDownload.owned = true;
+    revisionDownload.view.mockReset();
+    revisionDownload.download.mockClear();
+  });
+  it("returns only the selected published snapshot without rendering a PDF", async () => {
+    revisionDownload.view.mockResolvedValue({
+      kind: "published",
+      selected: {
+        status: "published",
+        snapshot: {
+          taxYear: "2025/26",
+          taxRegion: "rest_of_uk",
+          box9: 42000,
+          box10: 0,
+          box20: 9000,
+          box38: 8400,
+          box25: 800,
+          box24_1: null,
+        },
+      },
+    });
+    const response = await POST(request());
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(
+      (await response.json()).handover.figures.find(
+        (r: { box: string }) => r.box === "9",
+      ).action.copyValue,
+    ).toBe("42000");
+    expect(revisionDownload.download).not.toHaveBeenCalled();
+  });
+  it("refuses an unpublished revision instead of showing the original figures", async () => {
+    revisionDownload.view.mockResolvedValue({
+      kind: "draft",
+      selected: { status: "draft" },
+    });
+    expect((await POST(request())).status).toBe(409);
+  });
+  it("does not read a revision for foreign ownership", async () => {
+    revisionDownload.owned = false;
+    expect((await POST(request())).status).toBe(404);
+    expect(revisionDownload.view).not.toHaveBeenCalled();
+  });
 });

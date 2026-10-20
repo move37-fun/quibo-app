@@ -215,7 +215,7 @@ describe("AuthorizationFlow — what the done branch promises", () => {
     renderFlow({ alreadyAuthorized: true });
 
     expect(
-      screen.getByText(/be in touch about signing and posting your return/i),
+      screen.getByText(/be in touch about your filing table/i),
     ).toBeTruthy();
     expect(screen.queryByText(/carry on below/i)).toBeNull();
   });
@@ -230,7 +230,7 @@ describe("AuthorizationFlow — what the done branch promises", () => {
       screen.getByText(/carry on below to finish your return/i),
     ).toBeTruthy();
     expect(
-      screen.queryByText(/be in touch about signing and posting your return/i),
+      screen.queryByText(/be in touch about your filing table/i),
     ).toBeNull();
   });
 
@@ -499,7 +499,7 @@ describe("AuthorizationFlow — token authorise code", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Pay £49.00 and download my return",
+        name: "Pay £49.00 and open my filing table",
       }),
     );
 
@@ -639,7 +639,7 @@ it("takes payment once without showing a high-figures warning", async () => {
     ],
   });
   fireEvent.click(
-    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
+    screen.getByRole("button", { name: "Pay £99 and open my filing table" }),
   );
   await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   expect(
@@ -652,7 +652,7 @@ it("renders only the priced download control in the compact final card", async (
   const fetchMock = stubAuthorize({ charge: "succeeded", feePence: 9900 });
   renderFlow({ compact: true, savedFeePence: 9900, payToDownload: true });
   const button = screen.getByRole("button", {
-    name: "Pay £99 and download my PDF",
+    name: "Pay £99 and open my filing table",
   });
   expect(button).toBeTruthy();
   fireEvent.click(button);

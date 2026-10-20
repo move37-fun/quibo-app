@@ -56,14 +56,14 @@ it("requires four fresh confirmations and never mounts payment controls", () => 
   expect(
     (
       screen.getByRole("button", {
-        name: "Confirm and download revised PDF",
+        name: "Confirm and open revised filing table",
       }) as HTMLButtonElement
     ).disabled,
   ).toBe(true);
   expect(screen.queryByText("Enter your card details")).toBeNull();
   expect(screen.queryByRole("button", { name: /Pay £99/ })).toBeNull();
   expect(
-    screen.getByRole("link", { name: "Download original PDF" }),
+    screen.getByRole("link", { name: "View original filing table" }),
   ).toBeTruthy();
 });
 it("clears consent and reloads the candidate after a stale publication", async () => {
@@ -83,7 +83,9 @@ it("clears consent and reloads the candidate after a stale publication", async (
   render(<RevisionForm {...props} />);
   for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
   fireEvent.click(
-    screen.getByRole("button", { name: "Confirm and download revised PDF" }),
+    screen.getByRole("button", {
+      name: "Confirm and open revised filing table",
+    }),
   );
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
   expect(

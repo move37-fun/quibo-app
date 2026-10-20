@@ -5,6 +5,21 @@ import {
 } from "./payment-receipt";
 import { MemoryPaymentStore } from "./store";
 
+it("never sends obsolete PDF-template wording from legacy receipt configuration", async () => {
+  vi.stubEnv("WHATSAPP_PROVIDER", "meta");
+  vi.stubEnv("BASE_URL", "http://localhost:3101");
+  vi.stubEnv(
+    "META_WHATSAPP_PAYMENT_TEMPLATE",
+    "meta:payment_confirmation_v1:en_GB",
+  );
+  vi.stubEnv("META_WHATSAPP_PAYMENT_TABLE_TEMPLATE", "");
+  try {
+    expect(await sendPaymentReceipt("payment", "intent", null)).toBe("done");
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 let deps: ReceiptDependencies;
 let payments: MemoryPaymentStore;
 let id: string;

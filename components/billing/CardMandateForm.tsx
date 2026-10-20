@@ -247,7 +247,7 @@ function MandateFields({
       <p className="text-muted-foreground mt-1 text-sm">
         Your one-off fee is {formatGBP(amountPence / 100)}.{" "}
         {onPay
-          ? "Enter your card details, then pay to download your PDF."
+          ? "Enter your card details, then pay to open your filing table."
           : "You'll confirm payment in the next step before we charge your card."}
       </p>
 
@@ -266,7 +266,7 @@ function MandateFields({
 
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
         {onPay
-          ? `By clicking Pay, you authorise Quibo to save your card and take a one-off payment of ${formatGBP(amountPence / 100)}. A successful payment unlocks your completed return PDF. There is no subscription.`
+          ? `By clicking Pay, you authorise Quibo to save your card and take a one-off payment of ${formatGBP(amountPence / 100)}. A successful payment unlocks your completed filing table. There is no subscription.`
           : `Saving your card does not take payment. If you continue, you can confirm a one-off charge of ${formatGBP(amountPence / 100)} to this card. We charge when you confirm payment. A successful payment lets you continue to your completed return. There is no subscription.`}{" "}
         {/*
         Statement-line disclosure. Quibo bills through a Stripe account shared
@@ -301,7 +301,7 @@ function MandateFields({
         {onPay
           ? submitting
             ? `Processing ${formatGBP(amountPence / 100)}…`
-            : `Pay ${formatGBP(amountPence / 100)} and download my PDF`
+            : `Pay ${formatGBP(amountPence / 100)} and open my filing table`
           : submitting
             ? "Saving…"
             : "Continue to payment"}

@@ -197,11 +197,11 @@ describe("formCalculationExplanation", () => {
   it("keeps indicative tax and overpayment out of official SA103S boxes", () => {
     const report = formCalculationExplanation(result, "rest_of_uk", "2025/26");
     expect(report.find((row) => row.id === "tax")?.destination).toContain(
-      "calculation appendix",
+      "Calculation breakdown",
     );
     expect(
       report.find((row) => row.id === "overpayment")?.destination,
-    ).toContain("calculation appendix");
+    ).toContain("Calculation breakdown");
     expect(report.find((row) => row.id === "overpayment")?.formula).toContain(
       "£6,000.00 − £4,077.60 = £1,922.40",
     );

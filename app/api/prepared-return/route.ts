@@ -74,6 +74,7 @@ import {
 import { readOriginalPaidReturn } from "@/lib/return-revisions/original";
 import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
 import { revisionErrorResponse } from "@/lib/return-revisions/service";
+import { loadRevisionView } from "@/lib/return-revisions/view";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -192,7 +193,7 @@ export async function POST(request: Request) {
     );
   }
   const format = new URL(request.url).searchParams.get("format");
-  // A receipt is a read-only PDF capability, never another case ownership proof.
+  // A receipt is a read-only purchase capability, never another case ownership proof.
   // Reject mixed claims and other formats before resolving it, so it cannot reach
   // preparation, revision publishing, or the anonymous body-supplied figure branch.
   let receiptPurchase: Awaited<
@@ -200,7 +201,7 @@ export async function POST(request: Request) {
   > = null;
   if (body.downloadToken !== undefined) {
     if (
-      format !== "pdf" ||
+      (format !== "pdf" && format !== "boxes") ||
       body.ownership !== undefined ||
       body.authorizedCase !== undefined ||
       body.authorisedCase !== undefined ||
@@ -283,11 +284,31 @@ export async function POST(request: Request) {
     if (!owner)
       return NextResponse.json({ error: "not_found" }, { status: 404 });
     if (
-      format !== "pdf" ||
+      (format !== "pdf" && format !== "boxes") ||
       typeof body.revisionId !== "string" ||
       !body.revisionId
     )
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+    if (format === "boxes") {
+      // View resolves the selected publication against its paid purchase and owner.
+      // Drafts never fall back to original or live figures, and no renderer is needed.
+      const view = await loadRevisionView(owner, body.revisionId);
+      if (view.kind === "error") return revisionErrorResponse(view);
+      if (view.selected?.status !== "published")
+        return NextResponse.json(
+          { error: "revision_required" },
+          { status: 409 },
+        );
+      return NextResponse.json(
+        {
+          ok: true,
+          handover: onlineHandoverFrom(
+            preparePaidReturn(view.selected.snapshot, { retained: true }),
+          ),
+        },
+        { headers: { "cache-control": "private, no-store" } },
+      );
+    }
     const result = await downloadRevision(
       owner,
       body.revisionId,
@@ -355,13 +376,14 @@ export async function POST(request: Request) {
           // unstamped 11-page pack with no page and no sign-in. Before Stage 4
           // there was no token branch, so the reachability was new.
           //
-          // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
-          // does, so the gate cannot become an oracle for which tokens are real.
-          //
-          // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
-          // dashboard must keep working in production exactly as it does today.
-          // The paid PDF is an existing entitlement even when new token purchases are off.
-          if (!TOKEN_JOURNEY_STEPPED && format !== "pdf") {
+          // Retained PDFs and filing tables are existing paid entitlements even
+          // when new token purchases are disabled. The entitlement check below
+          // rejects unpaid holders before preparing either format.
+          if (
+            !TOKEN_JOURNEY_STEPPED &&
+            format !== "pdf" &&
+            format !== "boxes"
+          ) {
             return NextResponse.json(
               { ok: false, error: "Not found." },
               { status: 404 },
@@ -619,10 +641,13 @@ export async function POST(request: Request) {
     // Existing paid API consumers may still request an HTML/box handover.
     // Every format has passed the same successful-payment guard above.
     if (format === "boxes")
-      return NextResponse.json({
-        ok: true,
-        handover: onlineHandoverFrom(prepared),
-      });
+      return NextResponse.json(
+        {
+          ok: true,
+          handover: onlineHandoverFrom(prepared),
+        },
+        { headers: { "cache-control": "private, no-store" } },
+      );
     return NextResponse.json({
       ok: true,
       html: renderPreparedReturnHtml(prepared),

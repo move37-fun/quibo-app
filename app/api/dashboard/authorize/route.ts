@@ -575,7 +575,7 @@ export async function POST(request: Request) {
           error: "pdf_unavailable",
           message:
             refusal?.error ??
-            "We could not prepare your PDF. Please try again.",
+            "We could not prepare your filing table. Please try again.",
         },
         { status: 409 },
       );

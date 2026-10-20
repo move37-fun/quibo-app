@@ -1,11 +1,5 @@
 // @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import "../../../test/dom-stubs";
 
@@ -18,7 +12,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("simulates payment locally and downloads only after confirmation", async () => {
+it("simulates payment locally and reveals the table only after confirmation", async () => {
   const transport = vi.fn(
     async () => new Response(new Blob(["%PDF"], { type: "application/pdf" })),
   );
@@ -34,20 +28,21 @@ it("simulates payment locally and downloads only after confirmation", async () =
   expect(screen.getByText(/no real payment/i)).toBeTruthy();
   expect(transport).not.toHaveBeenCalled();
   expect(
-    screen.queryByRole("button", { name: "Pay £99 and download my PDF" }),
+    screen.queryByRole("button", { name: "Pay £99 and open my filing table" }),
   ).toBeNull();
   for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
   fireEvent.click(
     screen.getByRole("button", { name: "Confirm and continue to payment" }),
   );
-  await screen.findByRole("button", { name: "Pay £99 and download my PDF" });
+  await screen.findByRole("button", {
+    name: "Pay £99 and open my filing table",
+  });
   expect(transport).not.toHaveBeenCalled();
   fireEvent.click(
-    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
+    screen.getByRole("button", { name: "Pay £99 and open my filing table" }),
   );
-  await waitFor(() =>
-    expect(transport).toHaveBeenCalledWith("/dev/return-preview/pdf"),
-  );
+  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  expect(transport).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox", { name: "Full name" })).toBeNull();
   expect(
     screen

@@ -78,7 +78,7 @@ export function AmendReturnDialog({ ownership }: { ownership: CaseOwnership }) {
         <DialogTitle>Have you already filed this return with HMRC?</DialogTitle>
         <DialogDescription>
           Revisions for this tax year are included in your purchase. Your
-          original PDF stays available.
+          original filing table stays available.
         </DialogDescription>
         <RadioGroup
           value={status}

@@ -1,22 +1,25 @@
-import { POST as prepareReturn } from "@/app/api/prepared-return/route";
+import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-/** Durable download only: all payment, revocation and frozen-figure checks remain shared. */
+/** Existing receipt links now open the table; the destination rechecks the paid capability. */
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ token: string }> },
 ) {
   const { token } = await params;
-  const response = await prepareReturn(
-    new Request(new URL("/api/prepared-return?format=pdf", request.url), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ downloadToken: token }),
-    }),
+  const headers = {
+    "cache-control": "private, no-store",
+    "referrer-policy": "no-referrer",
+    "x-robots-tag": "noindex, nofollow, noarchive",
+  };
+  if (!/^[a-f0-9]{64}$/.test(token))
+    return new Response("Not found", { status: 404, headers });
+  const response = NextResponse.redirect(
+    new URL(`/upload/receipt/${token}`, request.url),
+    303,
   );
-  response.headers.set("cache-control", "private, no-store");
-  response.headers.set("referrer-policy", "no-referrer");
-  response.headers.set("x-robots-tag", "noindex, nofollow, noarchive");
+  for (const [key, value] of Object.entries(headers))
+    response.headers.set(key, value);
   return response;
 }
