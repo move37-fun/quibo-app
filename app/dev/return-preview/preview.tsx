@@ -120,7 +120,7 @@ export function ReturnPreviewFixture({
     };
   }, [mode, revisionMode, lostResponse, profile, profileQuery]);
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+    <div className="space-y-6">
       <div className="space-y-3 rounded-xl border border-border bg-muted p-4">
         <p className="text-sm font-medium">
           Development fixture: fabricated figures, no real payment.
@@ -265,6 +265,6 @@ export function ReturnPreviewFixture({
           )}
         />
       )}
-    </main>
+    </div>
   );
 }

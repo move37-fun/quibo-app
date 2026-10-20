@@ -36,8 +36,13 @@ export function ReturnOfferDetails({
               £99
             </p>
             <p className="mt-2 text-base font-medium">One-time download fee</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              No subscription. No percentage of your refund.
+            <p className="mt-3 flex items-start gap-2 text-base font-medium leading-relaxed text-foreground">
+              <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" />
+              <span>
+                No subscription. No percentage of your refund. Claim a full
+                refund of your £99 fee within three months of your filing date
+                if HMRC pays you nothing or less than £99.
+              </span>
             </p>
           </div>
         )}
@@ -61,20 +66,6 @@ export function ReturnOfferDetails({
           ))}
         </ul>
       </div>
-      {!paid && (
-        <div className="flex items-start gap-3 rounded-2xl border border-border p-5">
-          <ShieldCheck aria-hidden className="mt-1 size-6 shrink-0" />
-          <div>
-            <h3 className="text-lg font-semibold">
-              Your £99 fee-refund guarantee
-            </h3>
-            <p className="mt-2 text-base leading-relaxed">
-              Claim a full refund of your £99 fee within three months of your
-              filing date if HMRC pays you nothing or less than £99.
-            </p>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

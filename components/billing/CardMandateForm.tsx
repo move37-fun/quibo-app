@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Card-mandate form (client island) — saves a card off-session for the paid
- * (test-2) flow, ready to be charged the flat filing fee later.
+ * Card-mandate form (client island). On Form, the priced submit saves the card
+ * and awaits the caller's charge; other callers may save without charging.
  *
  * MOUNTED, as of 12 Aug 2026, in components/dashboard/AuthorizationFlow.tsx — it
  * renders immediately BEFORE the authorise step, because the charge fires when the
@@ -18,9 +18,9 @@
  *
  * Flow: POST /api/billing/setup-intent → get { clientSecret, publishableKey,
  * paymentId, amountPence } → render Stripe Elements → present the mandate
- * authorisation text → stripe.confirmSetup to save the card. The later charge is
- * taken server-side at handover, in app/api/dashboard/authorize/route.ts, which
- * finds this payment record from the lead rather than being handed its id.
+ * authorisation text → stripe.confirmSetup → onPay to charge, or onSaved for
+ * save-only callers. The caller passes the exact confirmed payment record to
+ * the server, which verifies ownership before charging.
  */
 
 import {
@@ -32,7 +32,8 @@ import {
 import type { Stripe } from "@stripe/stripe-js";
 // The default entry point injects Stripe.js at import time, before consent.
 import { loadStripe } from "@stripe/stripe-js/pure";
-import { useEffect, useState } from "react";
+import { LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
@@ -61,6 +62,7 @@ export function CardMandateForm({
   ownership,
   claimPence,
   onSaved,
+  onPay,
 }: {
   /**
    * How the caller proves it may save a card against this case: a signed-in
@@ -85,6 +87,8 @@ export function CardMandateForm({
   claimPence: number;
   /** Called with the payment record id and stored fee once the card is saved. */
   onSaved?: (paymentId: string, amountPence: number) => void;
+  /** The priced submit saves the card and awaits the charge in one action. */
+  onPay?: (paymentId: string, amountPence: number) => Promise<void>;
 }) {
   const [clientSecret, setClientSecret] = useState<string | null>(null);
   const [paymentId, setPaymentId] = useState<string | null>(null);
@@ -165,12 +169,13 @@ export function CardMandateForm({
   }
 
   return (
-    <Card className="rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
+    <Card className="rounded-3xl p-5 sm:p-6">
       <Elements stripe={stripePromise} options={{ clientSecret }}>
         <MandateFields
           paymentId={paymentId}
           amountPence={amountPence}
           onSaved={onSaved}
+          onPay={onPay}
         />
       </Elements>
     </Card>
@@ -181,45 +186,62 @@ function MandateFields({
   paymentId,
   amountPence,
   onSaved,
+  onPay,
 }: {
   paymentId: string;
   /** The fee the server resolved and stored — the figure actually authorised. */
   amountPence: number;
   onSaved?: (paymentId: string, amountPence: number) => void;
+  onPay?: (paymentId: string, amountPence: number) => Promise<void>;
 }) {
   const stripe = useStripe();
   const elements = useElements();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const cardConfirmed = useRef(false);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!stripe || !elements) return;
+    if (!stripe || !elements || inFlight.current) return;
+    inFlight.current = true;
     setSubmitting(true);
     setError(null);
 
-    const { error: confirmError } = await stripe.confirmSetup({
-      elements,
-      // No full-page redirect for card setup; handle inline.
-      redirect: "if_required",
-    });
-
-    setSubmitting(false);
-    if (confirmError) {
-      setError(
-        confirmError.message ?? "Could not save your card. Please try again.",
-      );
-      return;
+    try {
+      // Keep the same button busy through Stripe setup and the server charge.
+      if (!cardConfirmed.current) {
+        const { error: confirmError } = await stripe.confirmSetup({
+          elements,
+          redirect: "if_required",
+        });
+        if (confirmError) {
+          setError(
+            confirmError.message ??
+              "Could not save your card. Please try again.",
+          );
+          return;
+        }
+        cardConfirmed.current = true;
+      }
+      if (onPay) await onPay(paymentId, amountPence);
+      else onSaved?.(paymentId, amountPence);
+    } catch {
+      setError("Could not complete payment. Please try again.");
+    } finally {
+      inFlight.current = false;
+      setSubmitting(false);
     }
-    onSaved?.(paymentId, amountPence);
   }
 
   return (
     <form onSubmit={onSubmit}>
       <h2 className="text-2xl font-bold">Enter your card details</h2>
       <p className="text-muted-foreground mt-1 text-sm">
-        Your one-off fee is {formatGBP(amountPence / 100)}. You&apos;ll confirm
-        payment in the next step before we charge your card.
+        Your one-off fee is {formatGBP(amountPence / 100)}.{" "}
+        {onPay
+          ? "Enter your card details, then pay to download your PDF."
+          : "You'll confirm payment in the next step before we charge your card."}
       </p>
 
       <div className="mt-4">
@@ -238,10 +260,9 @@ function MandateFields({
       </div>
 
       <p className="text-muted-foreground mt-4 text-xs leading-snug">
-        Saving your card does not take payment. If you continue, you can confirm
-        a one-off charge of {formatGBP(amountPence / 100)} to this card. We
-        charge when you confirm payment. A successful payment lets you continue
-        to your completed return. There is no subscription.
+        {onPay
+          ? `By clicking Pay, you authorise a one-off charge of ${formatGBP(amountPence / 100)} to this card. A successful payment unlocks your completed return PDF. There is no subscription.`
+          : `Saving your card does not take payment. If you continue, you can confirm a one-off charge of ${formatGBP(amountPence / 100)} to this card. We charge when you confirm payment. A successful payment lets you continue to your completed return. There is no subscription.`}
       </p>
 
       {/*
@@ -271,9 +292,17 @@ function MandateFields({
       <Button
         type="submit"
         disabled={!stripe || submitting}
+        aria-busy={submitting}
         className={ctaClass}
       >
-        {submitting ? "Saving…" : "Continue to payment"}
+        {submitting && <LoaderCircle aria-hidden className="animate-spin" />}
+        {onPay
+          ? submitting
+            ? `Processing ${formatGBP(amountPence / 100)}…`
+            : `Pay ${formatGBP(amountPence / 100)} and download my PDF`
+          : submitting
+            ? "Saving…"
+            : "Continue to payment"}
       </Button>
     </form>
   );

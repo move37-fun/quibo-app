@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { SupportDialog } from "@/components/contact/SupportDialog";
 import { JourneyStepHeader } from "@/components/journey/JourneyStepHeader";
 import { JourneyVideoTrigger } from "@/components/journey/JourneyVideo";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
@@ -26,7 +27,6 @@ import {
   prepareCaseArtefacts,
 } from "@/lib/journey/case-context";
 import { caseStationHref } from "@/lib/journey/case-navigation";
-import { loadJourneyHeader } from "@/lib/journey/header";
 import type { JourneyKnowledge } from "@/lib/journey/stations";
 import {
   furthestPosition,
@@ -103,10 +103,6 @@ export async function CaseReturnPage({
   // this call exists to produce the drop-off metric that would corrupt — in the
   // direction that looks like success.
   if (leadId) await recordStationVisit(leadId, "form");
-
-  // Null without a lead: nobody to greet. The range this carries is deliberately
-  // discarded at the mount below, see the note there.
-  const header = leadId ? await loadJourneyHeader(leadId) : null;
 
   const knowledge: JourneyKnowledge = leadId
     ? artifacts
@@ -324,23 +320,16 @@ export async function CaseReturnPage({
         {/* The same bare title stays true for expired, processing, failed, and
             ready returns; each branch below explains its actual state. */}
         <JourneyStepHeader
-          header={header ? { ...header, refundRange: null } : null}
+          header={null}
           stations={stations}
-          step="Form"
           title="Your return"
-          actions={<JourneyVideoTrigger />}
-          description={
-            !expired
-              ? "Nothing is lost if you stop. Come back to your case any time."
-              : undefined
+          actions={
+            <>
+              <JourneyVideoTrigger />
+              <SupportDialog entryPoint="step-header" />
+            </>
           }
         />
-        {/* ⚠️ THE HEADER'S FIGURE IS THE ESTIMATE, AND THE PAGE BELOW STATES THE
-            AUTHORISED ONE. They are different numbers by design: the estimate is
-            the single-pass figure from one declared month, the body's is the
-            recomputed return. Keeping the estimate here would invite a subbie to
-            read the smaller of the two as a reduction, so this step passes the
-            greeting and the WhatsApp note and DROPS the range. */}
         {body}
       </section>
 

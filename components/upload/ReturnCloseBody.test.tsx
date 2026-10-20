@@ -80,14 +80,14 @@ vi.mock("@/components/dashboard/AuthorizationFlow", () => ({
 }));
 vi.mock("@/components/billing/CardMandateForm", () => ({
   CardMandateForm: ({
-    onSaved,
+    onPay,
   }: {
-    onSaved: (paymentId: string, amountPence: number) => void;
+    onPay: (paymentId: string, amountPence: number) => Promise<void>;
   }) => (
     <button
       type="button"
       data-testid="new-card"
-      onClick={() => onSaved("replacement-1", 9900)}
+      onClick={() => void onPay("replacement-1", 9900)}
     >
       Save another card
     </button>
@@ -228,7 +228,7 @@ it("shows the exact calculated refund, flat fee and guarantee with no Form quest
   expect(screen.getByText("£99")).toBeTruthy();
   expect(
     screen.getByText(
-      "Claim a full refund of your £99 fee within three months of your filing date if HMRC pays you nothing or less than £99.",
+      "No subscription. No percentage of your refund. Claim a full refund of your £99 fee within three months of your filing date if HMRC pays you nothing or less than £99.",
     ),
   ).toBeTruthy();
   expect(
@@ -389,9 +389,7 @@ it("retries the exact replacement setup confirmed by the card form", async () =>
   });
   await confirmDeclaration();
   fireEvent.click(screen.getByRole("button", { name: "Save another card" }));
-  fireEvent.click(
-    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
-  );
+
   await waitFor(() =>
     expect(
       fetchMock.mock.calls.some(([url]) => url === "/api/billing/retry"),
