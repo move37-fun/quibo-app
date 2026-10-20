@@ -1,7 +1,7 @@
 "use client";
 
 import { RefreshCw, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,6 +10,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { caseRequestBody } from "@/lib/journey/case-navigation";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
@@ -36,6 +41,8 @@ export function RemoveUploadedStatement({
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const refreshTooltipId = useId();
+  const removeTooltipId = useId();
 
   async function remove() {
     setRemoving(true);
@@ -117,20 +124,30 @@ export function RemoveUploadedStatement({
     return (
       <div className="absolute top-0 right-0 flex items-center gap-1">
         {onRefresh && (
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="ghost"
-            aria-label={`Check again: ${name}`}
-            title="Check again"
-            disabled={refreshing || removing}
-            onClick={onRefresh}
-          >
-            <RefreshCw
-              aria-hidden="true"
-              className={refreshing ? "animate-spin" : undefined}
+          <Tooltip>
+            <TooltipTrigger
+              aria-describedby={refreshTooltipId}
+              render={
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant="ghost"
+                  aria-label={`Check again: ${name}`}
+                  disabled={refreshing || removing}
+                  onClick={onRefresh}
+                >
+                  <RefreshCw
+                    aria-hidden="true"
+                    className={refreshing ? "animate-spin" : undefined}
+                  />
+                </Button>
+              }
             />
-          </Button>
+            <TooltipContent id={refreshTooltipId} role="tooltip">
+              Refresh the status of all uploaded documents, including this file,
+              and try to resume any stalled bank or card processing.
+            </TooltipContent>
+          </Tooltip>
         )}
         <Dialog
           open={confirming}
@@ -141,21 +158,32 @@ export function RemoveUploadedStatement({
             }
           }}
         >
-          <DialogTrigger
-            render={
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                className="hover:text-destructive"
-                aria-label={`Remove ${name} from this return`}
-                title="Remove from this return"
-                disabled={removing}
-              />
-            }
-          >
-            <Trash2 aria-hidden="true" />
-          </DialogTrigger>
+          <Tooltip>
+            <DialogTrigger
+              render={
+                <TooltipTrigger
+                  aria-describedby={removeTooltipId}
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      className="hover:text-destructive"
+                      aria-label={`Remove ${name} from this return`}
+                      disabled={removing}
+                    />
+                  }
+                />
+              }
+            >
+              <Trash2 aria-hidden="true" />
+            </DialogTrigger>
+            <TooltipContent id={removeTooltipId} role="tooltip">
+              Open a confirmation to remove this file from your return. If you
+              confirm, its figures will no longer be used. You can upload a
+              replacement.
+            </TooltipContent>
+          </Tooltip>
           <DialogContent showCloseButton={!removing}>
             {confirmation}
           </DialogContent>
