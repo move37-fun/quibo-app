@@ -643,7 +643,7 @@ describe("ExpenseFormPage", () => {
       within(category).getByText("Do you use a van for work?"),
     ).toBeTruthy();
     expect(
-      category.querySelector('[data-slot="vehicle-merchant-section"]'),
+      within(category).queryByRole("region", { name: "Shell vehicle costs" }),
     ).toBeNull();
     await userEvent.click(within(category).getByRole("radio", { name: "Yes" }));
     expect(
@@ -651,7 +651,7 @@ describe("ExpenseFormPage", () => {
     ).not.toBeNull();
     await userEvent.click(within(category).getByRole("radio", { name: "No" }));
     expect(
-      category.querySelector('[data-slot="vehicle-merchant-section"]'),
+      within(category).queryByRole("region", { name: "Shell vehicle costs" }),
     ).toBeNull();
   });
 
@@ -3864,4 +3864,90 @@ it("keeps paid review search and payment disclosures usable while inputs stay lo
   for (const checkbox of screen.getAllByRole("checkbox"))
     expect(checkbox.getAttribute("aria-disabled")).toBe("true");
   expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+});
+
+// A pending network response must not hold the already-loaded van merchants.
+describe("immediate van payments", () => {
+  it.each(["unanswered", "no"] as const)(
+    "reveals prepared payments before saving a previously %s roster",
+    async (previous) => {
+      const proposals = [
+        asProposal({
+          group: {
+            merchantKey: "shell",
+            exampleDescription: "SHELL FILLING STATION",
+            totalPence: 7350,
+            lines: [
+              {
+                date: "2025-04-12",
+                description: "SHELL FILLING STATION",
+                moneyOutPence: 7350,
+              },
+            ],
+          },
+          outcome: {
+            kind: "proposed",
+            category: "motor_and_fuel",
+            confidence: "high",
+            reason: "Fuel",
+          },
+        }),
+      ];
+      const saved = buildExpenseForm({
+        proposals,
+        answers:
+          previous === "no"
+            ? [
+                {
+                  questionId: "vehicle_roster",
+                  kind: "vehicle_roster",
+                  vehicles: [],
+                },
+              ]
+            : [],
+        knownVehicles: [],
+        taxYear: "2025/26",
+      });
+      vi.mocked(fetch).mockImplementation(() => new Promise(() => {}));
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "token", token: "tok" }}
+          form={saved}
+          presentation="review"
+          vanSetup={{
+            van: null,
+            decided: previous === "no",
+            privateUsePercent: null,
+            details: null,
+            taxYear: "2025/26",
+          }}
+        />,
+      );
+      const van = document.getElementById("review-van") as HTMLElement;
+      const trigger = van.querySelector(
+        "[data-category-trigger]",
+      ) as HTMLElement;
+      if (!trigger.hasAttribute("data-panel-open")) fireEvent.click(trigger);
+      const prepared = van.querySelector(
+        '[data-slot="vehicle-merchant-section"]',
+      );
+      if (previous === "unanswered") expect(prepared).not.toBeNull();
+      expect(
+        within(van).queryByRole("region", {
+          name: "SHELL FILLING STATION vehicle costs",
+        }),
+      ).toBeNull();
+      fireEvent.click(within(van).getByRole("radio", { name: "Yes" }));
+      if (previous === "unanswered")
+        expect(
+          van.querySelector('[data-slot="vehicle-merchant-section"]'),
+        ).toBe(prepared);
+      expect(
+        within(van).getByRole("region", {
+          name: "SHELL FILLING STATION vehicle costs",
+        }),
+      ).toBeTruthy();
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
 });
