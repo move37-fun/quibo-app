@@ -30,7 +30,12 @@
  */
 
 import "server-only";
-import { estimateTemplateSid, intakeTemplateSid } from "@/config/lead-form";
+import {
+  calculatorEstimateTemplateSid,
+  calculatorIntakeTemplateSid,
+  estimateTemplateSid,
+  intakeTemplateSid,
+} from "@/config/lead-form";
 import { logAdminAction } from "@/lib/admin/audit";
 import { sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
@@ -229,7 +234,8 @@ export async function sendIntakeLink(
   // template is reported without two Supabase reads first.
   // Free Meta test accounts may lack a custom template. This explicit staging mode
   // sends only inside a verified customer-service window; sendWhatsAppMessage enforces it.
-  const sessionIntake = metaSessionIntakeEnabled();
+  // This legacy Facebook-only test mode has no calculator estimate/expiry wording.
+  const sessionIntake = source === "lead_form" && metaSessionIntakeEnabled();
   const template = sessionIntake
     ? {
         contentSid: "meta:session-intake",
@@ -238,8 +244,15 @@ export async function sendIntakeLink(
     : intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
         firstName,
         link,
-        estimateSid: estimateTemplateSid(),
-        fallbackSid: intakeTemplateSid(),
+        // Share consent and transport, but never Facebook's wording for web capture.
+        estimateSid:
+          source === "web_capture"
+            ? calculatorEstimateTemplateSid()
+            : estimateTemplateSid(),
+        fallbackSid:
+          source === "web_capture"
+            ? calculatorIntakeTemplateSid()
+            : intakeTemplateSid(),
       });
 
   if (!template) {

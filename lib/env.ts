@@ -26,6 +26,11 @@ export interface AppEnv {
   /** Approved utility receipt template; unset keeps automatic payment confirmations off. */
   META_WHATSAPP_PAYMENT_TEMPLATE?: string;
   WHATSAPP_PAYMENT_TEMPLATE_SID?: string;
+  /** Calculator-only templates, separate from the Facebook capture wording. */
+  META_WHATSAPP_CALCULATOR_TEMPLATE?: string;
+  META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE?: string;
+  CALCULATOR_TEMPLATE_SID?: string;
+  CALCULATOR_ESTIMATE_TEMPLATE_SID?: string;
   /** Explicit staging/local test mode only; production always uses approved templates. */
   META_WHATSAPP_SESSION_INTAKE?: string;
   /** Scoped AI corpus runner. Only "staging" or explicit loopback "local" is accepted. */

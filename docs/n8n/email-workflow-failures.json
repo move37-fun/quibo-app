@@ -1,0 +1,434 @@
+{
+  "id": "dWnJZ4ZB740vzWBv",
+  "name": "Quibo — Email Workflow Failures",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a4c84eac-ce20-41f4-81ea-d60588cda2e5",
+      "name": "Error Trigger — Quibo Workflow Failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "sendTo": "gabriel@move37.fun",
+        "subject": "=[Quibo] Action needed: {{ $('Code — Classify Failure').first().json.workflowName }}",
+        "emailType": "text",
+        "message": "=A Quibo workflow needs attention.\n\nWorkflow: {{ $('Code — Classify Failure').first().json.workflowName }}\nWorkflow ID: {{ $('Code — Classify Failure').first().json.workflowId || \"Unavailable\" }}\nFailed node: {{ $('Code — Classify Failure').first().json.nodeName }}\nError: {{ $('Code — Classify Failure').first().json.message }}\nHTTP status: {{ $('Code — Classify Failure').first().json.httpStatus ?? \"Unavailable\" }}\nDetails: {{ $('Code — Classify Failure').first().json.detail || \"See the execution in n8n\" }}\nExecution: {{ $('Code — Classify Failure').first().json.executionUrl || \"No execution URL supplied for this trigger failure; open the workflow execution history.\" }}\nWorkflow link: https://move-37.app.n8n.cloud/workflow/{{ $('Code — Classify Failure').first().json.workflowId }}\nDetected: {{ $now.toISO() }}\nAlert policy: {{ $('Code — Classify Failure').first().json.transient ? \"Repeated Google Sheets polling errors. The ten-minute threshold was reached, or alert-state storage needs attention. One email per incident after successful delivery; a failure gap over two minutes starts a new incident.\" : \"Immediate alert: lead processing, credentials, permissions, or another failure requiring review.\" }}\n\nReview the execution before retrying. No customer payload is included in this alert.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c6e6e403-5192-406c-9285-25593890f284",
+      "name": "Gmail — Send Quibo Failure Alert",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [1568, 0],
+      "webhookId": "a34afa58-9759-4258-8965-6747df58ad88",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GPfxbQsVpaPJeMWr",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## Quibo actionable failure alerts\n\nImmediate email: lead processing (including failed / needs_manual), credentials, permissions, unknown errors, and other workflows.\n\nOnly staging importer VCvh0OvwyEa52rmo's Google Sheets trigger HTTP 500/503 errors are deferred. quibo_polling_alert_state records the incident, with no lead data. Alert after >=10 minutes of repeated failures (>=10 errors). Successful empty polls do not emit executions, so a gap >2 minutes resets the incident. This is inferred continuity, not a health probe.\n\nOne email per incident. notified is written only after Gmail succeeds; failed email delivery can retry on the next poll failure. State-storage failures fail open to email. Both original importer failures remain in execution history. The importer and lead-recovery behavior are unchanged.\n\nTests must pin Gmail and Data Table writes to prevent sending email or modifying incident state. Do not link this handler to itself.",
+        "height": 550,
+        "width": 600,
+        "color": 3
+      },
+      "id": "808f15e2-d064-4788-9fb5-dfdb46700672",
+      "name": "Note — Quibo Failure Alerts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-128, -320]
+    },
+    {
+      "id": "c1f759af-d6c5-457f-9f3f-192914a76f32",
+      "name": "Code — Classify Failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [224, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Suppress only the known importer's Sheets polling errors. Everything else fails open to email.\nfunction classify(payload) {\n  const workflow = payload.workflow ?? {};\n  const error = payload.execution?.error ?? payload.trigger?.error ?? {};\n  const triggerName = 'Google Sheets Trigger — Facebook Lead Row Added';\n  const causeMessage = String(error.cause?.message ?? '');\n  const status = Number(error.httpCode ?? error.cause?.response?.status ?? causeMessage.match(/^(\\d{3})\\s*-/)?.[1]) || null;\n  const nodeName = payload.execution?.lastNodeExecuted ?? error.node?.name ?? (payload.trigger ? (workflow.id === 'VCvh0OvwyEa52rmo' ? triggerName : 'Trigger / activation') : 'Unknown');\n  const transient = !payload.execution && !!payload.trigger?.error &&\n    workflow.id === 'VCvh0OvwyEa52rmo' && nodeName === triggerName && [500, 503].includes(status);\n  return {\n    workflowId: String(workflow.id ?? ''), workflowName: String(workflow.name ?? 'Unknown'),\n    nodeName, httpStatus: status, transient,\n    message: String(error.message ?? 'See the execution in n8n').slice(0, 1200),\n    // Google trigger response text contains service diagnostics; do not copy request data from processing failures.\n    detail: transient ? String(error.description ?? causeMessage).slice(0, 1200) : '',\n    executionUrl: payload.execution?.url ?? (payload.execution?.id ?\n      `https://move-37.app.n8n.cloud/workflow/${workflow.id}/executions/${payload.execution.id}` : ''),\n  };\n}\n\n\nreturn $input.all().map(item => ({json: classify(item.json)}));"
+      }
+    },
+    {
+      "id": "38343bfe-f38c-4c73-bc37-20b3d5014285",
+      "name": "Transient Sheets Poll Failure?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [448, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Transient Sheets Poll Failure?",
+              "leftValue": "={{ $json.transient }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "75e06716-6171-47d3-987d-383deb18db75",
+      "name": "Data Table — Read Poll Incident",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [672, -192],
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Gvla4L5XwWMtQEZV"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "workflow_id",
+              "condition": "eq",
+              "keyValue": "VCvh0OvwyEa52rmo"
+            }
+          ]
+        },
+        "returnAll": false,
+        "limit": 1
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "6fe1d0b6-c1ab-430f-88c5-5c19d37ac503",
+      "name": "Code — Evaluate Poll Incident",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [896, -192],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Empty successful polls emit no workflow execution. A >2-minute failure gap starts a new incident.\nfunction decide(alert, previous, now) {\n  const continuing = Number.isFinite(previous.firstAt) && Number.isFinite(previous.lastAt) &&\n    now >= previous.lastAt && now - previous.lastAt <= 120000;\n  const state = continuing ? {...previous, lastAt: now, count: (previous.count || 0) + 1} :\n    {firstAt: now, lastAt: now, count: 1, notified: false};\n  return {state, sendAlert: !state.notified && now - state.firstAt >= 600000 && state.count >= 10};\n}\n\nconst alert = $('Code — Classify Failure').first().json;\nconst row = $input.first().json;\nlet previous = {};\nlet stateError = !!row.error;\ntry {\n  previous = JSON.parse(row.state_json || '{}');\n  if (!previous || typeof previous !== 'object' || Array.isArray(previous)) throw new Error('Invalid incident state');\n} catch { previous = {}; stateError = true; }\nconst result = decide(alert, previous, Date.now());\nreturn [{json: {...result, sendAlert: stateError || result.sendAlert, stateError}}];\n"
+      }
+    },
+    {
+      "id": "dcef0743-b062-4cef-9a77-8d06b225a035",
+      "name": "Data Table — Record Poll Failure",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [1120, -192],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Gvla4L5XwWMtQEZV"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "workflow_id",
+              "condition": "eq",
+              "keyValue": "VCvh0OvwyEa52rmo"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflow_id": "VCvh0OvwyEa52rmo",
+            "state_json": "={{ JSON.stringify($json.state) }}"
+          },
+          "schema": [
+            {
+              "id": "workflow_id",
+              "displayName": "workflow_id",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "state_json",
+              "displayName": "state_json",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "55d14513-6c66-43c6-829a-6c6e1d8e003a",
+      "name": "Polling Alert Due?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1344, -192],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Polling Alert Due?",
+              "leftValue": "={{ $('Code — Evaluate Poll Incident').first().json.sendAlert || !!$json.error }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "cf4d5295-d029-4d20-ae30-3b73a205cbc7",
+      "name": "Polling Alert Delivered?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [1792, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "Polling Alert Delivered?",
+              "leftValue": "={{ $('Code — Classify Failure').first().json.transient }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "0afa451a-5a34-46d5-b106-428a27a7e8bd",
+      "name": "Data Table — Mark Incident Notified",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [2016, -192],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "Gvla4L5XwWMtQEZV"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "workflow_id",
+              "condition": "eq",
+              "keyValue": "VCvh0OvwyEa52rmo"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "workflow_id": "VCvh0OvwyEa52rmo",
+            "state_json": "={{ JSON.stringify({...$('Code — Evaluate Poll Incident').first().json.state, notified: true}) }}"
+          },
+          "schema": [
+            {
+              "id": "workflow_id",
+              "displayName": "workflow_id",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "state_json",
+              "displayName": "state_json",
+              "type": "string",
+              "display": true,
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Error Trigger — Quibo Workflow Failed": {
+      "main": [
+        [
+          {
+            "node": "Code — Classify Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Classify Failure": {
+      "main": [
+        [
+          {
+            "node": "Transient Sheets Poll Failure?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transient Sheets Poll Failure?": {
+      "main": [
+        [
+          {
+            "node": "Data Table — Read Poll Incident",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail — Send Quibo Failure Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Table — Read Poll Incident": {
+      "main": [
+        [
+          {
+            "node": "Code — Evaluate Poll Incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Evaluate Poll Incident": {
+      "main": [
+        [
+          {
+            "node": "Data Table — Record Poll Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Data Table — Record Poll Failure": {
+      "main": [
+        [
+          {
+            "node": "Polling Alert Due?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Polling Alert Due?": {
+      "main": [
+        [
+          {
+            "node": "Gmail — Send Quibo Failure Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail — Send Quibo Failure Alert": {
+      "main": [
+        [
+          {
+            "node": "Polling Alert Delivered?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Polling Alert Delivered?": {
+      "main": [
+        [
+          {
+            "node": "Data Table — Mark Incident Notified",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate"
+  },
+  "nodeGroups": [
+    {
+      "id": "763698ab-01e2-4502-a5d1-09bc096602ec",
+      "name": "Actionable failure alerts",
+      "nodeNames": [
+        "Code — Classify Failure",
+        "Transient Sheets Poll Failure?",
+        "Data Table — Read Poll Incident",
+        "Code — Evaluate Poll Incident",
+        "Data Table — Record Poll Failure",
+        "Polling Alert Due?",
+        "Polling Alert Delivered?",
+        "Data Table — Mark Incident Notified",
+        "Gmail — Send Quibo Failure Alert"
+      ],
+      "description": "Immediate failures bypass the polling gate. Sheets 500/503 incidents email once after ten minutes."
+    }
+  ],
+  "active": false
+}
