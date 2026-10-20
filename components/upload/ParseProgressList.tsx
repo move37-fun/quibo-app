@@ -30,6 +30,10 @@ import {
 } from "@/components/ui/tooltip";
 import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
+import {
+  DocumentProcessingAlert,
+  documentProcessingIssue,
+} from "@/components/upload/DocumentProcessingAlert";
 import { FailedDocumentReplacement } from "@/components/upload/FailedDocumentReplacement";
 import { RemoveUploadedStatement } from "@/components/upload/RemoveUploadedStatement";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
@@ -1460,8 +1464,11 @@ function AiReviewProgressCard({
     ["blocked", "unchained", "partial", "unknown"].includes(
       progress.categorised,
     );
+  const issue = documentProcessingIssue(progress, reading);
+  const issueInHeader = issue !== null && !active && !paused;
   // The header covers active stages and completion; retain separate chain warnings and totals.
   const sortingSummary = !(
+    issue !== null ||
     (reading && progress.categorised === "pending") ||
     ["running", "queued", "paused"].includes(progress.categorised) ||
     (!reading && progress.categorised === "done")
@@ -1470,6 +1477,7 @@ function AiReviewProgressCard({
     showSortingDetails &&
     (sortingSummary ||
       progress.categorised === "done" ||
+      progress.categorised === "partial" ||
       progress.restarted ||
       progress.uploads?.some((upload) => upload.sortingState === "unchained"));
   // Reading progress stays separate from the later payment-sorting stage.
@@ -1486,37 +1494,43 @@ function AiReviewProgressCard({
     >
       {/* Inspired by Studio spinner-09: compact status, contextual action, then progress. */}
       <Item className="gap-3 border-0 p-0">
-        <ItemMedia
-          variant="icon"
-          className={cn(
-            "size-10 rounded-lg [&_svg]:size-5",
-            active || !needsAttention
-              ? "bg-primary/10 text-primary"
-              : "bg-muted text-muted-foreground",
-          )}
-        >
-          {paused ? (
-            <Pause aria-hidden="true" />
-          ) : active ? (
-            <Spinner
-              aria-hidden="true"
-              role="presentation"
-              className="motion-reduce:animate-none"
-            />
-          ) : needsAttention ? (
-            <TriangleAlert aria-hidden="true" />
-          ) : (
-            <Check aria-hidden="true" />
-          )}
-        </ItemMedia>
+        {!issueInHeader && (
+          <ItemMedia
+            variant="icon"
+            className={cn(
+              "size-10 rounded-lg [&_svg]:size-5",
+              active || !needsAttention
+                ? "bg-primary/10 text-primary"
+                : "bg-muted text-muted-foreground",
+            )}
+          >
+            {paused ? (
+              <Pause aria-hidden="true" />
+            ) : active ? (
+              <Spinner
+                aria-hidden="true"
+                role="presentation"
+                className="motion-reduce:animate-none"
+              />
+            ) : needsAttention ? (
+              <TriangleAlert aria-hidden="true" />
+            ) : (
+              <Check aria-hidden="true" />
+            )}
+          </ItemMedia>
+        )}
         <ItemContent className="min-w-0">
-          <ParseTimeEstimate
-            progress={progress}
-            large
-            heading
-            sorting={showSortingDetails}
-            className="[&_h2]:text-base [&_p]:mt-1"
-          />
+          {issueInHeader ? (
+            <DocumentProcessingAlert issue={issue} />
+          ) : (
+            <ParseTimeEstimate
+              progress={progress}
+              large
+              heading
+              sorting={showSortingDetails}
+              className="[&_h2]:text-base [&_p]:mt-1"
+            />
+          )}
         </ItemContent>
         {showCheckAgain && outstanding(progress) && (
           <ItemActions className="self-start">
@@ -1528,6 +1542,9 @@ function AiReviewProgressCard({
           </ItemActions>
         )}
       </Item>
+      {issue && !issueInHeader && (
+        <DocumentProcessingAlert issue={issue} className="mt-4" />
+      )}
       {percentage !== null && !progress.cis?.stateReadFailed && (
         <Progress
           value={percentage}
@@ -1614,7 +1631,11 @@ function AiReviewProgressCard({
       {nextHref && showRequirements && !ready && (
         <Alert
           id={requirementsId}
-          className="mt-3"
+          variant={issue ? "destructive" : "default"}
+          className={cn(
+            "mt-3",
+            issue && "border-destructive/20 bg-destructive/5 p-4",
+          )}
           role="status"
           aria-label="Requirements to continue to Questions"
         >

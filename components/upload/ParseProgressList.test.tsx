@@ -718,9 +718,9 @@ describe("ParseProgressList", () => {
       }),
     );
     render(<ParseProgressList token="tok" presentation="documents" />);
-    await screen.findByText(
-      "0 of 1 statements read and checked. Available payments have been categorized. See the document statuses below for details.",
-    );
+    await screen.findByRole("status", {
+      name: "Some documents need attention",
+    });
     expect(
       screen.queryByRole("heading", { name: "Documents processed" }),
     ).toBeNull();
@@ -731,6 +731,49 @@ describe("ParseProgressList", () => {
     ).toBeNull();
     expect(screen.queryByText("Payments categorized.")).toBeNull();
   });
+
+  it.each([
+    ["blocked", "Some documents need attention"],
+    ["unchained", "Statements do not join up"],
+    ["unknown", "Document status unavailable"],
+  ])(
+    "uses a destructive issue alert for %s without a completion heading",
+    async (categorised, title) => {
+      answer(
+        progress({
+          files: [{ name: "example.pdf", family: "bank", state: "read" }],
+          read: 1,
+          categorised,
+        }),
+      );
+      render(
+        <ParseProgressList
+          token="tok"
+          presentation="documents"
+          nextHref="/upload/tok/questions"
+        />,
+      );
+      const issue = await screen.findByRole("status", { name: title });
+      expect(issue.classList.contains("text-destructive")).toBe(true);
+      expect(within(issue).getByText(title)).toBeTruthy();
+      expect(
+        screen.queryByRole("heading", { name: "Document reading complete" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("progressbar", { name: "Document parsing progress" }),
+      ).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue to Questions" }),
+      );
+      expect(
+        screen
+          .getByRole("status", {
+            name: "Requirements to continue to Questions",
+          })
+          .classList.contains("text-destructive"),
+      ).toBe(true);
+    },
+  );
 
   it.each([null, { files: [], receivedAt: null }])(
     "hides the Documents AI review card before any uploads (CIS: %j)",
