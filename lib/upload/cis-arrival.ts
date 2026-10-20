@@ -54,6 +54,7 @@ function newer(a: string | null, b: string | null): string | null {
 export async function loadCisArrival(
   leadId: string,
   viewerToken: string,
+  retryPaths: ReadonlySet<string> = new Set(),
 ): Promise<CisArrivalInput | null> {
   const client = getServiceSupabase();
   if (!client) return null;
@@ -175,12 +176,26 @@ export async function loadCisArrival(
         })),
         activity.liveClaim,
       );
+      const retryFor = (file: (typeof statuses)[number]) =>
+        file.state === "failed" && file.path && retryPaths.has(file.path)
+          ? documentRemovalReference(viewerToken, leadId, file.path)
+          : undefined;
       for (const file of statuses) {
         files.push({
           name: file.name,
           path: file.path ?? undefined,
-          state: file.state,
-          ...(file.reason ? { reason: file.reason } : {}),
+          state: retryFor(file) ? "waiting" : file.state,
+          ...(file.path
+            ? {
+                reuploadRef: documentRemovalReference(
+                  viewerToken,
+                  leadId,
+                  file.path,
+                ),
+              }
+            : {}),
+          ...(retryFor(file) ? { automaticRetryRef: retryFor(file) } : {}),
+          ...(!retryFor(file) && file.reason ? { reason: file.reason } : {}),
         });
       }
       uploads.push({
@@ -190,8 +205,18 @@ export async function loadCisArrival(
           path: file.path ?? undefined,
           openRef: holdReference(viewerToken, String(row.id), index),
           removeRef: removeRefFor(file.path ?? undefined),
-          state: file.state,
-          ...(file.reason ? { reason: file.reason } : {}),
+          state: retryFor(file) ? "waiting" : file.state,
+          ...(file.path
+            ? {
+                reuploadRef: documentRemovalReference(
+                  viewerToken,
+                  leadId,
+                  file.path,
+                ),
+              }
+            : {}),
+          ...(retryFor(file) ? { automaticRetryRef: retryFor(file) } : {}),
+          ...(!retryFor(file) && file.reason ? { reason: file.reason } : {}),
         })),
       });
     } catch (err) {

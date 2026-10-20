@@ -26,6 +26,20 @@ paths:
 
 # Document Intake
 
+## Documents recovery
+
+All three document families get one automatic remove-and-reupload attempt while
+an editable Documents manager is open, including collapsed families. The first
+failure stays in `Retrying…`; an exhausted attempt offers a picker for that exact
+file. A manual replacement gets a fresh allowance. The allowance is stored on the
+canonical document, so page reloads and racing tabs cannot grant another parse.
+Replacement copies/stores bytes before one atomic manifest swap, retains sibling
+IDs and account metadata, and waits for live pipeline claims before moving them.
+Opaque reupload references use the lead scope and path, so sibling batch swaps do
+not invalidate concurrent recovery requests. The row's Refresh action still
+checks every file and nudges stalled bank/card processing; it does not itself
+replace a file. Apply `20261020130000_automatic_document_reupload.sql` first.
+
 ## Restoring a removed statement
 
 `commit_canonical_document_upload` follows byte hashes and removal/re-upload
@@ -548,5 +562,5 @@ reuse records no additional AI token usage. The source-row pointer preserves pro
 grouping, then reuses the latest valid category only for an unchanged payment
 multiset. Changed groups alone are categorised. Copied proposals do not count as a
 fresh categorisation attempt: the runner and resume path require complete valid
-coverage before retiring a replacement. Fresh attempts keep the existing refusal
-to retry automatically. A gap created by removal still blocks the affected chain.
+coverage before retiring a replacement. Document recovery uses the one-attempt replacement allowance above; the legacy
+technical retry RPC refuses documents that have consumed it. A gap created by removal still blocks the affected chain.

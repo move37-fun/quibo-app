@@ -87,6 +87,7 @@ import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { batchCategorizationAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
+import { loadAutomaticRetryPaths } from "@/lib/upload/automatic-document-retry";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import {
@@ -106,6 +107,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
     ownership?: unknown;
+    automaticRecovery?: unknown;
   } | null;
 
   // UNPARSEABLE JSON IS A CLIENT ERROR, NOT A CREDENTIAL CLAIM — it cannot
@@ -123,12 +125,16 @@ export async function POST(request: Request) {
   if (!owned) return noProgress();
   const { leadId, referenceScope: token } = owned;
 
+  const retryPaths =
+    body.automaticRecovery === false
+      ? new Set<string>()
+      : await loadAutomaticRetryPaths(leadId);
   const store = getBankStatementStore();
   // Read together: this endpoint is polled, so the CIS read rides alongside the batch
   // list rather than adding a second round trip to every tick.
   const [batchIds, cis] = await Promise.all([
     store.listBatchIdsForLead(leadId),
-    loadCisArrival(leadId, token),
+    loadCisArrival(leadId, token, retryPaths),
   ]);
 
   /**
@@ -210,6 +216,20 @@ export async function POST(request: Request) {
       parsedRows,
     );
 
+    // Suppress the first failure before it reaches any warning or totals. The
+    // opaque replacement handle still arms recovery when its family is collapsed.
+    const automaticRetries = new Map<number, string>();
+    statuses.forEach((status, index) => {
+      const path = batch.files[index]?.path;
+      if (status.kind === "failed" && path && retryPaths.has(path)) {
+        automaticRetries.set(
+          index,
+          documentRemovalReference(token, leadId, path),
+        );
+        statuses[index] = { kind: "unparsed" };
+      }
+    });
+
     // A FAILED READ IS NOT "NOT CATEGORISED YET", so null is carried through
     // rather than flattened to false: `buildParseProgress` answers `unknown` and
     // the screen draws no categorise line. Flattening would tell a subbie whose
@@ -232,6 +252,14 @@ export async function POST(request: Request) {
       cardAccount: batch.cardAccount,
       files: batch.files.map((file, fileIndex) => ({
         ...file,
+        ...(automaticRetries.has(fileIndex)
+          ? { automaticRetryRef: automaticRetries.get(fileIndex) }
+          : {}),
+        ...(file.path &&
+        (automaticRetries.has(fileIndex) ||
+          statuses[fileIndex]?.kind === "failed")
+          ? { reuploadRef: documentRemovalReference(token, leadId, file.path) }
+          : {}),
         fileRef: holdReference(token, batchId, fileIndex),
         openRef: holdReference(token, batchId, fileIndex),
         removeRef: file.path
@@ -243,20 +271,6 @@ export async function POST(request: Request) {
             (!retry.claimed_at ||
               processing.readingIndices.includes(fileIndex)),
         ),
-        ...(processing &&
-        !processing.live &&
-        processing.attemptCount < 29 &&
-        proposalRows?.length === 0 &&
-        !processing.retries.some((retry) => retry.file_index === fileIndex) &&
-        statuses[fileIndex]?.kind === "failed" &&
-        parsedRows.filter((row) => row.filePath === file.path).at(-1)
-          ?.reconCode === "invalid_response" &&
-        !parsedRows
-          .filter((row) => row.filePath === file.path)
-          .at(-1)
-          ?.detail?.startsWith("source_mismatch:")
-          ? { retryRef: holdReference(token, batchId, fileIndex) }
-          : {}),
         ...(statuses[fileIndex]?.kind === "failed"
           ? { holdRef: holdReference(token, batchId, fileIndex) }
           : {}),
