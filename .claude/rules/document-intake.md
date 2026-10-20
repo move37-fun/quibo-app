@@ -158,6 +158,13 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 
 ## Statement parsing — wired behind AI_PARSE_ENABLED
 
+**API cost evidence:** both Anthropic transports use `createTrackedMessage` with
+server-resolved lead/document/batch attribution. Each physical SDK attempt has
+one `ai_api_requests` row; capture usage before response validation. A missing
+ledger withholds dispatch, while failed post-send finalisation leaves pending
+unknown usage and must never cause a resend. Proposal usage is duplicated per
+merchant and is not a billing source. See [the runbook](../../docs/ai-processing-costs.md).
+
 [lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](../../lib/anthropic/), reached through **two** admin routes — `POST /api/admin/bank-statements/[batchId]/parse` for bank statements **and credit-card statements** (see below) and `POST /api/admin/cis-documents/[documentId]/parse` for CIS statements — both gated by the same `AI_PARSE_ENABLED` ([config/ai-parse.ts](../../config/ai-parse.ts)), which is unset (off) by default but is now set in both staging and production. Both routes are admin-triggered only, with no automatic trigger on upload — that is separate, unbuilt work (see the design spec's §3/§7). Parsed output lands in `parsed_statements` for bank **and** credit-card statements (one table, `parsed_statements.source_type` and `.parsed`'s widened union tell them apart — see below) and `parsed_cis_statements` for CIS statements. A parsed figure now reaches exactly ONE customer surface: `/dashboard/questions` renders each transaction's amount and narrative alongside its category question ([components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx), [components/dashboard/GroupLines.tsx](../../components/dashboard/GroupLines.tsx)) — deliberately, since Aaron's sign-off on per-merchant-group confirmation (below) is conditional on the subbie being able to see the individual payments behind a group before answering for it. That is showing the subbie their own transcribed data to check, not stating a return figure — the distinction the `Proposal`/`Confirmed` brand exists to hold open.
 
 **A third document family — credit-card statements (2026-09-08).** A card statement's

@@ -210,7 +210,7 @@ export default async function LeadDetailPage({
 
       {/* The profile panel and tabs follow the supplied User View block's layout.
           Every control below is backed by this lead's real records and routes. */}
-      <div className="grid items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
         <aside className="space-y-4 xl:sticky xl:top-6">
           <LeadProfilePanel
             name={typeof lead.name === "string" ? lead.name : null}
