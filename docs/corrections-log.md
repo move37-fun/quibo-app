@@ -384,3 +384,24 @@ The unapplied contraction now executes its unchanged gates, archive and DDL as o
 ## 14 Oct 2026: AI testing disclosures used native controls
 
 Gabriel requested the app’s shadcn controls for the AI testing instruction preview. Five native disclosures remained across prompts and run details. Replaced them with the shared Base UI `CollapsibleSection`, retaining closed defaults and mounted evidence while using the existing chevron, keyboard behavior and focus styling. Real Chromium checks covered all five at 320, 768, 1024 and 1440 pixels, including Enter/Space toggling, zero page errors and no horizontal overflow. The scoped trap is in `.claude/rules/design-system.md`.
+
+
+## 20 October 2026: Returning calculator customers need WhatsApp and honest delivery copy
+
+Gabriel reported that submitting an email with an existing case claimed a message
+had been sent, but no message arrived. The branch still called the legacy Twilio
+SMS sender; Twilio's suspension was documented in the WhatsApp migration notes.
+The HTTP handler also discarded `sent`, while the acknowledgement inferred success
+from a non-null phone mask. The earlier non-enumeration rule explicitly accepted
+that false claim; Gabriel approved replacing it with an accurate send outcome.
+
+The approved change routes return links through the shared WhatsApp template sender,
+retains stored-recipient selection and the independent throttle, masks four digits,
+and gives email sign-in instructions in every outcome. The refund-range variable
+uses an ASCII hyphen. Seven direct Meta template bodies were inspected and contained
+no long dashes. Template creation was blocked by automatic tool approval review,
+so external approval, activation and handset delivery remain unverified.
+
+The UI copy points directly to its email sign-in button. Gabriel corrected the
+initial navbar instructions because a button already sits immediately below the
+sentence; copy should name the action available in that same component.

@@ -35,6 +35,7 @@ import {
   calculatorIntakeTemplateSid,
   estimateTemplateSid,
   intakeTemplateSid,
+  returnLinkTemplateSid,
 } from "@/config/lead-form";
 import { logAdminAction } from "@/lib/admin/audit";
 import { sendAuditMetadata } from "@/lib/admin/audit-fields";
@@ -58,18 +59,20 @@ import { metaSessionIntakeEnabled } from "./provider";
  * operator greps, and the audit row's `via`, which is the only record of whether a
  * message was sent by the Facebook automation or by web capture.
  */
-export type IntakeSendSource = "lead_form" | "web_capture";
+export type IntakeSendSource = "lead_form" | "web_capture" | "returning";
 
 /** Log prefixes, preserved verbatim per source so existing log searches still match. */
 const LOG_PREFIX: Record<IntakeSendSource, string> = {
   lead_form: "[lead-form]",
   web_capture: "[leads]",
+  returning: "[leads-return]",
 };
 
 /** `admin_audit_log.metadata.via`, naming the automation rather than a member of staff. */
 const AUDIT_VIA: Record<IntakeSendSource, string> = {
   lead_form: "lead_form_automation",
   web_capture: "web_capture_automation",
+  returning: "return_link_automation",
 };
 
 export interface IntakeSendInput {
@@ -236,24 +239,32 @@ export async function sendIntakeLink(
   // sends only inside a verified customer-service window; sendWhatsAppMessage enforces it.
   // This legacy Facebook-only test mode has no calculator estimate/expiry wording.
   const sessionIntake = source === "lead_form" && metaSessionIntakeEnabled();
-  const template = sessionIntake
-    ? {
-        contentSid: "meta:session-intake",
-        variables: { "1": firstName, "2": link },
-      }
-    : intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
-        firstName,
-        link,
-        // Share consent and transport, but never Facebook's wording for web capture.
-        estimateSid:
-          source === "web_capture"
-            ? calculatorEstimateTemplateSid()
-            : estimateTemplateSid(),
-        fallbackSid:
-          source === "web_capture"
-            ? calculatorIntakeTemplateSid()
-            : intakeTemplateSid(),
-      });
+  // A returning case needs its own wording, without new-signup claims or amounts.
+  const returnSid =
+    source === "returning" ? returnLinkTemplateSid() : undefined;
+  const template =
+    source === "returning"
+      ? returnSid
+        ? { contentSid: returnSid, variables: { "1": link } }
+        : null
+      : sessionIntake
+        ? {
+            contentSid: "meta:session-intake",
+            variables: { "1": firstName, "2": link },
+          }
+        : intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
+            firstName,
+            link,
+            // Share consent and transport, but never Facebook's wording for web capture.
+            estimateSid:
+              source === "web_capture"
+                ? calculatorEstimateTemplateSid()
+                : estimateTemplateSid(),
+            fallbackSid:
+              source === "web_capture"
+                ? calculatorIntakeTemplateSid()
+                : intakeTemplateSid(),
+          });
 
   if (!template) {
     console.error(`${prefix} no WhatsApp intake template is configured`, {
@@ -314,7 +325,8 @@ export async function sendIntakeLink(
   if (!sent.ok) {
     console.error(`${prefix} intake send failed`, {
       lead: leadId,
-      error: sent.error,
+      // Provider errors can echo the mobile or private case link.
+      reason: "provider_refused",
     });
   }
 

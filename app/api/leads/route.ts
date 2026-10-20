@@ -140,31 +140,16 @@ export async function POST(request: Request) {
     // and have that stranger's journey link texted to them — and that link opens a
     // claim holding a UTR, an NI number, parsed bank statements and bank details.
     // The request supplies the address to look up and nothing else.
-    const { maskedMobile } = await sendReturnLink({
+    const { maskedMobile, status: returnLinkStatus } = await sendReturnLink({
       leadId: existing.id,
       mobile: existing.mobile,
       declaredMonthlyPay: existing.declaredMonthlyPay,
     });
 
-    // THE BODY NEVER VARIES WITH WHETHER A MESSAGE WENT. `sendReturnLink` reports
-    // `sent: false` for a lead with no mobile, an unset BASE_URL and a Twilio
-    // failure, and that flag is deliberately not read here: a response that moved
-    // with it would be an oracle for probing which addresses we hold, and the
-    // throttle branch (which returns `sent: true` without sending) would read as a
-    // different outcome from a fresh send. Same reasoning, and the same shape, as
-    // the throttle branch of app/api/upload/sign-in-link/route.ts.
-    //
-    // NO `id` AND NO `token`. The token is the credential; it reaches the subbie by
-    // SMS on a number we already hold, never in a body returned to whoever typed the
-    // address. `maskedMobile` is the one new thing the client learns, and it is
-    // `•••123` at most: enough for the right person to recognise their own phone.
-    //
-    // The 200-versus-201 asymmetry against the insert branch below is ACCEPTED and
-    // recorded in the spec: deduplicating at all reveals whether an address is known
-    // to Quibo, because one journey continues where the other begins. Do not try to
-    // mask it, and do not widen it.
+    // Known-address acknowledgement already differs from new capture (200/201).
+    // Report the send outcome honestly; disclose no credential or full number.
     return NextResponse.json(
-      { ok: true, returning: true, maskedMobile },
+      { ok: true, returning: true, maskedMobile, returnLinkStatus },
       { status: 200 },
     );
   }
@@ -288,7 +273,7 @@ export async function POST(request: Request) {
   // channel is a visible edit at this line.
   //
   // ⚠️ NOT ON THE RETURNING BRANCH, which returned long before this line. A returning
-  // subbie is re-texted their existing link over SMS by lib/leads/return-link.ts, on
+  // subbie is sent their existing link over WhatsApp by lib/leads/return-link.ts, on
   // its own ten-minute throttle; that channel choice is a deliberate product decision
   // recorded there, and the returning branch is explicitly not a conversion.
   //

@@ -86,7 +86,7 @@ export function intakeTemplateFor(
         // it — the subbie reads this range in WhatsApp and then sees the same figures
         // on /estimate/[token], computed by this same function from this same declared
         // pay. Quoting the central figure would show them two different numbers.
-        "2": `${formatGBP(outcome.estimate.low)} – ${formatGBP(outcome.estimate.high)}`,
+        "2": `${formatGBP(outcome.estimate.low)} - ${formatGBP(outcome.estimate.high)}`,
         "3": link,
       },
     };

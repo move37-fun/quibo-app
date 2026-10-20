@@ -1,14 +1,21 @@
 /** Preview by default; --submit creates the calculator templates for Meta review. */
-import { calculatorWhatsAppTemplates } from "../config/calculator-whatsapp-templates";
+import {
+  calculatorWhatsAppTemplates,
+  returningCaseWhatsAppTemplate,
+} from "../config/calculator-whatsapp-templates";
 
 const args = process.argv.slice(2);
-if (args.some((arg) => arg !== "--submit")) {
+if (args.some((arg) => arg !== "--submit" && arg !== "--returning")) {
   throw new Error(
-    "Usage: tsx scripts/submit-calculator-whatsapp-templates.mts [--submit]",
+    "Usage: tsx scripts/submit-calculator-whatsapp-templates.mts [--submit] [--returning]",
   );
 }
+// Select returning wording explicitly so approval retries never recreate signup templates.
+const templates = args.includes("--returning")
+  ? [returningCaseWhatsAppTemplate]
+  : calculatorWhatsAppTemplates;
 if (!args.includes("--submit")) {
-  console.log(JSON.stringify(calculatorWhatsAppTemplates, null, 2));
+  console.log(JSON.stringify(templates, null, 2));
 } else {
   const token = process.env.META_WHATSAPP_ACCESS_TOKEN;
   const account = process.env.META_WHATSAPP_BUSINESS_ACCOUNT_ID;
@@ -25,7 +32,7 @@ if (!args.includes("--submit")) {
   // Bound to the independently billed Quibo account; never create on Twilio's WABA.
   if (account !== "1140247398511626")
     throw new Error("Expected the Quibo WhatsApp Business account.");
-  for (const template of calculatorWhatsAppTemplates) {
+  for (const template of templates) {
     const response = await fetch(
       `https://graph.facebook.com/${version}/${account}/message_templates`,
       {

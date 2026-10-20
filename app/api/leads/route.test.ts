@@ -67,7 +67,8 @@ const returnLink = vi.hoisted(() => ({
     mobile: string | null;
     declaredMonthlyPay: number | null;
   }[],
-  result: { sent: true, maskedMobile: "•••123" } as {
+  result: { sent: true, status: "sent", maskedMobile: "•••0123" } as {
+    status: "sent" | "recent" | "failed";
     sent: boolean;
     maskedMobile: string | null;
   },
@@ -180,7 +181,7 @@ beforeEach(() => {
   lookup.emails = [];
   lookup.existing = null;
   returnLink.calls = [];
-  returnLink.result = { sent: true, maskedMobile: "•••123" };
+  returnLink.result = { sent: true, status: "sent", maskedMobile: "•••0123" };
   intakeSend.calls = [];
   intakeSend.throws = false;
   provisioning.result = {
@@ -552,7 +553,8 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
     await expect(res.json()).resolves.toEqual({
       ok: true,
       returning: true,
-      maskedMobile: "•••123",
+      returnLinkStatus: "sent",
+      maskedMobile: "•••0123",
     });
   });
 
@@ -592,20 +594,25 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
     ]);
   });
 
-  it("answers identically whether or not a message actually went", async () => {
+  it("reports failed delivery instead of claiming a send", async () => {
     lookup.existing = {
       id: "lead-1",
       mobile: STORED_MOBILE,
       declaredMonthlyPay: null,
     };
 
-    returnLink.result = { sent: true, maskedMobile: "•••123" };
+    returnLink.result = { sent: true, status: "sent", maskedMobile: "•••0123" };
     const delivered = await POST(post(body()));
-    returnLink.result = { sent: false, maskedMobile: "•••123" };
+    returnLink.result = {
+      sent: false,
+      status: "failed",
+      maskedMobile: "•••0123",
+    };
     const failed = await POST(post(body()));
 
     expect(failed.status).toBe(delivered.status);
-    await expect(failed.json()).resolves.toEqual(await delivered.json());
+    expect((await delivered.json()).returnLinkStatus).toBe("sent");
+    expect((await failed.json()).returnLinkStatus).toBe("failed");
   });
 
   it("returns neither the lead id nor the upload token on the returning branch", async () => {
@@ -629,7 +636,7 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
     // what it says for a lead that was texted, bar the mask the client renders as
     // "the mobile we have on file".
     lookup.existing = { id: "lead-1", mobile: null, declaredMonthlyPay: null };
-    returnLink.result = { sent: false, maskedMobile: null };
+    returnLink.result = { sent: false, status: "failed", maskedMobile: null };
 
     const res = await POST(post(body()));
 
@@ -637,6 +644,7 @@ describe("POST /api/leads — a returning address is not captured twice", () => 
     await expect(res.json()).resolves.toEqual({
       ok: true,
       returning: true,
+      returnLinkStatus: "failed",
       maskedMobile: null,
     });
   });
@@ -716,7 +724,7 @@ describe("POST /api/leads — WhatsApps the journey link at capture", () => {
   });
 
   it("does not send on the returning branch", async () => {
-    // A returning subbie is re-texted over SMS by lib/leads/return-link.ts on its own
+    // A returning subbie is re-texted over WhatsApp by lib/leads/return-link.ts on its own
     // throttle. WhatsApping them too would be a second message about the same journey,
     // and the returning branch is deliberately not a conversion.
     lookup.existing = {

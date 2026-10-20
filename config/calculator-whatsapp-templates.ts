@@ -26,7 +26,7 @@ export const calculatorWhatsAppTemplates = [
           body_text: [
             [
               "Dave",
-              "£1,200 – £1,800",
+              "£1,200 - £1,800",
               "https://quibo.co.uk/estimate/exampletoken",
             ],
           ],
@@ -53,3 +53,22 @@ export const calculatorWhatsAppTemplates = [
     ],
   },
 ];
+
+/** Returning customers resume their case without new-signup or fresh-estimate claims. */
+export const returningCaseWhatsAppTemplate = {
+  name: "returning_case_link_v1",
+  language: "en_GB",
+  category: "UTILITY",
+  components: [
+    {
+      type: "BODY",
+      text:
+        "It's Quibo. You asked to return to your existing CIS refund case.\n\n" +
+        "*Your case link*\nOpen your private link to pick up where you left off:\n{{1}}\n\n" +
+        "Keep this message and don't share your private link.\n\n" +
+        "*Prefer email?*\nSelect Sign in in the navigation bar at quibo.co.uk, enter the same email address associated with your case, and click the link sent to your email inbox.\n\n" +
+        "Reply STOP to stop WhatsApp messages.",
+      example: { body_text: [["https://quibo.co.uk/upload/exampletoken"]] },
+    },
+  ],
+};

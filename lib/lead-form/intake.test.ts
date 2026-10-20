@@ -666,7 +666,7 @@ describe("runLeadFormIntake — which template is sent", () => {
       "HX_estimate",
       {
         "1": "Dave",
-        "2": `${formatGBP(outcome.estimate.low)} – ${formatGBP(outcome.estimate.high)}`,
+        "2": `${formatGBP(outcome.estimate.low)} - ${formatGBP(outcome.estimate.high)}`,
         "3": ESTIMATE_LINK,
       },
     );

@@ -320,7 +320,12 @@ describe("Calculator resume", () => {
       const replace = vi.fn();
 
       await captureWithoutToken({
-        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        captureResponse: {
+          ok: true,
+          returning: true,
+          maskedMobile: "•••0123",
+          returnLinkStatus: "sent",
+        },
         // Stubbed here, not before the mount: see the note on `beforeSubmit`.
         beforeSubmit: () =>
           vi.stubGlobal("location", { ...window.location, replace }),
@@ -328,7 +333,7 @@ describe("Calculator resume", () => {
 
       expect(
         await screen.findByText(
-          /we have sent your link to the mobile ending 123\./i,
+          /sent your sign-in link via WhatsApp.*ending 0123/i,
         ),
       ).toBeTruthy();
       // The form must not come back: a second submit would send a second SMS.
@@ -352,9 +357,9 @@ describe("Calculator resume", () => {
       });
 
       expect(
-        await screen.findByText(/we do not have a mobile number we can text/i),
+        await screen.findByText(/could not send your WhatsApp sign-in link/i),
       ).toBeTruthy();
-      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+      expect(screen.queryByText(/we have sent your sign-in link/i)).toBeNull();
     });
 
     it.each([["•••123"], [null]])(
@@ -376,6 +381,41 @@ describe("Calculator resume", () => {
       },
     );
 
+    it.each(["failed", "recent"])(
+      "reports %s honestly and offers email sign-in",
+      async (returnLinkStatus) => {
+        await captureWithoutToken({
+          captureResponse: {
+            ok: true,
+            returning: true,
+            maskedMobile: "•••0123",
+            returnLinkStatus,
+          },
+        });
+        expect(
+          (
+            await screen.findByRole("link", { name: "Sign in by email" })
+          ).getAttribute("href"),
+        ).toBe("/login");
+        expect(
+          screen.getByText(/email address associated with your case/i),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(/click the sign-in link sent to your inbox/i),
+        ).toBeTruthy();
+        expect(
+          screen.queryByText(/we have sent your sign-in link/i),
+        ).toBeNull();
+        expect(
+          screen.getByText(
+            returnLinkStatus === "failed"
+              ? /could not send your WhatsApp sign-in link/i
+              : /recently sent your sign-in link via WhatsApp/i,
+          ),
+        ).toBeTruthy();
+      },
+    );
+
     /**
      * THE RETURNING SCREEN IS LIVE-ONLY, AND THAT IS THE POINT OF NOT SETTING
      * `captured` THERE.
@@ -390,9 +430,16 @@ describe("Calculator resume", () => {
      */
     it("returns to the capture form after a reload, so a mistyped address can be corrected", async () => {
       await captureWithoutToken({
-        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        captureResponse: {
+          ok: true,
+          returning: true,
+          maskedMobile: "•••0123",
+          returnLinkStatus: "sent",
+        },
       });
-      expect(await screen.findByText(/we have sent your link/i)).toBeTruthy();
+      expect(
+        await screen.findByText(/we have sent your sign-in link/i),
+      ).toBeTruthy();
 
       // The reload: a fresh mount over the same sessionStorage, which is exactly what
       // the restore effect sees after a refresh.
@@ -402,7 +449,7 @@ describe("Calculator resume", () => {
       expect(screen.getByLabelText("Full name")).toBeDefined();
       // Neither ending survives: the returning one is not persisted, and the generic
       // one would be a claim this subbie never made.
-      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+      expect(screen.queryByText(/we have sent your sign-in link/i)).toBeNull();
       expect(screen.queryByText(/we have got your details/i)).toBeNull();
     });
 
@@ -413,9 +460,16 @@ describe("Calculator resume", () => {
       // of the page view. The acknowledgement describes one submission, not a durable
       // state of the session.
       await captureWithoutToken({
-        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        captureResponse: {
+          ok: true,
+          returning: true,
+          maskedMobile: "•••0123",
+          returnLinkStatus: "sent",
+        },
       });
-      expect(await screen.findByText(/we have sent your link/i)).toBeTruthy();
+      expect(
+        await screen.findByText(/we have sent your sign-in link/i),
+      ).toBeTruthy();
 
       // Stand in for the Back button: rewind the URL, then fire popstate. jsdom's
       // history.back() is asynchronous and unreliable under fake session history —
@@ -431,7 +485,7 @@ describe("Calculator resume", () => {
       });
 
       expect(screen.getByLabelText("Full name")).toBeDefined();
-      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+      expect(screen.queryByText(/we have sent your sign-in link/i)).toBeNull();
     });
 
     it("acknowledges a tokenless capture in place, but releases it on a reload", async () => {
@@ -464,7 +518,12 @@ describe("Calculator resume", () => {
       // where submitting the same address asks the server again and gets the mask
       // back. That is the accepted trade, not a bug to fix by persisting this.
       await captureWithoutToken({
-        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        captureResponse: {
+          ok: true,
+          returning: true,
+          maskedMobile: "•••0123",
+          returnLinkStatus: "sent",
+        },
       });
 
       expect(

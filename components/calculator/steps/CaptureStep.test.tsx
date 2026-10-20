@@ -388,10 +388,15 @@ describe("CaptureStep", () => {
    */
   describe("a returning address", () => {
     /** Submit the filled form against Task 5's returning response. */
-    async function submitReturning(maskedMobile: string | null = "•••123") {
+    async function submitReturning(maskedMobile: string | null = "•••0123") {
       vi.spyOn(globalThis, "fetch").mockResolvedValue(
         new Response(
-          JSON.stringify({ ok: true, returning: true, maskedMobile }),
+          JSON.stringify({
+            ok: true,
+            returning: true,
+            maskedMobile,
+            returnLinkStatus: maskedMobile ? "sent" : "failed",
+          }),
           { status: 200, headers: { "Content-Type": "application/json" } },
         ),
       );
@@ -438,7 +443,8 @@ describe("CaptureStep", () => {
       const onCaptured = await submitReturning();
       expect(onCaptured).toHaveBeenCalledWith({
         returning: true,
-        maskedMobile: "•••123",
+        returnLinkStatus: "sent",
+        maskedMobile: "•••0123",
       });
     });
 
@@ -448,6 +454,7 @@ describe("CaptureStep", () => {
       const onCaptured = await submitReturning(null);
       expect(onCaptured).toHaveBeenCalledWith({
         returning: true,
+        returnLinkStatus: "failed",
         maskedMobile: null,
       });
     });

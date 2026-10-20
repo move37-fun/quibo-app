@@ -155,3 +155,77 @@ it("does not record an outbound message when the provider refuses it", async () 
   expect(h.insert).not.toHaveBeenCalled();
   expect(h.audit).not.toHaveBeenCalled();
 });
+
+// Returning customers must use the same consent, transport and inbox persistence.
+it("sends returning customers the dedicated template and records the message", async () => {
+  h.env.RETURN_LINK_TEMPLATE_SID = "HX_return";
+  await expect(
+    sendIntakeLink({ ...input, source: "returning" }),
+  ).resolves.toEqual({ messageSent: true });
+  expect(h.send).toHaveBeenCalledExactlyOnceWith(input.mobile, "HX_return", {
+    "1": input.link,
+  });
+  expect(h.insert).toHaveBeenCalledWith(
+    expect.objectContaining({
+      lead_id: input.leadId,
+      channel: "whatsapp",
+      twilio_sid: "SM1",
+    }),
+  );
+  expect(h.audit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      metadata: expect.objectContaining({
+        via: "return_link_automation",
+        templateSid: "HX_return",
+      }),
+    }),
+  );
+});
+it("honours STOP for returning customers", async () => {
+  h.env.RETURN_LINK_TEMPLATE_SID = "HX_return";
+  h.allowed = false;
+  await expect(
+    sendIntakeLink({ ...input, source: "returning" }),
+  ).resolves.toEqual({ messageSent: false });
+  expect(h.send).not.toHaveBeenCalled();
+});
+it("does not substitute signup wording when the returning template is unavailable", async () => {
+  await expect(
+    sendIntakeLink({ ...input, source: "returning" }),
+  ).resolves.toEqual({ messageSent: false });
+  expect(h.send).not.toHaveBeenCalled();
+});
+it("selects the returning template on direct Meta", async () => {
+  h.env = {
+    WHATSAPP_PROVIDER: "meta",
+    BASE_URL: "http://localhost:3100",
+    META_WHATSAPP_RETURN_TEMPLATE: "meta:returning_case_link_v1:en_GB",
+  };
+  await sendIntakeLink({ ...input, source: "returning" });
+  expect(h.send).toHaveBeenCalledExactlyOnceWith(
+    input.mobile,
+    "meta:returning_case_link_v1:en_GB",
+    { "1": input.link },
+  );
+});
+
+it("never logs provider errors containing a returning customer's number or private link", async () => {
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  h.env.RETURN_LINK_TEMPLATE_SID = "HX_return";
+  h.send.mockResolvedValue({
+    ok: false,
+    error: `Refused ${input.mobile} ${input.link}`,
+  });
+  try {
+    await expect(
+      sendIntakeLink({ ...input, source: "returning" }),
+    ).resolves.toEqual({ messageSent: false });
+    expect(errors).toHaveBeenCalled();
+    const logged = JSON.stringify(errors.mock.calls);
+    expect(logged).not.toContain(input.mobile);
+    expect(logged).not.toContain(input.link);
+    expect(logged).toContain("lead-1");
+  } finally {
+    errors.mockRestore();
+  }
+});
