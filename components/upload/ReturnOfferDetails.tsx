@@ -1,5 +1,6 @@
 import { Check, ShieldCheck } from "lucide-react";
 import { formatPence } from "@/lib/expense-form/copy";
+import { cn } from "@/lib/utils";
 
 /** Lead with the customer's calculated refund; the download fee is secondary. */
 export function ReturnOfferDetails({
@@ -12,7 +13,12 @@ export function ReturnOfferDetails({
   const balanceDue = refundPence < 0;
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 sm:grid-cols-[1.4fr_1fr] sm:items-center">
+      <div
+        className={cn(
+          "grid gap-6 sm:items-center",
+          !paid && "sm:grid-cols-[1.4fr_1fr]",
+        )}
+      >
         <div className="@container min-w-0 space-y-3 rounded-2xl border border-primary/30 bg-primary/10 p-5 sm:p-6">
           <h2 className="text-lg font-medium">
             {balanceDue
@@ -48,7 +54,9 @@ export function ReturnOfferDetails({
         )}
       </div>
       <div className="border-t border-border pt-6">
-        <h3 className="text-xl font-semibold">Your return pack includes</h3>
+        <h3 className="text-xl font-semibold">
+          Your tax return pack includes.
+        </h3>
         <ul className="mt-4 grid gap-4 sm:grid-cols-2">
           {[
             "Official SA100 and SA103S forms",

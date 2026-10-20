@@ -19,5 +19,8 @@ it.each([false, true])(
       screen.getByText(/HMRC decides your final tax liability/),
     ).toBeTruthy();
     expect(screen.queryByText("£99") !== null).toBe(!paid);
+    expect(
+      screen.getByRole("heading", { name: "Your tax return pack includes." }),
+    ).toBeTruthy();
   },
 );

@@ -404,23 +404,38 @@ it("retries the exact replacement setup confirmed by the card form", async () =>
   });
 });
 
-it.each(["card_required", "ready"] as const)(
-  "explains online filing before and after payment (%s)",
+it.each(["card_required", "payment_pending", "payment_failed"] as const)(
+  "withholds online filing guidance before successful payment (%s)",
   (initialPaymentState) => {
-    renderBody({
-      initialPaymentState,
-      alreadyAuthorized: initialPaymentState === "ready",
-    });
+    const { container } = renderBody({ initialPaymentState });
     expect(
-      screen
-        .getByRole("link", { name: /File online with HMRC/ })
-        .getAttribute("href"),
-    ).toBe("https://www.gov.uk/log-in-file-self-assessment-tax-return");
-    expect(screen.getByText(/31 January 2027/)).toBeTruthy();
-    expect(screen.getByText(/does not submit your return/)).toBeTruthy();
-    expect(screen.queryByText(/then sign and file/)).toBeNull();
+      screen.queryByRole("link", { name: /File online with HMRC/ }),
+    ).toBeNull();
+    expect(
+      container.querySelector('[data-slot="online-filing-guidance"]'),
+    ).toBeNull();
   },
 );
+
+it("shows the PDF download before online filing after payment", () => {
+  renderBody({ initialPaymentState: "ready", alreadyAuthorized: true });
+  const download = screen.getByRole("button", { name: "Download my PDF" });
+  const online = screen.getByRole("link", { name: /File online with HMRC/ });
+  const support = screen.getByRole("button", {
+    name: "Need a correction? Contact support",
+  });
+  expect(
+    online.compareDocumentPosition(support) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    download.compareDocumentPosition(online) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(online.getAttribute("href")).toBe(
+    "https://www.gov.uk/log-in-file-self-assessment-tax-return",
+  );
+  expect(screen.getByText(/31 January 2027/)).toBeTruthy();
+  expect(screen.getByText(/does not submit your return/)).toBeTruthy();
+});
 
 it("links a filed revision to HMRC's amendment process", () => {
   renderBody({

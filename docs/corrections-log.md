@@ -405,3 +405,11 @@ so external approval, activation and handset delivery remain unverified.
 The UI copy points directly to its email sign-in button. Gabriel corrected the
 initial navbar instructions because a button already sits immediately below the
 sentence; copy should name the action available in that same component.
+
+## 20 October 2026: Stripe payment focus outlines were clipped
+
+Gabriel noticed that the newly themed Stripe inputs had partly hidden active edges. The custom accordion padding was set to zero. Switched the card-only Payment Element to its tabs layout, which removes the redundant Card icon and heading while keeping room for focus rings. Edge checks at desktop and mobile widths verify that the three-pixel ring fits within the iframe and clipping ancestors for card number, expiry, security code and country. The three payment disclosures now appear in one app-owned paragraph, with Stripe’s duplicate card terms disabled through its documented option; card-saving consent, the one-off amount, no-subscription statement and bank descriptor remain visible.
+
+## 20 October 2026: Paid PDF confirmation repeated information
+
+Gabriel requested removing the remaining PDF-download-started message entirely rather than shortening it again. Removed that message and its state. The correction support link now follows the complete online filing section at the bottom of the paid card. Downloads retain their loading and error feedback.

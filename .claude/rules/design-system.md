@@ -90,3 +90,7 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 - **Restoring Working from home through an old question, category, or PDF helper** — the feature was removed on 6 Oct 2026. Keep retired answers readable for history only; reject new submissions and exclude them from new calculations and filing records.
 
 - **Using native `<details>/<summary>` for admin disclosures** produces controls that differ from the shared shadcn UI. Use `CollapsibleSection` for independent disclosures, with `defaultOpen={false}` when content starts hidden. Keep existing evidence mounted when replacing a native disclosure. Incident: [corrections log](../../docs/corrections-log.md).
+
+- **Removing Stripe accordion padding to flatten a card-only form** can clip the input focus rings inside its iframe. Use the single-method `tabs` layout to omit the redundant Card heading, retain Stripe’s layout spacing, and check every focused field including the bottom country selector at desktop and mobile widths.
+
+- **Adding a success sentence after a paid PDF download** repeats the download action and crowds the card. Keep loading and error feedback; place the correction support link below online filing at the bottom of the paid return card.

@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useTransition,
 } from "react";
 
 export interface FormIssue {
@@ -19,13 +20,15 @@ export interface FormIssue {
 }
 
 import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
 
 const FormNavigationContext = createContext<{
   issues: readonly FormIssue[];
   register: (key: symbol, validate: () => readonly FormIssue[]) => () => void;
   refresh: () => void;
   validate: () => boolean;
-  confirm: () => void;
+  confirm: (action?: () => void) => void;
+  isConfirming: boolean;
   registerConfirm: (action: () => void) => () => void;
   registerReveal: (target: string, reveal: () => void) => () => void;
 } | null>(null);
@@ -54,7 +57,11 @@ export function QuestionsFormNavigation({
   formHref?: string;
 }) {
   const confirmAction = useRef<(() => void) | null>(null);
-  const confirm = useCallback(() => confirmAction.current?.(), []);
+  const [isConfirming, startConfirming] = useTransition();
+  // Both controls stay pending through the App Router's Form navigation.
+  const confirm = useCallback((action?: () => void) => {
+    startConfirming(() => (action ?? confirmAction.current)?.());
+  }, []);
   const registerConfirm = useCallback((action: () => void) => {
     confirmAction.current = action;
     return () => {
@@ -140,6 +147,7 @@ export function QuestionsFormNavigation({
       refresh,
       validate,
       confirm,
+      isConfirming,
       registerConfirm,
       registerReveal,
     }),
@@ -149,6 +157,7 @@ export function QuestionsFormNavigation({
       refresh,
       validate,
       confirm,
+      isConfirming,
       registerConfirm,
       registerReveal,
     ],
@@ -285,8 +294,13 @@ export function ConfirmAnswersButton({
     <Button
       className="mt-5 w-full"
       size="lg"
-      onClick={onConfirm ?? navigation?.confirm}
+      disabled={navigation?.isConfirming ?? false}
+      aria-busy={navigation?.isConfirming ?? false}
+      onClick={() =>
+        navigation ? navigation.confirm(onConfirm) : onConfirm?.()
+      }
     >
+      {navigation?.isConfirming ? <Spinner aria-hidden="true" /> : null}
       Confirm answers
     </Button>
   );

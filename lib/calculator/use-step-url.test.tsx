@@ -180,7 +180,7 @@ describe("useStepUrl", () => {
     expect(currentUrl()).toBe("/plumber-tax-calculator");
   });
 
-  it("ignores an unrecognised token", async () => {
+  it("replaces an unrecognised token with the stored result", async () => {
     window.history.replaceState(
       null,
       "",
@@ -188,13 +188,13 @@ describe("useStepUrl", () => {
     );
     render(<Probe ctx={ESTIMATED} />);
     await click("restore");
-    expect(step()).toBe("input");
+    expect(step()).toBe("result");
     // A token that never parsed must not linger either — otherwise every refresh
     // re-asks the same unanswerable question.
-    expect(currentUrl()).toBe("/plumber-tax-calculator");
+    expect(currentUrl()).toBe("/plumber-tax-calculator?step=result");
   });
 
-  it("moves the step when the browser navigates back", async () => {
+  it("keeps the stored result when Back requests the retired input", async () => {
     render(<Probe ctx={ESTIMATED} />);
     await click("to result");
     // Stand in for the Back button: rewind the URL, then fire popstate (see the
@@ -203,7 +203,7 @@ describe("useStepUrl", () => {
       window.history.replaceState(null, "", "/plumber-tax-calculator");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    expect(step()).toBe("input");
+    expect(step()).toBe("result");
   });
 
   it("does not write history on a popstate", async () => {

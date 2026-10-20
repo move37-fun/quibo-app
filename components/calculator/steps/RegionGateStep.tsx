@@ -1,7 +1,5 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-
 /**
  * Region gate — we don't cover this region yet.
  *
@@ -21,7 +19,7 @@ import { Button } from "@/components/ui/button";
  * Copy names the regions we DO cover rather than only the one we don't, so a subbie
  * in Wales or Northern Ireland who mis-clicked can tell at a glance that they qualify.
  */
-function RegionGateStep({ onEdit }: { onEdit: () => void }) {
+function RegionGateStep() {
   return (
     <div>
       <span className="text-muted-foreground text-xs font-semibold uppercase tracking-widest">
@@ -34,10 +32,6 @@ function RegionGateStep({ onEdit }: { onEdit: () => void }) {
         Scotland sets its own income tax bands, so we&rsquo;d only be guessing
         at your refund. Right now we cover England, Wales and Northern Ireland.
       </p>
-
-      <Button variant="subtle-link" onClick={onEdit} className="w-full mt-3">
-        Edit my numbers
-      </Button>
 
       <p className="text-muted-foreground mt-3 text-center text-xs">
         Not a guarantee. You can also claim free at gov.uk.

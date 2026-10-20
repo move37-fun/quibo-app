@@ -16,7 +16,7 @@ import { Check } from "lucide-react";
 const POINTS = [
   "Conservative, accountant-set rules",
   "Fixed fee",
-  "Refund to your account",
+  "Refund to your bank account",
   "Free to check",
 ];
 

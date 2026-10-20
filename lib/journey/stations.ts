@@ -380,7 +380,8 @@ function navFor(
   formReachable: boolean,
   formReady: boolean,
 ): JourneyStationNav | undefined {
-  if (!source) return undefined;
+  // Form is the final handoff: earlier stations remain progress labels, not links.
+  if (!source || source.here === "form") return undefined;
   // A saved answer advances the artefact position before the whole question
   // set is complete. The return page would redirect an unfinished case back.
   if (station === "form" && !formReady) return undefined;

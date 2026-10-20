@@ -109,9 +109,9 @@ describe("Calculator resume", () => {
     expect(screen.getByText("Your CIS refund estimate")).toBeDefined();
   });
 
-  it("persists exactly the six money fields to sessionStorage on submit", async () => {
+  it("persists monthly pay with empty legacy optional fields", async () => {
     // The regression this guards: onCalculate must pass an explicit six-field
-    // literal to setSubmitted, never the raw form `values` — a variable is exempt
+    // literal for the snapshot, never the raw form `values` — a variable is exempt
     // from excess-property checking, so a future non-money field added to
     // inputSchema would otherwise ride along into sessionStorage unnoticed (PII
     // risk, and a corrupt payload that fails resumeStateSchema on the next read).
@@ -129,6 +129,14 @@ describe("Calculator resume", () => {
     expect(Object.keys(written.figures).sort()).toEqual(
       ["assetPurchases", "cis", "expenses", "materials", "monthlyPay"].sort(),
     );
+    expect(written.figures).toEqual({
+      monthlyPay: "42,000",
+      cis: "",
+      expenses: "",
+      materials: "",
+      assetPurchases: "",
+    });
+    expect(written).not.toHaveProperty("showAdvanced");
   });
 
   it("falls back to the input step when a step token has nothing behind it", async () => {
@@ -143,8 +151,8 @@ describe("Calculator resume", () => {
     seed(stored());
     await mountAt(`/${trade.slug}?step=result`);
     expect(screen.getByText("You could be owed around")).toBeDefined();
-    // The income the estimate was built from, proving the figures came back.
-    expect(screen.getByText("£45,000")).toBeDefined();
+    // The entered monthly income remains visible after the breakdown was removed.
+    expect(screen.getByText(/Worked out from £3,000 a month/)).toBeDefined();
   });
 
   it("resumes the VAT gate for a total at the threshold", async () => {
@@ -200,7 +208,7 @@ describe("Calculator resume", () => {
       seed(stored({ region: "rest_of_uk" }));
       await mountAt(`/${trade.slug}?step=region`);
       expect(screen.queryByText(GATE_HEADLINE)).toBe(null);
-      expect(currentUrl()).toBe(`/${trade.slug}`);
+      expect(currentUrl()).toBe(`/${trade.slug}?step=result`);
     });
   });
 

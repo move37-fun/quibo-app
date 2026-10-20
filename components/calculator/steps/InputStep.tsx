@@ -3,14 +3,7 @@
 import type { useForm } from "react-hook-form";
 import { MoneyField } from "@/components/calculator/fields/MoneyField";
 import { Button } from "@/components/ui/button";
-import {
-  FieldDescription,
-  FieldGroup,
-  FieldLegend,
-  FieldSet,
-} from "@/components/ui/field";
 import { Form } from "@/components/ui/form";
-import type { Trade } from "@/config/trades";
 import type { InputValues } from "@/lib/calculator/input-schema";
 
 /**
@@ -20,46 +13,20 @@ import type { InputValues } from "@/lib/calculator/input-schema";
  * `calc_vat_gate` events and every `setStep`. Nothing in this file may call `track()`
  * or `calculateRefund()`.
  *
- * The form instance is created and held by the container, not here, so the entered
- * figures survive the result → "edit my numbers" round-trip, which unmounts this
- * component.
+ * The container owns the one-time monthly-pay submission. Results have no edit flow.
  */
 function InputStep({
   form,
   onSubmit,
-  showAdvanced,
-  setShowAdvanced,
-  trade,
 }: {
   form: ReturnType<typeof useForm<InputValues>>;
   onSubmit: (values: InputValues) => void;
-  /**
-   * Whether the optional refinement figures are showing. Only ever turned on from
-   * the result step's "Edit my numbers" — this step no longer offers a way in, so
-   * a first-time subbie sees exactly one question.
-   */
-  showAdvanced: boolean;
-  setShowAdvanced: (v: boolean) => void;
-  trade: Trade;
 }) {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)}>
         <h2 className="text-2xl font-bold">Your CIS refund estimate</h2>
 
-        {/* No strapline between the heading and the field. "One question. The rest
-            we estimate from <trade> averages." was cut on 2026-09-07 against Rich's
-            4 Sep mockup, which goes straight from the heading to the question.
-
-            ⚠️ Know what that cost, before restoring or re-cutting it: the SAME
-            estimated-from-averages sentence survives only in the optional-figures
-            FieldSet below, which renders behind `showAdvanced` — reachable solely
-            from ResultStep's "Edit my numbers". So a FIRST-TIME subbie is no longer
-            told, on the screen where they type the figure, that everything else is a
-            trade average. What still holds the honesty line is the output itself:
-            the result is always a range carrying "Estimate: confirm before you
-            file", never a single figure. If that range copy is ever softened, this
-            sentence needs to come back here. */}
         <MoneyField
           control={form.control}
           name="monthlyPay"
@@ -120,93 +87,8 @@ function InputStep({
             unsupported region, and `clampStep` still floors a stale token to it, so the
             guard relights the moment anything passes a region again. */}
 
-        {/* THE OPTIONAL FIGURES ARE NOW REFINEMENT, REACHED ONLY AFTER THE RESULT.
-            There is no "Know your numbers? Add them" toggle on the first view any
-            more: the point of the change is that a subbie arriving from an ad sees
-            ONE question, and an opener that offers five more fields is still a form
-            however collapsed it is.
-
-            The only way `showAdvanced` becomes true is ResultStep's "Edit my
-            numbers", which the container wires to set it — so these fields appear
-            once the subbie has a figure in hand and wants to sharpen it, which is
-            also when they have a reason to go and find the real numbers. Nothing was
-            deleted; it moved later in the journey. The "Hide" button below closes it
-            again without leaving the step. */}
-        {showAdvanced && (
-          <FieldSet className="mt-3">
-            <FieldLegend>Your own figures</FieldLegend>
-            <FieldDescription>
-              All optional. Anything you leave blank we estimate from{" "}
-              {trade.name} averages.
-            </FieldDescription>
-            <FieldGroup>
-              <MoneyField
-                control={form.control}
-                name="cis"
-                label="CIS tax already deducted"
-                hint="optional: we assume 20%"
-                placeholder="e.g. 8,400"
-              />
-              {/* Materials is NOT a cost input (Aaron, 2026-08-13): a materials
-                  line on a CIS statement isn't evidence the money was spent, so
-                  it never reduces profit. It is used only to find the labour
-                  element that CIS was deducted from. The label and hint say so
-                  outright at his explicit request — "we should also make it
-                  clear we do not use that figure as the cost, so they need to
-                  tell us the cost separately" — because the old wording
-                  ("Materials in that total") invited copying the number across
-                  as a claim. */}
-              <MoneyField
-                control={form.control}
-                name="materials"
-                label="Materials shown on your CIS statements"
-                // Trimmed from 25 words to 13 (White, lesson 18 — "omit needless
-                // words"). Both halves Aaron insisted on survive: what the figure
-                // IS for (the labour base CIS was charged on) and what it is NOT
-                // (an expense we deduct).
-                hint="optional: tells us the labour your CIS was charged on. Not a cost."
-                placeholder="e.g. 5,000"
-              />
-              <MoneyField
-                control={form.control}
-                name="expenses"
-                label="Your yearly expenses"
-                // Trimmed from 21 words to 12, keeping the two instructions that
-                // matter: materials the subbie BOUGHT belong here (unlike the
-                // field above), and the invoices have to be kept.
-                hint="optional: we'll use a trade average. Include materials you bought, and keep the invoices."
-                placeholder="tools, travel, materials you bought…"
-              />
-              {/* Capital items — recorded for the accountant, NOT used in the
-                  estimate. Their tax treatment (AIA, written-down value, …) has no
-                  single rule, so we capture the raw figures and leave the treatment
-                  to a human. */}
-              <MoneyField
-                control={form.control}
-                name="assetPurchases"
-                label="Assets bought this year: van, large tools (optional)"
-                hint="optional: recorded for your accountant, not used here"
-                placeholder="e.g. 12,000"
-              />
-            </FieldGroup>
-            {/* `w-auto` cancels the `block` size's `w-full`: this hugs its text and
-                sits left under the fields, unlike the full-width secondary actions
-                that size was promoted for. */}
-            <Button
-              type="button"
-              variant="subtle-link"
-              onClick={() => setShowAdvanced(false)}
-              className="mt-3 w-auto"
-            >
-              Hide
-            </Button>
-          </FieldSet>
-        )}
-
         <Button type="submit" className="w-full mt-5">
-          {/* Reads as a re-run once the subbie is refining figures they have just
-              seen an estimate for, and as the first ask otherwise. */}
-          {showAdvanced ? "Update my estimate →" : "See my estimate →"}
+          See my estimate →
         </Button>
 
         <p className="text-muted-foreground mt-3 text-center text-xs">

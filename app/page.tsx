@@ -106,8 +106,8 @@ const STEPS = [
     body: "Send us your CIS & bank statements and our AI will read every transaction to find the expenses you can claim.",
   },
   {
-    title: "Refund to your account",
-    body: "You file your own claim and HMRC pays the refund straight into your account. We charge a fixed fee of £99 when we hand you the finished return.",
+    title: "Refund to your bank account",
+    body: "We charge a fixed fee of £99 when we hand you the finished return, then you file your own claim online with HMRC. HMRC pays the refund straight into your bank account.",
   },
 ];
 

@@ -24,8 +24,8 @@
  * the two screens look consistent would silently restore the dead end.
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import "../../../test/dom-stubs";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 
@@ -33,7 +33,7 @@ afterEach(cleanup);
 
 describe("VatGateStep", () => {
   it("says this one needs a human, and explains why", () => {
-    render(<VatGateStep onEdit={() => {}} />);
+    render(<VatGateStep />);
     expect(screen.getByText("This one needs a human")).toBeTruthy();
     expect(screen.getByText(/VAT-registration territory/)).toBeTruthy();
   });
@@ -41,7 +41,7 @@ describe("VatGateStep", () => {
   it("offers a real route to a human, not just the promise of one", () => {
     // THE load-bearing assertion, and the defect this file was created for. The copy
     // has always said "get in touch"; until this shipped there was nothing to press.
-    render(<VatGateStep onEdit={() => {}} />);
+    render(<VatGateStep />);
     const link = screen.getByRole("link", { name: /get in touch/i });
     expect(link.getAttribute("href")).toBe("/contact");
   });
@@ -49,31 +49,29 @@ describe("VatGateStep", () => {
   it("does not send them back to edit as the only way out", () => {
     // What made this a dead end rather than merely a missing link: the single control
     // was "Edit my numbers", so the only action on offer was to go back and change the
-    // income figure that had just disqualified them. Both routes must exist.
-    render(<VatGateStep onEdit={() => {}} />);
+    // income figure that had just disqualified them. Contact must stay available.
+    render(<VatGateStep />);
     expect(screen.getByRole("link", { name: /get in touch/i })).toBeTruthy();
-    expect(screen.getByText("Edit my numbers")).toBeTruthy();
+    expect(screen.queryByText("Edit my numbers")).toBeNull();
   });
 
-  it("routes back to the form", () => {
-    const onEdit = vi.fn();
-    render(<VatGateStep onEdit={onEdit} />);
-    fireEvent.click(screen.getByText("Edit my numbers"));
-    expect(onEdit).toHaveBeenCalledOnce();
+  it("offers no edit action", () => {
+    render(<VatGateStep />);
+    expect(screen.queryByText("Edit my numbers")).toBeNull();
   });
 
   it("shows the threshold but never a refund figure", () => {
     // The threshold is the reason for the refusal, so it belongs here. What must NOT
     // appear is an estimate: no engine call ran for this subbie, and a figure would
     // mean one had.
-    render(<VatGateStep onEdit={() => {}} />);
+    render(<VatGateStep />);
     expect(screen.getByText(/£90,000 or more/)).toBeTruthy();
     expect(screen.queryByText(/could be owed/i)).toBe(null);
   });
 
   it("keeps the standing gov.uk disclosure", () => {
     // Present on every terminal screen in the flow; a gate is no reason to drop it.
-    render(<VatGateStep onEdit={() => {}} />);
+    render(<VatGateStep />);
     expect(screen.getByText(/claim free at gov.uk/)).toBeTruthy();
   });
 });

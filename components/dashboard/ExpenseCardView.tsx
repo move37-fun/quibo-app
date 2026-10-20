@@ -391,6 +391,20 @@ function keyFromQuestionId(id: string): string {
   return id.slice(id.indexOf(":") + 1);
 }
 
+/** A merchant with one source transaction needs only a whole-work or personal choice. */
+function hasSingleMerchantTransaction(
+  card: ExpenseCard,
+  field: CardField,
+): boolean {
+  const merchantKey = field.questionId
+    ? keyFromQuestionId(field.questionId)
+    : null;
+  const group =
+    card.groups.find((group) => group.merchantKey === merchantKey) ??
+    (card.groups.length === 1 ? card.groups[0] : undefined);
+  return group?.lines.length === 1;
+}
+
 /** Rich's vehicle-arrangement choices → the `VehicleFinanceType` the server stores. */
 const VEHICLE_ARRANGEMENT_TO_FINANCE_TYPE: Record<
   string,
@@ -734,7 +748,11 @@ function ChoiceControl({
   disabled?: boolean;
 }) {
   const current = value?.kind === "choice" ? value.value : "";
-  const options = field.options ?? [];
+  const options = (field.options ?? []).filter(
+    (option) =>
+      option.label !== "Some work" ||
+      !hasSingleMerchantTransaction(card, field),
+  );
   // Generic all/some/none choices now use Rich's three short labels and fit
   // on a wrapping row. Longer category-specific lists of 4+ stay vertical;
   // no list has a blank placeholder (see CHOICE_OPTIONS).
@@ -2812,17 +2830,27 @@ export function ExpenseCardView({
                   ["some", "Some work"],
                   ["none", "All personal"],
                 ] as const
-              ).map(([value, label]) => (
-                <Field key={value} orientation="horizontal" className="w-auto">
-                  <RadioGroupItem
-                    id={`${card.id}-merchant-${value}`}
-                    value={value}
-                  />
-                  <FieldLabel htmlFor={`${card.id}-merchant-${value}`}>
-                    {label}
-                  </FieldLabel>
-                </Field>
-              ))}
+              )
+                .filter(
+                  ([value]) =>
+                    value !== "some" ||
+                    !hasSingleMerchantTransaction(card, field),
+                )
+                .map(([value, label]) => (
+                  <Field
+                    key={value}
+                    orientation="horizontal"
+                    className="w-auto"
+                  >
+                    <RadioGroupItem
+                      id={`${card.id}-merchant-${value}`}
+                      value={value}
+                    />
+                    <FieldLabel htmlFor={`${card.id}-merchant-${value}`}>
+                      {label}
+                    </FieldLabel>
+                  </Field>
+                ))}
             </RadioGroup>
           </Field>
         </FormValidationField>

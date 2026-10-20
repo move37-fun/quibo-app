@@ -435,3 +435,35 @@ it("omits the public estimate when an account resumes an existing case", () => {
     "form",
   ]);
 });
+
+it.each(["token", "session"] as const)(
+  "keeps Documents and Questions non-clickable on Form (%s)",
+  (kind) => {
+    const rail = journeyStationsFrom(
+      known({ statementBatchCount: 1, proposalCount: 1, answerCount: 1 }),
+      "form",
+      {
+        formReachable: true,
+        formReady: true,
+        stepped: true,
+        here: "form",
+        nav:
+          kind === "token"
+            ? { kind, token: "tok", here: "form" }
+            : { kind, leadId: "case-1", here: "form" },
+      },
+    );
+    expect(rail?.find((entry) => entry.station === "documents")?.label).toBe(
+      "Documents",
+    );
+    expect(rail?.find((entry) => entry.station === "questions")?.label).toBe(
+      "Questions",
+    );
+    expect(
+      rail?.find((entry) => entry.station === "documents")?.nav,
+    ).toBeUndefined();
+    expect(
+      rail?.find((entry) => entry.station === "questions")?.nav,
+    ).toBeUndefined();
+  },
+);

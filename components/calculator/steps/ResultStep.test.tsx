@@ -65,7 +65,6 @@ function renderResult(
       taxYear={TAX_YEAR}
       monthlyPay="3,000"
       assetsEntered={false}
-      onEdit={() => {}}
       onWantExact={() => {}}
       {...props}
     />,
@@ -83,6 +82,10 @@ describe("ResultStep", () => {
     // Both ends must be on screen: a lone central figure would read as a promise.
     expect(screen.getByText(/£1,800/)).toBeTruthy();
     expect(screen.getByText(/£2,400/)).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /edit my numbers/i }),
+    ).toBeNull();
+    expect(screen.queryByText(/Not right\?/)).toBeNull();
   });
 
   it("says so when the expenses or CIS figures were defaulted", () => {
@@ -110,25 +113,19 @@ describe("ResultStep", () => {
     expect(screen.getByText(/not reflected in this estimate/i)).toBeTruthy();
   });
 
-  it("states the no-refund case without hiding the breakdown", () => {
+  it("states the no-refund case without the removed breakdown", () => {
     renderResult({ noRefundDue: true });
     expect(
       screen.getByText(/No refund showing on these figures/i),
     ).toBeTruthy();
-    expect(screen.getByText("Profit")).toBeTruthy();
+    expect(screen.queryByText("Profit")).toBe(null);
   });
 
-  // Pins the fix for the misreading in James's 8 Sep 2026 report: the allowance
-  // must be VISIBLE, not merely applied inside `incomeTax`. Asserts the figures
-  // too, not just the labels — a row showing the wrong number would still pass a
-  // label-only check, and this is the panel a subbie decides to trust.
-  it("shows the personal allowance and the income actually taxed", () => {
-    renderResult();
-    expect(screen.getByText("Tax-free allowance")).toBeTruthy();
-    expect(screen.getByText("−£12,570")).toBeTruthy();
-    expect(screen.getByText("Taxable income")).toBeTruthy();
-    // The fixture's profit is £33,000, so £33,000 − £12,570.
-    expect(screen.getByText("£20,430")).toBeTruthy();
+  it("omits the breakdown and multi-year projection from the result", () => {
+    const { container } = renderResult();
+    expect(container.querySelector("dl")).toBe(null);
+    expect(screen.queryByText(/Most CIS subbies claim/)).toBe(null);
+    expect(screen.queryByText("Tax-free allowance")).toBe(null);
   });
 
   // The typed monthly figure is pay AS RECEIVED, so the caption must not claim it
