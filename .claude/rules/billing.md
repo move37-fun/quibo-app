@@ -10,6 +10,46 @@ paths:
 
 # Billing (Stripe) — two prices, one per cohort
 
+## WhatsApp payment confirmations (October 2026)
+
+After persisting a verified `payment_intent.succeeded`, the Stripe webhook calls
+`lib/billing/payment-receipt.ts`. An approved utility template is configured through
+`META_WHATSAPP_PAYMENT_TEMPLATE` (direct Meta) or `WHATSAPP_PAYMENT_TEMPLATE_SID`
+(Twilio). Unset means off. Apply `20261020093000_payment_receipts.sql` before enabling.
+The sender uses the stored GBP fee and mobile, requires explicit WhatsApp permission,
+and honours number-wide STOP suppression. Receipts are transactional, with no marketing.
+
+The unique `payment_receipts.payment_id` reservation prevents concurrent or repeated
+Stripe events from sending twice. Failures before reservation return 503 for Stripe
+retry. A transport that proves no message POST was attempted marks the receipt
+`retryable`; only this state may be atomically reclaimed with a fresh token. A provider
+timeout after submission is recorded as `uncertain`, never blindly
+resent. `accepted` is provider acceptance, not handset delivery. The provider ID connects
+to the existing inbox delivery callbacks. A crash can leave `claimed`; review those and
+`uncertain` rows against provider history before any manual resend. No cron retries
+and no historical customer backfill are introduced.
+
+Receipts link to `GET /api/paid-return/[token]`. This is an independent read-only
+capability, stored as a SHA-256 digest, with no fixed expiry. Every download rechecks
+revocation and successful payment, then uses the exact payment-bound authorisation and existing PDF delivery
+and regeneration path. The sender binds the paid original before issuing its receipt,
+even when customer revisions are off. It grants no upload, answer, preparation or payment permissions.
+`POST /api/prepared-return?format=pdf` accepts `downloadToken` for this path only;
+mixed ownership, revision selectors and other formats are refused. Upload-token expiry
+and revocation remain unchanged; revoke the receipt separately with
+`payment_receipts.revoked_at`. The erasure policy includes removal of this capability.
+PDF storage still expires after 30 days; retained figures and rendering profiles support
+regeneration. Preserve historical form assets so old purchases remain downloadable.
+
+Provisioning: `node scripts/submit-whatsapp-payment-template.mjs` previews exact wording
+and placeholder samples without a network request. `--yes` submits to the Meta account
+in the environment (never sends a customer message). After Meta reports APPROVED and
+UTILITY, set `META_WHATSAPP_PAYMENT_TEMPLATE=meta:payment_confirmation_v1:en_GB` in the
+intended Worker environment. For Twilio, create the same three-variable utility body and
+configure its HX content SID instead. Verify with synthetic data before production.
+Template requirements: [WhatsApp templates](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates).
+Stripe delivery semantics: [webhooks](https://docs.stripe.com/webhooks).
+
 ## Current customer flow, 12 October 2026
 
 The final priced action follows the saved card and declaration directly. High-figure thresholds no longer gate payment or create customer warning acknowledgements. Successful payment unlocks the frozen PDF immediately. Paid customers must contact support for changes: Documents and Questions redirect to Form, answer/disposition edits and customer amendment start/publish requests are refused. Existing published versions remain downloadable. Paid token PDF downloads remain available when `TOKEN_JOURNEY_STEPPED` is off; that exception never enables a new purchase.

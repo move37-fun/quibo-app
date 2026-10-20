@@ -241,6 +241,10 @@ vi.mock("@/lib/recompute/load-case-figure", () => ({
 const tokenState = vi.hoisted(() => ({
   leads: new Map<string, string>(),
 }));
+const receiptState = vi.hoisted(() => ({ resolve: vi.fn() }));
+vi.mock("@/lib/billing/payment-receipt-store", () => ({
+  resolvePaymentReceiptPurchase: receiptState.resolve,
+}));
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({
     findLeadForUnexpiredToken: async (token: string) =>
@@ -1622,6 +1626,92 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect(boxes["20"]).toBe("7250");
     expect(boxes["9"]).toBe("31000");
     expect(boxes["38"]).toBe("6200");
+  });
+
+  it("downloads the purchased PDF through a receipt even without an upload token, sign-in or new-purchase flag", async () => {
+    tokenWithAuthorization();
+    journeyState.stepped = false;
+    tokenState.leads.clear();
+    receiptState.resolve.mockResolvedValue({
+      leadId: TOKEN_LEAD,
+      original: {
+        id: "purchased-authorization",
+        figures: authState.authorised,
+        artifactId: "purchased-artifact",
+        authorizedAt: "2026-10-01",
+        seq: 1,
+      },
+    });
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        body: JSON.stringify({
+          downloadToken: "a".repeat(64),
+          figures: { turnover: 1 },
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("application/pdf");
+    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+    expect(receiptState.resolve).toHaveBeenCalledWith("a".repeat(64));
+  });
+  it("delivers the receipt's purchased original rather than a later authorization", async () => {
+    tokenWithAuthorization();
+    const figures = { ...authState.authorised };
+    receiptState.resolve.mockResolvedValue({
+      leadId: TOKEN_LEAD,
+      original: {
+        id: "purchased-authorization",
+        figures,
+        artifactId: "purchased-artifact",
+        authorizedAt: "2026-10-01",
+        seq: 1,
+      },
+    });
+    tokenWithAuthorization({ box9: 70000 });
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        body: JSON.stringify({ downloadToken: "a".repeat(64) }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(rendering.render).toHaveBeenCalledWith(
+      expect.objectContaining({
+        snapshot: expect.objectContaining({ box9: 31000 }),
+      }),
+    );
+  });
+  it.each(["preflight", "boxes", "html"])(
+    "a download receipt cannot prepare or access %s",
+    async (format) => {
+      tokenWithAuthorization();
+      receiptState.resolve.mockClear();
+      const response = await POST(
+        new Request(`http://localhost/api/prepared-return?format=${format}`, {
+          method: "POST",
+          body: JSON.stringify({
+            downloadToken: "a".repeat(64),
+            ...validBody(),
+          }),
+        }),
+      );
+      expect(response.status).toBe(404);
+      expect(receiptState.resolve).not.toHaveBeenCalled();
+    },
+  );
+  it("refuses an invalid or revoked receipt instead of falling through to anonymous figures", async () => {
+    tokenWithAuthorization();
+    receiptState.resolve.mockResolvedValue(null);
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=pdf", {
+        method: "POST",
+        body: JSON.stringify({ downloadToken: "invalid", ...validBody() }),
+      }),
+    );
+    expect(response.status).toBe(404);
+    expect(response.headers.get("content-type")).not.toBe("application/pdf");
   });
 
   it("updates the stored PDF guidance after payment without asking for identity again", async () => {

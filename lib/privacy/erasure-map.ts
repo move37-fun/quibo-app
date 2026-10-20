@@ -68,6 +68,13 @@ export interface ErasureTarget {
  */
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   {
+    name: "payment_receipts",
+    kind: "table",
+    linkedBy: "payment_id (FK to retained payments)",
+    disposition: "explicit",
+    why: "Remove or revoke durable PDF download capabilities during erasure. Retaining accounting payment rows must not preserve bearer access to an erased return.",
+  },
+  {
     name: "ai_test_runs",
     kind: "table",
     linkedBy: "test_lead_id (restrictive FK)",

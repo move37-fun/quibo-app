@@ -100,6 +100,7 @@ describe("sendWhatsAppTemplate", () => {
     const fetchMock = stubTwilio();
     const result = await sendWhatsAppTemplate("+33695409569", "HXabc", {});
     expect(result.ok).toBe(false);
+    expect(result.submission).toBe("not_submitted");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
@@ -139,5 +140,6 @@ describe("network failure resolves rather than throws", () => {
     // error strings quote the `To` number, which is the thing this guards.
     expect(result.error).not.toContain("+33695409569");
     expect(result.error).not.toContain("ENOTFOUND");
+    expect(result.submission).toBeUndefined();
   });
 });

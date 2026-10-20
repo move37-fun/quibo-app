@@ -23,6 +23,9 @@ export interface AppEnv {
   META_WHATSAPP_TEST_RECIPIENTS?: string;
   META_WHATSAPP_INTAKE_TEMPLATE?: string;
   META_WHATSAPP_ESTIMATE_TEMPLATE?: string;
+  /** Approved utility receipt template; unset keeps automatic payment confirmations off. */
+  META_WHATSAPP_PAYMENT_TEMPLATE?: string;
+  WHATSAPP_PAYMENT_TEMPLATE_SID?: string;
   /** Calculator-only templates, separate from the Facebook capture wording. */
   META_WHATSAPP_CALCULATOR_TEMPLATE?: string;
   META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE?: string;

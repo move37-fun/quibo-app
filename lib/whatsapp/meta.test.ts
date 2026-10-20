@@ -386,6 +386,7 @@ it("scrubs Meta errors and never falls back to Twilio", async () => {
     {},
   );
   expect(result.ok).toBe(false);
+  expect(result.submission).toBe("not_submitted");
   expect(result.error).not.toContain("test-secret");
   expect(result.error).not.toContain("+33695409569");
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -399,6 +400,22 @@ it("scrubs Meta errors and never falls back to Twilio", async () => {
   expect(JSON.stringify(logged.mock.calls)).not.toContain("test-secret");
   expect(JSON.stringify(logged.mock.calls)).not.toContain("+33695409569");
   logged.mockRestore();
+});
+
+it("does not label a timeout during the message POST as safe to retry", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ data: [template] }))
+    .mockRejectedValueOnce(new Error("timeout"));
+  vi.stubGlobal("fetch", fetcher);
+  const result = await sendWhatsAppTemplate(
+    "+33695409569",
+    "meta:intake:en_GB",
+    { "1": "Test", "2": "link" },
+  );
+  expect(result.ok).toBe(false);
+  expect(result.submission).toBeUndefined();
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });
 
 it("does not log provider strings disguised as diagnostic codes", async () => {

@@ -14,6 +14,7 @@
 
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
+import { sendPaymentReceipt } from "@/lib/billing/payment-receipt";
 import { getPaymentStore } from "@/lib/billing/store";
 import { readEnv } from "@/lib/env";
 import { getStripe } from "@/lib/stripe/server";
@@ -91,8 +92,19 @@ export async function POST(request: Request) {
       if (
         record?.status === "succeeded" &&
         record.stripePaymentIntentId === intent.id
-      )
+      ) {
+        // A successful charge may already be persisted by synchronous confirmation.
+        // Receipt delivery must still get its own retry/duplicate decision.
+        if (
+          status === "succeeded" &&
+          (await sendPaymentReceipt(record.id, intent.id)) === "retry"
+        )
+          return NextResponse.json(
+            { error: "receipt_unavailable" },
+            { status: 503 },
+          );
         return NextResponse.json({ received: true });
+      }
       const customer =
         typeof intent.customer === "string"
           ? intent.customer
@@ -119,6 +131,23 @@ export async function POST(request: Request) {
           { status: 503 },
         );
     }
+    if (!saved.ok)
+      return NextResponse.json(
+        { error: "payment_status_unavailable" },
+        { status: 503 },
+      );
+    // The sender rechecks the persisted intent and uses a durable, per-payment claim.
+    // Receipt problems never undo a successful payment; pre-send outages can be retried.
+    const paymentId = saved.id ?? intent.metadata?.paymentId;
+    if (
+      status === "succeeded" &&
+      paymentId &&
+      (await sendPaymentReceipt(paymentId, intent.id)) === "retry"
+    )
+      return NextResponse.json(
+        { error: "receipt_unavailable" },
+        { status: 503 },
+      );
   }
 
   // Return 200 quickly so Stripe doesn't retry.
