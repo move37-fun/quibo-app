@@ -40,7 +40,8 @@ create table public.ai_api_requests (
 create unique index ai_api_requests_provider_id on public.ai_api_requests(provider_request_id) where provider_request_id is not null;
 create index ai_api_requests_lead_started on public.ai_api_requests(lead_id,started_at desc,id desc);
 alter table public.ai_api_requests enable row level security;
-revoke all on public.ai_api_requests from public, anon, authenticated;
+-- Supabase default grants include TRUNCATE, which bypasses the row trigger.
+revoke all on public.ai_api_requests from public, anon, authenticated, service_role;
 grant select, insert, update on public.ai_api_requests to service_role;
 
 -- Freeze ownership immediately and completed evidence permanently; pending response metadata may be filled once.

@@ -35,7 +35,7 @@ const result = {
 beforeAll(async () => {
   db = new PGlite();
   await db.exec(
-    "create role anon; create role authenticated; create role service_role bypassrls;",
+    "create role anon; create role authenticated; create role service_role bypassrls; alter default privileges in schema public grant all on tables to anon, authenticated, service_role;",
   );
   await db.exec(
     readFileSync(
@@ -183,4 +183,36 @@ it("aggregates beyond row caps and safe JS integers and pages microsecond ties w
   await expect(
     db.query("select read_lead_ai_costs($1,now(),null,25)", [lead]),
   ).rejects.toThrow();
+});
+
+it("denies destructive service-role operations under Supabase default grants", async () => {
+  await db.exec("set role service_role");
+  try {
+    await expect(db.exec("truncate public.ai_api_requests")).rejects.toThrow(
+      /permission denied/,
+    );
+    await expect(db.exec("delete from public.ai_api_requests")).rejects.toThrow(
+      /permission denied/,
+    );
+    for (const privilege of ["SELECT", "INSERT", "UPDATE"]) {
+      const allowed = await db.query<{ allowed: boolean }>(
+        "select has_table_privilege('service_role','ai_api_requests',$1) as allowed",
+        [privilege],
+      );
+      expect(allowed.rows[0].allowed).toBe(true);
+    }
+    const requestId = "40000000-0000-4000-8000-000000000001";
+    const freshLead = "40000000-0000-4000-8000-000000000002";
+    await insert(requestId, freshLead);
+    await db.query(
+      "update ai_api_requests set provider_request_id='req_service_role' where id=$1",
+      [requestId],
+    );
+    expect(await finish(requestId)).toBe(true);
+    expect((await read(freshLead)).summary.totalNanoUsd).toBe("7500000");
+  } finally {
+    await db.exec("reset role");
+  }
+  expect((await read()).summary.totalNanoUsd).toBe("7500000");
+  expect((await read(otherLead)).summary.requestCount).toBe(2005);
 });
