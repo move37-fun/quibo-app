@@ -1,4 +1,6 @@
+import { AiProcessingCostCard } from "@/components/admin/AiProcessingCostCard";
 import { LeadConsentEvidence } from "@/components/admin/LeadConsentEvidence";
+import { loadLeadAiCosts } from "@/lib/admin/ai-costs";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 /**
  * Lead detail — a lead joined to its CIS documents, bank-statement batches,
@@ -128,6 +130,7 @@ export default async function LeadDetailPage({
     listAdminProfiles(),
   ]);
   if (!detail) notFound();
+  const aiCosts = await loadLeadAiCosts(id);
   const verifiedProfileId = detail.lead.verified_profile_id;
   const leadAnswers = await loadAdminLeadAnswers({
     leadId: id,
@@ -251,6 +254,8 @@ export default async function LeadDetailPage({
                 visitedStationsFrom(events),
               )}
             />
+
+            <AiProcessingCostCard leadId={id} initialData={aiCosts} />
 
             {/* Contact & capture — full width, the primary summary. */}
             <Card>

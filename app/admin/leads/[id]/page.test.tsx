@@ -99,7 +99,30 @@ vi.mock("@/lib/admin/lead-detail", async (importOriginal) => ({
   }),
 }));
 
-afterEach(cleanup);
+const costState = vi.hoisted(() => ({ available: false }));
+vi.mock("@/lib/admin/ai-costs", () => ({
+  loadLeadAiCosts: async () =>
+    costState.available
+      ? {
+          status: "available",
+          summary: {
+            totalNanoUsd: "1000000000",
+            parsingNanoUsd: "1000000000",
+            categorizationNanoUsd: "0",
+            requestCount: 1,
+            pricedRequestCount: 1,
+            excludedRequestCount: 0,
+            lastRequestedAt: null,
+          },
+          requests: [],
+          nextCursor: null,
+        }
+      : { status: "unavailable" },
+}));
+afterEach(() => {
+  cleanup();
+  costState.available = false;
+});
 
 /** Render the real tabs returned by the server page, excluding unrelated sidebar controls. */
 function findTabs(node: ReactNode): ReactElement | undefined {
@@ -131,4 +154,25 @@ it("keeps transaction data available when opening Documents from an initial Over
   expect(
     within(dialog).queryByText(/Couldn't load transaction details/),
   ).toBeNull();
+});
+
+it("loads AI costs even when initially opening the Documents tab", async () => {
+  costState.available = true;
+  const tree = await LeadDetailPage({
+    params: Promise.resolve({ id: "lead-1" }),
+    searchParams: Promise.resolve({ tab: "documents" }),
+  });
+  render(findTabs(tree));
+  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  expect(await screen.findByText("Recorded AI cost (USD)")).toBeTruthy();
+  expect(screen.getAllByText("US$1.00").length).toBeGreaterThan(0);
+});
+it("contains an AI cost read failure within the card", async () => {
+  const tree = await LeadDetailPage({
+    params: Promise.resolve({ id: "lead-1" }),
+    searchParams: Promise.resolve({}),
+  });
+  render(findTabs(tree));
+  expect(screen.getByText("AI cost information unavailable")).toBeTruthy();
+  expect(screen.getByText("Contact & capture")).toBeTruthy();
 });
