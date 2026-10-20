@@ -15,7 +15,12 @@ import { BlockedDocumentsNotice } from "@/components/dashboard/BlockedDocumentsN
 import { useJourneyVideo } from "@/components/journey/JourneyVideo";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { OrbitalLoader } from "@/components/ui/orbital-loader";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemMedia,
+} from "@/components/ui/item";
 import { Progress, ProgressValue } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -380,28 +385,39 @@ function revealStatement(file: CustomerFileView) {
   });
 }
 
-function SortingStatus({ progress }: { progress: WatchedProgress }) {
+function SortingStatus({
+  progress,
+  summary = true,
+}: {
+  progress: WatchedProgress;
+  summary?: boolean;
+}) {
   const state = progress.categorised;
   const onlyChainIssues =
     state === "partial" &&
     progress.uploads?.some((upload) => upload.sortingState === "unchained") &&
     !progress.uploads.some((upload) => upload.sortingState === "blocked");
   return (
-    <div className="mt-3 space-y-2" role="status">
-      <p className="text-muted-foreground flex items-center gap-2 text-sm">
-        {state === "running" ? (
-          <Spinner aria-hidden="true" role="presentation" />
-        ) : state === "done" ? (
-          <Check aria-hidden="true" className="text-primary size-4 shrink-0" />
-        ) : state === "partial" ||
-          state === "blocked" ||
-          state === "unchained" ? (
-          <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
-        ) : null}
-        {onlyChainIssues
-          ? "Available payments categorized. Some remaining statements do not join up; payments from those uploads are not included."
-          : SORTING_COPY[state]}
-      </p>
+    <div className={cn("space-y-2", summary && "mt-3")} role="status">
+      {summary && (
+        <p className="text-muted-foreground flex items-center gap-2 text-sm">
+          {state === "running" ? (
+            <Spinner aria-hidden="true" role="presentation" />
+          ) : state === "done" ? (
+            <Check
+              aria-hidden="true"
+              className="text-primary size-4 shrink-0"
+            />
+          ) : state === "partial" ||
+            state === "blocked" ||
+            state === "unchained" ? (
+            <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+          ) : null}
+          {onlyChainIssues
+            ? "Available payments categorized. Some remaining statements do not join up; payments from those uploads are not included."
+            : SORTING_COPY[state]}
+        </p>
+      )}
       {progress.uploads?.map((upload) => {
         if (upload.sortingState !== "unchained") return null;
         const remainingFiles = upload.files.filter(
@@ -1234,11 +1250,13 @@ function ParseTimeEstimate({
   className,
   large = false,
   heading = false,
+  sorting = false,
 }: {
   progress: WatchedProgress;
   className?: string;
   large?: boolean;
   heading?: boolean;
+  sorting?: boolean;
 }) {
   const Title = heading ? "h2" : "p";
   const titleClassName = cn(
@@ -1274,16 +1292,40 @@ function ParseTimeEstimate({
     );
   }
 
+  if (progress.cis?.stateReadFailed && heading) {
+    return (
+      <div role="status" className={cn("text-muted-foreground", className)}>
+        <Title className={titleClassName}>Document status unavailable</Title>
+        <p className="mt-1 text-sm leading-relaxed">
+          We couldn’t load the CIS document status. Your documents are saved.
+        </p>
+      </div>
+    );
+  }
   if (progress.total === 0 || progress.cis?.stateReadFailed) return null;
   const readingComplete = !documentsAwaitingRead(progress);
-  const title = readingComplete
+  let title = readingComplete
     ? "Document reading complete"
     : "Our AI is parsing your documents";
-  const copy = readingComplete
+  let copy = readingComplete
     ? progress.read === progress.total
       ? "All your statements have been read and checked."
       : `${progress.read} of ${progress.total} statements read and checked. See the document statuses below for anything that needs attention.`
     : parseTimeEstimateCopy(progress.total);
+  // The bar measures parsing only; the heading follows the subsequent sorting stage.
+  if (sorting && (readingComplete || progress.categorised === "paused")) {
+    if (progress.categorised === "running") {
+      title = "Categorizing your payments";
+      copy = "Grouping your payments for you to review.";
+    } else if (progress.categorised === "queued") {
+      title = "Preparing to categorize payments";
+      copy = "Your payments are waiting to be categorized.";
+    } else if (progress.categorised === "paused") {
+      title = "Payment sorting is paused";
+      copy =
+        "Your documents are saved. Check the document statuses below for anything that needs attention.";
+    }
+  }
   if (!copy) return null;
 
   if (large) {
@@ -1394,16 +1436,31 @@ function AiReviewProgressCard({
   }, [ready]);
   const showSortingDetails = showSorting && progress.total > 0;
   const reading = documentsAwaitingRead(progress);
-  // A durable pause takes precedence over outstanding work, which also drives polling.
-  const animating =
-    !ready &&
+  const paused =
+    !!progress.processingPauses?.length || progress.categorised === "paused";
+  const active =
+    !paused &&
     !progress.cis?.stateReadFailed &&
-    !progress.processingPauses?.length &&
-    progress.categorised !== "paused" &&
     (reading ||
       (showSortingDetails &&
         (progress.categorised === "running" ||
           progress.categorised === "queued")));
+  const needsAttention =
+    progress.cis?.stateReadFailed ||
+    (!reading && progress.read < progress.total) ||
+    ["blocked", "unchained", "partial", "unknown"].includes(
+      progress.categorised,
+    );
+  // Avoid repeating the active stage beneath its own header, retaining chain warnings.
+  const sortingSummary = !(
+    (reading && progress.categorised === "pending") ||
+    ["running", "queued", "paused"].includes(progress.categorised)
+  );
+  const sortingDetails =
+    showSortingDetails &&
+    (sortingSummary ||
+      progress.restarted ||
+      progress.uploads?.some((upload) => upload.sortingState === "unchained"));
   // Reading progress stays separate from the later payment-sorting stage.
   const percentage =
     progress.total > 0
@@ -1414,12 +1471,68 @@ function AiReviewProgressCard({
       id="ai-review"
       tabIndex={-1}
       data-slot="ai-review-progress"
-      className="border-border bg-card rounded-2xl border px-6 py-5 sm:px-8 sm:py-6"
+      className="border-border bg-card rounded-xl border p-5 sm:p-6"
     >
-      <ParseTimeEstimate progress={progress} large heading />
-      {showSortingDetails && (
-        <div className="mt-5">
-          <SortingStatus progress={progress} />
+      {/* Inspired by Studio spinner-09: compact status, contextual action, then progress. */}
+      <Item className="gap-3 border-0 p-0">
+        <ItemMedia
+          variant="icon"
+          className={cn(
+            "size-10 rounded-lg [&_svg]:size-5",
+            active || !needsAttention
+              ? "bg-primary/10 text-primary"
+              : "bg-muted text-muted-foreground",
+          )}
+        >
+          {paused ? (
+            <Pause aria-hidden="true" />
+          ) : active ? (
+            <Spinner
+              aria-hidden="true"
+              role="presentation"
+              className="motion-reduce:animate-none"
+            />
+          ) : needsAttention ? (
+            <TriangleAlert aria-hidden="true" />
+          ) : (
+            <Check aria-hidden="true" />
+          )}
+        </ItemMedia>
+        <ItemContent className="min-w-0">
+          <ParseTimeEstimate
+            progress={progress}
+            large
+            heading
+            sorting={showSortingDetails}
+            className="[&_h2]:text-base [&_p]:mt-1"
+          />
+        </ItemContent>
+        {showCheckAgain && outstanding(progress) && (
+          <ItemActions className="self-start">
+            <CheckAgainButton
+              checking={checking}
+              onClick={onRestart}
+              className="h-8 px-3 text-xs"
+            />
+          </ItemActions>
+        )}
+      </Item>
+      {percentage !== null && !progress.cis?.stateReadFailed && (
+        <Progress
+          value={percentage}
+          aria-label="Document parsing progress"
+          aria-valuetext={`${progress.read} of ${progress.total} documents parsed (${percentage}%)`}
+          className="mt-4 gap-2"
+        >
+          <span className="text-muted-foreground text-xs font-normal">
+            {progress.read} of {progress.total} documents parsed
+          </span>
+          <ProgressValue className="text-xs" />
+        </Progress>
+      )}
+      {sortingDetails && (
+        <div className="mt-4">
+          <SortingStatus progress={progress} summary={sortingSummary} />
           {(progress.categorised === "done" ||
             progress.categorised === "partial") && (
             <>
@@ -1459,31 +1572,11 @@ function AiReviewProgressCard({
           )}
         </div>
       )}
-      {percentage !== null && !progress.cis?.stateReadFailed && (
-        <Progress
-          value={percentage}
-          aria-label="Document parsing progress"
-          aria-valuetext={`${progress.read} of ${progress.total} documents parsed (${percentage}%)`}
-          className="mt-5"
+      {nextHref && (
+        <div
+          data-slot="processing-actions"
+          className="border-border mt-5 flex flex-wrap items-center gap-3 border-t pt-4"
         >
-          <ProgressValue />
-        </Progress>
-      )}
-      {animating && (
-        <div className="mt-4 flex items-center gap-3" role="status">
-          <OrbitalLoader size={80} className="text-primary" />
-          <p className="text-muted-foreground text-sm">
-            {reading
-              ? "Reading your documents…"
-              : progress.categorised === "queued"
-                ? "Waiting to categorize your payments…"
-                : "Categorizing your payments…"}
-          </p>
-        </div>
-      )}
-      {(nextHref ||
-        (showSortingDetails && showCheckAgain && outstanding(progress))) && (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
           {nextHref &&
             (ready ? (
               <Button
@@ -1505,9 +1598,6 @@ function AiReviewProgressCard({
                 Continue to Questions
               </Button>
             ))}
-          {showCheckAgain && outstanding(progress) && (
-            <CheckAgainButton checking={checking} onClick={onRestart} />
-          )}
         </div>
       )}
       {nextHref && showRequirements && !ready && (

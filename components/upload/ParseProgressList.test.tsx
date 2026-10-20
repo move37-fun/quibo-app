@@ -17,12 +17,6 @@ import {
 import { pdf, pick } from "../../test/stubs/file-picker";
 import { ParseProgressList } from "./ParseProgressList";
 
-vi.mock("@/components/ui/orbital-loader", () => ({
-  OrbitalLoader: () => (
-    <canvas data-slot="orbital-loader" tabIndex={-1} aria-hidden="true" />
-  ),
-}));
-
 const navigation = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 
@@ -608,17 +602,27 @@ describe("ParseProgressList", () => {
               : "Our AI is parsing your documents",
         })
         .closest('[role="status"]');
-      expect(statusCard?.querySelector("svg")).toBeNull();
+      const statusRow = statusCard?.closest('[data-slot="item"]');
+      expect(
+        statusRow?.querySelector('[data-slot="item-media"] svg'),
+      ).toBeTruthy();
       const coverage = screen.getByRole("region", {
         name: "Statement coverage for 2025/26",
       });
       const reviewCard = bar.closest('[data-slot="ai-review-progress"]');
-      if (read === 36) expect(reviewCard?.lastElementChild).toBe(bar);
-      else {
-        expect(bar.nextElementSibling?.querySelector("canvas")).toBeTruthy();
+      expect(
+        within(bar).getByText(`${read} of 36 documents parsed`),
+      ).toBeTruthy();
+      if (read !== 36) {
+        const checkAgain = within(reviewCard as HTMLElement).getByRole(
+          "button",
+          { name: "Check again" },
+        );
+        expect(checkAgain.closest('[data-slot="item-actions"]')).toBeTruthy();
         expect(
-          bar.nextElementSibling?.nextElementSibling?.textContent,
-        ).toContain("Check again");
+          checkAgain.compareDocumentPosition(bar) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
       }
       expect(reviewCard?.nextElementSibling).toBe(coverage);
       expect(reviewCard?.parentElement?.firstElementChild).toBe(reviewCard);
@@ -626,16 +630,16 @@ describe("ParseProgressList", () => {
   );
 
   it.each([
-    ["pending", "waiting", true],
-    ["running", "read", true],
-    ["queued", "read", true],
-    ["paused", "read", false],
-    ["blocked", "read", false],
-    ["done", "read", false],
-    ["pending", "unreadable", false],
+    ["pending", "waiting"],
+    ["running", "read"],
+    ["queued", "read"],
+    ["paused", "read"],
+    ["blocked", "read"],
+    ["done", "read"],
+    ["pending", "unreadable"],
   ])(
-    "shows orbital activity for %s with a %s file: %s",
-    async (categorised, state, active) => {
+    "keeps the orbital animation hidden for %s with a %s file",
+    async (categorised, state) => {
       answer(
         progress({
           files: [{ name: "example.pdf", family: "bank", state }],
@@ -646,24 +650,56 @@ describe("ParseProgressList", () => {
       const { container } = render(
         <ParseProgressList token="tok" presentation="documents" />,
       );
-      const bar = await screen.findByRole("progressbar", {
+      await screen.findByRole("progressbar", {
         name: "Document parsing progress",
       });
-      await waitFor(() =>
-        expect(
-          Boolean(container.querySelector('[data-slot="orbital-loader"]')),
-        ).toBe(active),
+      expect(
+        container.querySelector('[data-slot="orbital-loader"]'),
+      ).toBeNull();
+    },
+  );
+
+  it.each(["running", "queued", "paused"])(
+    "keeps parsing distinct from the %s categorization stage",
+    async (categorised) => {
+      answer(
+        progress({
+          files: [{ name: "example.pdf", family: "bank", state: "read" }],
+          read: 1,
+          categorised,
+        }),
       );
-      if (active) {
-        expect(bar.nextElementSibling?.querySelector("canvas")).toBeTruthy();
-        expect(bar.nextElementSibling?.textContent).toContain(
-          state === "waiting"
-            ? "Reading your documents"
+      const { container } = render(
+        <ParseProgressList
+          token="tok"
+          presentation="documents"
+          nextHref="/upload/tok/questions"
+        />,
+      );
+      await screen.findByRole("heading", {
+        name:
+          categorised === "running"
+            ? "Categorizing your payments"
             : categorised === "queued"
-              ? "Waiting to categorize your payments"
-              : "Categorizing your payments",
-        );
-      }
+              ? "Preparing to categorize payments"
+              : "Payment sorting is paused",
+      });
+      const bar = screen.getByRole("progressbar", {
+        name: "Document parsing progress",
+      });
+      expect(bar.getAttribute("aria-valuenow")).toBe("100");
+      expect(within(bar).getByText("1 of 1 documents parsed")).toBeTruthy();
+      expect(
+        container.querySelector(
+          '[data-slot="item-media"] [data-slot="spinner"]',
+        ) !== null,
+      ).toBe(categorised !== "paused");
+      const next = screen.getByRole("button", {
+        name: "Continue to Questions",
+      });
+      expect(next.getAttribute("aria-disabled")).toBe("true");
+      expect(next.closest('[data-slot="processing-actions"]')).toBeTruthy();
+      expect(container.querySelector("canvas")).toBeNull();
     },
   );
 
@@ -1625,7 +1661,7 @@ describe("the Next gate (nextHref)", () => {
       name: "Document parsing progress",
     });
     expect(reviewCard?.contains(bar)).toBe(true);
-    expect(bar.nextElementSibling?.contains(next)).toBe(true);
+    expect(next.closest('[data-slot="processing-actions"]')).toBeTruthy();
     expect(
       bar.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();

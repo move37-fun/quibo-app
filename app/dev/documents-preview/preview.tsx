@@ -94,7 +94,7 @@ export function DocumentsPreview() {
                     : "done",
             reviewComplete: mode.current === "original",
             blockedFamilies: [],
-            cis: null,
+            cis: { files: [], receivedAt: null },
             restarted: false,
           },
         });
