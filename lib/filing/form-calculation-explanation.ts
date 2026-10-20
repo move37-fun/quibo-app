@@ -445,7 +445,7 @@ export function formCalculationExplanation(
       result: money(b.box20),
       destination: "SA103S box 20",
       reason:
-        "The short self-employment form accepts one total for actual allowable work costs. The component amounts do not occupy separate PDF boxes.",
+        "The short self-employment form accepts one total for actual allowable work costs. Enter the combined total once in the filing table’s matching HMRC field.",
     },
     {
       id: "profit",
@@ -546,7 +546,7 @@ export function formCalculationExplanation(
       ],
       formula: `${money(incomeTax, 2)} income tax + ${money(class4, 2)} Class 4 NI = ${taxDue}`,
       result: taxDue,
-      destination: "PDF calculation appendix; no SA103S money box",
+      destination: "Calculation breakdown; comparison only",
       reason:
         "This is an estimate from the supported 2025/26 bands. HMRC determines the final overall liability using the full return.",
     },
@@ -562,7 +562,7 @@ export function formCalculationExplanation(
       ],
       formula: `${money(b.box38, 2)} − ${taxDue} = ${overpayment}`,
       result: balanceResult,
-      destination: "PDF calculation appendix; no SA103S money box",
+      destination: "Calculation breakdown; comparison only",
       reason:
         "CIS deducted less indicative tax and Class 4 NI gives this balance. HMRC determines the final amount from the full return.",
     },

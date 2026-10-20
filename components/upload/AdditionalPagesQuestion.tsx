@@ -18,7 +18,7 @@ export function AdditionalPagesQuestion({
 }: {
   value: "yes" | "no" | null;
   onChange: (value: "yes" | "no") => void;
-  ownership: CaseOwnership;
+  ownership?: CaseOwnership;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -54,11 +54,12 @@ export function AdditionalPagesQuestion({
         <Alert>
           <AlertTitle>Your return needs additional pages</AlertTitle>
           <AlertDescription>
-            These pages are not included in this pack, so your PDF download is
-            unavailable. Please contact us using the form below and attach your
-            supporting documents before submitting anything to HMRC. Submitting
-            without the additional pages can cause problems that are much harder
-            to resolve afterwards. We will reply by email.
+            These sections are not covered by this filing table, so the table is
+            unavailable. Please contact us using the form below
+            {ownership ? " and attach your supporting documents" : ""} before
+            submitting anything to HMRC. Submitting without the additional pages
+            can cause problems that are much harder to resolve afterwards. We
+            will reply by email.
           </AlertDescription>
         </Alert>
         {value !== null && (

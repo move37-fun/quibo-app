@@ -2,7 +2,7 @@ import { Check, ShieldCheck } from "lucide-react";
 import { formatPence } from "@/lib/expense-form/copy";
 import { cn } from "@/lib/utils";
 
-/** Lead with the customer's calculated refund; the download fee is secondary. */
+/** Lead with the customer's calculated refund; the filing-table fee is secondary. */
 export function ReturnOfferDetails({
   refundPence,
   paid,
@@ -37,11 +37,11 @@ export function ReturnOfferDetails({
         </div>
         {!paid && (
           <div className="min-w-0 space-y-2 p-2 sm:p-4">
-            <p className="text-base font-semibold">Your tax return PDF</p>
+            <p className="text-base font-semibold">Your HMRC filing table</p>
             <p className="font-heading text-3xl font-semibold tracking-tight">
               £99
             </p>
-            <p className="mt-2 text-base font-medium">One-time download fee</p>
+            <p className="mt-2 text-base font-medium">One-time fee</p>
             <p className="mt-3 flex items-start gap-2 text-base font-medium leading-relaxed text-foreground">
               <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" />
               <span>
@@ -53,27 +53,29 @@ export function ReturnOfferDetails({
           </div>
         )}
       </div>
-      <div className="border-t border-border pt-6">
-        <h3 className="text-xl font-semibold">
-          Your tax return pack includes.
-        </h3>
-        <ul className="mt-4 grid gap-4 sm:grid-cols-2">
-          {[
-            "Official SA100 and SA103S forms",
-            "Your financial figures filled in",
-            "A clear breakdown of your calculations",
-            "Step-by-step guide to filing online with HMRC",
-          ].map((benefit) => (
-            <li
-              key={benefit}
-              className="flex items-start gap-3 text-base font-medium leading-relaxed"
-            >
-              <Check aria-hidden className="mt-1 size-5 shrink-0" />
-              {benefit}
-            </li>
-          ))}
-        </ul>
-      </div>
+      {!paid && (
+        <div className="border-t border-border pt-6">
+          <h3 className="text-xl font-semibold">
+            Your filing table and guide include
+          </h3>
+          <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+            {[
+              "Your figures matched to HMRC’s questions",
+              "Copyable income, expenses and CIS deductions",
+              "A clear breakdown of your calculations",
+              "Step-by-step guide to filing online with HMRC",
+            ].map((benefit) => (
+              <li
+                key={benefit}
+                className="flex items-start gap-3 text-base font-medium leading-relaxed"
+              >
+                <Check aria-hidden className="mt-1 size-5 shrink-0" />
+                {benefit}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

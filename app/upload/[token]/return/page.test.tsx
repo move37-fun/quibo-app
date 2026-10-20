@@ -245,25 +245,30 @@ beforeEach(() => {
   resolveCohortForLead.mockClear();
   resolveCohortForLead.mockResolvedValue(null);
 
-  // `ReturnCloseBody` fetches the preview PDF on mount. jsdom has no
-  // `createObjectURL`, so both ends of that are stubbed.
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (url: string) =>
-    url === "/api/filing-draft"
-      ? new Response(JSON.stringify({ ok: true, draft: null }), {
-          headers: { "content-type": "application/json" },
-        })
-      : ({
-          ok: true,
-          blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
-        } as unknown as Response),
-  );
-  vi.stubGlobal("fetch", fetchMock);
-  vi.stubGlobal("URL", {
-    ...URL,
-    createObjectURL: vi.fn(() => "blob:preview"),
-    revokeObjectURL: vi.fn(),
+  fetchMock.mockImplementation(async (url: string) => {
+    if (url === "/api/filing-draft")
+      return new Response(JSON.stringify({ ok: true, draft: null }));
+    if (url !== "/api/prepared-return?format=boxes")
+      throw new Error(`Unexpected request ${url}`);
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        handover: {
+          taxYear: "2025/26",
+          business: [],
+          figures: [
+            {
+              box: "9",
+              label: "Turnover",
+              action: { kind: "copy", display: "£30,000", copyValue: "30000" },
+            },
+          ],
+        },
+      }),
+    );
   });
+  vi.stubGlobal("fetch", fetchMock);
 
   notFound.mockClear();
   redirectMock.mockClear();
@@ -433,7 +438,9 @@ describe("/upload/[token]/return — what the close renders", () => {
     await consentToPayment(ui);
     expect(within(ui).getByTestId("card-form")).toBeTruthy();
     expect(
-      within(ui).queryByRole("button", { name: "Pay £99 and download my PDF" }),
+      within(ui).queryByRole("button", {
+        name: "Pay £99 and open my filing table",
+      }),
     ).toBeNull();
   });
   it("does not offer payment or download when pricing is unavailable", async () => {
@@ -444,10 +451,10 @@ describe("/upload/[token]/return — what the close renders", () => {
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     expect(
-      within(ui).queryByRole("button", { name: "Download my PDF" }),
+      within(ui).queryByRole("table", { name: "Figures to enter on HMRC" }),
     ).toBeNull();
   });
-  it("keeps an already paid return downloadable without declaration or a second charge", async () => {
+  it("keeps an already paid filing table accessible without declaration or a second charge", async () => {
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     state.mandate = { amountPence: 4900 };
     state.authorization = {
@@ -463,14 +470,17 @@ describe("/upload/[token]/return — what the close renders", () => {
       taxDuePence: 150000,
     };
     const ui = await renderPage("tok");
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      within(ui).getByRole("button", { name: "Download my PDF" }),
+      await within(ui).findByRole("table", {
+        name: "Figures to enter on HMRC",
+      }),
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
   });
 
-  it("keeps a paid private download available when the stepped journey is disabled", async () => {
+  it("keeps a paid private filing table available when the stepped journey is disabled", async () => {
     state.stepped = false;
     state.paid = true;
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
@@ -488,8 +498,11 @@ describe("/upload/[token]/return — what the close renders", () => {
       taxDuePence: 150000,
     };
     const ui = await renderPage("tok");
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      within(ui).getByRole("button", { name: "Download my PDF" }),
+      await within(ui).findByRole("table", {
+        name: "Figures to enter on HMRC",
+      }),
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
@@ -558,7 +571,7 @@ describe("/upload/[token]/return — the states with no figure", () => {
 });
 
 it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
-  "keeps purchased figures and download despite changed live case %s",
+  "keeps purchased figures and table despite changed live case %s",
   async (live) => {
     state.authorization = {
       taxYear: "2025/26",
@@ -576,8 +589,11 @@ it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     const ui = await renderPage("tok");
     expect(within(ui).getByText("£4,500.00")).toBeTruthy();
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      within(ui).getByRole("button", { name: "Download my PDF" }),
+      await within(ui).findByRole("table", {
+        name: "Figures to enter on HMRC",
+      }),
     ).toBeTruthy();
     expect(redirectMock).not.toHaveBeenCalled();
   },

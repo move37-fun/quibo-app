@@ -346,11 +346,13 @@ export default function Privacy() {
               days so you can resume before payment.
             </li>
             <li>
-              <strong>Your completed PDF</strong>: we store a private copy for
-              up to {PREPARED_RETURN_PDF_RETENTION_DAYS} days so you can
-              download it after payment or return to it if your browser closes.
-              It includes the identity and optional repayment details you enter.
-              Keep your own copy after downloading it.
+              <strong>Your filing table</strong>: your confirmed financial
+              figures are saved with your purchase so you can return to the
+              table after payment. Personal and repayment details are completed
+              directly on HMRC’s website. We may retain private preparation
+              records for up to {PREPARED_RETURN_PDF_RETENTION_DAYS} days; these
+              are not the customer filing deliverable. Keep your supporting
+              records and HMRC submission confirmation.
             </li>
             <li>
               <strong>Our workings</strong>: the figures that go in each box of

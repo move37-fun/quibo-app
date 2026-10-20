@@ -57,6 +57,7 @@ export default async function ReturnPreviewPage({
           }
         />
         <ReturnPreviewFixture
+          key={`${revisionMode ?? "payment"}:${query.revision ?? "original"}`}
           profile={
             query.profile === "gotenberg-v1" ? "gotenberg-v1" : "legacy-v1"
           }

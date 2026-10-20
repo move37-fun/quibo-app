@@ -143,7 +143,7 @@ const FAQS: TradeFaq[] = [
   {
     question: "What does it cost?",
     answer:
-      "A flat £99 fee, regardless of your refund amount. Never a percentage of your refund. We charge when we hand you the finished return to submit, and you can cancel for a full refund any time before you download it. Checking your estimate is free.",
+      "A flat £99 fee, regardless of your refund amount. Never a percentage of your refund. We charge when we hand you the completed filing table to use on HMRC’s website, and you can cancel for a full refund any time before you open your filing table. Checking your estimate is free.",
   },
   {
     question: "Does the money come to me?",

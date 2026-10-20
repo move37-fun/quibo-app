@@ -290,7 +290,13 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 **Two invariants hold the pipeline together.** An unreconciled statement **cannot** reach categorisation — the `Reconciled<T>` brand makes it a compile error. Categorisation emits `Proposal` values and **never** a claim: only live-questions produces `Confirmed`.
 
-## Paper-post filing (SA100 + SA103S) — LIVE in production
+## Online filing handoff and retained paper-form code
+
+**Customer delivery (20 October 2026):** the paid return now shows a personalised filing table and a 13-step walkthrough with genuine HMRC 2025/26 teaching screenshots. Both shared case routes use the same saved-purchase box handover; published revisions and durable receipt links do too. Active customer copy describes the table. PDF generation, preflight and historical PDF APIs remain retained infrastructure for possible future use. The new table-specific WhatsApp receipt template must be approved and configured before enabling new receipts. See [.claude/rules/filing.md](.claude/rules/filing.md) for the current delivery contract.
+
+### Retained SA100 + SA103S implementation
+
+The following describes the retained generator and historical PDF endpoints, not the current customer deliverable.
 
 `components/upload/ReturnCloseBody.tsx` offers the refund, £99 fee and paid download with no tax or identity questionnaire; `POST /api/prepared-return?format=pdf` returns the financial figures on the **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent. Case-owned flows stage a private 30-day prepared PDF, leave personal fields blank for completion after download, and require successful payment. The independent anonymous printed-form path remains stateless and fully validated.
 

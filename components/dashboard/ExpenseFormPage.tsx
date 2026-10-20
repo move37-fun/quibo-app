@@ -1452,7 +1452,7 @@ function ExpenseFormBody({
           ) : null}
           <p className="text-muted-foreground text-sm">
             Your answers are saved as you go. Nothing is filed until you check
-            and post your finished return.
+            and submit your return through HMRC.
           </p>
         </div>
 

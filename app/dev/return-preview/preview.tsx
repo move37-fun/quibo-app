@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { RevisionForm } from "@/components/return-revisions/RevisionForm";
 import { RevisionVersionList } from "@/components/return-revisions/RevisionVersionList";
 import { Button } from "@/components/ui/button";
 import { ReturnCloseBody } from "@/components/upload/ReturnCloseBody";
 import { formCalculationExplanation } from "@/lib/filing/form-calculation-explanation";
+import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import {
   authorizedCalculationRows,
   authorizedRefundPence,
+  preparePaidReturn,
 } from "@/lib/filing/paid-return";
 import { AMENDMENT_GUIDANCE } from "@/lib/return-revisions/filing-guidance";
 import {
@@ -44,9 +46,21 @@ export function ReturnPreviewFixture({
   const [mode, setMode] = useState<"ready" | "pending" | "paid" | "declined">(
     "ready",
   );
-  useEffect(() => {
+  // Install the local transport before a paid child starts its read-only effect.
+  useLayoutEffect(() => {
     const original = window.fetch;
     window.fetch = async (input, init) => {
+      if (String(input) === "/api/prepared-return?format=boxes") {
+        const body = JSON.parse(String(init?.body));
+        return Response.json({
+          ok: true,
+          handover: onlineHandoverFrom(
+            preparePaidReturn(
+              body.revisionId ? demoRevisedSnapshot : demoSnapshot,
+            ),
+          ),
+        });
+      }
       if (revisionMode) {
         const path = String(input);
         if (

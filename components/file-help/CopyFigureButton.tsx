@@ -13,7 +13,13 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
-export function CopyFigureButton({ value }: { value: string }) {
+export function CopyFigureButton({
+  value,
+  label,
+}: {
+  value: string;
+  label?: string;
+}) {
   const [copied, setCopied] = useState(false);
 
   async function onCopy() {
@@ -34,6 +40,7 @@ export function CopyFigureButton({ value }: { value: string }) {
       type="button"
       variant="outline"
       onClick={onCopy}
+      aria-label={label ? `${copied ? "Copied" : "Copy"} ${label}` : undefined}
       className="h-auto self-start rounded-full px-4 py-1.5 text-xs font-semibold"
     >
       {/* The icon is aria-hidden so the accessible name stays plain "Copied" — the tick

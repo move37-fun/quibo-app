@@ -206,7 +206,7 @@ function CalculationCard({ row }: { row: FormCalculationRow }) {
             {row.label}
           </span>
           <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-            {row.destination}
+            {filingTableCopy(row.destination)}
           </span>
         </span>
         <span className="shrink-0 text-right text-base font-semibold tabular-nums text-foreground sm:text-lg">
@@ -242,13 +242,21 @@ function CalculationCard({ row }: { row: FormCalculationRow }) {
               aria-hidden="true"
               className="size-4 text-muted-foreground"
             />
-            <AlertTitle>Why this PDF field</AlertTitle>
-            <AlertDescription>{row.reason}</AlertDescription>
+            <AlertTitle>Why this filing-table entry</AlertTitle>
+            <AlertDescription>{filingTableCopy(row.reason)}</AlertDescription>
           </Alert>
         </div>
       </AccordionContent>
     </AccordionItem>
   );
+}
+
+/** Historic purchased explanations keep their evidence unchanged in storage. */
+function filingTableCopy(value: string): string {
+  return value
+    .replaceAll("PDF calculation appendix", "Calculation breakdown")
+    .replaceAll("separate PDF boxes", "separate filing-table entries")
+    .replaceAll("purchased PDF", "purchased filing table");
 }
 
 /** Readable account of which case values filled each official form box. */
@@ -272,9 +280,9 @@ export function ReturnCalculationExplanation({
             <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
               Your confirmed answers and documents provide the inputs below.
               Numbered destinations are boxes on the self-employment pages
-              (SA103S). Individual costs are combined in box 20. The PDF
-              appendix also lists your recorded Questions answers, including
-              answers without a separate money box.
+              (SA103S). Individual costs are combined in box 20. The filing
+              table shows where to enter your totals. Keep your supporting
+              records and answers for reference.
             </p>
             <Accordion multiple className="mt-5 gap-3">
               {rows.map((row) => (

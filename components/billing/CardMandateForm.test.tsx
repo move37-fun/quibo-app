@@ -98,7 +98,7 @@ it("saves and pays on one click, keeping the priced button busy until payment se
     />,
   );
   const button = await screen.findByRole("button", {
-    name: "Pay £99 and download my PDF",
+    name: "Pay £99 and open my filing table",
   });
   const disclosure = screen.getByText(/By clicking Pay, you authorise Quibo/);
   expect(disclosure.tagName).toBe("P");
@@ -150,7 +150,7 @@ it("does not charge when Stripe rejects the card and allows correction", async (
     />,
   );
   const button = await screen.findByRole("button", {
-    name: "Pay £99 and download my PDF",
+    name: "Pay £99 and open my filing table",
   });
   fireEvent.click(button);
   await screen.findByText("Your card was declined.");
@@ -196,7 +196,7 @@ it("saves and pays on one click, keeping the priced button busy until payment se
     />,
   );
   const button = await screen.findByRole("button", {
-    name: "Pay £99 and download my PDF",
+    name: "Pay £99 and open my filing table",
   });
   fireEvent.click(button);
   expect(onPay).not.toHaveBeenCalled();
@@ -242,7 +242,7 @@ it("does not charge when Stripe rejects the card and allows correction", async (
     />,
   );
   const button = await screen.findByRole("button", {
-    name: "Pay £99 and download my PDF",
+    name: "Pay £99 and open my filing table",
   });
   fireEvent.click(button);
   await screen.findByText("Your card was declined.");

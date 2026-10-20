@@ -20,7 +20,9 @@ it.each([false, true])(
     ).toBeTruthy();
     expect(screen.queryByText("£99") !== null).toBe(!paid);
     expect(
-      screen.getByRole("heading", { name: "Your tax return pack includes." }),
-    ).toBeTruthy();
+      screen.queryByRole("heading", {
+        name: "Your filing table and guide include",
+      }) !== null,
+    ).toBe(!paid);
   },
 );

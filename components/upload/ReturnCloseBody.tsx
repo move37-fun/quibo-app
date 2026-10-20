@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import { SupportDialog } from "@/components/contact/SupportDialog";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
@@ -10,13 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { AdditionalPagesQuestion } from "@/components/upload/AdditionalPagesQuestion";
+import { PaidFilingGuide } from "@/components/upload/PaidFilingGuide";
 import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
 import { ReturnOfferDetails } from "@/components/upload/ReturnOfferDetails";
-import {
-  SA_ONLINE_FILING_DEADLINE,
-  SA_PAPER_FILING_DEADLINE,
-} from "@/config/hmrc-boxes";
-import { HMRC_ONLINE_FILING_URL } from "@/config/online-filing";
 import type { TaxRegion } from "@/config/tax-rates";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { FormCalculationRow } from "@/lib/filing/form-calculation-explanation";
@@ -25,7 +21,6 @@ import { rememberPaidCase } from "@/lib/journey/paid-navigation";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
-import { AMENDMENT_GUIDANCE_URL } from "@/lib/return-revisions/filing-guidance";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 type PaymentState =
@@ -34,7 +29,7 @@ type PaymentState =
   | "payment_failed"
   | "payment_pending";
 
-/** Shared final Form: declarations, payment controls and a paid download. */
+/** Shared final Form: declarations, payment controls and a paid filing table. */
 export function ReturnCloseBody({
   token,
   revisionId,
@@ -95,9 +90,6 @@ export function ReturnCloseBody({
   const [retrying, setRetrying] = useState(false);
   const retryInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const downloadInFlight = useRef(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [additionalPages, setAdditionalPages] = useState<"yes" | "no" | null>(
     null,
   );
@@ -108,44 +100,6 @@ export function ReturnCloseBody({
     if (paid) rememberPaidCase(proof);
   }, [paid, proof]);
   const calculatedRefundPence = refundPence ?? result?.overpaidPence ?? 0;
-
-  const download = useCallback(async () => {
-    // Payment alone never starts a download. Require the post-payment scope answer.
-    if (!paid || additionalPages !== "no" || downloadInFlight.current) return;
-    downloadInFlight.current = true;
-    setDownloading(true);
-    setDownloadError(null);
-    let url: string | null = null;
-    try {
-      // Bytes are requested only after a successful payment; the API independently
-      // checks ownership, entitlement and the immutable artifact binding.
-      const response = await fetch("/api/prepared-return?format=pdf", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership: proof,
-          ...(revisionId ? { revisionId } : {}),
-        }),
-      });
-      if (!response.ok) throw new Error("download_unavailable");
-      const blob = await response.blob();
-      url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "prepared-tax-return.pdf";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-    } catch {
-      setDownloadError(
-        "Your payment is saved. We couldn't download your PDF just now. Please try again.",
-      );
-    } finally {
-      if (url) URL.revokeObjectURL(url);
-      downloadInFlight.current = false;
-      setDownloading(false);
-    }
-  }, [proof, revisionId, paid, additionalPages]);
 
   async function retryPayment(paymentId = replacementPaymentId) {
     if (retryInFlight.current) return;
@@ -172,7 +126,7 @@ export function ReturnCloseBody({
       if (!response.ok) {
         setError(
           body?.error === "pdf_unavailable"
-            ? "We couldn't prepare your PDF. No payment was taken. Please try again."
+            ? "We couldn't prepare your filing table. No payment was taken. Please try again."
             : "Payment was not taken. Please refresh the page and try again.",
         );
         return;
@@ -208,7 +162,7 @@ export function ReturnCloseBody({
           <p className="text-sm leading-relaxed text-muted-foreground">
             {filed
               ? "Use the revised figures to correct your existing return. Follow HMRC’s amendment guidance for how you originally filed. Updating Quibo does not amend your return with HMRC."
-              : "Your PDF contains the figures and instructions you need to file online. Transfer the figures into the matching fields on HMRC’s website and complete your personal details there. Paying Quibo does not submit your return."}
+              : "Your filing table contains the figures and instructions you need to file online. Transfer the figures into the matching fields on HMRC’s website and complete your personal details there. Paying Quibo does not submit your return."}
           </p>
         )}
         {!paid && (
@@ -221,53 +175,36 @@ export function ReturnCloseBody({
         )}
         {paid ? (
           <div
-            className="space-y-4 border-t border-border pt-6"
-            data-slot="paid-download"
+            className="border-t border-border pt-6"
+            data-slot="paid-filing-table"
           >
             <AdditionalPagesQuestion
               value={additionalPages}
               onChange={setAdditionalPages}
               ownership={proof}
-              disabled={downloading}
             />
-            {additionalPages !== "yes" && (
-              <>
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                  <p className="max-w-xl text-sm leading-relaxed text-muted-foreground">
-                    {filed
-                      ? "Your revised forms are ready. Updating Quibo does not amend your return with HMRC."
-                      : "Your forms and filing guide are ready. Quibo does not submit your return to HMRC."}
-                  </p>
-                  <Button
-                    className="w-full shrink-0 sm:w-auto"
-                    disabled={downloading || additionalPages !== "no"}
-                    onClick={() => void download()}
-                  >
-                    {downloading ? "Downloading…" : "Download my PDF"}
-                  </Button>
-                </div>
-                {additionalPages === null && (
-                  <p className="text-sm text-muted-foreground">
-                    Answer the question above to continue to your PDF.
-                  </p>
-                )}
-                {downloadError && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {downloadError}
-                  </p>
-                )}
-              </>
-            )}
+            {additionalPages === "no" ? (
+              <PaidFilingGuide
+                key={JSON.stringify([proof, revisionId ?? "original"])}
+                ownership={proof}
+                revisionId={revisionId}
+                filed={filed}
+              />
+            ) : additionalPages === null ? (
+              <p className="text-sm text-muted-foreground">
+                Answer the question above to open your filing table.
+              </p>
+            ) : null}
           </div>
         ) : !billingAvailable ? (
           <p role="status" className="text-sm text-muted-foreground">
             Payments are currently unavailable. Please come back shortly to pay
-            and download your PDF.
+            and open your filing table.
           </p>
         ) : authorized && paymentState === "payment_pending" && !needsCard ? (
           <p role="status" className="text-sm text-muted-foreground">
-            Your bank is confirming payment. Your PDF will be available once it
-            succeeds.
+            Your bank is confirming payment. Your filing table will be available
+            once it succeeds.
           </p>
         ) : !declared ? (
           <DeclarationGate
@@ -312,14 +249,15 @@ export function ReturnCloseBody({
               <Alert variant="destructive">
                 <AlertTitle>Payment was not taken</AlertTitle>
                 <AlertDescription>
-                  Enter a replacement card, then pay £99 to download your PDF.
+                  Enter a replacement card, then pay £99 to open your filing
+                  table.
                 </AlertDescription>
               </Alert>
             )}
             {paymentState === "payment_pending" && !needsCard ? (
               <p role="status" className="text-sm text-muted-foreground">
-                Your bank is confirming payment. Your PDF will be available once
-                it succeeds.
+                Your bank is confirming payment. Your filing table will be
+                available once it succeeds.
               </p>
             ) : (
               <CardMandateForm
@@ -329,7 +267,7 @@ export function ReturnCloseBody({
                 onPay={async (paymentId, amountPence) => {
                   setReplacementPaymentId(paymentId);
                   if (amountPence !== 9900) {
-                    setError("Please refresh to confirm the £99 download fee.");
+                    setError("Please refresh to confirm the £99 fee.");
                     return;
                   }
                   setError(null);
@@ -353,67 +291,6 @@ export function ReturnCloseBody({
             >
               Refresh payment status
             </Button>
-          </div>
-        )}
-        {/* Filing follows the paid PDF download, never an unpaid checkout. */}
-        {paid && additionalPages !== "yes" && (
-          <div
-            data-slot="online-filing-guidance"
-            className="space-y-4 rounded-2xl border border-primary/30 bg-primary/5 p-5"
-          >
-            <h3 className="text-lg font-semibold">
-              {filed
-                ? "Update your filed return"
-                : "File your tax return online"}
-            </h3>
-            {filed ? (
-              <p className="text-sm leading-relaxed">
-                You have already filed this return. Follow HMRC’s amendment
-                guidance and check the time limits for your return.
-              </p>
-            ) : (
-              <p className="text-sm leading-relaxed">
-                For 2025/26, the standard online deadline is{" "}
-                {SA_ONLINE_FILING_DEADLINE} at 11:59pm. The paper deadline is{" "}
-                {SA_PAPER_FILING_DEADLINE}. Posting after that date may lead to
-                a late-filing penalty.
-              </p>
-            )}
-            <ol className="list-decimal space-y-2 pl-5 text-sm leading-relaxed">
-              <li>Download your PDF and keep it open as a reference.</li>
-              <li>
-                {filed
-                  ? "Read HMRC’s amendment guidance for how you originally filed, online, on paper or through software."
-                  : "Sign in to HMRC and choose your 2025/26 Self Assessment return."}
-              </li>
-              <li>
-                {filed
-                  ? "Check the revised figures against your original return and your records."
-                  : "Copy each figure into the matching field. The PDF guide shows where to find it."}
-              </li>
-              <li>
-                {filed
-                  ? "Submit your amendment using the method HMRC requires. Keep confirmation or proof of posting."
-                  : "Complete the remaining questions, check your return and submit it to HMRC. Save the confirmation."}
-              </li>
-            </ol>
-            <Button
-              render={
-                <a
-                  href={filed ? AMENDMENT_GUIDANCE_URL : HMRC_ONLINE_FILING_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                />
-              }
-            >
-              {filed ? "Amend your return with HMRC" : "File online with HMRC"}
-              <span className="sr-only"> (opens in a new tab)</span>
-            </Button>
-            <p className="text-sm text-muted-foreground">
-              {filed
-                ? "Check HMRC’s amendment time limits. If you originally filed on paper, follow its instructions for corrected pages."
-                : "Use the PDF as a guide. You do not need to print, sign, post or upload it to HMRC."}
-            </p>
           </div>
         )}
         {paid && additionalPages !== "yes" && (
