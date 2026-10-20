@@ -24,8 +24,10 @@ import {
 } from "@/components/ui/tooltip";
 import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
+import { FailedDocumentReplacement } from "@/components/upload/FailedDocumentReplacement";
 import { RemoveUploadedStatement } from "@/components/upload/RemoveUploadedStatement";
 import { StatementCoverage } from "@/components/upload/StatementCoverage";
+import { useDocumentRecovery } from "@/components/upload/use-document-recovery";
 import {
   caseRequestBody,
   caseStationHref,
@@ -63,10 +65,9 @@ const MAX_POLLS = 150;
  * without writing its copy is a compile error rather than a blank row on a
  * customer's screen — the same guard JOURNEY_STATION_COPY uses.
  *
- * ⚠️ `unreadable` and `missing` BOTH OFFER A RE-UPLOAD AND NEITHER OFFERS A RETRY.
- * A parse that failed fails identically on a second run — a password-protected PDF
- * is the clearest case — so a retry button would spend a model call to show the same
- * message.
+ * Failed documents receive one automatic remove-and-reupload attempt. Only an
+ * exhausted attempt reaches `unreadable`; editable rows then open a picker for
+ * that exact file. Read-only destinations keep their diagnostic copy below.
  *
  * Documents and AI Review offer an inline uploader below the affected account.
  * Questions stays read-only and links back to document review for additions.
@@ -481,37 +482,6 @@ function FileRow({
   const [holdError, setHoldError] = useState<string | null>(null);
   const [openError, setOpenError] = useState<string | null>(null);
 
-  const [retrying, setRetrying] = useState(false);
-  const [retryError, setRetryError] = useState<string | null>(null);
-  const [retryAccepted, setRetryAccepted] = useState(false);
-  const retry = async () => {
-    if (!ownership || !file.retryRef || retrying || retryAccepted) return;
-    setRetrying(true);
-    setRetryError(null);
-    try {
-      const response = await fetch("/api/upload/statement-files/retry", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ...caseRequestBody(ownership),
-          fileRef: file.retryRef,
-        }),
-      });
-      if (!response.ok)
-        throw new Error(
-          "This statement cannot be retried right now. Check its status again.",
-        );
-      setRetryAccepted(true);
-      onRestart?.();
-    } catch {
-      setRetryError(
-        "We couldn’t request the retry. Check its status and try again.",
-      );
-    } finally {
-      setRetrying(false);
-    }
-  };
-
   const openFile = async () => {
     if (!ownership || !file.openRef) return;
     setOpenError(null);
@@ -583,20 +553,28 @@ function FileRow({
           </span>
         )}
       </span>
-      <span
-        className={cn(
-          "text-xs",
-          file.state === "read" || file.state === "waiting"
-            ? "text-muted-foreground"
-            : "text-destructive",
-        )}
-      >
-        {file.processingPaused
-          ? "Processing paused"
-          : file.reason === "ai_response" && file.state === "unreadable"
-            ? "AI response could not be processed"
-            : STATE_COPY[file.state]}
-      </span>
+      {!(
+        (file.state === "unreadable" || file.state === "missing") &&
+        removeOwnership &&
+        file.removeRef
+      ) && (
+        <span
+          className={cn(
+            "text-xs",
+            file.state === "read" || file.state === "waiting"
+              ? "text-muted-foreground"
+              : "text-destructive",
+          )}
+        >
+          {file.automaticRetryRef
+            ? "Retrying…"
+            : file.processingPaused
+              ? "Processing paused"
+              : file.reason === "ai_response" && file.state === "unreadable"
+                ? "AI response could not be processed"
+                : STATE_COPY[file.state]}
+        </span>
+      )}
       {evidence && (
         <span className="text-muted-foreground text-xs">{evidence}</span>
       )}
@@ -608,36 +586,21 @@ function FileRow({
       {/* WHY, alongside the "send it again" call to action above — never in
       place of it. Only a `failed` file carries a reason; `missing` never
       does, since nothing was ever read to have a reason about. */}
-      {file.reason && (
+      {file.reason && !removeOwnership && (
         <span className="text-muted-foreground text-xs">
           {REASON_COPY[file.reason]}
         </span>
       )}
-      {file.retryRef && ownership && (
-        <div className="mt-1 space-y-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={retry}
-            disabled={retrying || retryAccepted}
-          >
-            {retryAccepted
-              ? "Retry requested"
-              : retrying
-                ? "Requesting retry…"
-                : "Retry reading"}
-          </Button>
-          <p className="text-muted-foreground text-xs">
-            One retry is available for this AI response error.
-          </p>
-          {retryError && (
-            <p className="text-destructive text-xs" role="alert">
-              {retryError}
-            </p>
-          )}
-        </div>
-      )}
+      {(file.state === "unreadable" || file.state === "missing") &&
+        removeOwnership &&
+        file.removeRef && (
+          <FailedDocumentReplacement
+            name={file.name}
+            fileRef={file.reuploadRef ?? file.removeRef}
+            ownership={removeOwnership}
+            onReplaced={() => onRestart?.()}
+          />
+        )}
       {file.state === "unreadable" && holdOwnership && file.holdRef && (
         <div className="mt-1">
           <Button
@@ -645,7 +608,7 @@ function FileRow({
             variant="outline"
             size="sm"
             onClick={hold}
-            disabled={holding || retrying || retryAccepted}
+            disabled={holding}
           >
             {holding ? "Saving…" : "Carry on without it"}
           </Button>
@@ -860,16 +823,26 @@ function CisFileRow({
           We could not open this document. Please try again.
         </span>
       )}
-      <span
-        className={cn(
-          "text-xs",
-          state === "failed" ? "text-destructive" : "text-muted-foreground",
-        )}
-        // Announced while it changes, matching the bank rows' own live region.
-        role={state === "reading" ? "status" : undefined}
-      >
-        {CIS_STATE_COPY[state]}
-      </span>
+      {!(state === "failed" && removeOwnership && file.removeRef) && (
+        <span
+          className={cn(
+            "text-xs",
+            state === "failed" ? "text-destructive" : "text-muted-foreground",
+          )}
+          // Announced while it changes, matching the bank rows' own live region.
+          role={state === "reading" ? "status" : undefined}
+        >
+          {file.automaticRetryRef ? "Retrying…" : CIS_STATE_COPY[state]}
+        </span>
+      )}
+      {state === "failed" && removeOwnership && file.removeRef && (
+        <FailedDocumentReplacement
+          name={file.name}
+          fileRef={file.reuploadRef ?? file.removeRef}
+          ownership={removeOwnership}
+          onReplaced={() => onRestart?.()}
+        />
+      )}
       {removeOwnership && file.removeRef && (
         <RemoveUploadedStatement
           ownership={removeOwnership}
@@ -1045,7 +1018,7 @@ function DocumentFamilyGroups({
                   <ul className="space-y-2">
                     {upload.files.map((file) => (
                       <CisFileRow
-                        key={file.openRef ?? file.name}
+                        key={file.reuploadRef ?? file.openRef ?? file.name}
                         file={{ ...file, key: file.openRef ?? file.name }}
                         ownership={ownership}
                         removeOwnership={allowRemoval ? ownership : undefined}
@@ -1669,7 +1642,7 @@ function OwnedParseProgressList(
   refreshNavigation.current = router.refresh;
   const lastCompletion = useRef<boolean | undefined>(undefined);
   const canShowEmpty = useRef(props.initiallyEmpty === true);
-  const [progress, setProgress] = useState<WatchedProgress | null>(
+  const [rawProgress, setProgress] = useState<WatchedProgress | null>(
     props.initiallyEmpty ? emptyProgress : null,
   );
   /** True between pressing "Check again" and that request answering. */
@@ -1708,7 +1681,16 @@ function OwnedParseProgressList(
     explainCheckAgain = false,
   } = props;
 
-  const requestBody = JSON.stringify(caseRequestBody(ownership));
+  const progress = useDocumentRecovery(
+    rawProgress,
+    ownership,
+    () => restartRef.current?.(),
+    allowEdits,
+  );
+  const requestBody = JSON.stringify({
+    ...caseRequestBody(ownership),
+    ...(allowEdits ? {} : { automaticRecovery: false }),
+  });
   useEffect(() => {
     let canceled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1929,7 +1911,8 @@ function OwnedParseProgressList(
 
   // Older responses and local fixtures carry only the flat file list. The live
   // route also supplies batches, which preserve the upload timestamp and group.
-  // Batch and file positions keep duplicate filenames distinct across polls.
+  // Stable replacement references keep a selected file alive across sibling swaps.
+  // Legacy responses retain positional keys to distinguish duplicate filenames.
   const sourceUploads = progress.uploads?.length
     ? progress.uploads
     : [{ receivedAt: null, files: progress.files }];
@@ -1942,7 +1925,7 @@ function OwnedParseProgressList(
     cardAccount: upload.cardAccount,
     files: upload.files.map((file, fileIndex) => ({
       ...file,
-      key: `${uploadIndex}-${fileIndex}-${file.name}`,
+      key: file.reuploadRef ?? `${uploadIndex}-${fileIndex}-${file.name}`,
     })),
   }));
   const cisSent = cis ? formatSentDate(cis.receivedAt) : null;
@@ -2232,19 +2215,8 @@ function OwnedParseProgressList(
                 </a>
               )}
 
-            {/* THE ONE MANUAL CONTROL, and it is deliberately NOT a re-parse.
-          A file that failed to parse fails identically on a second run, and
-          re-sending it is a fresh disclosure of the subbie's bank statement to a
-          third-party processor — so the two failure states above offer a re-upload
-          instead, which is the action that can actually succeed.
-
-          What this DOES do is real: every poll calls `resumeBatch` server-side, so
-          pressing it picks up a batch whose next hop was dropped. That is the exact
-          failure that strands a batch part-read (staging, 9 Sep 2026: 14 of 24),
-          and it is why the button is offered only while something is still
-          outstanding — once everything is read and sorted there is nothing left for
-          it to find, and a button that cannot change anything is a lie about
-          control. */}
+            {/* This control refreshes status and resumes eligible stalled bank/card
+                work. Per-file replacement recovery owns the separate retry budget. */}
             {outstanding(progress) && (
               <CheckAgainButton
                 checking={checking}

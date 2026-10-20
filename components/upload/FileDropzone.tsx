@@ -44,6 +44,7 @@
 
 import { CloudUpload } from "lucide-react";
 import * as React from "react";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export function FileDropzone({
@@ -51,6 +52,8 @@ export function FileDropzone({
   prompt,
   className,
   disabled = false,
+  variant = "dropzone",
+  buttonText,
   ...inputProps
 }: {
   /** Hand the chosen or dropped files to the caller's selection hook. Never replaces. */
@@ -61,7 +64,12 @@ export function FileDropzone({
    * shared default would let two of them silently name the wrong document.
    */
   prompt: string;
+  /** Compact replacement action, backed by the same native picker. */
+  variant?: "dropzone" | "button";
+  /** Short visual label; the full prompt remains the accessible button name. */
+  buttonText?: string;
 } & Omit<React.ComponentProps<"input">, "onChange" | "type">) {
+  const picker = React.useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = React.useState(false);
 
   /** Drag state, but only for a drag carrying files — not a text selection or a link. */
@@ -89,6 +97,36 @@ export function FileDropzone({
     // drag-and-drop would be a way round the one limit the box is meant to show.
     if (disabled) return;
     onFiles(event.dataTransfer.files);
+  }
+
+  if (variant === "button") {
+    return (
+      <div className={className}>
+        <input
+          {...inputProps}
+          ref={picker}
+          tabIndex={-1}
+          type="file"
+          className="sr-only"
+          disabled={disabled}
+          onChange={(event) => {
+            onFiles(event.currentTarget.files);
+            event.currentTarget.value = "";
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={disabled}
+          aria-label={prompt}
+          className="h-auto min-h-8 max-w-full whitespace-normal break-words py-1 text-left"
+          onClick={() => picker.current?.click()}
+        >
+          {buttonText ?? prompt}
+        </Button>
+      </div>
+    );
   }
 
   return (

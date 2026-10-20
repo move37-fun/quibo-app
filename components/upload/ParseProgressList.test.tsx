@@ -2779,3 +2779,145 @@ it.each(["bank", "cis"])(
     expect(screen.getByRole("dialog")).toBeTruthy();
   },
 );
+
+it("automatically retries every family even while collapsed, without blocking another file", async () => {
+  const body = progress({
+    files: [
+      {
+        name: "bank.pdf",
+        family: "bank",
+        state: "waiting",
+        automaticRetryRef: "bank-ref",
+        removeRef: "bank-ref",
+      },
+      {
+        name: "card.pdf",
+        family: "credit_card",
+        state: "waiting",
+        automaticRetryRef: "card-ref",
+        removeRef: "card-ref",
+      },
+    ],
+    cis: {
+      files: [
+        { name: "cis.pdf", state: "waiting", automaticRetryRef: "cis-ref" },
+      ],
+      receivedAt: null,
+      uploads: [
+        {
+          receivedAt: null,
+          files: [
+            {
+              name: "cis.pdf",
+              state: "waiting",
+              automaticRetryRef: "cis-ref",
+              removeRef: "cis-ref",
+            },
+          ],
+        },
+      ],
+    },
+  });
+  fetchMock.mockImplementation(async (url) =>
+    url === "/api/upload/parse-status"
+      ? { ok: true, json: async () => body }
+      : new Promise(() => {}),
+  );
+  render(<ParseProgressList token="tok" presentation="documents" />);
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => url === "/api/upload/document-files/reupload",
+      ),
+    ).toHaveLength(3),
+  );
+  const refs = fetchMock.mock.calls
+    .filter(([url]) => url === "/api/upload/document-files/reupload")
+    .map(([, options]) => JSON.parse(options.body).fileRef);
+  expect(new Set(refs)).toEqual(new Set(["bank-ref", "card-ref", "cis-ref"]));
+  const toggle = screen.getByRole("button", { name: "Toggle Bank statements" });
+  if (toggle.getAttribute("aria-expanded") === "false")
+    await userEvent.click(toggle);
+  expect(await screen.findByText("Retrying…")).toBeTruthy();
+  expect(screen.queryByText(/couldn’t upload/)).toBeNull();
+});
+it("shows a file-specific picker when automatic recovery cannot complete", async () => {
+  const body = progress({
+    files: [
+      {
+        name: "bank.pdf",
+        family: "bank",
+        state: "waiting",
+        automaticRetryRef: "bank-ref",
+        removeRef: "bank-ref",
+      },
+    ],
+  });
+  fetchMock.mockImplementation(async (url) =>
+    url === "/api/upload/parse-status"
+      ? { ok: true, json: async () => body }
+      : { ok: false },
+  );
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      familiesDefaultOpen={true}
+    />,
+  );
+  expect(
+    await screen.findByText(
+      "We couldn’t upload bank.pdf. Please upload it again.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Upload bank.pdf again" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry reading" })).toBeNull();
+});
+
+it("keeps a selected manual replacement when a sibling swap reorders the files", async () => {
+  const a = {
+    name: "a.pdf",
+    family: "bank",
+    state: "unreadable",
+    removeRef: "remove-a",
+    reuploadRef: "a",
+  };
+  const b = {
+    name: "b.pdf",
+    family: "bank",
+    state: "unreadable",
+    removeRef: "remove-b",
+    reuploadRef: "b",
+  };
+  let body = progress({ files: [a, b] });
+  let replacements = 0;
+  fetchMock.mockImplementation(async (url) => {
+    if (url === "/api/upload/parse-status")
+      return { ok: true, json: async () => structuredClone(body) };
+    replacements++;
+    if (replacements === 1)
+      return { ok: false, status: 409, json: async () => ({ pending: true }) };
+    body = progress({ files: [b, { ...a, state: "read" }] });
+    return { ok: true };
+  });
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      familiesDefaultOpen={true}
+    />,
+  );
+  const input = await screen.findByLabelText("Choose a replacement for a.pdf");
+  fireEvent.change(input, { target: { files: [pdf("new.pdf")] } });
+  await waitFor(() => expect(replacements).toBe(1));
+  body = progress({ files: [b, a] });
+  fireEvent.click(screen.getByRole("button", { name: "Check again: a.pdf" }));
+  await waitFor(() => expect(replacements).toBe(2), { timeout: 6000 });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Upload a.pdf again" }),
+    ).toBeNull(),
+  );
+}, 10000);

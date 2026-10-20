@@ -1,3 +1,6 @@
+vi.mock("@/lib/upload/automatic-document-retry", () => ({
+  loadAutomaticRetryPaths: vi.fn(async () => new Set<string>()),
+}));
 vi.mock("@/lib/bank-statements/customer-processing", () => ({
   readCustomerProcessing: async () => ({
     retries: [],
@@ -30,6 +33,10 @@ vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: vi.fn(),
 }));
 vi.mock("@/lib/upload/cis-arrival", () => ({ loadCisArrival: vi.fn() }));
+
+import { loadAutomaticRetryPaths } from "@/lib/upload/automatic-document-retry";
+
+const retryPaths = vi.mocked(loadAutomaticRetryPaths);
 
 import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
@@ -750,4 +757,32 @@ it("does not expose progress for another account's case", async () => {
   });
   expect(await response.json()).toEqual({ ok: true, progress: null });
   expect(mockBank().listBatchIdsForLead).not.toHaveBeenCalled();
+});
+
+it("keeps a first failed document in Retrying state with an opaque action reference", async () => {
+  cisStore(LEAD);
+  bankStore();
+  mockParsed.mockResolvedValue([
+    {
+      sourceType: "bank",
+      filePath: defaultBatch.files[0].path,
+      outcome: "failed",
+      reconCode: "transport_failed",
+      parsed: null,
+      parsedAt: "2026-10-20T12:00:00Z",
+    },
+  ] as never);
+  retryPaths.mockResolvedValueOnce(new Set([defaultBatch.files[0].path]));
+  const response = await post({ token: TOKEN });
+  const result = await response.json();
+  expect(result.progress.files[0]).toMatchObject({
+    state: "waiting",
+    automaticRetryRef: documentRemovalReference(
+      TOKEN,
+      LEAD,
+      defaultBatch.files[0].path,
+    ),
+  });
+  expect(result.progress.files[0].reason).toBeNull();
+  expect(JSON.stringify(result)).not.toContain(defaultBatch.files[0].path);
 });
