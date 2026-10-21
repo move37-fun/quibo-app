@@ -774,6 +774,10 @@ async function fillReturnPdf(
       const comb = SA103S_BOX_COMBS[entry.key];
       const value = valueByBox.get(entry.box);
       if (value === undefined) continue; // box present in map but absent from prepared — skip
+      // Online-only loss boxes have no approved PDF coordinates. Refuse if a
+      // caller ever passes one to the paper renderer despite the layout gate.
+      if (!comb)
+        throw new Error(`No signed PDF placement for SA103S box ${entry.box}`);
       const page = pages[comb.page];
       if (!page) continue;
       drawComb(page, wholePoundDigits(value), comb);

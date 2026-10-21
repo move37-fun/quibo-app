@@ -90,10 +90,10 @@ export const ONLINE_FILING_STEPS: FilingStep[] = [
     paragraphs: [
       "On the Income page, at ‘How would you like to record your expenses?’, choose ‘as a single total value’. This reveals ‘Total allowable expenses’ on that same page. Enter the amount shown below there.",
       "The detailed-breakdown option opens a different page with separate cost categories. This guide uses the single-total route. Do not also enter individual expense categories or add materials, mileage, equipment or statement payments again. Work-use adjustments already included in your confirmed total must not be applied a second time.",
-      "Check the Net profit calculated on HMRC’s page against the comparison figure shown below, then select ‘Save and continue’. If you accidentally selected a detailed breakdown, go back and change to the single-total option.",
+      "Compare HMRC’s net profit or net loss with the matching figure below, then select ‘Save and continue’. A loss belongs in the net loss field, not as a negative net profit. If you accidentally selected a detailed breakdown, go back and change to the single-total option.",
     ],
     images: ["total-expenses"],
-    boxes: ["20", "21"],
+    boxes: ["20", "21", "22"],
   },
   {
     id: "allowances",
@@ -110,12 +110,12 @@ export const ONLINE_FILING_STEPS: FilingStep[] = [
     id: "adjustments",
     title: "Check profit adjustments and losses",
     paragraphs: [
-      "On ‘Other tax adjustments’, compare HMRC’s calculated ‘Net business profit for tax purposes’ with the figure shown below. Then compare ‘Total taxable profits from this business’ on the self-employment summary. These are results to check, not fields for entering those comparison amounts. HMRC applies personal tax allowances in the overall calculation.",
-      "Losses brought forward, goods taken for personal use, other business income and balancing charges can change the result. Quibo has not supplied answers for every adjustment or a loss-relief election. Do not enter zero simply because a figure is absent from this guide.",
+      "On ‘Other tax adjustments’, compare HMRC’s calculated net business profit or net business loss with the matching figure below. These are results to check, not amounts to enter again. HMRC applies personal tax allowances in the overall calculation.",
+      "If your return shows a loss, HMRC asks separately whether to use it against other income, carry it back or carry it forward. Quibo has not chosen a loss-relief claim for you. Use HMRC’s guidance or ask a tax adviser before answering those questions. Do not enter zero simply because a figure is absent from this guide.",
       "If earlier losses or additional adjustments apply, use HMRC’s help links or contact support. Review any losses page and select ‘Save and continue’ only once the entries match your records.",
     ],
     images: ["profit-adjustments"],
-    boxes: ["28", "31"],
+    boxes: ["28", "31", "32"],
   },
   {
     id: "cis",

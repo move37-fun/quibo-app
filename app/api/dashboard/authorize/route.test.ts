@@ -593,6 +593,72 @@ it("refuses a real fingerprint mismatch caused only by changed explanation", asy
   expect(chargeFilingFee).not.toHaveBeenCalled();
 });
 
+it("charges a verified online loss guide without requiring an unsigned PDF", async () => {
+  state.answers = [
+    ...DEFAULT_ANSWERS.map((answer) =>
+      (answer as { kind?: string }).kind === "turnover_declared"
+        ? { ...(answer as object), turnoverPence: 1000, cisDeductedPence: 200 }
+        : answer,
+    ),
+    {
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [
+        {
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          label: "Synthetic materials",
+          group: "materials",
+          category: "materials",
+          month: "2025-05",
+          workPence: 2000,
+        },
+      ],
+    },
+  ];
+  state.mandate = { id: "payment-1", amountPence: 9900 };
+  billing.enabled = true;
+  preflight.mockImplementationOnce(
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          delivery: "online",
+          figureDigest: "figure-digest",
+        }),
+      ),
+  );
+  const response = await POST(
+    post({ ownership: { kind: "token", token: "valid-token" } }),
+  );
+  expect(response.status, JSON.stringify(await response.clone().json())).toBe(
+    201,
+  );
+  expect(saveAuthorization).toHaveBeenCalledOnce();
+  expect(artifactStore.markReady).not.toHaveBeenCalled();
+  expect(chargeFilingFee).toHaveBeenCalledOnce();
+});
+
+it("does not accept an artifact-free online preflight for a profitable return", async () => {
+  state.mandate = { id: "payment-1", amountPence: 9900 };
+  billing.enabled = true;
+  preflight.mockImplementationOnce(
+    async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+          delivery: "online",
+          figureDigest: "figure-digest",
+        }),
+      ),
+  );
+  const response = await POST(
+    post({ ownership: { kind: "token", token: "valid-token" } }),
+  );
+  expect(response.status).toBe(409);
+  expect(saveAuthorization).not.toHaveBeenCalled();
+  expect(chargeFilingFee).not.toHaveBeenCalled();
+});
+
 it("authorizes when the real preflight includes the identical saved explanation", async () => {
   digestPolicy.real = true;
   const { loadCaseFigure } = await import("@/lib/recompute/load-case-figure");

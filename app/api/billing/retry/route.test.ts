@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   cohort: "paid" as string | null,
   previousSuccess: false,
   pending: false,
+  frozenFigures: { taxYear: "2025/26" } as Record<string, unknown>,
   mandate: { id: "pay-2", status: "mandate_saved", amountPence: 9900 } as {
     id: string;
     status: string;
@@ -69,7 +70,7 @@ vi.mock("@/lib/cis-documents/store", () => ({
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
     authorizationStatus: async () => state.authorization,
-    latestForLead: async () => ({ taxYear: "2025/26" }),
+    latestForLead: async () => state.frozenFigures,
     latestPreparedArtifactId: async () => "artifact-1",
   }),
 }));
@@ -138,6 +139,7 @@ beforeEach(() => {
   state.cohort = "paid";
   state.previousSuccess = false;
   state.pending = false;
+  state.frozenFigures = { taxYear: "2025/26" };
   state.mandate = { id: "pay-2", status: "mandate_saved", amountPence: 9900 };
   artifact.ready = true;
   charge.mockClear();
@@ -205,6 +207,26 @@ it("refuses a retry when the prepared PDF cannot be rebuilt", async () => {
   artifact.ready = false;
   expect((await POST(request())).status).toBe(409);
   expect(charge).not.toHaveBeenCalled();
+});
+
+it("retries a loss purchase using its frozen online guide without a PDF", async () => {
+  state.frozenFigures = {
+    taxYear: "2025/26",
+    taxRegion: "rest_of_uk",
+    box9: 10,
+    box10: 0,
+    box20: 20,
+    box25: null,
+    box24_1: null,
+    box38: 2,
+    taxDuePence: 0,
+    overpaidPence: 200,
+  };
+  artifact.ready = false;
+  const response = await POST(request());
+  expect(response.status).toBe(200);
+  expect(charge).toHaveBeenCalledExactlyOnceWith({ paymentId: "pay-2" });
+  expect(preflight).not.toHaveBeenCalled();
 });
 
 it("never charges another card after any prior successful payment", async () => {

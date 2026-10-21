@@ -131,7 +131,8 @@ describe("prepareSa103sReturn — box mapping (SSOT)", () => {
         },
       }),
     );
-    expect(box(nilProfit, "21")?.value).toBe(0);
+    expect(box(nilProfit, "21")).toBeUndefined();
+    expect(box(nilProfit, "22")).toBeUndefined();
     expect(box(nilProfit, "28")).toBeUndefined();
     expect(box(nilProfit, "31")).toBeUndefined();
   });
@@ -519,7 +520,16 @@ describe("prepareSa103sReturn — the cash basis is asserted, not assumed", () =
   it.each(shapes)(
     "never populates a cash-basis-empty box — $name",
     ({ figures }) => {
-      const prepared = prepareSa103sReturn(fixture({ figures }));
+      const prepared = prepareSa103sReturn(
+        fixture({
+          figures,
+          signedOffBoxes: [
+            ...SA103S_LAYOUT_SIGNED_OFF_BOXES,
+            "netLoss",
+            "netBusinessLoss",
+          ],
+        }),
+      );
       const printedBoxes = prepared.sa103s.map((b) => b.box);
 
       for (const forbidden of SA103S_CASH_BASIS_EMPTY_BOXES) {

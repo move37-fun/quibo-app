@@ -10,7 +10,7 @@ import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
 import { journeyStationsFrom } from "@/lib/journey/stations";
 import { cn } from "@/lib/utils";
-import { demoRevisedSnapshot, demoSnapshot } from "./fixture";
+import { demoLossSnapshot, demoRevisedSnapshot, demoSnapshot } from "./fixture";
 import { ReturnPreviewFixture } from "./preview";
 
 export const dynamic = "force-dynamic";
@@ -38,10 +38,17 @@ export default async function ReturnPreviewPage({
       ? mode
       : undefined;
   const guideHandover =
-    query.guide === "original" || query.guide === "amendment"
+    query.guide === "original" ||
+    query.guide === "amendment" ||
+    query.guide === "loss"
       ? onlineHandoverFrom(
           preparePaidReturn(
-            query.guide === "amendment" ? demoRevisedSnapshot : demoSnapshot,
+            query.guide === "amendment"
+              ? demoRevisedSnapshot
+              : query.guide === "loss"
+                ? demoLossSnapshot
+                : demoSnapshot,
+            { delivery: "online" },
           ),
         )
       : null;

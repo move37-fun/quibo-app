@@ -36,7 +36,7 @@ import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineFilingPdf } from "@/lib/filing/online-filing-pdf";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
-import { preparePaidReturn } from "@/lib/filing/paid-return";
+import { isTradingLoss, preparePaidReturn } from "@/lib/filing/paid-return";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
@@ -303,7 +303,10 @@ export async function POST(request: Request) {
         {
           ok: true,
           handover: onlineHandoverFrom(
-            preparePaidReturn(view.selected.snapshot, { retained: true }),
+            preparePaidReturn(view.selected.snapshot, {
+              retained: true,
+              delivery: "online",
+            }),
           ),
         },
         { headers: { "cache-control": "private, no-store" } },
@@ -526,6 +529,30 @@ export async function POST(request: Request) {
     // Keep historical paid artifacts intact. New packs contain financials only;
     // all personal and unanswered fields are deliberately left for handwriting.
     const digest = await preparedArtifactDigest(authorized);
+    // The customer buys an online guide. A loss has no approved paper-PDF
+    // placement, so verify its complete online handover before charging and
+    // leave the retained PDF route closed for that snapshot.
+    if (format === "preflight" && isTradingLoss(authorized)) {
+      try {
+        onlineHandoverFrom(
+          preparePaidReturn(authorized, { retained: true, delivery: "online" }),
+        );
+        return NextResponse.json({
+          ok: true,
+          delivery: "online",
+          figureDigest: digest,
+        });
+      } catch {
+        return NextResponse.json(
+          {
+            ok: false,
+            error:
+              "We couldn't prepare your filing guide. Please try again before paying.",
+          },
+          { status: 409 },
+        );
+      }
+    }
     const artifactId = original
       ? original.artifactId
       : await getAuthorizationStore().latestPreparedArtifactId(
@@ -560,7 +587,10 @@ export async function POST(request: Request) {
 
     let prepared: ReturnType<typeof preparePaidReturn>;
     try {
-      prepared = preparePaidReturn(authorized, { retained: true });
+      prepared = preparePaidReturn(authorized, {
+        retained: true,
+        delivery: format === "boxes" ? "online" : "pdf",
+      });
     } catch (error) {
       const code =
         error instanceof Error ? error.message : "return_unavailable";

@@ -176,7 +176,11 @@ export interface HmrcTextField {
  * the rest have 6. Do not assume they match, and neither the baselines nor the two pages'
  * x-grids are shared.
  */
-export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
+export const SA103S_BOX_COMBS: Record<
+  Exclude<Sa103sBoxKey, "netLoss" | "netBusinessLoss">,
+  Sa103sBoxComb
+> &
+  Partial<Record<"netLoss" | "netBusinessLoss", Sa103sBoxComb>> = {
   // box 9 — turnover (SES 1, left column): 5 pound cells (£ cell 65.9 excluded, pence
   // 166.6/182.2); measured cell bottom 318.1. Max £99,999, matching the <£90k short-form rule.
   turnover: {
@@ -287,21 +291,15 @@ export const SA103S_BOX_COMBS: Record<Sa103sBoxKey, Sa103sBoxComb> = {
  * ship pre-approved by an approval given for six other boxes in August 2026. A per-box list
  * makes adding one a deliberate act, and removing one a one-line rollback.
  *
- * A box NOT in this list can never be drawn, because `prepareSa103sReturn` REFUSES to prepare
- * a return carrying a value for it — the refusal is the mechanism, not a second filter in the
- * filler. That refusal is the point: silently omitting box 25 while box 28 still subtracts it
+ * A box NOT in this list can never be drawn. The default `prepareSa103sReturn` layout check
+ * refuses to prepare a paper return carrying a value for it, and the PDF filler also refuses
+ * any populated box without configured coordinates. Silently omitting box 25 while box 28 still subtracts it
  * produces a form that does not reconcile against itself, which is worse than either printing
  * it or refusing.
  *
- * KNOW THE BLAST RADIUS BEFORE PULLING THE LEVER. The refusal lives in `prepareSa103sReturn`,
- * which BOTH output formats share, so removing a key here does not only stop the PDF being
- * drawn — it also 400s the ONLINE handover (`POST /api/prepared-return?format=boxes`), which
- * needs no coordinates at all. That over-refusal is the safe direction and is deliberate: a
- * handover missing box 25 while its box 28 still subtracts one is the same non-reconciling
- * return, just typed in rather than posted. It is stated here because "the PDF coordinates
- * aren't signed off" does not, on its face, sound like it should close a surface that draws
- * nothing — and a session that discovers that only from a failing route may "fix" it by
- * exempting the handover.
+ * The online handover explicitly approves loss boxes 22 and 32 for display without PDF
+ * coordinates. It still computes them through the same box map; this exception cannot be
+ * used to omit an amount or relax the paper layout gate.
  *
  * Box 25 IS in the list: its comb above was measured from the template in the same way as the
  * other six, and lib/filing/sa103s-pdf.test.ts re-derives it from the template's own cells.

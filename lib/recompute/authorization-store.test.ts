@@ -87,10 +87,13 @@ function resultWithBox25(box20: number, box25: number | null): RecomputeResult {
       box10: null,
       box20,
       box21: 30_000 - box20,
+      box22: box20 > 30_000 ? box20 - 30_000 : null,
       box25,
       box24_1: null,
       box28: 30_000 - box20,
       box31: 30_000 - box20,
+      box32:
+        box20 + (box25 ?? 0) > 30_000 ? box20 + (box25 ?? 0) - 30_000 : null,
       box38: 6_000,
     },
     taxDuePence: 100_000,
