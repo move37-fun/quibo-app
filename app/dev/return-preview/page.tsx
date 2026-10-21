@@ -5,8 +5,13 @@ import { JourneyVideoTrigger } from "@/components/journey/JourneyVideo";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import { OnlineFilingTable } from "@/components/upload/OnlineFilingTable";
+import { OnlineFilingWalkthrough } from "@/components/upload/OnlineFilingWalkthrough";
+import { onlineHandoverFrom } from "@/lib/filing/online-handover";
+import { preparePaidReturn } from "@/lib/filing/paid-return";
 import { journeyStationsFrom } from "@/lib/journey/stations";
 import { cn } from "@/lib/utils";
+import { demoRevisedSnapshot, demoSnapshot } from "./fixture";
 import { ReturnPreviewFixture } from "./preview";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +25,7 @@ export default async function ReturnPreviewPage({
     profile?: string;
     revision?: string;
     lostResponse?: string;
+    guide?: string;
   }>;
 }) {
   if (process.env.NODE_ENV !== "development") notFound();
@@ -32,6 +38,14 @@ export default async function ReturnPreviewPage({
     mode === "published"
       ? mode
       : undefined;
+  const guideHandover =
+    query.guide === "original" || query.guide === "amendment"
+      ? onlineHandoverFrom(
+          preparePaidReturn(
+            query.guide === "amendment" ? demoRevisedSnapshot : demoSnapshot,
+          ),
+        )
+      : null;
   return (
     <main className="relative min-h-dvh overflow-hidden">
       <div
@@ -56,14 +70,24 @@ export default async function ReturnPreviewPage({
             </>
           }
         />
-        <ReturnPreviewFixture
-          key={`${revisionMode ?? "payment"}:${query.revision ?? "original"}`}
-          profile={
-            query.profile === "gotenberg-v1" ? "gotenberg-v1" : "legacy-v1"
-          }
-          revisionMode={revisionMode}
-          lostResponse={query.lostResponse === "true"}
-        />
+        {guideHandover ? (
+          <div className="mx-auto max-w-4xl space-y-6">
+            <OnlineFilingTable handover={guideHandover} />
+            <OnlineFilingWalkthrough
+              handover={guideHandover}
+              filed={query.guide === "amendment"}
+            />
+          </div>
+        ) : (
+          <ReturnPreviewFixture
+            key={`${revisionMode ?? "payment"}:${query.revision ?? "original"}`}
+            profile={
+              query.profile === "gotenberg-v1" ? "gotenberg-v1" : "legacy-v1"
+            }
+            revisionMode={revisionMode}
+            lostResponse={query.lostResponse === "true"}
+          />
+        )}
       </section>
       <Footer />
     </main>
