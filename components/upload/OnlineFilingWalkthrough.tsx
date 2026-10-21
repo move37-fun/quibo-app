@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import { SA_ONLINE_FILING_DEADLINE } from "@/config/hmrc-boxes";
+import { HMRC_LIVE_HIGHLIGHTS } from "@/config/hmrc-live-highlights";
 import { ONLINE_AMENDMENT_STEPS } from "@/config/online-amendment-steps";
 import { HMRC_ONLINE_FILING_URL } from "@/config/online-filing";
 import { ONLINE_FILING_FIELDS } from "@/config/online-filing-fields";
@@ -397,6 +398,7 @@ function LiveHmrcExample({
   const base = `/hmrc/online-filing/live-captures/${flow}`;
   const desktop = `${base}/desktop_views/${file}.png`;
   const mobile = `${base}/mobile_views/${file}.png`;
+  const highlights = HMRC_LIVE_HIGHLIGHTS[file];
   return (
     <figure className="space-y-2">
       <a
@@ -404,23 +406,33 @@ function LiveHmrcExample({
         target="_blank"
         rel="noopener noreferrer"
         className="block overflow-hidden rounded-lg border border-border focus-visible:outline-2 focus-visible:outline-ring"
-        aria-label={`Enlarge HMRC ${label} example`}
+        aria-label={`Open original HMRC ${label} example`}
       >
-        <picture>
-          <source media="(max-width: 639px)" srcSet={mobile} />
-          <Image
-            src={desktop}
-            alt={`HMRC ${flow === "filing_2025_26" ? "live" : "amendment"} example: ${label}, ${year} Self Assessment`}
-            width={1440}
-            height={1080}
-            unoptimized
-            className="h-auto w-full"
-          />
-        </picture>
+        <span className="relative block">
+          <picture>
+            <source media="(max-width: 639px)" srcSet={mobile} />
+            <Image
+              src={desktop}
+              alt={`HMRC ${flow === "filing_2025_26" ? "live" : "amendment"} example: ${label}, ${year} Self Assessment`}
+              width={1440}
+              height={highlights?.desktop.height ?? 1080}
+              unoptimized
+              className="block h-auto w-full"
+            />
+          </picture>
+          {highlights && (
+            <>
+              <HighlightOverlay view="desktop" image={highlights.desktop} />
+              <HighlightOverlay view="mobile" image={highlights.mobile} />
+            </>
+          )}
+        </span>
       </a>
       <figcaption className="text-xs leading-relaxed text-muted-foreground">
         HMRC example, {year}, captured 21 October 2026. Use the amounts in your
-        table, not the example. Open the full-size{" "}
+        table, not the example.{" "}
+        {highlights && <>Highlighted: {highlights.target}. </>}
+        Open the full-size unmarked original{" "}
         <a
           href={desktop}
           target="_blank"
@@ -441,5 +453,54 @@ function LiveHmrcExample({
         .
       </figcaption>
     </figure>
+  );
+}
+
+function HighlightOverlay({
+  view,
+  image,
+}: {
+  view: "desktop" | "mobile";
+  image: {
+    width: number;
+    height: number;
+    areas: readonly (readonly number[])[];
+  };
+}) {
+  return (
+    <svg
+      aria-hidden="true"
+      data-view={view}
+      className={`pointer-events-none absolute inset-0 size-full ${view === "desktop" ? "hidden sm:block" : "block sm:hidden"}`}
+      viewBox={`0 0 ${image.width} ${image.height}`}
+      preserveAspectRatio="none"
+    >
+      {image.areas.map(([x, y, width, height]) => (
+        <g key={`${x}-${y}-${width}-${height}`}>
+          <rect
+            x={x}
+            y={y}
+            width={width}
+            height={height}
+            rx="4"
+            fill="none"
+            stroke="var(--ring)"
+            strokeWidth="8"
+            vectorEffect="non-scaling-stroke"
+          />
+          <rect
+            x={x}
+            y={y}
+            width={width}
+            height={height}
+            rx="4"
+            fill="none"
+            stroke="var(--primary)"
+            strokeWidth="4"
+            vectorEffect="non-scaling-stroke"
+          />
+        </g>
+      ))}
+    </svg>
   );
 }

@@ -126,6 +126,36 @@ it("uses the live single-total expenses capture at desktop and mobile widths", (
       ?.getAttribute("srcset"),
   ).toContain("mobile_views/26_single_total_expenses.png");
 });
+it("highlights the amendment entry fields in both views while keeping full-size originals available", () => {
+  const { container } = render(
+    <OnlineFilingWalkthrough handover={handover} filed />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /Correct self-employment income and expenses/,
+    }),
+  );
+  const figure = screen
+    .getByAltText(/HMRC amendment example: income and expenses/)
+    .closest("figure");
+  expect(figure).not.toBeNull();
+  expect(
+    figure?.querySelectorAll('svg[data-view="desktop"] rect').length,
+  ).toBeGreaterThan(0);
+  expect(
+    figure?.querySelectorAll('svg[data-view="mobile"] rect').length,
+  ).toBeGreaterThan(0);
+  expect(figure?.textContent).toContain("Highlighted");
+  expect(
+    figure?.querySelector('a[href*="/desktop_views/04_amend_income.png"]'),
+  ).not.toBeNull();
+  expect(
+    figure?.querySelector('a[href*="/mobile_views/04_amend_income.png"]'),
+  ).not.toBeNull();
+  expect(
+    container.querySelectorAll('svg[data-view="desktop"]').length,
+  ).toBeGreaterThan(1);
+});
 it("lets someone with the original paid table open the amendment walkthrough later", () => {
   render(<OnlineFilingWalkthrough handover={handover} />);
   expect(

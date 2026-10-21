@@ -22,6 +22,13 @@ screenshot replaces the teaching example at that specific guide step. Other
 2025/26 teaching screenshots retain their original
 [source manifest](hmrc-online-filing-screenshots.json).
 
+Amber outlines in the customer guide are a separate SVG layer, positioned by
+the coordinates in `config/hmrc-live-highlights.ts`. The PNGs remain unmarked
+and full-size, and the guide links directly to each desktop and mobile original.
+The coordinate test checks every image against its original dimensions and
+recorded SHA-256 hash. If an HMRC screen is recaptured, review its highlight
+coordinates before replacing the corresponding image.
+
 The image and text review looked for personal identifiers and monetary values
 in every prepared capture, then visually checked the key field and declaration
 pages. Check the assets again before any public release; automated text
