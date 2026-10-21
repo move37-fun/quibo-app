@@ -95,12 +95,6 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
       await expect(page.locator("main > footer")).toBeVisible();
       await expectPageScrollable(page);
     }
-    // Back must not reopen the input form for an existing result.
-    await page.goBack({ waitUntil: "networkidle" });
-    await expect(calc.getByText(/you could be owed around/i)).toBeVisible();
-    await expect(
-      calc.getByLabel(/what's your average monthly pay/i),
-    ).toHaveCount(0);
     await calc.getByRole("button", { name: /want the exact figure/i }).click();
     await expect(page).toHaveURL(/step=capture/);
     await expect(
@@ -113,5 +107,11 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
     await expect(page.locator("main > header")).toBeVisible();
     await expect(page.locator("main > footer")).toBeVisible();
     await expectPageScrollable(page);
+    // Back from capture must return to the result, never reopen submitted input.
+    await page.goBack({ waitUntil: "networkidle" });
+    await expect(calc.getByText(/you could be owed around/i)).toBeVisible();
+    await expect(
+      calc.getByLabel(/what's your average monthly pay/i),
+    ).toHaveCount(0);
   });
 }
