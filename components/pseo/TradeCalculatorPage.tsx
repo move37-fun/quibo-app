@@ -15,6 +15,10 @@
  */
 
 import { PageView } from "@/components/analytics/PageView";
+import {
+  CalculatorPageFocus,
+  LandingContent,
+} from "@/components/calculator/CalculatorPageFocus";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
 import type {
@@ -64,14 +68,17 @@ export function TradeCalculatorPage({
 
   return (
     <main className="relative min-h-dvh overflow-hidden">
-      {/* Signature glow — anchored to the very top so it sits behind the navbar
+      <CalculatorPageFocus>
+        <LandingContent>
+          {/* Signature glow — anchored to the very top so it sits behind the navbar
           too, not just the hero below it (matches the homepage). */}
-      <div
-        aria-hidden
-        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
-      />
+          <div
+            aria-hidden
+            className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+          />
+        </LandingContent>
 
-      {/*
+        {/*
         0 · Landing-page visit — renders nothing.
 
         Mounted HERE rather than in the root layout on purpose: this event is the
@@ -81,20 +88,22 @@ export function TradeCalculatorPage({
         it. `town?.id` is the town SLUG, matching what CalculatorSection threads
         to the calculator's own events so the two agree.
       */}
-      <PageView product={trade.id} source={trade.slug} town={town?.id} />
+        <PageView product={trade.id} source={trade.slug} town={town?.id} />
 
-      {/* 1 · Header — FIXED */}
-      <Navbar />
+        {/* 1 · Header — FIXED */}
+        <Navbar />
 
-      {/* 2 · Hero — TRADE (+TOWN) */}
-      <Hero
-        headline={content.heroHeadline}
-        subhead={content.heroSubhead}
-        tradePlural={trade.plural}
-        town={townName}
-      />
+        {/* 2 · Hero — TRADE (+TOWN) */}
+        <LandingContent>
+          <Hero
+            headline={content.heroHeadline}
+            subhead={content.heroSubhead}
+            tradePlural={trade.plural}
+            town={townName}
+          />
+        </LandingContent>
 
-      {/* 3 · Calculator widget — engine FIXED, defaults TRADE (£ figure GATED)
+        {/* 3 · Calculator widget — engine FIXED, defaults TRADE (£ figure GATED)
 
           MOVED ABOVE THE TRUST STRIP on 2026-09-03, and the order is the point.
           Campaign 2 sent ~1,000 views here and produced almost no completions;
@@ -110,58 +119,61 @@ export function TradeCalculatorPage({
           renders the inert CalculatorPlaceholder — which deliberately MIRRORS the
           real card, so promoting it would look correct while offering nothing to
           tap. Check that gate before moving this again. */}
-      <CalculatorSection
-        trade={trade}
-        town={town?.id}
-        paperPostEnabled={paperPostEnabled}
-        accountsEnabled={accountsEnabled}
-      />
+        <CalculatorSection
+          trade={trade}
+          town={town?.id}
+          paperPostEnabled={paperPostEnabled}
+          accountsEnabled={accountsEnabled}
+        />
 
-      {/* 4 · Trust strip — FIXED. Now reassurance AFTER the ask rather than an
+        <LandingContent>
+          {/* 4 · Trust strip — FIXED. Now reassurance AFTER the ask rather than an
           obstacle before it: a subbie who has seen the figure and the one question
           is the one who wants to know about the fee and who set the rules. */}
-      <TrustStripFixed />
+          <TrustStripFixed />
 
-      {/* 5 · What you can claim — TRADE */}
-      <WhatYouCanClaim tradeName={trade.name} expenses={content.expenses} />
+          {/* 5 · What you can claim — TRADE */}
+          <WhatYouCanClaim tradeName={trade.name} expenses={content.expenses} />
 
-      {/* 6 · Worked example — TRADE (GATED identically to the calculator) */}
-      <WorkedExample trade={trade} />
+          {/* 6 · Worked example — TRADE (GATED identically to the calculator) */}
+          <WorkedExample trade={trade} />
 
-      {/* 7 · Local block — TOWN (omitted entirely on the canonical page) */}
-      {town && <LocalBlock town={town} />}
+          {/* 7 · Local block — TOWN (omitted entirely on the canonical page) */}
+          {town && <LocalBlock town={town} />}
 
-      {/* 7b · Areas we cover — TOWN LINKS (the only crawl path to a town page) */}
-      <AreasWeCover
-        tradeSlug={trade.slug}
-        towns={areas ?? []}
-        currentTownId={town?.id}
-      />
+          {/* 7b · Areas we cover — TOWN LINKS (the only crawl path to a town page) */}
+          <AreasWeCover
+            tradeSlug={trade.slug}
+            towns={areas ?? []}
+            currentTownId={town?.id}
+          />
 
-      {/* 7c · Other trades in this town — CROSS-TRADE TOWN LINKS.
+          {/* 7c · Other trades in this town — CROSS-TRADE TOWN LINKS.
           Town pages only: without a town there is nothing to hold fixed, and the
           footer already links every trade's canonical page. */}
-      {town && (
-        <OtherTrades
-          currentTradeId={trade.id}
-          currentTradeName={trade.name}
-          townId={town.id}
-          townDisplayName={town.displayName}
-          trades={trades ?? []}
-        />
-      )}
+          {town && (
+            <OtherTrades
+              currentTradeId={trade.id}
+              currentTradeName={trade.name}
+              townId={town.id}
+              townDisplayName={town.displayName}
+              trades={trades ?? []}
+            />
+          )}
 
-      {/* 8 · How it works — FIXED */}
-      <HowItWorks />
+          {/* 8 · How it works — FIXED */}
+          <HowItWorks />
 
-      {/* 9 · FAQ — TRADE + FIXED */}
-      <FaqSection faqs={content.faqs} />
+          {/* 9 · FAQ — TRADE + FIXED */}
+          <FaqSection faqs={content.faqs} />
 
-      {/* 10 · Final CTA — FIXED */}
-      <FinalCta />
+          {/* 10 · Final CTA — FIXED */}
+          <FinalCta />
+        </LandingContent>
 
-      {/* 11 · Footer — FIXED */}
-      <Footer />
+        {/* 11 · Footer — FIXED */}
+        <Footer />
+      </CalculatorPageFocus>
     </main>
   );
 }

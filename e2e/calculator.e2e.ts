@@ -84,13 +84,11 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
       await expect(
         calc.getByText(/Not right\? Edit your numbers below/),
       ).toHaveCount(0);
+      await expect(page.locator("main h1")).toHaveCount(0);
+      await expect(page.locator("#how-it-works, #faq")).toHaveCount(0);
       await expect(
-        page.getByRole("heading", { name: "How it works", exact: true }),
-      ).toBeHidden();
-      await expect(
-        page.locator("main > #calculator ~ :not(footer)").first(),
-      ).toBeHidden();
-      await expect(page.locator("main h1")).toBeHidden();
+        page.locator("main > :is(section, div):not(#calculator)"),
+      ).toHaveCount(0);
       await expect(page.locator("main > header")).toBeVisible();
       await expect(page.locator("main > footer")).toBeVisible();
       await expectPageScrollable(page);
@@ -100,10 +98,11 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
     await expect(
       calc.getByRole("heading", { name: "Want your exact figure?" }),
     ).toBeVisible();
-    await expect(page.locator("main h1")).toBeHidden();
+    await expect(page.locator("main h1")).toHaveCount(0);
+    await expect(page.locator("#how-it-works, #faq")).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "How it works", exact: true }),
-    ).toBeHidden();
+      page.locator("main > :is(section, div):not(#calculator)"),
+    ).toHaveCount(0);
     await expect(page.locator("main > header")).toBeVisible();
     await expect(page.locator("main > footer")).toBeVisible();
     await expectPageScrollable(page);

@@ -222,8 +222,8 @@
   }
 }
 
-/* Result and capture show only the header, calculator and footer. Derive this
-   from the rendered step so the landing content disappears in the same render. */
+/* Keep landing content hidden during step restoration, before the client page
+   focus unmounts it. The rendered step remains the source of truth. */
 main:has(#calculator [data-calculator-step="result"], #calculator [data-calculator-step="capture"])
   > :not(header):not(#calculator):not(footer) {
   display: none;
