@@ -397,9 +397,13 @@ export async function CaseQuestionsPage({
               <QuestionsLoadFailureNotice />
             ) : (
               <>
-                {cisDraft ? <CisFiguresSummary draft={cisDraft} /> : null}
+                {/* The ready figures are editable in the open review card below;
+                    keep the separate summary only for waiting/error notices. */}
+                {cisDraft && cisDraft.status !== "ready" ? (
+                  <CisFiguresSummary draft={cisDraft} />
+                ) : null}
                 <FormValidationField id="cis-review-validation">
-                  <QuestionSection title="Check your CIS figures">
+                  <QuestionSection title="Check your CIS figures" defaultOpen>
                     <CisTaxReview ownership={ownership} />
                   </QuestionSection>
                 </FormValidationField>
