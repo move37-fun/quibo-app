@@ -6,6 +6,9 @@ const h = vi.hoisted(() => ({
   binding: vi.fn(),
   original: vi.fn(),
   receipt: vi.fn(),
+  getPayment: vi.fn(),
+  records: vi.fn(),
+  bind: vi.fn(),
 }));
 vi.mock("@/lib/upload/resolve-case-request", () => ({
   resolveCaseRequest: h.owner,
@@ -14,10 +17,15 @@ vi.mock("@/lib/billing/store", () => ({
   getPaymentStore: () => ({
     successfulPaymentForLead: h.payment,
     authorizationForPayment: h.binding,
+    get: h.getPayment,
+    bindPaymentAuthorization: h.bind,
   }),
 }));
 vi.mock("@/lib/recompute/authorization-store", () => ({
-  getAuthorizationStore: () => ({ recordById: h.original }),
+  getAuthorizationStore: () => ({
+    recordById: h.original,
+    recordsForLead: h.records,
+  }),
 }));
 vi.mock("@/lib/billing/payment-receipt-store", () => ({
   resolvePaymentReceiptPurchase: h.receipt,
@@ -36,10 +44,38 @@ beforeEach(() => {
     amountPence: 9900,
   });
   h.binding.mockResolvedValue("original");
+  h.getPayment.mockResolvedValue({ id: "paid", leadId: "verified" });
+  h.records.mockResolvedValue([
+    {
+      id: "original",
+      artifactId: "artifact",
+      figures: {
+        taxYear: "2025/26",
+        box9: 30000,
+        box10: 0,
+        box20: 5000,
+        box38: 6000,
+      },
+    },
+  ]);
+  h.bind.mockResolvedValue(true);
   h.original.mockResolvedValue({
     id: "original",
     figures: { taxYear: "2025/26" },
   });
+});
+it("restores an older paid case with one unambiguous authorization before saving its answer", async () => {
+  h.binding.mockResolvedValue(null);
+  expect(await resolveScopeAccess({ kind: "token", token: "private" })).toEqual(
+    {
+      leadId: "verified",
+      profileId: "actor",
+      authorizationId: "original",
+      taxYear: "2025/26",
+      actorKind: "token",
+    },
+  );
+  expect(h.bind).toHaveBeenCalledWith("paid", "original", "verified");
 });
 it.each(["token", "session"] as const)(
   "uses the %s proof's verified owner and exact purchased authorization",
