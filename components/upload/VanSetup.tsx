@@ -71,6 +71,7 @@ function VanSetupBody({
   const [usesVan, setUsesVan] = useState<boolean | null>(
     decided ? van !== null : null,
   );
+  const [vehicleId, setVehicleId] = useState<string | null>(van?.id ?? null);
   const [workPercent, setWorkPercent] = useState(
     privateUsePercent === null ? "100" : String(100 - privateUsePercent),
   );
@@ -150,6 +151,7 @@ function VanSetupBody({
           savedVan.current = snapshot.usesVan
             ? { id: result.vehicleId as string, label: "Your van", kind: "van" }
             : null;
+          setVehicleId(savedVan.current?.id ?? null);
           savedUsesVan.current = snapshot.usesVan;
           savedShare.current = null;
           savedDetails.current = null;
@@ -217,11 +219,11 @@ function VanSetupBody({
           (boughtMonthOptions.some((option) => option.value === boughtMonth) &&
             validPrice));
   const detailAnswer =
-    van && validDetails
+    vehicleId && validDetails
       ? {
-          questionId: questionId("van_details", van.id),
+          questionId: questionId("van_details", vehicleId),
           kind: "van_details" as const,
-          vehicleId: van.id,
+          vehicleId,
           onFinance: onFinance === true,
           financeProvider: onFinance ? financeProvider.trim() : null,
           boughtMonth: onFinance ? null : boughtMonth,
@@ -231,6 +233,13 @@ function VanSetupBody({
               : Math.round(Number(purchasePrice) * 100),
         }
       : null;
+  // A finance answer may be entered while the roster save is still assigning the van ID.
+  const savePendingDetails = useEffectEvent(() => {
+    if (validDetails) setSaveRevision((revision) => revision + 1);
+  });
+  useEffect(() => {
+    if (vehicleId && vehicleId !== van?.id) savePendingDetails();
+  }, [vehicleId, van?.id]);
   const detailsChanged =
     detailAnswer !== null &&
     (details === null ||
@@ -386,7 +395,7 @@ function VanSetupBody({
                 </FormValidationField>
               </div>
             ) : null}
-            {van && decided && privateUsePercent !== null ? (
+            {usesVan ? (
               <div className="flex flex-col gap-6">
                 {/* Keep the label and radios together: the validation wrapper uses contents. */}
                 <div>
