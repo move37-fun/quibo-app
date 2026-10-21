@@ -114,6 +114,57 @@ export async function CaseQuestionsPage({
     );
   }
 
+  // Ownership and adoption are established above. Start independent reads
+  // while the AI gate checks its batches, then render only if that gate passes.
+  // `leadId` is guaranteed non-null here, so the header may load unconditionally.
+  const headerPromise = loadJourneyHeader(leadId);
+  // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and
+  // the year is never shown on screen, so guessing would stamp the wrong year
+  // onto every answer and onto the vehicle method-choice submission — the sole
+  // record of which year a mileage-vs-actuals choice was locked for. The same
+  // refusal `POST /api/dashboard/answers` makes, so the page cannot offer a
+  // question the route would then reject.
+  const taxYearPromise = (async (): Promise<string | null> => {
+    try {
+      return context.figureSubject.kind === "profile"
+        ? context.figureSubject.taxYear
+        : await getLeadStore().taxYearFor(leadId);
+    } catch (error) {
+      console.error(
+        "[questions] tax year lookup threw",
+        error instanceof Error ? error.message : "unknown error",
+      );
+      return null;
+    }
+  })();
+  let store: ReturnType<typeof getLiveQuestionStore> | null = null;
+  let dispositionStore: ReturnType<typeof getDispositionStore> | null = null;
+  try {
+    store = getLiveQuestionStore();
+    dispositionStore = getDispositionStore();
+  } catch (error) {
+    console.error(
+      "[questions] store construction threw",
+      error instanceof Error ? error.message : "unknown error",
+    );
+  }
+  // Case answers stay lead-scoped; the verified context selects vehicle/method ownership.
+  const answersPromise = Promise.all([
+    store?.listAnswers(leadId).catch(() => null) ?? Promise.resolve(null),
+    store?.listMethodLocks(context.artefactOwner).catch(() => null) ??
+      Promise.resolve(null),
+    store?.listVehicles(context.artefactOwner).catch(() => null) ??
+      Promise.resolve(null),
+    store?.listAnswerScopes(leadId).catch(() => null) ?? Promise.resolve(null),
+    // The per-line decisions. Per CASE like the answers, so this screen and
+    // the signed-in one see exactly the same set.
+    dispositionStore?.listDispositions(leadId).catch(() => null) ??
+      Promise.resolve(null),
+  ]);
+  const proposalsPromise = loadCaseProposals(leadId, {
+    allowIncompleteForQuestions: true,
+  }).catch(() => ({ kind: "unavailable" as const }));
+
   // The rail's own read, independent of everything below: a failed answers/
   // proposals read must not also blank out where the subbie stands.
   const artifacts = await loadCaseArtefacts(leadId);
@@ -139,9 +190,14 @@ export async function CaseQuestionsPage({
   // direction that looks like success.
   if (leadId) await recordStationVisit(leadId, "questions");
 
-  // Unconditional, unlike the other steps: `leadId` is guaranteed non-null by the
-  // notFound() above, so there is no expired-token branch to guard against here.
-  const header = await loadJourneyHeader(leadId);
+  const [header, taxYear, answerReads, loaded] = await Promise.all([
+    headerPromise,
+    taxYearPromise,
+    answersPromise,
+    proposalsPromise,
+  ]);
+  const [answers, locks, knownVehicles, answerScopes, dispositions] =
+    answerReads;
 
   // `leadId` is guaranteed non-null here (the notFound() above already
   // refused a missing one), so knowledge is always `known` or `unreadable`,
@@ -172,58 +228,6 @@ export async function CaseQuestionsPage({
           },
         )
       : null;
-
-  // ⚠️ REFUSED, NEVER DEFAULTED. A subbie can be claiming four years back and
-  // the year is never shown on screen, so guessing would stamp the wrong year
-  // onto every answer and onto the vehicle method-choice submission — the sole
-  // record of which year a mileage-vs-actuals choice was locked for. The same
-  // refusal `POST /api/dashboard/answers` makes, so the page cannot offer a
-  // question the route would then reject.
-  let taxYear: string | null = null;
-  try {
-    taxYear =
-      context.figureSubject.kind === "profile"
-        ? context.figureSubject.taxYear
-        : await getLeadStore().taxYearFor(leadId);
-  } catch (error) {
-    console.error(
-      "[questions] tax year lookup threw",
-      error instanceof Error ? error.message : "unknown error",
-    );
-  }
-
-  let store: ReturnType<typeof getLiveQuestionStore> | null = null;
-  let dispositionStore: ReturnType<typeof getDispositionStore> | null = null;
-  try {
-    store = getLiveQuestionStore();
-    dispositionStore = getDispositionStore();
-  } catch (error) {
-    console.error(
-      "[questions] store construction threw",
-      error instanceof Error ? error.message : "unknown error",
-    );
-  }
-  // Case answers stay lead-scoped; the verified context selects vehicle/method ownership.
-  const [answers, locks, knownVehicles, answerScopes, dispositions] =
-    await Promise.all([
-      store?.listAnswers(leadId).catch(() => null) ?? Promise.resolve(null),
-      store?.listMethodLocks(context.artefactOwner).catch(() => null) ??
-        Promise.resolve(null),
-      store?.listVehicles(context.artefactOwner).catch(() => null) ??
-        Promise.resolve(null),
-      store?.listAnswerScopes(leadId).catch(() => null) ??
-        Promise.resolve(null),
-      // The per-line decisions. Per CASE like the answers, so this screen and
-      // the signed-in one see exactly the same set.
-      dispositionStore?.listDispositions(leadId).catch(() => null) ??
-        Promise.resolve(null),
-    ]);
-
-  const loaded = await loadCaseProposals(leadId, {
-    allowIncompleteForQuestions: true,
-  }).catch(() => ({
-    kind: "unavailable" as const,
-  }));
 
   // ⚠️ A FAILED SCOPES READ REFUSES THE PAGE. `null` is "we could not read what
   // these answers were about", which is NOT "they have no scope": treating it

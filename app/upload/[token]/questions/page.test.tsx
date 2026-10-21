@@ -102,9 +102,10 @@ vi.mock("@/config/paper-post", async (importOriginal) => {
 });
 
 // Keep ordinary question tests on a finished AI job; guard tests override it.
-vi.mock("@/lib/case-status/store", () => ({
-  loadCaseArtefacts: async () => state.artefacts,
-}));
+const loadCaseArtefacts = vi.hoisted(() =>
+  vi.fn(async (): Promise<JourneyArtifacts | null> => null),
+);
+vi.mock("@/lib/case-status/store", () => ({ loadCaseArtefacts }));
 
 const findLeadForUnexpiredToken = vi.hoisted(() =>
   vi.fn(async (_token: string) => null as string | null),
@@ -290,6 +291,7 @@ beforeEach(() => {
     answerCount: 0,
     declarationCount: 0,
   };
+  loadCaseArtefacts.mockReset().mockImplementation(async () => state.artefacts);
   notFound.mockClear();
   redirectMock.mockClear();
   findLeadForUnexpiredToken
@@ -313,6 +315,33 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token]/questions — the review surface on a token", () => {
+  it("starts independent question reads while the artefact gate is loading", async () => {
+    let release: ((value: JourneyArtifacts | null) => void) | undefined;
+    loadCaseArtefacts.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const loading = TokenQuestionsPage({
+      params: Promise.resolve({ token: "tok-good" }),
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    try {
+      await vi.waitFor(
+        () => {
+          expect(taxYearFor).toHaveBeenCalled();
+          expect(listVehicles).toHaveBeenCalled();
+          expect(loadCaseProposals).toHaveBeenCalled();
+        },
+        { timeout: 1000, interval: 10 },
+      );
+    } finally {
+      release?.(state.artefacts);
+      await loading;
+    }
+  });
+
   it("passes saved added costs and this year's van method into the shared review", async () => {
     listVehicles.mockResolvedValueOnce([
       { id: "veh-1", label: "Van", kind: "van" },
