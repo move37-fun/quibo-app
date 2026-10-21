@@ -44,6 +44,53 @@ it("uses amendment guidance for filed revisions and does not offer first-time su
   expect(
     screen.queryByRole("button", { name: /Submit and keep confirmation/ }),
   ).toBeNull();
+  expect(screen.getByText(/2024\/25 amendment example/)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: /Find the return to amend/ }),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", {
+      name: /Correct self-employment income and expenses/,
+    }),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: /Correct self-employment income and expenses/,
+    }),
+  );
+  expect(screen.getByText("£30,000")).toBeTruthy();
+  expect(screen.getByText("£5,000")).toBeTruthy();
+  expect(
+    screen.getByAltText(/HMRC amendment example: income and expenses/),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: /Review and submit your amendment/ }),
+  ).toBeTruthy();
+});
+it("uses the live single-total expenses capture at desktop and mobile widths", () => {
+  const { container } = render(<OnlineFilingWalkthrough handover={handover} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: /Enter your expenses as one total/ }),
+  );
+  const image = screen.getByAltText(/HMRC live example: single-total expenses/);
+  expect(image.getAttribute("src")).toContain("26_single_total_expenses.png");
+  expect(
+    container
+      .querySelector('source[media="(max-width: 639px)"]')
+      ?.getAttribute("srcset"),
+  ).toContain("mobile_views/26_single_total_expenses.png");
+});
+it("lets someone with the original paid table open the amendment walkthrough later", () => {
+  render(<OnlineFilingWalkthrough handover={handover} />);
+  expect(
+    screen.queryByRole("button", { name: /Find the return to amend/ }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: /View amendment walkthrough/ }),
+  );
+  expect(
+    screen.getByRole("button", { name: /Find the return to amend/ }),
+  ).toBeTruthy();
 });
 it("does not present this year’s screenshot instructions for archived years", () => {
   render(
