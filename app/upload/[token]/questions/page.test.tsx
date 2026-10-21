@@ -386,7 +386,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(screen.queryByText(/Harwood Construction Ltd/)).toBeNull();
   });
 
-  it("renders the single-page review with the remaining interview questions", async () => {
+  it("shows only the CIS review card open when checked figures are ready", async () => {
     getCisReviewDraft.mockResolvedValue({
       status: "ready",
       grossPence: 4_200_000,
@@ -398,9 +398,21 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     });
     await renderPage();
     expect(
-      screen.getByRole("heading", { name: "Income on CIS statements" }),
-    ).toBeTruthy();
-    expect(screen.getByText("£33,600.00")).toBeTruthy();
+      screen.queryByRole("heading", { name: "Income on CIS statements" }),
+    ).toBeNull();
+    expect(screen.queryByText("£33,600.00")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Toggle Check your CIS figures" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      screen
+        .getByRole("button", {
+          name: "Toggle A few more things about your return",
+        })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
     expect(screen.getByTestId("runner")).toBeTruthy();
     expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
       "review",

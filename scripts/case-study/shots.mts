@@ -107,9 +107,9 @@ export const SHOTS: Shot[] = [
     section: "journey",
     session: "anon",
     url: (m) => `/upload/${m.token}/questions`,
-    clipTo: "Income on CIS statements",
+    clipTo: "Check your CIS figures",
     caption:
-      "**Income read from the CIS statements, shown for confirmation.** Gross pay, tax deducted and net received, taken from twelve checked statements. Materials are called out separately and explicitly do not reach the return unless the customer confirms they personally paid for them, which is the proposal-versus-claim boundary made concrete in the interface.",
+      "**CIS figures open for confirmation.** The customer checks gross income, CIS deducted and materials in one card. Materials do not reach the return unless the customer confirms they personally paid for them.",
   },
   {
     name: "40-dashboard-claim",

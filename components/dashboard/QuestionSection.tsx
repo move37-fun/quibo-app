@@ -4,17 +4,19 @@ import { type ReactNode, useState } from "react";
 import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import { FormValidationScope } from "./QuestionsFormNavigation";
 
-/** Closed questions stay registered so validation can reveal and focus missing answers. */
+/** Questions stay mounted when closed so validation can reveal and focus missing answers. */
 export function QuestionSection({
   title,
   titleClassName,
   children,
+  defaultOpen = false,
 }: {
   title: string;
   titleClassName?: string;
   children: ReactNode;
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <CollapsibleSection
       title={title}
