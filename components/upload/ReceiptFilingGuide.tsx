@@ -1,5 +1,6 @@
 "use client";
 
+import type { CaseContactDetails } from "@/lib/contact/case-details";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import { useReturnScopeAnswer } from "@/lib/return-scope/use-return-scope-answer";
 import { AdditionalPagesQuestion } from "./AdditionalPagesQuestion";
@@ -9,9 +10,11 @@ import { OnlineFilingWalkthrough } from "./OnlineFilingWalkthrough";
 export function ReceiptFilingGuide({
   handover,
   receiptToken,
+  savedContactDetails,
 }: {
   handover: OnlineHandover;
   receiptToken: string;
+  savedContactDetails?: CaseContactDetails | null;
 }) {
   const scopeAnswer = useReturnScopeAnswer({
     kind: "receipt",
@@ -28,6 +31,7 @@ export function ReceiptFilingGuide({
         saving={scopeAnswer.saving}
         error={scopeAnswer.error}
         onRetry={scopeAnswer.retry}
+        savedContactDetails={savedContactDetails}
       />
       {scopeAnswer.keepTableMounted ? (
         <div

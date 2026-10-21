@@ -20,6 +20,17 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/contact/SupportDialog", () => ({
   SupportDialog: () => <button type="button">Support</button>,
 }));
+vi.mock("@/lib/billing/payment-receipt-store", () => ({
+  resolvePaymentReceiptPurchase: async () => ({ leadId: "lead-1" }),
+}));
+vi.mock("@/lib/contact/case-details", () => ({
+  contactDetailsFor: async () => ({
+    name: "Synthetic Customer",
+    email: "synthetic@example.com",
+    phone: null,
+    trade: null,
+  }),
+}));
 
 import Page, { metadata } from "./page";
 
@@ -112,7 +123,9 @@ it("keeps the receipt read-only and sends additional-page cases to inline suppor
   expect(
     screen.queryByRole("link", { name: /File online with HMRC/ }),
   ).toBeNull();
-  expect(screen.getByLabelText("Your name")).toBeTruthy();
-  expect(screen.getByLabelText("Supporting documents")).toBeTruthy();
-  expect(screen.getByText(/attach your supporting documents/)).toBeTruthy();
+  expect(
+    screen.getByLabelText("How much extra income did you earn?"),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Your name")).toBeNull();
+  expect(screen.queryByLabelText("Supporting documents")).toBeNull();
 });
