@@ -34,6 +34,22 @@ it("shows actual customer figures beside the relevant step and attributes genuin
       .getAttribute("rel"),
   ).toContain("noreferrer");
 });
+it("points each supplied amount at the exact online question and keeps expenses on the single-total route", () => {
+  render(<OnlineFilingWalkthrough handover={handover} />);
+  fireEvent.click(screen.getByRole("button", { name: /Enter your income/ }));
+  expect(
+    screen.getByText(
+      "Turnover - takings, fees, sales or money earned by your business:",
+    ),
+  ).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: /Enter your expenses/ }));
+  expect(screen.getByText(/Use the single-total option/)).toBeTruthy();
+  expect(
+    screen.getByText(/The detailed breakdown opens different fields/),
+  ).toBeTruthy();
+  expect(screen.getByAltText(/HMRC example: total expenses/)).toBeTruthy();
+});
 it("uses amendment guidance for filed revisions and does not offer first-time submission instructions", () => {
   render(<OnlineFilingWalkthrough handover={handover} filed />);
   expect(

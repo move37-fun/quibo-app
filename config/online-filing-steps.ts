@@ -49,6 +49,7 @@ export const ONLINE_FILING_STEPS = [
     paragraphs: [
       "On ‘Income’, enter your table’s Turnover into ‘Turnover - takings, fees, sales or money earned by your business’. Use the gross amount before CIS deductions, not just the money that reached your bank.",
       "If your table supplies Other business income, enter it in ‘Any other business income not included as turnover’. Do not also add it to turnover. If no amount is supplied, check that you have no other business income to declare.",
+      "HMRC later asks about ‘Any other business income not already included’ on the adjustments page. Do not enter the same income a second time there.",
       "Leave ‘Trading Income Allowance’ unclaimed when using the expenses and capital allowances from this table. It is an alternative to those deductions, not an extra deduction.",
     ],
     images: ["turnover", "other-income"],
@@ -58,8 +59,8 @@ export const ONLINE_FILING_STEPS = [
     id: "expenses",
     title: "Enter your expenses as one total",
     paragraphs: [
-      "At ‘How would you like to record your expenses?’, choose ‘as a single total value’. Enter your table’s Total allowable expenses in ‘Total allowable expenses’.",
-      "Do not also enter individual expense categories or add materials, mileage, equipment or statement payments again. Work-use adjustments already included in your confirmed total must not be applied a second time.",
+      "On the Income page, at ‘How would you like to record your expenses?’, choose ‘as a single total value’. This reveals ‘Total allowable expenses’ on that same page. Enter your table’s amount there.",
+      "The detailed-breakdown option opens a different page with separate cost categories. This guide uses the single-total route. Do not also enter individual expense categories or add materials, mileage, equipment or statement payments again. Work-use adjustments already included in your confirmed total must not be applied a second time.",
       "Check the Net profit calculated on HMRC’s page against the comparison figure in your table, then select ‘Save and continue’. If you accidentally selected a detailed breakdown, go back and change to the single-total option.",
     ],
     images: ["total-expenses"],
@@ -80,7 +81,7 @@ export const ONLINE_FILING_STEPS = [
     id: "adjustments",
     title: "Check profit adjustments and losses",
     paragraphs: [
-      "Review ‘Other tax adjustments’. Compare HMRC’s net business profit for tax purposes and total taxable profits with your table. Those profits are before the personal allowance; HMRC applies personal tax allowances in the overall calculation.",
+      "On ‘Other tax adjustments’, compare HMRC’s calculated ‘Net business profit for tax purposes’ with your table. Then compare ‘Total taxable profits from this business’ on the self-employment summary. These are results to check, not fields for entering those table amounts. HMRC applies personal tax allowances in the overall calculation.",
       "Losses brought forward, goods taken for personal use, other business income and balancing charges can change the result. Quibo has not supplied answers for every adjustment or a loss-relief election. Do not enter zero simply because a field is absent from the table.",
       "If earlier losses or additional adjustments apply, use HMRC’s help links or contact support. Review any losses page and select ‘Save and continue’ only once the entries match your records.",
     ],
@@ -91,7 +92,7 @@ export const ONLINE_FILING_STEPS = [
     id: "cis",
     title: "Enter the CIS tax already deducted",
     paragraphs: [
-      "On ‘Tax deducted’, enter your table’s CIS deductions in the field for deductions made by contractors under the Construction Industry Scheme.",
+      "On ‘Tax deducted’, enter your table’s CIS deductions in ‘Deductions on payment and deduction statements from contractors - construction industry subcontractors only’.",
       "Check the total against your contractors’ payment and deduction statements for 6 April 2025 to 5 April 2026. CIS deductions are tax already paid; do not subtract them from turnover or claim them as expenses. Select ‘Save and continue’.",
       "If HMRC has already repaid any CIS tax for this year, also answer its separate questions about tax refunded or set off. The table’s estimated refund is not a refund you have already received.",
     ],
@@ -135,7 +136,7 @@ export const ONLINE_FILING_STEPS = [
     id: "submit",
     title: "Submit and keep confirmation",
     paragraphs: [
-      "Continue to ‘Submit your return’. Read HMRC’s final declaration, tick it only if the return is correct and complete, and select ‘Submit’. Complete any re-authentication or further confirmation HMRC asks for.",
+      "Continue to ‘Submit your return’. If HMRC sends you back to ‘Check your return’, complete the missing sections and correct every error first. Then read the final declaration, tick it only if the return is correct and complete, and select ‘Submit’. Complete any re-authentication or further confirmation HMRC asks for.",
       "Keep going until HMRC confirms receipt. Saving the return, viewing the calculation, paying Quibo or opening this table does not submit it. Save the submission confirmation and reference, together with a copy of the return and calculation.",
       "Check your Self Assessment account for the resulting balance and any repayment action HMRC requires. Do not send another return just because a repayment has not yet arrived.",
     ],

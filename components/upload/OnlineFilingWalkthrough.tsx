@@ -111,6 +111,19 @@ export function OnlineFilingWalkthrough({
                       {paragraph}
                     </p>
                   ))}
+                  {step.id === "expenses" && (
+                    <div className="rounded-xl border border-primary/40 bg-primary/10 p-4 text-sm leading-relaxed">
+                      <p className="font-semibold">
+                        Use the single-total option
+                      </p>
+                      <p className="mt-1">
+                        The detailed breakdown opens different fields. Your
+                        Quibo table supplies one total, so select “as a single
+                        total value” to reveal HMRC’s “Total allowable expenses”
+                        field.
+                      </p>
+                    </div>
+                  )}
                   {step.boxes.map((box) => {
                     const row = handover.figures.find(
                       (value) => value.box === box,
@@ -126,6 +139,16 @@ export function OnlineFilingWalkthrough({
                           <p className="text-sm font-semibold">
                             Your {field?.label ?? row.label}
                           </p>
+                          {field?.onlineQuestion && (
+                            <p className="mt-1 max-w-prose text-sm leading-relaxed">
+                              <span className="font-medium">
+                                {field.comparison
+                                  ? "Compare with HMRC’s result: "
+                                  : "On HMRC, look for: "}
+                              </span>
+                              {field.onlineQuestion}
+                            </p>
+                          )}
                           <p className="mt-1 text-lg font-semibold tabular-nums">
                             {row.action.kind === "copy"
                               ? row.action.display
@@ -137,11 +160,6 @@ export function OnlineFilingWalkthrough({
                             value={row.action.copyValue}
                             label={`${field?.label ?? row.label} for this step`}
                           />
-                        )}
-                        {field?.comparison && (
-                          <span className="text-xs text-muted-foreground">
-                            Compare with HMRC’s result
-                          </span>
                         )}
                       </div>
                     );
