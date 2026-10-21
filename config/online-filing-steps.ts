@@ -1,11 +1,40 @@
 /** Navigation verified against HMRC's July 2026 teaching examples for 2025/26. */
-export const ONLINE_FILING_STEPS = [
+type FilingParagraph =
+  | string
+  | {
+      before: string;
+      link: "hmrc" | "amendment";
+      label: string;
+      after: string;
+    };
+
+type FilingStep = {
+  id: string;
+  title: string;
+  paragraphs: FilingParagraph[];
+  images: string[];
+  boxes: string[];
+};
+
+export const ONLINE_FILING_STEPS: FilingStep[] = [
   {
     id: "start",
     title: "Sign in and choose the right tax year",
     paragraphs: [
-      "Open HMRC using the link above and sign in to your own account. If you have not registered for Self Assessment, follow the registration instructions there first. Quibo does not create an HMRC account for you.",
-      "Start or continue your 2025/26 return, covering 6 April 2025 to 5 April 2026. Keep this filing table open in another tab. If you have already submitted this year’s return, use the amendment link below instead of sending another return.",
+      {
+        before: "Open HMRC using ",
+        link: "hmrc",
+        label: "this link",
+        after:
+          " and sign in to your own account. If you have not registered for Self Assessment, follow the registration instructions there first. Quibo does not create an HMRC account for you.",
+      },
+      {
+        before:
+          "Start or continue your 2025/26 return, covering 6 April 2025 to 5 April 2026. Keep this filing table open in another tab. If you have already submitted this year’s return, use the ",
+        link: "amendment",
+        label: "amendment link",
+        after: " below instead of sending another return.",
+      },
     ],
     images: [] as string[],
     boxes: [] as string[],
