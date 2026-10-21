@@ -118,14 +118,14 @@ export async function sendPaymentReceipt(
   }
 }
 
-/** Require a table-specific template; legacy receipt templates promise a PDF. */
+/** Require a guide-specific template; old receipt templates promise a table or PDF. */
 function receiptTemplate(): string | undefined {
   const provider = whatsappProvider();
   if (provider === "disabled") return undefined;
   return readEnv(
     provider === "meta"
-      ? "META_WHATSAPP_PAYMENT_TABLE_TEMPLATE"
-      : "WHATSAPP_PAYMENT_TABLE_TEMPLATE_SID",
+      ? "META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE"
+      : "WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID",
   );
 }
 

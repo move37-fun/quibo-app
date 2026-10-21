@@ -94,7 +94,7 @@ export function AdditionalPagesQuestion({
         <Alert>
           <AlertTitle>Your return needs additional pages</AlertTitle>
           <AlertDescription>
-            These sections are not covered by this filing table, so the table is
+            These sections are not covered by this filing guide, so the guide is
             unavailable. Please contact us using the form below and attach your
             supporting documents before submitting anything to HMRC. Submitting
             without the additional pages can cause problems that are much harder

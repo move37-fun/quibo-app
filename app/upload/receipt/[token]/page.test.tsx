@@ -73,12 +73,14 @@ it("uses only the paid receipt capability and protects its URL from referrers an
   );
   fireEvent.click(screen.getByRole("radio", { name: "No" }));
   expect(
-    await screen.findByRole("table", { name: "Figures to enter on HMRC" }),
+    await screen.findByRole("heading", {
+      name: "File your return online, step by step",
+    }),
   ).toBeTruthy();
   expect(metadata.referrer).toBe("no-referrer");
   expect(metadata.robots).toMatchObject({ index: false, follow: false });
 });
-it("refuses a revoked or unpaid receipt without showing a table", async () => {
+it("refuses a revoked or unpaid receipt without showing the guide", async () => {
   read.mockResolvedValue(new Response("Not found", { status: 404 }));
   await expect(Page({ params })).rejects.toThrow("not_found");
 });

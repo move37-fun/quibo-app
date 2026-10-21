@@ -5,7 +5,6 @@ import { JourneyVideoTrigger } from "@/components/journey/JourneyVideo";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
-import { OnlineFilingTable } from "@/components/upload/OnlineFilingTable";
 import { OnlineFilingWalkthrough } from "@/components/upload/OnlineFilingWalkthrough";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
@@ -72,7 +71,6 @@ export default async function ReturnPreviewPage({
         />
         {guideHandover ? (
           <div className="mx-auto max-w-4xl space-y-6">
-            <OnlineFilingTable handover={guideHandover} />
             <OnlineFilingWalkthrough
               handover={guideHandover}
               filed={query.guide === "amendment"}

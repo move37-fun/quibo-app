@@ -11,8 +11,8 @@ paths:
 
 Both case journeys ask the shared `AdditionalPagesQuestion` after successful payment.
 Neither answer is preselected before the first saved response. `ReturnCloseBody`
-restores the saved answer and opens the table only after an acknowledged No,
-with no pending write or load, and never requests PDF bytes after charging. Yes hides the table and filing
+restores the saved answer and opens the guide only after an acknowledged No,
+with no pending write or load, and never requests PDF bytes after charging. Yes hides the guide and filing
 actions and shows the warning and contact form inline, with private supporting PDFs.
 These files belong to support enquiries, not the statement-processing pipeline.
 Apply `20261020180000_contact_support_documents.sql` before accepting support attachments.
@@ -30,7 +30,7 @@ the evidence to the purchased authorization and tax year. Never write these even
 to `question_submissions`: its revision guards and source counters affect figures.
 Each event has a retry-stable UUID, server timestamp and ordering sequence. Replies
 return the current scoped head, not just the replayed event. The UI serializes
-changes, locks the table during pending/failed saves, and keeps an unacknowledged
+changes, locks the guide during pending/failed saves, and keeps an unacknowledged
 answer/UUID/version in session storage under a hashed proof key. No bearer token is
 stored there; the temporary entry is removed after acknowledgement. Keep older
 wording in `RETURN_SCOPE_QUESTION_VERSIONS` when introducing a new question version.
@@ -62,15 +62,15 @@ configured pound cell, and the short-form turnover ceiling is a 400 in
 
 ## Online filing handoff (20 October 2026)
 
-The customer deliverable is now the paid **filing table and illustrated walkthrough**, not a PDF. `ReturnCloseBody` mounts `PaidFilingGuide`, which requests `format=boxes` only after successful payment. The rows use the immutable purchased authorisation or selected published revision. Never fall back to later live answers. Derived profits are comparison-only; only input amounts have copy controls.
+The customer deliverable is the paid **illustrated online filing guide**, with saved figures beside the matching HMRC steps. The separate filing table was removed. `ReturnCloseBody` mounts `PaidFilingGuide`, which requests `format=boxes` only after successful payment. The figures use the immutable purchased authorisation or selected published revision. Never fall back to later live answers. Derived profits are comparison-only; only input amounts have copy controls.
 
 Receipt URLs at `/api/paid-return/[token]` redirect to `/upload/receipt/[token]`, which rechecks the read-only paid receipt capability for the exact original purchase. Keep this route under `/upload` so analytics remains suppressed. It must retain no-referrer/noindex metadata and dynamic private delivery. A receipt is never authority to edit or charge. Draft revisions do not produce guides.
 
-`config/online-filing-steps.ts` describes the supported 2025/26 simplified cash-basis route. The 17 screenshots in `public/hmrc/online-filing/` come from HMRC's July 2026 teaching videos, with source timestamps and SHA-256 hashes in `docs/evidence/hmrc-online-filing-screenshots.json`. They are genuine 2025/26 examples, not live account screenshots. Keep the example disclaimer and source attribution visible; customer amounts come from the saved table, never the images. Archived years and filed amendments must not receive first-time 2025/26 submission instructions.
+`config/online-filing-steps.ts` describes the supported 2025/26 simplified cash-basis route. The 17 screenshots in `public/hmrc/online-filing/` come from HMRC's July 2026 teaching videos, with source timestamps and SHA-256 hashes in `docs/evidence/hmrc-online-filing-screenshots.json`. They are genuine 2025/26 examples, not live account screenshots. Keep the example disclaimer and source attribution visible; customer amounts come from the saved handover, never the images. Archived years and filed amendments must not receive first-time 2025/26 submission instructions.
 
 PDF generation, private preflight/artifact binding and historical PDF API formats are retained infrastructure. The legacy `onlineFilingPdf` delivery wrapper still updates obsolete cover instructions when a historical PDF API is requested. Do not delete this code or rewrite stored purchase evidence merely because the customer UI no longer requests PDF bytes.
 
-Customer copy must describe a filing table/guide, including payment controls, recovery, calculation explanations, terms and receipts. Historical explanation strings are translated for display without rewriting the stored evidence. New receipts require `META_WHATSAPP_PAYMENT_TABLE_TEMPLATE` or `WHATSAPP_PAYMENT_TABLE_TEMPLATE_SID`; legacy PDF template configuration must not send. The updated submission script prepares `payment_confirmation_table_v2`. Its approval and environment configuration are release prerequisites.
+Customer copy must describe the guide, including payment controls, recovery, calculation explanations, terms and receipts. Historical explanation strings are translated for display without rewriting the stored evidence. New receipts require `META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE` or `WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID`; old table and PDF template configuration must not send. The submission script prepares `payment_confirmation_guide_v3`. Its approval and environment configuration are release prerequisites.
 
 HMRC still lists paper filing generally: 2025/26 standard paper deadline 31 October 2026 and online deadline 31 January 2027. That does not establish acceptance of Quibo's retained generated PDF. The customer guide uses HMRC's online entry service.
 

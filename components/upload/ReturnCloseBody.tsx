@@ -30,7 +30,7 @@ type PaymentState =
   | "payment_failed"
   | "payment_pending";
 
-/** Shared final Form: declarations, payment controls and a paid filing table. */
+/** Shared final Form: declarations, payment controls and a paid filing guide. */
 export function ReturnCloseBody({
   token,
   revisionId,
@@ -126,7 +126,7 @@ export function ReturnCloseBody({
       if (!response.ok) {
         setError(
           body?.error === "pdf_unavailable"
-            ? "We couldn't prepare your filing table. No payment was taken. Please try again."
+            ? "We couldn't prepare your filing guide. No payment was taken. Please try again."
             : "Payment was not taken. Please refresh the page and try again.",
         );
         return;
@@ -162,7 +162,7 @@ export function ReturnCloseBody({
           <p className="text-sm leading-relaxed text-muted-foreground">
             {filed
               ? "Use the revised figures to correct your existing return. Follow HMRC’s amendment guidance for how you originally filed. Updating Quibo does not amend your return with HMRC."
-              : "Your filing table contains the figures and instructions you need to file online. Transfer the figures into the matching fields on HMRC’s website and complete your personal details there. Paying Quibo does not submit your return."}
+              : "Your filing guide shows the figures beside the matching HMRC steps. Enter them on HMRC’s website and complete your personal details there. Paying Quibo does not submit your return."}
           </p>
         )}
         {!paid && (
@@ -176,7 +176,7 @@ export function ReturnCloseBody({
         {paid ? (
           <div
             className="border-t border-border pt-6"
-            data-slot="paid-filing-table"
+            data-slot="paid-filing-guide"
           >
             <AdditionalPagesQuestion
               value={additionalPages}
@@ -202,18 +202,18 @@ export function ReturnCloseBody({
               </div>
             ) : additionalPages === null ? (
               <p className="text-sm text-muted-foreground">
-                Answer the question above to open your filing table.
+                Answer the question above to open your filing guide.
               </p>
             ) : null}
           </div>
         ) : !billingAvailable ? (
           <p role="status" className="text-sm text-muted-foreground">
             Payments are currently unavailable. Please come back shortly to pay
-            and open your filing table.
+            and open your filing guide.
           </p>
         ) : authorized && paymentState === "payment_pending" && !needsCard ? (
           <p role="status" className="text-sm text-muted-foreground">
-            Your bank is confirming payment. Your filing table will be available
+            Your bank is confirming payment. Your filing guide will be available
             once it succeeds.
           </p>
         ) : !declared ? (
@@ -266,7 +266,7 @@ export function ReturnCloseBody({
             )}
             {paymentState === "payment_pending" && !needsCard ? (
               <p role="status" className="text-sm text-muted-foreground">
-                Your bank is confirming payment. Your filing table will be
+                Your bank is confirming payment. Your filing guide will be
                 available once it succeeds.
               </p>
             ) : (

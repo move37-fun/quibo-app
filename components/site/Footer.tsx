@@ -133,7 +133,7 @@ export function Footer({ ownership }: { ownership?: CaseOwnership } = {}) {
           Quibo is software that helps you prepare and file your own claim; we
           are not a tax agent and the refund is always paid to your own account.
           We charge a fixed fee, never a percentage, and you can cancel for a
-          full refund any time before you open your filing table. You can claim
+          full refund any time before you open your filing guide. You can claim
           a CIS refund yourself for free at gov.uk. Quibo is registered with the
           ICO (data protection).
         </p>

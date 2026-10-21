@@ -4,7 +4,7 @@ export const ONLINE_AMENDMENT_STEPS = [
     id: "find-return",
     title: "Find the return to amend",
     paragraphs: [
-      "Sign in to your own Self Assessment account and open 'Previously filed returns'. Choose the tax year shown on your revised Quibo table, then select 'Amend this return'. Do not start a second original return.",
+      "Sign in to your own Self Assessment account and open 'Previously filed returns'. Choose the tax year shown in your revised guide, then select 'Amend this return'. Do not start a second original return.",
       "Check HMRC's amendment time limit and the method for your original return. The screens below show an online amendment. If you filed on paper or through software, follow HMRC's instructions for that method.",
     ],
     images: [
@@ -18,7 +18,7 @@ export const ONLINE_AMENDMENT_STEPS = [
     title: "Choose what you need to change",
     paragraphs: [
       "If you are correcting an amount already submitted, choose 'Amend a figure(s) you have already submitted' and continue. If you need to add or remove a whole section, use the option that describes your actual change instead.",
-      "The amendment progress screen lists the sections of the existing return. Open the self-employment business that matches your revised table. Other income or relief sections may also need updating if they affect the corrected return.",
+      "The amendment progress screen lists the sections of the existing return. Open the self-employment business that matches your revised guide. Other income or relief sections may also need updating if they affect the corrected return.",
     ],
     images: [
       { file: "02_choose_amend_figures", label: "choose amendment reason" },
@@ -30,9 +30,9 @@ export const ONLINE_AMENDMENT_STEPS = [
     id: "income-expenses",
     title: "Correct self-employment income and expenses",
     paragraphs: [
-      "On 'Income', compare the existing entries with your revised table. Enter the revised Turnover before CIS deductions in 'Turnover - takings, fees, sales or money earned by your business'. Enter Other business income separately only when your table supplies it.",
-      "Choose 'as a single total value' for expenses and enter the revised Total allowable expenses once. Do not also enter a detailed breakdown or add individual costs again. Check HMRC's net profit against your table before saving this page.",
-      "Do not claim Trading Income Allowance as well as the expenses and capital allowances from this table. Review changes against your own records, not the example's empty fields.",
+      "On 'Income', compare the existing entries with the revised figures shown below. Enter the revised Turnover before CIS deductions in 'Turnover - takings, fees, sales or money earned by your business'. Enter Other business income separately only when it is shown below.",
+      "Choose 'as a single total value' for expenses and enter the revised Total allowable expenses once. Do not also enter a detailed breakdown or add individual costs again. Check HMRC's net profit against the comparison figure shown below before saving this page.",
+      "Do not claim Trading Income Allowance as well as the expenses and capital allowances shown here. Review changes against your own records, not the example's empty fields.",
     ],
     images: [{ file: "04_amend_income", label: "income and expenses" }],
     boxes: ["9", "10", "20", "21"],
@@ -41,8 +41,8 @@ export const ONLINE_AMENDMENT_STEPS = [
     id: "allowances",
     title: "Correct any capital allowances",
     paragraphs: [
-      "On 'Capital allowance and balancing charges', compare 'Zero-emission car allowance' and 'Other capital allowances' with the revised table. Enter an amount only where the table supplies one; these amounts are separate from expenses.",
-      "Other boxes on this page depend on your own circumstances. Do not copy example choices or invent an amount for a blank table row.",
+      "On 'Capital allowance and balancing charges', compare 'Zero-emission car allowance' and 'Other capital allowances' with the revised figures shown below. Enter an amount only where one is supplied; these amounts are separate from expenses.",
+      "Other boxes on this page depend on your own circumstances. Do not copy example choices or invent an amount where none is supplied.",
     ],
     images: [
       { file: "05_amend_capital_allowances", label: "capital allowances" },
@@ -53,7 +53,7 @@ export const ONLINE_AMENDMENT_STEPS = [
     id: "adjustments-cis",
     title: "Review adjustments and correct CIS deductions",
     paragraphs: [
-      "Review 'Other tax adjustments' and compare the resulting net business profit with your revised table. Earlier losses, personal use and other adjustments may require answers that Quibo's table does not supply.",
+      "Review 'Other tax adjustments' and compare the resulting net business profit with the revised figure shown below. Earlier losses, personal use and other adjustments may require answers that this guide does not supply.",
       "On 'Tax deducted', enter your revised CIS deductions in 'Deductions on payment and deduction statements from contractors'. Check the amount against your contractors' statements. CIS is tax already deducted, not an expense or a reduction to turnover.",
     ],
     images: [
@@ -66,7 +66,7 @@ export const ONLINE_AMENDMENT_STEPS = [
     id: "check-entries",
     title: "Check the business summary and whole return",
     paragraphs: [
-      "Check the self-employment summary, including total taxable profits, against your revised table and records. Then open 'Check your return' and resolve any incomplete sections or errors.",
+      "Check the self-employment summary, including total taxable profits, against the revised figures shown below and your records. Then open 'Check your return' and resolve any incomplete sections or errors.",
       "Review the whole return, not just the fields Quibo calculated. Employment, other income, reliefs, tax already repaid and National Insurance choices can affect HMRC's final calculation.",
     ],
     images: [

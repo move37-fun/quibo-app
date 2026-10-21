@@ -178,7 +178,7 @@ export default function About() {
         <p className="text-muted-foreground mt-6 max-w-xl text-sm">
           It&apos;s a fixed fee (typically cheaper than a traditional
           accountant), charged when we hand you the finished return, and
-          refundable in full until you open your filing table. What it
+          refundable in full until you open your filing guide. What it
           isn&apos;t is a replacement for regulated tax advice. If your affairs
           are complex, an accountant is still the right call.
         </p>

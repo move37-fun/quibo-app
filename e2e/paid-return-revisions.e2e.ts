@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // Production components with fabricated case data; the fixture denies all billing.
-test("opens both confirmed tables without changing the purchase or charging again", async ({
+test("opens both confirmed guides without changing the purchase or charging again", async ({
   page,
 }) => {
   const financialRequests: string[] = [];
@@ -12,19 +12,25 @@ test("opens both confirmed tables without changing the purchase or charging agai
     )
       financialRequests.push(request.url());
   });
-  const table = page.getByRole("table", { name: "Figures to enter on HMRC" });
-  const expense = table
-    .getByRole("row")
-    .filter({ hasText: "Total allowable expenses" })
-    .locator("td");
+  const guide = page.locator('[data-slot="online-filing-guidance"]');
+  const expense = guide
+    .getByText("Your Total allowable expenses", { exact: true })
+    .locator("..");
+  const readExpense = async () => {
+    await expect(guide).toBeVisible();
+    await page
+      .getByRole("button", { name: /Enter your expenses as one total/ })
+      .click();
+    await expect(expense).toBeVisible();
+    return expense.textContent();
+  };
   await page.goto("/dev/return-preview?revisionMode=original");
-  await expect(table).toHaveCount(0);
+  await expect(guide).toHaveCount(0);
   await page.getByRole("radio", { name: "No", exact: true }).check();
-  await expect(table).toBeVisible();
-  const originalBefore = await expense.textContent();
+  const originalBefore = await readExpense();
   await page.goto("/dev/return-preview?revisionMode=draft");
   const confirm = page.getByRole("button", {
-    name: "Confirm and open revised filing table",
+    name: "Confirm and open revised filing guide",
     exact: true,
   });
   await expect(confirm).toBeDisabled();
@@ -34,11 +40,10 @@ test("opens both confirmed tables without changing the purchase or charging agai
   }
   await confirm.dblclick();
   await page.getByRole("radio", { name: "No", exact: true }).check();
-  await expect(table).toBeVisible();
-  expect(await expense.textContent()).not.toBe(originalBefore);
+  expect(await readExpense()).not.toBe(originalBefore);
   await page.reload();
   await page.getByRole("radio", { name: "No", exact: true }).check();
-  await expect(table).toBeVisible();
+  await expect(guide).toBeVisible();
   expect(
     await page.evaluate(() =>
       localStorage.getItem("demo-publication-requests"),
@@ -46,7 +51,7 @@ test("opens both confirmed tables without changing the purchase or charging agai
   ).toBe("1");
   await page.getByRole("link", { name: "Original", exact: true }).click();
   await page.getByRole("radio", { name: "No", exact: true }).check();
-  await expect(expense).toHaveText(originalBefore ?? "");
+  expect(await readExpense()).toBe(originalBefore);
   expect(financialRequests).toHaveLength(0);
 });
 
@@ -56,17 +61,17 @@ test("recovers a saved revision after a lost response and shows filed guidance o
   await page.goto("/dev/return-preview?revisionMode=draft&lostResponse=true");
   for (const box of await page.getByRole("checkbox").all()) await box.check();
   await page
-    .getByRole("button", { name: "Confirm and open revised filing table" })
+    .getByRole("button", { name: "Confirm and open revised filing guide" })
     .click();
   await expect(
     page
       .getByRole("alert")
-      .filter({ hasText: "saved answers and original filing table" }),
+      .filter({ hasText: "saved answers and original filing guide" }),
   ).toBeVisible();
   await page.reload();
   await page.getByRole("radio", { name: "No", exact: true }).check();
   await expect(
-    page.getByRole("table", { name: "Figures to enter on HMRC" }),
+    page.locator('[data-slot="online-filing-guidance"]'),
   ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/dev/return-preview?revisionMode=filed");
@@ -81,6 +86,6 @@ test("recovers a saved revision after a lost response and shows filed guidance o
     ),
   ).toBe(true);
   await expect(
-    page.getByRole("button", { name: "Confirm and open revised filing table" }),
+    page.getByRole("button", { name: "Confirm and open revised filing guide" }),
   ).toBeDisabled();
 });

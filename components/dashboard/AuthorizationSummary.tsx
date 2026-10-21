@@ -852,7 +852,7 @@ export function AuthorizationSummary({
             </div>
             <Button onClick={onAuthorize} className="w-full">
               Pay {formatPence(savedFeePence)} and{" "}
-              {payToDownload ? "open my filing table" : "see my form"}
+              {payToDownload ? "open my filing guide" : "see my form"}
             </Button>
           </div>
         ) : onAuthorize ? (

@@ -36,7 +36,10 @@ it("keeps the receipt guide mounted during a focus recheck", async () => {
       handover={{ taxYear: "2025/26", business: [], figures: [] }}
     />,
   );
-  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  await screen.findByRole("heading", {
+    name: "File your return online, step by step",
+  });
+  expect(container.querySelector("#filing-table")).toBeNull();
   const guide = container.querySelector('[data-slot="online-filing-guidance"]');
   act(() => window.dispatchEvent(new Event("focus")));
   await waitFor(() => expect(reads).toBe(2));

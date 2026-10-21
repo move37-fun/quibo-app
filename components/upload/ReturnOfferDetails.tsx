@@ -2,7 +2,7 @@ import { Check, ShieldCheck } from "lucide-react";
 import { formatPence } from "@/lib/expense-form/copy";
 import { cn } from "@/lib/utils";
 
-/** Lead with the customer's calculated refund; the filing-table fee is secondary. */
+/** Lead with the customer's calculated refund; the filing-guide fee is secondary. */
 export function ReturnOfferDetails({
   refundPence,
   paid,
@@ -37,7 +37,7 @@ export function ReturnOfferDetails({
         </div>
         {!paid && (
           <div className="min-w-0 space-y-2 p-2 sm:p-4">
-            <p className="text-base font-semibold">Your HMRC filing table</p>
+            <p className="text-base font-semibold">Your online filing guide</p>
             <p className="font-heading text-3xl font-semibold tracking-tight">
               £99
             </p>
@@ -56,7 +56,7 @@ export function ReturnOfferDetails({
       {!paid && (
         <div className="border-t border-border pt-6">
           <h3 className="text-xl font-semibold">
-            Your filing table and guide include
+            Your online filing guide includes
           </h3>
           <ul className="mt-4 grid gap-4 sm:grid-cols-2">
             {[

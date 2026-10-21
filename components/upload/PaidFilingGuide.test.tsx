@@ -28,7 +28,10 @@ it.each(["token", "session"] as const)(
     });
     vi.stubGlobal("fetch", fetcher);
     render(<PaidFilingGuide ownership={ownership} revisionId="published" />);
-    await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+    await screen.findByRole("heading", {
+      name: "File your return online, step by step",
+    });
+    expect(screen.queryByRole("table")).toBeNull();
     const [url, init] = fetcher.mock.calls[0];
     expect(url).toBe("/api/prepared-return?format=boxes");
     expect(JSON.parse(init.body)).toEqual({
@@ -53,9 +56,11 @@ it("keeps the purchase recoverable after a failed read without requesting paymen
   render(<PaidFilingGuide ownership={{ kind: "token", token: "mine" }} />);
   await screen.findByRole("alert");
   fireEvent.click(
-    screen.getByRole("button", { name: "Try loading my table again" }),
+    screen.getByRole("button", { name: "Try loading my guide again" }),
   );
-  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  await screen.findByRole("heading", {
+    name: "File your return online, step by step",
+  });
   await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(2));
   expect(
     fetcher.mock.calls.every(([url]) => url.endsWith("format=boxes")),

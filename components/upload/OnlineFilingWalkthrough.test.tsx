@@ -175,7 +175,7 @@ it("highlights the amendment entry fields in both views while keeping full-size 
     container.querySelectorAll('svg[data-view="desktop"]').length,
   ).toBeGreaterThan(1);
 });
-it("lets someone with the original paid table open the amendment walkthrough later", () => {
+it("lets someone with the original paid guide open the amendment walkthrough later", () => {
   render(<OnlineFilingWalkthrough handover={handover} />);
   expect(
     screen.queryByRole("button", { name: /Find the return to amend/ }),
@@ -193,4 +193,7 @@ it("does not present this year’s screenshot instructions for archived years", 
   );
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.getByText(/screenshots cover 2025\/26/)).toBeTruthy();
+  expect(screen.getByText("£30,000")).toBeTruthy();
+  expect(screen.getByText("£5,000")).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
 });

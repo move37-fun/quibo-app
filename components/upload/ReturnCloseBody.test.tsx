@@ -248,7 +248,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("keeps the opened filing step and table in place while a returned tab rechecks the answer", async () => {
+it("keeps the opened filing step in place while a returned tab rechecks the answer", async () => {
   const originalFetch = fetchMock.getMockImplementation();
   let reads = 0;
   let finishRead!: (response: Response) => void;
@@ -277,20 +277,21 @@ it("keeps the opened filing step and table in place while a returned tab recheck
     initialPaymentState: "ready",
     needsCard: false,
   });
-  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  await screen.findByRole("heading", {
+    name: "File your return online, step by step",
+  });
   const step = screen.getByRole("button", { name: /Enter your income/ });
   fireEvent.click(step);
   expect(step.getAttribute("aria-expanded")).toBe("true");
   const guide = container.querySelector('[data-slot="online-filing-guidance"]');
-  const table = container.querySelector("#filing-table");
-  const accessGate = guide?.parentElement?.parentElement;
+  const accessGate = guide?.parentElement;
 
   act(() => window.dispatchEvent(new Event("focus")));
   await waitFor(() => expect(reads).toBeGreaterThan(1));
   expect(container.querySelector('[data-slot="online-filing-guidance"]')).toBe(
     guide,
   );
-  expect(container.querySelector("#filing-table")).toBe(table);
+  expect(container.querySelector("#filing-table")).toBeNull();
   expect(accessGate?.classList.contains("invisible")).toBe(true);
   expect(accessGate?.hasAttribute("inert")).toBe(true);
 
@@ -298,7 +299,7 @@ it("keeps the opened filing step and table in place while a returned tab recheck
   expect(container.querySelector('[data-slot="online-filing-guidance"]')).toBe(
     guide,
   );
-  expect(container.querySelector("#filing-table")).toBe(table);
+  expect(container.querySelector("#filing-table")).toBeNull();
   expect(step.getAttribute("aria-expanded")).toBe("true");
   expect(accessGate?.classList.contains("invisible")).toBe(false);
 });
@@ -461,10 +462,15 @@ it("keeps pending payment locked", () => {
   expect(screen.getByText(/Your bank is confirming/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Download my PDF" })).toBeNull();
 });
-it("recovers the filing table after reload without offering a PDF or charging", async () => {
+it("recovers only the filing guide after reload without charging", async () => {
   renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
   await chooseScope("No");
-  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  await screen.findByRole("heading", {
+    name: "File your return online, step by step",
+  });
+  expect(
+    screen.queryByRole("table", { name: "Figures to enter on HMRC" }),
+  ).toBeNull();
   expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
   expect(screen.queryByTestId("payment-control")).toBeNull();
   expect(
@@ -510,16 +516,19 @@ it.each(["card_required", "payment_pending", "payment_failed"] as const)(
   },
 );
 
-it("shows the filing table before the HMRC link after payment", async () => {
+it("shows the filing guide without a separate table after payment", async () => {
   renderBody({ initialPaymentState: "ready", alreadyAuthorized: true });
   await chooseScope("No");
-  const table = await screen.findByRole("table", {
-    name: "Figures to enter on HMRC",
+  const guide = await screen.findByRole("heading", {
+    name: "File your return online, step by step",
   });
   const online = screen.getByRole("link", { name: /File online with HMRC/ });
   expect(
-    table.compareDocumentPosition(online) & Node.DOCUMENT_POSITION_FOLLOWING,
+    guide.compareDocumentPosition(online) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(
+    screen.queryByRole("table", { name: "Figures to enter on HMRC" }),
+  ).toBeNull();
   expect(online.getAttribute("href")).toBe(
     "https://www.gov.uk/log-in-file-self-assessment-tax-return",
   );

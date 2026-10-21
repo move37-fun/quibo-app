@@ -413,3 +413,7 @@ Gabriel noticed that the newly themed Stripe inputs had partly hidden active edg
 ## 20 October 2026: Paid PDF confirmation repeated information
 
 Gabriel requested removing the remaining PDF-download-started message entirely rather than shortening it again. Removed that message and its state. The correction support link now follows the complete online filing section at the bottom of the paid card. Downloads retain their loading and error feedback.
+
+### 21 October 2026: screenshot links need visible full paths
+
+The filing-guide handoff embedded two local screenshots from `.superpowers/browser-testing/` and linked them with descriptive labels, but Gabriel could not readily find the files. That directory is hidden in Finder, and the handoff did not print the literal paths. The screenshot rule now requires a verified full absolute path both as visible text and as a clickable link, with review copies in a visible folder. The project handoff details are in `docs/browser-testing.md`; the shared agent rule applies to other projects too.

@@ -21,7 +21,7 @@ it.each([false, true])(
     expect(screen.queryByText("£99") !== null).toBe(!paid);
     expect(
       screen.queryByRole("heading", {
-        name: "Your filing table and guide include",
+        name: "Your online filing guide includes",
       }) !== null,
     ).toBe(!paid);
   },

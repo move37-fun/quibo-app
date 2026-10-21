@@ -206,7 +206,7 @@ function CalculationCard({ row }: { row: FormCalculationRow }) {
             {row.label}
           </span>
           <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
-            {filingTableCopy(row.destination)}
+            {filingGuideCopy(row.destination)}
           </span>
         </span>
         <span className="shrink-0 text-right text-base font-semibold tabular-nums text-foreground sm:text-lg">
@@ -242,8 +242,8 @@ function CalculationCard({ row }: { row: FormCalculationRow }) {
               aria-hidden="true"
               className="size-4 text-muted-foreground"
             />
-            <AlertTitle>Why this filing-table entry</AlertTitle>
-            <AlertDescription>{filingTableCopy(row.reason)}</AlertDescription>
+            <AlertTitle>Why this figure appears in the guide</AlertTitle>
+            <AlertDescription>{filingGuideCopy(row.reason)}</AlertDescription>
           </Alert>
         </div>
       </AccordionContent>
@@ -252,11 +252,12 @@ function CalculationCard({ row }: { row: FormCalculationRow }) {
 }
 
 /** Historic purchased explanations keep their evidence unchanged in storage. */
-function filingTableCopy(value: string): string {
+function filingGuideCopy(value: string): string {
   return value
     .replaceAll("PDF calculation appendix", "Calculation breakdown")
-    .replaceAll("separate PDF boxes", "separate filing-table entries")
-    .replaceAll("purchased PDF", "purchased filing table");
+    .replaceAll("separate PDF boxes", "separate guide figures")
+    .replaceAll("purchased PDF", "purchased filing guide")
+    .replaceAll("purchased filing table", "purchased filing guide");
 }
 
 /** Readable account of which case values filled each official form box. */
