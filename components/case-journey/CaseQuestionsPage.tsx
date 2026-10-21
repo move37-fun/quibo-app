@@ -538,7 +538,7 @@ export async function CaseQuestionsPage({
             )}
           </section>
 
-          {ownership.kind === "token" ? <Footer /> : null}
+          {ownership.kind === "token" ? <Footer ownership={ownership} /> : null}
         </main>
       </QuestionsFormNavigation>
     </QuestionsReviewGate>

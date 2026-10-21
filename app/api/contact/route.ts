@@ -10,6 +10,7 @@
 import { NextResponse } from "next/server";
 import { tradeLabel } from "@/config/capture-trades";
 import { MAX_CONTACT_DOCUMENT_FILES } from "@/config/contact";
+import { contactDetailsFor } from "@/lib/contact/case-details";
 import { saveContactDocuments } from "@/lib/contact/documents";
 import { sanitizeEntryPoint, sanitizeSourcePage } from "@/lib/contact/source";
 import { type ContactEnquiry, getContactStore } from "@/lib/contact/store";
@@ -120,21 +121,37 @@ export async function POST(request: Request) {
       // A form-supplied lead id or email never establishes ownership. Resolve
       // any supplied token/session proof, including MFA, before linking a case.
       // General enquiries remain unlinked and do not require payment.
-      const owner =
+      const resolved =
         body.ownership !== undefined
-          ? await resolveCaseRequest(body)
+          ? await resolveCaseRequest(body).catch(() => null)
           : undefined;
-      if (owner instanceof Response) return owner;
-      if (body.ownership !== undefined && !owner)
-        return NextResponse.json(
-          { ok: false, error: "Not found." },
-          { status: 404 },
-        );
+      const details =
+        resolved && !(resolved instanceof Response)
+          ? await contactDetailsFor(resolved.leadId).catch(() => null)
+          : null;
+      // A stale link still lets the customer send a general enquiry. Only a
+      // verified case and a successful server read may attach a lead id.
+      const owner =
+        details && resolved && !(resolved instanceof Response)
+          ? resolved
+          : null;
+      if (details) {
+        enquiry.name = details.name;
+        enquiry.email = details.email;
+        enquiry.phone = details.phone ?? undefined;
+        enquiry.trade = details.trade ?? undefined;
+      }
       const error = files.length
         ? validateStatementFiles(files, MAX_CONTACT_DOCUMENT_FILES)
         : null;
       if (error)
         return NextResponse.json({ ok: false, error }, { status: 400 });
+      // A case link can expire while the form is open. Its text-only message is
+      // then an ordinary enquiry and should use the same store as /contact.
+      if (!owner && files.length === 0) {
+        const result = await getContactStore().save(enquiry);
+        return NextResponse.json(result, { status: result.ok ? 201 : 500 });
+      }
       const result = await saveContactDocuments(enquiry, files, owner?.leadId);
       return NextResponse.json(result, { status: result.ok ? 201 : 503 });
     } catch {

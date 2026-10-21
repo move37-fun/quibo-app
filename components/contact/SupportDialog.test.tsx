@@ -91,8 +91,23 @@ it.each([undefined, { kind: "token", token: "synthetic-token" } as const])(
   "uses the shared form to send PDFs and optional case proof: %j",
   async (ownership) => {
     const fetch = vi.fn(
-      async (_input: RequestInfo | URL, _init?: RequestInit) =>
-        new Response(JSON.stringify({ ok: true }), { status: 201 }),
+      async (input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify(
+            String(input) === "/api/contact/details"
+              ? {
+                  ok: true,
+                  details: {
+                    name: "Synthetic Customer",
+                    email: "synthetic@example.com",
+                    phone: "07123456789",
+                    trade: "Carpenter",
+                  },
+                }
+              : { ok: true },
+          ),
+          { status: 201 },
+        ),
     );
     vi.stubGlobal("fetch", fetch);
     const user = userEvent.setup();
@@ -102,12 +117,18 @@ it.each([undefined, { kind: "token", token: "synthetic-token" } as const])(
     );
     const dialog = await screen.findByRole("dialog");
     const form = within(dialog);
-    fireEvent.change(form.getByLabelText("Your name"), {
-      target: { value: "Synthetic Customer" },
-    });
-    fireEvent.change(form.getByLabelText("Email"), {
-      target: { value: "synthetic@example.com" },
-    });
+    if (ownership) {
+      await form.findByLabelText("Message");
+      expect(form.queryByLabelText("Your name")).toBeNull();
+      expect(form.queryByRole("checkbox")).toBeNull();
+    } else {
+      fireEvent.change(form.getByLabelText("Your name"), {
+        target: { value: "Synthetic Customer" },
+      });
+      fireEvent.change(form.getByLabelText("Email"), {
+        target: { value: "synthetic@example.com" },
+      });
+    }
     fireEvent.change(form.getByLabelText("Message"), {
       target: { value: "Please check the attached document." },
     });
@@ -117,12 +138,12 @@ it.each([undefined, { kind: "token", token: "synthetic-token" } as const])(
         type: "application/pdf",
       }),
     );
-    await user.click(form.getByRole("checkbox"));
+    if (!ownership) await user.click(form.getByRole("checkbox"));
     await user.click(
       form.getByRole("button", { name: "Send message and documents" }),
     );
     await form.findByText("Thanks. Message received");
-    const body = fetch.mock.calls[0][1]?.body as FormData;
+    const body = fetch.mock.calls[ownership ? 1 : 0][1]?.body as FormData;
     expect(body).toBeInstanceOf(FormData);
     expect(body.get("ownership")).toBe(
       ownership ? JSON.stringify(ownership) : null,

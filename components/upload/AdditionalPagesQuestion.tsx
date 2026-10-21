@@ -103,9 +103,11 @@ export function AdditionalPagesQuestion({
         </Alert>
         {value !== null && (
           <ContactForm
+            key={ownership ? JSON.stringify(ownership) : "general"}
             entryPoint="return-additional-pages"
             framed={false}
             documentOwnership={ownership}
+            active={value === "yes"}
           />
         )}
       </div>

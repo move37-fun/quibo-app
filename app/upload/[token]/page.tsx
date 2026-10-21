@@ -238,7 +238,7 @@ export default async function UploadPage({
         documentUploadHref={`/upload/${encodeURIComponent(token)}#bank-statements`}
       />
 
-      <Footer />
+      <Footer ownership={{ kind: "token", token }} />
     </main>
   );
 }
