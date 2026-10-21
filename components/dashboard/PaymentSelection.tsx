@@ -2,7 +2,7 @@
 
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   RevisionFields,
   useRevisionFetch,
@@ -98,15 +98,21 @@ function PaymentSelectionBody({
   const [error, setError] = useState<string | null>(null);
   const [confirmedLocally, setConfirmedLocally] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const firstDecisionInFlight = useRef(false);
+  const queuedFirstDecision = useRef(
+    new Map<string, { row: LedgerRow; checked: boolean }>(),
+  );
 
   async function confirmSelection() {
-    if (!onConfirm || confirmationAnswered || confirmedLocally) return;
+    if (!onConfirm || confirmationAnswered || confirmedLocally) return true;
     setConfirming(true);
     try {
       if (!(await onConfirm())) throw new Error("confirm_failed");
       setConfirmedLocally(true);
+      return true;
     } catch {
       setError("We couldn't confirm those payments. Please try again.");
+      return false;
     } finally {
       setConfirming(false);
     }
@@ -121,6 +127,20 @@ function PaymentSelectionBody({
     });
     if (response.ok) router.refresh();
     return response.ok;
+  }
+
+  function editFor(candidate: LedgerRow, include: boolean): DispositionEdit {
+    return {
+      lineKey: candidate.lineKey,
+      merchantKey: candidate.merchantKey,
+      category: include ? (candidate.category ?? category) : null,
+      workUsePercent:
+        category === "travel_and_subsistence"
+          ? 100
+          : include
+            ? workShare(candidate, category)
+            : candidate.workUsePercent,
+    };
   }
 
   async function toggle(row: LedgerRow, checked: boolean) {
@@ -146,12 +166,22 @@ function PaymentSelectionBody({
     }
     setOverrides((current) => new Map(current).set(row.lineKey, checked));
     setSaving((current) => new Set(current).add(row.lineKey));
+    // The first decision writes every sibling's starting state. Hold later
+    // clicks until that batch lands, then apply their newer choices in order.
+    if (firstDecisionInFlight.current) {
+      queuedFirstDecision.current.set(row.lineKey, { row, checked });
+      return;
+    }
+    const firstDecision =
+      onConfirm !== undefined && !confirmationAnswered && !confirmedLocally;
+    if (firstDecision) firstDecisionInFlight.current = true;
+    let firstSaved = false;
+    let confirmationRequested = false;
+    let pendingQueued = new Map<string, { row: LedgerRow; checked: boolean }>();
     try {
       // The first tick also records every untouched sibling as unticked.
       // Otherwise the following group confirmation would fan out an all-work
       // answer and silently count those siblings.
-      const firstDecision =
-        onConfirm !== undefined && !confirmationAnswered && !confirmedLocally;
       const targets = firstDecision
         ? rows.filter((candidate) => candidate.notEditableReason === null)
         : [row];
@@ -163,33 +193,66 @@ function PaymentSelectionBody({
                 ? checked
                 : (overrides.get(candidate.lineKey) ??
                   selected(candidate, category, financeProvider));
-            return {
-              lineKey: candidate.lineKey,
-              merchantKey: candidate.merchantKey,
-              category: include ? (candidate.category ?? category) : null,
-              workUsePercent:
-                category === "travel_and_subsistence"
-                  ? 100
-                  : include
-                    ? workShare(candidate, category)
-                    : candidate.workUsePercent,
-            };
+            return editFor(candidate, include);
           }),
         ))
       )
         throw new Error("save_failed");
-      if (checked) await confirmSelection();
+      firstSaved = true;
+      if (checked) {
+        if (!(await confirmSelection())) throw new Error("confirm_failed");
+        confirmationRequested = true;
+      }
+      while (firstDecision && queuedFirstDecision.current.size > 0) {
+        pendingQueued = queuedFirstDecision.current;
+        queuedFirstDecision.current = new Map();
+        if (
+          !(await saveEdits(
+            [...pendingQueued.values()].map(
+              ({ row: candidate, checked: include }) =>
+                editFor(candidate, include),
+            ),
+          ))
+        )
+          throw new Error("save_failed");
+        const needsConfirmation =
+          !confirmationRequested &&
+          [...pendingQueued.values()].some(({ checked: include }) => include);
+        const savedKeys = [...pendingQueued.keys()];
+        setSaving((current) => {
+          const next = new Set(current);
+          for (const key of savedKeys) next.delete(key);
+          return next;
+        });
+        pendingQueued = new Map();
+        if (needsConfirmation) {
+          if (!(await confirmSelection())) throw new Error("confirm_failed");
+          confirmationRequested = true;
+        }
+      }
     } catch {
       setOverrides((current) => {
         const next = new Map(current);
-        next.delete(row.lineKey);
+        if (!firstSaved) next.delete(row.lineKey);
+        for (const key of pendingQueued.keys()) next.delete(key);
+        for (const key of queuedFirstDecision.current.keys()) next.delete(key);
         return next;
       });
-      setError("We couldn't save that payment. Please try again.");
+      setError(
+        (current) =>
+          current ?? "We couldn't save that payment. Please try again.",
+      );
     } finally {
+      const queuedKeys = [
+        ...pendingQueued.keys(),
+        ...queuedFirstDecision.current.keys(),
+      ];
+      queuedFirstDecision.current.clear();
+      firstDecisionInFlight.current = false;
       setSaving((current) => {
         const next = new Set(current);
         next.delete(row.lineKey);
+        for (const key of queuedKeys) next.delete(key);
         return next;
       });
     }
@@ -301,7 +364,9 @@ function PaymentSelectionBody({
                 indeterminate:
                   selectedCorrectableCount > 0 &&
                   selectedCorrectableCount < correctable.length,
-                disabled: confirming || saving.size > 0,
+                disabled:
+                  confirming ||
+                  (onSelectionChange === undefined && saving.size > 0),
                 onCheckedChange: (checked) => void setAll(checked),
               }
             : undefined
@@ -322,8 +387,7 @@ function PaymentSelectionBody({
             disabled={
               (onSelectionChange === undefined &&
                 row.notEditableReason !== null) ||
-              confirming ||
-              saving.size > 0
+              (onSelectionChange === undefined && saving.has(row.lineKey))
             }
             onToggle={(checked) => void toggle(row, checked)}
           />

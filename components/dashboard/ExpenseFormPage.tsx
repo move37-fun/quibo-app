@@ -1328,7 +1328,10 @@ function ExpenseFormBody({
           </div>
           {otherCostsCard && anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
-              <QuestionSection title="Anything else?">
+              <QuestionSection
+                title="Anything else?"
+                titleClassName="text-lg font-semibold leading-snug break-words"
+              >
                 {/* This shadcn Card defaults to a ring; review surfaces use
                   the same flat border as the sidebar. */}
                 <ExpenseCardView
@@ -1601,7 +1604,10 @@ function ExpenseFormBody({
       {anythingElseCard !== null && otherCostsCard ? (
         <>
           <Separator />
-          <QuestionSection title="Anything else?">
+          <QuestionSection
+            title="Anything else?"
+            titleClassName="text-lg font-semibold leading-snug break-words"
+          >
             <ExpenseCardView
               key={anythingElseCard.id}
               card={otherCostsCard}
