@@ -144,7 +144,24 @@ export function OnlineFilingWalkthrough({
                       {paragraph}
                     </p>
                   ))}
-                  <StepFigures handover={handover} boxes={step.boxes} />
+                  {step.id === "expenses" && (
+                    <div className="rounded-xl border border-primary/40 bg-primary/10 p-4 text-sm leading-relaxed">
+                      <p className="font-semibold">
+                        Use the single-total option
+                      </p>
+                      <p className="mt-1">
+                        The detailed breakdown opens different fields. Your
+                        Quibo table supplies one total, so select “as a single
+                        total value” to reveal HMRC’s “Total allowable expenses”
+                        field.
+                      </p>
+                    </div>
+                  )}
+                  <StepFigures
+                    handover={handover}
+                    boxes={step.boxes}
+                    showOnlineQuestion
+                  />
                   {step.images.map((name) => (
                     <HmrcExample key={name} name={name} />
                   ))}
@@ -315,9 +332,11 @@ function AmendmentGuide({ handover }: { handover: OnlineHandover }) {
 function StepFigures({
   handover,
   boxes,
+  showOnlineQuestion = false,
 }: {
   handover: OnlineHandover;
   boxes: readonly string[];
+  showOnlineQuestion?: boolean;
 }) {
   return boxes.map((box) => {
     const row = handover.figures.find((value) => value.box === box);
@@ -332,6 +351,16 @@ function StepFigures({
           <p className="text-sm font-semibold">
             Your {field?.label ?? row.label}
           </p>
+          {showOnlineQuestion && field?.onlineQuestion && (
+            <p className="mt-1 max-w-prose text-sm leading-relaxed">
+              <span className="font-medium">
+                {field.comparison
+                  ? "Compare with HMRC’s result: "
+                  : "On HMRC, look for: "}
+              </span>
+              {field.onlineQuestion}
+            </p>
+          )}
           <p className="mt-1 text-lg font-semibold tabular-nums">
             {row.action.kind === "copy"
               ? row.action.display
@@ -344,7 +373,7 @@ function StepFigures({
             label={`${field?.label ?? row.label} for this step`}
           />
         )}
-        {field?.comparison && (
+        {field?.comparison && !showOnlineQuestion && (
           <span className="text-xs text-muted-foreground">
             Compare with HMRC’s result
           </span>
