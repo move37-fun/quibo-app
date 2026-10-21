@@ -151,7 +151,9 @@
     "taxYear": "2025/26",
     "captured": "2026-10-20",
     "timestampSeconds": 640,
-    "sha256": "3fe7092ec6479f185bc441a1f3aafbbe43f2d7ff9b580dafb737e68e00f27401"
+    "sourceCaptureSha256": "3fe7092ec6479f185bc441a1f3aafbbe43f2d7ff9b580dafb737e68e00f27401",
+    "adjustment": "Removed the video's gray spotlight from the repayment page so every input field is visible.",
+    "sha256": "8555f6153f59fcb31bb16e45bb3e851bdc7da563124df4fb48ee1de4835b36df"
   },
   {
     "file": "public/hmrc/online-filing/check-return.png",
