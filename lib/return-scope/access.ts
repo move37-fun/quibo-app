@@ -2,6 +2,7 @@ import "server-only";
 import { resolvePaymentReceiptPurchase } from "@/lib/billing/payment-receipt-store";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
+import { bindAuthorizationForCharge } from "@/lib/return-revisions/purchase";
 import { resolveCaseRequest } from "@/lib/upload/resolve-case-request";
 import type { ScopeAnswerContext } from "./store";
 import type { ReturnScopeProof } from "./types";
@@ -39,13 +40,14 @@ export async function resolveScopeAccess(
     payment.id,
     owner.leadId,
   );
-  if (!authorizationId || authorizationId === "unavailable")
+  if (authorizationId === "unavailable")
     throw new Error("Purchase unavailable");
-  const original = await getAuthorizationStore().recordById(
-    authorizationId,
-    owner.leadId,
-  );
-  if (!original || original === "unavailable")
+  // Older successful payments predate the purchase binding. Reuse the guarded
+  // recovery path so only an unambiguous authorized return can be bound.
+  const original = authorizationId
+    ? await getAuthorizationStore().recordById(authorizationId, owner.leadId)
+    : await bindAuthorizationForCharge(payment.id, owner.leadId);
+  if (!original || original === "unavailable" || "kind" in original)
     throw new Error("Purchase unavailable");
   return {
     leadId: owner.leadId,
