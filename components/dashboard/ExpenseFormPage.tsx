@@ -116,6 +116,7 @@ import {
 import { ManualCostsControl } from "./ManualCostsControl";
 import { QuestionSection } from "./QuestionSection";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
+import { QUESTION_CARD_TITLE_CLASS } from "./question-card-title-style";
 import { ReviewSummaryRail } from "./ReviewSummaryRail";
 import { StayAwayQuestion } from "./StayAwayQuestion";
 
@@ -1328,10 +1329,7 @@ function ExpenseFormBody({
           </div>
           {otherCostsCard && anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
-              <QuestionSection
-                title="Anything else?"
-                titleClassName="text-lg font-semibold leading-snug break-words"
-              >
+              <QuestionSection title="Anything else?">
                 {/* This shadcn Card defaults to a ring; review surfaces use
                   the same flat border as the sidebar. */}
                 <ExpenseCardView
@@ -1386,7 +1384,7 @@ function ExpenseFormBody({
                     className="size-4 transition-transform group-data-[panel-open]:rotate-180"
                   />
                 </CollapsibleTrigger>
-                <h3 className="text-base font-semibold">
+                <h3 className={QUESTION_CARD_TITLE_CLASS}>
                   Not counted as expenses ({excludedCount})
                 </h3>
                 {excludedSummary ? (
@@ -1604,10 +1602,7 @@ function ExpenseFormBody({
       {anythingElseCard !== null && otherCostsCard ? (
         <>
           <Separator />
-          <QuestionSection
-            title="Anything else?"
-            titleClassName="text-lg font-semibold leading-snug break-words"
-          >
+          <QuestionSection title="Anything else?">
             <ExpenseCardView
               key={anythingElseCard.id}
               card={otherCostsCard}
