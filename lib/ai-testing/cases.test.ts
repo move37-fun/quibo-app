@@ -130,6 +130,10 @@ it("filters and pages test cases in the database", async () => {
   expect(calls).toContainEqual(["eq", "is_test", true]);
   expect(calls).toContainEqual(["range", 50, 99]);
   calls.length = 0;
+  await listTestCases(client, admin);
+  expect(calls).toContainEqual(["range", 0, 9]);
+  expect(calls).toContainEqual(["order", "created_at", { ascending: false }]);
+  calls.length = 0;
   await listTestCases(client, admin, {
     offset: 0,
     limit: 50,

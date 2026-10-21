@@ -22,6 +22,7 @@ import { GripVertical } from "lucide-react";
 import {
   Children,
   type ComponentProps,
+  cloneElement,
   createContext,
   isValidElement,
   type ReactElement,
@@ -34,8 +35,10 @@ import {
   useRef,
   useState,
 } from "react";
-import { Table, TableHead, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableHead, TableRow } from "@/components/ui/table";
+import { DEFAULT_ADMIN_ROW_LIMIT } from "@/config/admin-tables";
 import { cn } from "@/lib/utils";
+import { AdminTablePagination } from "./AdminTablePagination";
 
 export const ADMIN_TABLE_DEFAULT_WIDTH = 170;
 export const ADMIN_TABLE_MIN_WIDTH = 60;
@@ -68,6 +71,7 @@ export function AdminTable({
   columns,
   layout,
   fitColumn,
+  paginate = true,
   children,
   className,
   style,
@@ -76,12 +80,63 @@ export function AdminTable({
   columns: string[];
   layout?: ControlledLayout;
   fitColumn?: (id: string) => number;
+  /** Owners of remote or grouped inventories provide their own shared footer. */
+  paginate?: boolean;
 }) {
   const id = useId();
   const tableRef = useRef<HTMLTableElement>(null);
   const stopResize = useRef<(() => void) | null>(null);
   const [localOrder, setLocalOrder] = useState<string[]>([]);
   const [localWidths, setLocalWidths] = useState<Widths>({});
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_ADMIN_ROW_LIMIT);
+  const [requestedPage, setPage] = useState(0);
+  const sections = Children.toArray(children);
+  const spanning = (row: ReactNode) =>
+    isValidElement<{ children?: ReactNode }>(row) &&
+    Children.toArray(row.props.children).some(
+      (cell) =>
+        isValidElement<{ colSpan?: number }>(cell) &&
+        (cell.props.colSpan ?? 1) >= columns.length &&
+        columns.length > 1,
+    );
+  // Fully loaded tables sort before they reach this boundary. Slice complete
+  // rendered records here; grouped/remote inventories opt out and page at source.
+  const total = sections.reduce<number>((count, section) => {
+    if (
+      !isValidElement<{ children?: ReactNode }>(section) ||
+      section.type !== TableBody
+    )
+      return count;
+    return (
+      count +
+      Children.toArray(section.props.children).filter((row) => !spanning(row))
+        .length
+    );
+  }, 0);
+  const page = Math.min(
+    requestedPage,
+    Math.max(0, Math.ceil(total / pageSize) - 1),
+  );
+  let cursor = 0;
+  const displayed = !paginate
+    ? children
+    : sections.map((section) => {
+        if (
+          !isValidElement<{ children?: ReactNode }>(section) ||
+          section.type !== TableBody
+        )
+          return section;
+        return cloneElement(section, {
+          children: Children.toArray(section.props.children).filter((row) => {
+            const index = cursor;
+            if (!spanning(row)) cursor++;
+            return (
+              total === 0 ||
+              (index >= page * pageSize && index < (page + 1) * pageSize)
+            );
+          }),
+        });
+      });
   const widths = layout?.widths ?? localWidths;
   const requestedOrder = layout?.order ?? localOrder;
   // Reconcile optional/hidden columns without losing the order of known columns.
@@ -100,8 +155,8 @@ export function AdminTable({
 
   function snapshotWidths() {
     const snapshot = { ...widths };
-    // Freeze the rendered widths before resizing; the browser must not redistribute
-    // spare space to neighbouring columns during a drag. Ignore nested detail tables.
+    // Start a resize from the widths visible in this container, including any
+    // spare space used to fill it. Ignore nested detail tables.
     for (const head of tableRef.current?.querySelectorAll<HTMLTableCellElement>(
       "thead th[data-column-id]",
     ) ?? []) {
@@ -160,49 +215,68 @@ export function AdminTable({
     0,
   );
   return (
-    <LayoutContext.Provider
-      value={{ columns, order, widths, resize, startResize, fitColumn }}
-    >
-      <DndContext
-        id={id}
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        modifiers={[restrictToHorizontalAxis]}
-        onDragEnd={reorder}
+    <div data-slot="admin-table" className="min-w-0 w-full space-y-3">
+      <LayoutContext.Provider
+        value={{ columns, order, widths, resize, startResize, fitColumn }}
       >
-        <SortableContext items={order} strategy={horizontalListSortingStrategy}>
-          <Table
-            ref={tableRef}
-            {...props}
-            className={cn("[&>tbody>tr>td]:overflow-hidden", className)}
-            style={{
-              ...style,
-              ...(sized
-                ? {
-                    tableLayout: "fixed",
-                    width: totalWidth,
-                    minWidth: totalWidth,
-                  }
-                : {}),
-            }}
+        <DndContext
+          id={id}
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={[restrictToHorizontalAxis]}
+          onDragEnd={reorder}
+        >
+          <SortableContext
+            items={order}
+            strategy={horizontalListSortingStrategy}
           >
-            <colgroup>
-              {order.map((column) => (
-                <col
-                  key={column}
-                  style={{
-                    width: sized
-                      ? (widths[column] ?? ADMIN_TABLE_DEFAULT_WIDTH)
-                      : undefined,
-                  }}
-                />
-              ))}
-            </colgroup>
-            {children}
-          </Table>
-        </SortableContext>
-      </DndContext>
-    </LayoutContext.Provider>
+            <Table
+              ref={tableRef}
+              {...props}
+              className={cn("[&>tbody>tr>td]:overflow-hidden", className)}
+              style={{
+                ...style,
+                ...(sized
+                  ? {
+                      tableLayout: "fixed",
+                      width: totalWidth,
+                      // Resized/persisted columns may be narrower than the parent.
+                      // Fill that space, while wider layouts retain local scrolling.
+                      minWidth: "100%",
+                    }
+                  : {}),
+              }}
+            >
+              <colgroup>
+                {order.map((column) => (
+                  <col
+                    key={column}
+                    style={{
+                      width: sized
+                        ? (widths[column] ?? ADMIN_TABLE_DEFAULT_WIDTH)
+                        : undefined,
+                    }}
+                  />
+                ))}
+              </colgroup>
+              {displayed}
+            </Table>
+          </SortableContext>
+        </DndContext>
+      </LayoutContext.Provider>
+      {paginate && (
+        <AdminTablePagination
+          page={page}
+          pageSize={pageSize}
+          total={total}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(0);
+          }}
+        />
+      )}
+    </div>
   );
 }
 

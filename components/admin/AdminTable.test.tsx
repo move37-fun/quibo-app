@@ -124,3 +124,39 @@ it("resizes only the selected column by pointer drag and stops at release", () =
   expect(handle.getAttribute("aria-valuenow")).toBe("230");
   expect(screen.getByRole("table").style.tableLayout).toBe("fixed");
 });
+
+it("paginates complete loaded rows and resets to page one when the row limit changes", async () => {
+  render(
+    <AdminTable columns={["name"]}>
+      <AdminTableHeader>
+        <AdminTableRow>
+          <AdminTableHead>Name</AdminTableHead>
+        </AdminTableRow>
+      </AdminTableHeader>
+      <TableBody>
+        {Array.from({ length: 23 }, (_, index) => `Record ${index + 1}`).map(
+          (record) => (
+            <AdminTableRow key={record}>
+              <TableCell>{record}</TableCell>
+            </AdminTableRow>
+          ),
+        )}
+      </TableBody>
+    </AdminTable>,
+  );
+  expect(screen.getAllByRole("cell")).toHaveLength(10);
+  expect(screen.queryByText("Record 11")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  expect(screen.getByText("Record 11")).toBeTruthy();
+  expect(screen.queryByText("Record 1")).toBeNull();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox", { name: "Rows per page" }));
+  // Base UI mounts the popup asynchronously; wait for its option before clicking.
+  await user.click(await screen.findByRole("option", { name: "25" }));
+  expect(screen.getAllByRole("cell")).toHaveLength(23);
+  expect(screen.getByText("Record 1")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Next page" })).toHaveProperty(
+    "disabled",
+    true,
+  );
+});

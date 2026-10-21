@@ -182,7 +182,7 @@ export function RunDetail({ runId }: { runId: string }) {
                   defaultOpen={false}
                   keepMounted
                 >
-                  <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-all">
+                  <pre className="mt-2 max-h-64 overflow-auto rounded-md border p-3 text-xs whitespace-pre-wrap break-all">
                     {JSON.stringify(file.parsed, null, 2)}
                   </pre>
                 </CollapsibleSection>
@@ -252,7 +252,7 @@ export function RunDetail({ runId }: { runId: string }) {
                 defaultOpen={false}
                 keepMounted
               >
-                <pre className="mt-2 max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-all">
+                <pre className="mt-2 max-h-96 overflow-auto rounded-md border p-3 text-xs whitespace-pre-wrap break-all">
                   {JSON.stringify(snapshot, null, 2)}
                 </pre>
               </CollapsibleSection>

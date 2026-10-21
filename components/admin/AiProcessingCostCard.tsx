@@ -213,87 +213,84 @@ function CostCard({ leadId, initialData }: Props) {
 /** Static newest-first headers: pagination and totals are authoritative on the server. */
 function RequestTable({ rows }: { rows: AiCostRequestView[] }) {
   return (
-    <div className="max-w-full overflow-x-auto">
-      <AdminTable
-        columns={[
-          "time",
-          "stage",
-          "model",
-          "outcome",
-          "tokens",
-          "cost",
-          "request",
-        ]}
-      >
-        <AdminTableHeader>
-          <AdminTableRow>
-            {[
-              "Time",
-              "Stage",
-              "Model",
-              "Outcome",
-              "Tokens",
-              "Cost (USD)",
-              "Request ID",
-            ].map((title) => (
-              <AdminTableHead key={title}>{title}</AdminTableHead>
-            ))}
-          </AdminTableRow>
-        </AdminTableHeader>
-        <TableBody>
-          {rows.map((row) => (
-            <AdminTableRow key={row.id}>
-              <TableCell className="text-xs">
-                {date.format(new Date(row.startedAt))}
-              </TableCell>
-              <TableCell>
-                {stages[row.stage]}
-                {row.testRunId && (
-                  <Badge variant="outline" className="ml-1">
-                    Test run
-                  </Badge>
-                )}
-              </TableCell>
-              <TableCell className="font-mono text-xs">{row.model}</TableCell>
-              <TableCell>
-                {row.state === "pending"
-                  ? "Usage pending"
-                  : row.state === "failed"
-                    ? "Failed"
-                    : row.stopReason === "refusal"
-                      ? "Refused"
-                      : row.stopReason === "max_tokens"
-                        ? "Truncated"
-                        : "Completed"}
-              </TableCell>
-              <TableCell className="text-xs">
-                {row.usage ? (
-                  <span>
-                    Input {row.usage.inputTokens.toLocaleString("en-GB")} ·
-                    Output {row.usage.outputTokens.toLocaleString("en-GB")}
-                    <br />
-                    Cache read{" "}
-                    {row.usage.cacheReadTokens.toLocaleString("en-GB")} · Write
-                    5m {row.usage.cacheWrite5mTokens.toLocaleString("en-GB")} ·
-                    Write 1h{" "}
-                    {row.usage.cacheWrite1hTokens.toLocaleString("en-GB")}
-                  </span>
-                ) : (
-                  "Unknown"
-                )}
-              </TableCell>
-              <TableCell className="tabular-nums">
-                {row.costNanoUsd === null
-                  ? "Unknown"
-                  : formatAiCost(row.costNanoUsd, true)}
-              </TableCell>
-              <TableCell className="font-mono text-xs">
-                {row.providerRequestId ?? "–"}
-              </TableCell>
-            </AdminTableRow>
+    <AdminTable
+      columns={[
+        "time",
+        "stage",
+        "model",
+        "outcome",
+        "tokens",
+        "cost",
+        "request",
+      ]}
+    >
+      <AdminTableHeader>
+        <AdminTableRow>
+          {[
+            "Time",
+            "Stage",
+            "Model",
+            "Outcome",
+            "Tokens",
+            "Cost (USD)",
+            "Request ID",
+          ].map((title) => (
+            <AdminTableHead key={title}>{title}</AdminTableHead>
           ))}
-        </TableBody>
-      </AdminTable>
-    </div>
+        </AdminTableRow>
+      </AdminTableHeader>
+      <TableBody>
+        {rows.map((row) => (
+          <AdminTableRow key={row.id}>
+            <TableCell className="text-xs">
+              {date.format(new Date(row.startedAt))}
+            </TableCell>
+            <TableCell>
+              {stages[row.stage]}
+              {row.testRunId && (
+                <Badge variant="outline" className="ml-1">
+                  Test run
+                </Badge>
+              )}
+            </TableCell>
+            <TableCell className="font-mono text-xs">{row.model}</TableCell>
+            <TableCell>
+              {row.state === "pending"
+                ? "Usage pending"
+                : row.state === "failed"
+                  ? "Failed"
+                  : row.stopReason === "refusal"
+                    ? "Refused"
+                    : row.stopReason === "max_tokens"
+                      ? "Truncated"
+                      : "Completed"}
+            </TableCell>
+            <TableCell className="text-xs">
+              {row.usage ? (
+                <span>
+                  Input {row.usage.inputTokens.toLocaleString("en-GB")} · Output{" "}
+                  {row.usage.outputTokens.toLocaleString("en-GB")}
+                  <br />
+                  Cache read {row.usage.cacheReadTokens.toLocaleString("en-GB")}{" "}
+                  · Write 5m{" "}
+                  {row.usage.cacheWrite5mTokens.toLocaleString("en-GB")} · Write
+                  1h {row.usage.cacheWrite1hTokens.toLocaleString("en-GB")}
+                </span>
+              ) : (
+                "Unknown"
+              )}
+            </TableCell>
+            <TableCell className="tabular-nums">
+              {row.costNanoUsd === null
+                ? "Unknown"
+                : formatAiCost(row.costNanoUsd, true)}
+            </TableCell>
+            <TableCell className="font-mono text-xs">
+              {row.providerRequestId ?? "–"}
+            </TableCell>
+          </AdminTableRow>
+        ))}
+      </TableBody>
+    </AdminTable>
   );
 }

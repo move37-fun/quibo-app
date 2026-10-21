@@ -23,7 +23,7 @@ export default function AdminNotFound() {
       <Card className="w-full max-w-xl">
         <CardHeader>
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground">
               <SearchX className="size-5" />
             </span>
             <div className="space-y-1">

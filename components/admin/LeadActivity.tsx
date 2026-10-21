@@ -53,7 +53,7 @@ function ActivityMarker({ item }: { item: LeadActivityItem }) {
       .toUpperCase();
     return (
       <Avatar size="sm">
-        <AvatarFallback className="bg-primary/10 font-medium text-foreground">
+        <AvatarFallback className="font-medium text-foreground">
           {initials}
         </AvatarFallback>
       </Avatar>
@@ -142,7 +142,7 @@ export function LeadActivity({
     );
   return (
     <div className="space-y-5">
-      <div className="space-y-4 rounded-lg border bg-muted/20 p-4">
+      <div className="space-y-4 rounded-lg border p-4">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
             <Label htmlFor={`${id}-search`} className="sr-only">
@@ -308,7 +308,7 @@ function ActivityCard({
       >
         <ActivityMarker item={item} />
       </span>
-      <article className="min-w-0 rounded-lg border bg-muted/20 p-4">
+      <article className="min-w-0 rounded-lg border p-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -329,7 +329,7 @@ function ActivityCard({
               ) : null}
             </div>
           </div>
-          <span className="w-fit shrink-0 rounded-md border border-primary/20 bg-primary/10 px-2 py-1 text-xs font-medium tabular-nums">
+          <span className="w-fit shrink-0 rounded-md border border-border px-2 py-1 text-xs font-medium tabular-nums">
             {Number.isFinite(timestamp) ? (
               <time dateTime={item.createdAt ?? undefined}>
                 {dateTime.format(timestamp)}

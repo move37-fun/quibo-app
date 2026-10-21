@@ -10,13 +10,12 @@ import {
   AdminTableHead,
   AdminTableHeader,
 } from "@/components/admin/AdminTableHeader";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TableBody, TableCell } from "@/components/ui/table";
 import type { CorpusReportRow } from "./types";
-
-const PAGE_SIZE = 50;
 
 function metadata(report: CorpusReportRow): {
   modelVersions: string[];
@@ -47,6 +46,8 @@ export function CorpusTab({
   onSort,
   total,
   page,
+  pageSize,
+  onPageSizeChange,
   loading,
   error,
   onPage,
@@ -57,6 +58,8 @@ export function CorpusTab({
   onSort?: (sort: string | null) => void;
   total: number;
   page: number;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
   loading: boolean;
   error: string | null;
   onPage: (page: number) => void;
@@ -101,6 +104,7 @@ export function CorpusTab({
         <Card>
           <CardContent className="overflow-x-auto pt-6">
             <Table
+              paginate={false}
               columns={[
                 "scenario",
                 "result",
@@ -248,25 +252,14 @@ export function CorpusTab({
           </CardContent>
         </Card>
       )}
-      <div className="flex gap-2">
-        <Button
-          variant="outline"
-          disabled={loading || page === 0}
-          onClick={() => onPage(page - 1)}
-        >
-          Previous
-        </Button>
-        <Button
-          variant="outline"
-          disabled={loading || (page + 1) * PAGE_SIZE >= total}
-          onClick={() => onPage(page + 1)}
-        >
-          Next
-        </Button>
-        <span className="self-center text-sm text-muted-foreground">
-          {total} reports
-        </span>
-      </div>
+      <AdminTablePagination
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={onPage}
+        onPageSizeChange={onPageSizeChange}
+        disabled={loading}
+      />
     </div>
   );
 }

@@ -82,7 +82,7 @@ export function ParseFieldReview({
       field: (field) => field.path,
     },
   );
-  const shown = sorting.rows.slice(0, 100);
+  const shown = sorting.rows;
   const reviewed = new Map<string, SavedLabel>();
   for (const label of saved)
     if (!reviewed.has(label.field_path)) reviewed.set(label.field_path, label);
@@ -176,10 +176,12 @@ export function ParseFieldReview({
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          Showing {shown.length} of {fields.length} fields. Amount values are
-          stored in pence.
+          {shown.length} matching fields. Amount values are stored in pence.
         </p>
-        <div className="max-h-[36rem] overflow-auto rounded-lg border">
+        <div
+          data-slot="admin-table-frame"
+          className="max-h-[36rem] overflow-auto rounded-lg border"
+        >
           <Table columns={["field", "ai", "verified", "actions"]}>
             <AdminTableHeader>
               <TableRow>

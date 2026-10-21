@@ -124,7 +124,11 @@ function EnabledJourneyVideoProvider({
           {/* Unmount immediately on close, including during the exit animation. */}
           {open && video ? <JourneyVideoPlayer video={video} /> : null}
           {open && !video && !failed ? (
-            <p role="status" className="rounded-lg bg-muted p-6 text-center">
+            <p
+              data-slot="journey-video-loading"
+              role="status"
+              className="rounded-lg bg-muted p-6 text-center"
+            >
               Loading the video…
             </p>
           ) : null}
@@ -153,6 +157,7 @@ export function JourneyVideoPlayer({ video }: { video: JourneyVideo }) {
   return (
     <div className="space-y-2">
       <iframe
+        data-slot="journey-video-player"
         title="Quibo video walkthrough"
         src={video.embedUrl}
         className="aspect-video w-full rounded-lg border border-border bg-muted"

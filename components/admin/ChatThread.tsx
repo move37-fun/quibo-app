@@ -457,14 +457,7 @@ export function ChatThread({
                     outbound ? "items-end" : "items-start",
                   )}
                 >
-                  <div
-                    className={cn(
-                      "max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
-                      outbound
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-foreground",
-                    )}
-                  >
+                  <div className="max-w-[80%] rounded-lg border border-border px-3 py-2 text-sm whitespace-pre-wrap text-foreground">
                     {m.body}
                   </div>
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -903,7 +896,7 @@ function TemplateComposer({
           ))}
 
           {/* The exact text the customer will receive. */}
-          <p className="whitespace-pre-wrap rounded-md bg-muted p-2 text-sm">
+          <p className="whitespace-pre-wrap rounded-md border p-2 text-sm">
             {renderTemplateBody(selected.body, values)}
           </p>
 

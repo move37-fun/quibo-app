@@ -69,7 +69,7 @@ export async function listTestCases(
   actor: Profile,
   page: { offset: number; limit: number; sort?: string } = {
     offset: 0,
-    limit: 50,
+    limit: 10,
   },
 ) {
   requireActor(actor);
