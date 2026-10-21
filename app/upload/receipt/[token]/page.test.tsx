@@ -20,6 +20,17 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/contact/SupportDialog", () => ({
   SupportDialog: () => <button type="button">Support</button>,
 }));
+vi.mock("@/lib/billing/payment-receipt-store", () => ({
+  resolvePaymentReceiptPurchase: async () => ({ leadId: "lead-1" }),
+}));
+vi.mock("@/lib/contact/case-details", () => ({
+  contactDetailsFor: async () => ({
+    name: "Synthetic Customer",
+    email: "synthetic@example.com",
+    phone: null,
+    trade: null,
+  }),
+}));
 
 import Page, { metadata } from "./page";
 
@@ -73,12 +84,14 @@ it("uses only the paid receipt capability and protects its URL from referrers an
   );
   fireEvent.click(screen.getByRole("radio", { name: "No" }));
   expect(
-    await screen.findByRole("table", { name: "Figures to enter on HMRC" }),
+    await screen.findByRole("heading", {
+      name: "File your return online, step by step",
+    }),
   ).toBeTruthy();
   expect(metadata.referrer).toBe("no-referrer");
   expect(metadata.robots).toMatchObject({ index: false, follow: false });
 });
-it("refuses a revoked or unpaid receipt without showing a table", async () => {
+it("refuses a revoked or unpaid receipt without showing the guide", async () => {
   read.mockResolvedValue(new Response("Not found", { status: 404 }));
   await expect(Page({ params })).rejects.toThrow("not_found");
 });
@@ -110,7 +123,9 @@ it("keeps the receipt read-only and sends additional-page cases to inline suppor
   expect(
     screen.queryByRole("link", { name: /File online with HMRC/ }),
   ).toBeNull();
-  expect(screen.getByLabelText("Your name")).toBeTruthy();
-  expect(screen.getByLabelText("Supporting documents")).toBeTruthy();
-  expect(screen.getByText(/attach your supporting documents/)).toBeTruthy();
+  expect(
+    screen.getByLabelText("How much extra income did you earn?"),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Your name")).toBeNull();
+  expect(screen.queryByLabelText("Supporting documents")).toBeNull();
 });

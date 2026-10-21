@@ -116,6 +116,7 @@ import {
 import { ManualCostsControl } from "./ManualCostsControl";
 import { QuestionSection } from "./QuestionSection";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
+import { QUESTION_CARD_TITLE_CLASS } from "./question-card-title-style";
 import { ReviewSummaryRail } from "./ReviewSummaryRail";
 import { StayAwayQuestion } from "./StayAwayQuestion";
 
@@ -1383,7 +1384,7 @@ function ExpenseFormBody({
                     className="size-4 transition-transform group-data-[panel-open]:rotate-180"
                   />
                 </CollapsibleTrigger>
-                <h3 className="text-base font-semibold">
+                <h3 className={QUESTION_CARD_TITLE_CLASS}>
                   Not counted as expenses ({excludedCount})
                 </h3>
                 {excludedSummary ? (

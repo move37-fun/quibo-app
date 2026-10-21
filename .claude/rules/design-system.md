@@ -38,6 +38,9 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 
 ## Traps
 
+- **Nesting the final Form thank-you card inside the paid return panel, or leaving another card below it** — the closing message no longer reads as a standalone end to the guide. **Do instead:** render it as the last sibling card in `ReturnCloseBody`, after the calculation explanation, and use the sentence-case heading “Thank you for using Quibo”.
+- **Adding visible identity inputs to a case support dialog when saved details already exist** — the customer is asked for information Quibo already holds. **Do instead:** pass the verified `CaseOwnership` to the shared `ContactForm`, which loads saved details, hides those fields and submits them with the new message.
+
 - **Using a native `type="date"` input beside the shared shadcn date picker** — the filing and CIS forms then have a different calendar, locale, and focus behavior from bank-statement dates. **Do instead:** use `DatePicker` through `DateField` for react-hook-form fields, keep ISO `yyyy-MM-dd` values for validation and the PDF, pass the relevant min/max bounds, and preserve `FormControl` props on the trigger.
 
 - **Rendering expense calculations as sentence-length list items** — sources, adjustments, and claimed amounts merge into one dense line, making £0 claims hard to spot. **Do instead:** keep the values structured, use the shadcn Table with distinct source, calculation, and claimed columns, and stack each row on narrow screens.

@@ -14,7 +14,7 @@ paths:
 
 After persisting a verified `payment_intent.succeeded`, the Stripe webhook calls
 `lib/billing/payment-receipt.ts`. An approved utility template is configured through
-`META_WHATSAPP_PAYMENT_TABLE_TEMPLATE` (direct Meta) or `WHATSAPP_PAYMENT_TABLE_TEMPLATE_SID`
+`META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE` (direct Meta) or `WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID`
 (Twilio). Unset means off. Apply `20261020093000_payment_receipts.sql` before enabling.
 The sender uses the stored GBP fee and mobile, requires explicit WhatsApp permission,
 and honours number-wide STOP suppression. Receipts are transactional, with no marketing.
@@ -32,7 +32,7 @@ and no historical customer backfill are introduced.
 Receipts link to `GET /api/paid-return/[token]`. This is an independent read-only
 capability, stored as a SHA-256 digest, with no fixed expiry. The route redirects
 to `/upload/receipt/[token]`, which rechecks revocation and successful payment, then
-reads the exact payment-bound authorisation as a filing table and illustrated guide. The sender binds the paid original before issuing its receipt,
+reads the exact payment-bound authorisation as an illustrated filing guide. The sender binds the paid original before issuing its receipt,
 even when customer revisions are off. It grants no upload, answer, preparation or payment permissions.
 `POST /api/prepared-return?format=boxes` accepts `downloadToken` for this read-only
 path; retained PDF access also remains available. Mixed ownership, revision selectors
@@ -45,10 +45,10 @@ regeneration. Preserve historical form assets so old purchases remain downloadab
 Provisioning: `node scripts/submit-whatsapp-payment-template.mjs` previews exact wording
 and placeholder samples without a network request. `--yes` submits to the Meta account
 in the environment (never sends a customer message). After Meta reports APPROVED and
-UTILITY, set `META_WHATSAPP_PAYMENT_TABLE_TEMPLATE=meta:payment_confirmation_table_v2:en_GB` in the
+UTILITY, set `META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE=meta:payment_confirmation_guide_v3:en_GB` in the
 intended Worker environment. For Twilio, create the same three-variable utility body and
-configure its HX content SID in `WHATSAPP_PAYMENT_TABLE_TEMPLATE_SID` instead. Legacy
-PDF-template keys never enable sends. Account credentials were unavailable during
+configure its HX content SID in `WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID` instead. Legacy
+table/PDF-template keys never enable sends. Account credentials were unavailable during
 implementation; Meta approval and environment configuration remain release prerequisites.
 Verify with synthetic data before production.
 Template requirements: [WhatsApp templates](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates).
@@ -62,7 +62,7 @@ Keep the button disabled with an inline spinner throughout both requests. Never
 charge before Stripe confirms setup or bypass the declaration and phone-code gates.
 Save-only card callers retain their separate confirmation.
 
-The final priced action follows the saved card and declaration directly. High-figure thresholds no longer gate payment or create customer warning acknowledgements. Successful payment unlocks the frozen filing table and illustrated HMRC guide immediately. Paid customers must contact support for changes: Documents and Questions redirect to Form, answer/disposition edits and customer amendment start/publish requests are refused. Existing published versions remain viewable as tables. Paid token tables and retained PDF downloads remain available when `TOKEN_JOURNEY_STEPPED` is off; that exception never enables a new purchase.
+The final priced action follows the saved card and declaration directly. High-figure thresholds no longer gate payment or create customer warning acknowledgements. Successful payment unlocks the illustrated HMRC filing guide with frozen figures immediately. Paid customers must contact support for changes: Documents and Questions redirect to Form, answer/disposition edits and customer amendment start/publish requests are refused. Existing published versions remain viewable as guides. Paid token guides and retained PDF downloads remain available when `TOKEN_JOURNEY_STEPPED` is off; that exception never enables a new purchase.
 
 The upload RPC also refuses new paid-case evidence. Apply `20261012160000_paid_case_document_lock.sql` before deploying, alongside the token upload routes' early paid checks.
 

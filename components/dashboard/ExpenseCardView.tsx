@@ -2604,7 +2604,10 @@ export function ExpenseCardView({
     return "all";
   });
   const selectionSaveInFlight = useRef(false);
-  const [selectionSaving, setSelectionSaving] = useState(false);
+  const queuedSelection = useRef<{
+    keys: readonly string[];
+    pendingSome: boolean;
+  } | null>(null);
   const ordinaryMerchantSelection =
     compact &&
     canChangeMerchantCategory &&
@@ -2616,60 +2619,72 @@ export function ExpenseCardView({
     pendingSome = false,
   ): Promise<boolean> {
     if (!confirmField?.questionId) return false;
-    if (selectionSaveInFlight.current) return false;
+    const allKeys = merchantRows.map((row) => row.lineKey);
+    const selected = new Set(keys);
+    const mode = pendingSome
+      ? "some"
+      : selected.size === 0
+        ? "none"
+        : selected.size === allKeys.length
+          ? "all"
+          : "some";
+    // Keep the latest click visible and queue its whole selection. Only one
+    // request runs at a time, so a slower older response cannot win the race.
+    setSelectedMerchantLines(selected);
+    setMerchantMode(mode);
+    queuedSelection.current = { keys, pendingSome };
+    if (selectionSaveInFlight.current) return true;
     selectionSaveInFlight.current = true;
-    setSelectionSaving(true);
-    const previousSelection = selectedMerchantLines;
-    const previousMode = merchantMode;
-    let committed = false;
+    let savedSelection = selectedMerchantLines;
+    let savedMode = merchantMode;
     try {
-      const allKeys = merchantRows.map((row) => row.lineKey);
-      const selected = new Set(keys);
-      const mode = pendingSome
-        ? "some"
-        : selected.size === 0
-          ? "none"
-          : selected.size === allKeys.length
-            ? "all"
-            : "some";
-      const option = confirmField.options?.find((candidate) =>
-        mode === "none"
-          ? candidate.label === "All personal"
-          : mode === "all"
-            ? candidate.label === "All work"
-            : candidate.label === "Some work",
-      );
-      const answer = confirmAnswerDraft(
-        card,
-        confirmField.questionId,
-        option?.value ?? (mode === "none" ? "none" : "all"),
-      );
-      if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
-        return false;
-      // Reflect the click before the network request so the controlled radio
-      // and the opened payments agree immediately, even on a slow connection.
-      setSelectedMerchantLines(selected);
-      setMerchantMode(mode);
-      const saved = await Promise.resolve(
-        saveWithCategory({
-          ...answer,
-          accepted: mode !== "none",
-          selectedLineKeys: keys,
-          ...(card.claimCategory === "travel_and_subsistence"
-            ? { paymentsConfirmed: true }
-            : {}),
-        }),
-      );
-      if (saved === false) return false;
-      committed = true;
-      return true;
-    } finally {
-      if (!committed) {
-        setSelectedMerchantLines(previousSelection);
-        setMerchantMode(previousMode);
+      while (queuedSelection.current) {
+        const next = queuedSelection.current;
+        queuedSelection.current = null;
+        const nextSelected = new Set(next.keys);
+        const nextMode = next.pendingSome
+          ? "some"
+          : nextSelected.size === 0
+            ? "none"
+            : nextSelected.size === allKeys.length
+              ? "all"
+              : "some";
+        const option = confirmField.options?.find((candidate) =>
+          nextMode === "none"
+            ? candidate.label === "All personal"
+            : nextMode === "all"
+              ? candidate.label === "All work"
+              : candidate.label === "Some work",
+        );
+        const answer = confirmAnswerDraft(
+          card,
+          confirmField.questionId,
+          option?.value ?? (nextMode === "none" ? "none" : "all"),
+        );
+        if (answer.kind !== "confirm_batch" && answer.kind !== "confirm_group")
+          throw new Error("invalid_merchant_answer");
+        const saved = await Promise.resolve(
+          saveWithCategory({
+            ...answer,
+            accepted: nextMode !== "none",
+            selectedLineKeys: next.keys,
+            ...(card.claimCategory === "travel_and_subsistence"
+              ? { paymentsConfirmed: true }
+              : {}),
+          }),
+        );
+        if (saved === false) throw new Error("save_failed");
+        savedSelection = nextSelected;
+        savedMode = nextMode;
       }
+      return true;
+    } catch {
+      queuedSelection.current = null;
+      setSelectedMerchantLines(savedSelection);
+      setMerchantMode(savedMode);
+      return false;
+    } finally {
       selectionSaveInFlight.current = false;
-      setSelectionSaving(false);
     }
   }
   useEffect(
@@ -2809,7 +2824,6 @@ export function ExpenseCardView({
             <RadioGroup
               aria-label={`Work payments from ${card.merchants[0]}`}
               value={merchantMode}
-              disabled={selectionSaving}
               onValueChange={(mode) => {
                 if (mode === "some") {
                   onRequestOpenPayments?.();
@@ -3063,7 +3077,6 @@ export function ExpenseCardView({
           ? saveMerchantSelection
           : undefined
       }
-      selectionLocked={ordinaryMerchantSelection && selectionSaving}
       // A pointer is useful only where this card has a focusable question.
       ownerCardId={visible.length === 0 ? undefined : card.id}
     />

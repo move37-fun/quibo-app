@@ -93,10 +93,12 @@ const RESULT: RecomputeResult = {
     box10: null,
     box20: 5_000,
     box21: 25_000,
+    box22: null,
     box25: null,
     box24_1: null,
     box28: 25_000,
     box31: 25_000,
+    box32: null,
     box38: 6_000,
   },
   taxDuePence: 323_180,
@@ -215,7 +217,7 @@ describe("AuthorizationFlow — what the done branch promises", () => {
     renderFlow({ alreadyAuthorized: true });
 
     expect(
-      screen.getByText(/be in touch about your filing table/i),
+      screen.getByText(/be in touch about your filing guide/i),
     ).toBeTruthy();
     expect(screen.queryByText(/carry on below/i)).toBeNull();
   });
@@ -230,7 +232,7 @@ describe("AuthorizationFlow — what the done branch promises", () => {
       screen.getByText(/carry on below to finish your return/i),
     ).toBeTruthy();
     expect(
-      screen.queryByText(/be in touch about your filing table/i),
+      screen.queryByText(/be in touch about your filing guide/i),
     ).toBeNull();
   });
 
@@ -499,7 +501,7 @@ describe("AuthorizationFlow — token authorise code", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Pay £49.00 and open my filing table",
+        name: "Pay £49.00 and open my filing guide",
       }),
     );
 
@@ -639,7 +641,7 @@ it("takes payment once without showing a high-figures warning", async () => {
     ],
   });
   fireEvent.click(
-    screen.getByRole("button", { name: "Pay £99 and open my filing table" }),
+    screen.getByRole("button", { name: "Pay £99 and open my filing guide" }),
   );
   await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   expect(
@@ -652,7 +654,7 @@ it("renders only the priced download control in the compact final card", async (
   const fetchMock = stubAuthorize({ charge: "succeeded", feePence: 9900 });
   renderFlow({ compact: true, savedFeePence: 9900, payToDownload: true });
   const button = screen.getByRole("button", {
-    name: "Pay £99 and open my filing table",
+    name: "Pay £99 and open my filing guide",
   });
   expect(button).toBeTruthy();
   fireEvent.click(button);

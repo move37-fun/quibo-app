@@ -649,7 +649,13 @@ describe("ExpenseFormPage", () => {
     expect(
       category.querySelector('[data-slot="vehicle-merchant-section"]'),
     ).not.toBeNull();
-    await userEvent.click(within(category).getByRole("radio", { name: "No" }));
+    await userEvent.click(
+      within(
+        within(category).getByRole("radiogroup", {
+          name: "Do you use a van for work?",
+        }),
+      ).getByRole("radio", { name: "No" }),
+    );
     expect(
       within(category).queryByRole("region", { name: "Shell vehicle costs" }),
     ).toBeNull();

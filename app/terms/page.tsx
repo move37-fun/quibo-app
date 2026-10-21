@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Terms & Conditions | Quibo",
   description:
-    "The terms for using Quibo: software that helps UK construction subcontractors prepare and file their own CIS tax refund. Fixed fee charged at handover, full refund until you open your filing table, refund paid to your own account.",
+    "The terms for using Quibo: software that helps UK construction subcontractors prepare and file their own CIS tax refund. Fixed fee charged at handover, full refund until you open your filing guide, refund paid to your own account.",
 };
 
 // Stamped once, at build time, from the date the page is rendered into the
@@ -112,7 +112,7 @@ export default function Terms() {
         <h2 className="text-2xl font-bold sm:text-3xl">When we charge</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
           We charge when you confirm the one-off fee with the Pay button. Once
-          payment succeeds, you can access your completed filing table to enter
+          payment succeeds, you can access your online filing guide to enter
           your figures on HMRC’s website yourself.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
@@ -184,11 +184,11 @@ export default function Terms() {
         <p className="text-muted-foreground mt-4 max-w-xl">
           On top of that, you can cancel for a{" "}
           <strong>
-            full refund at any time before you open your completed filing table
+            full refund at any time before you open your filing guide
           </strong>
           {", "}
           even after we have prepared it, and even after we have taken the fee.
-          Once you have opened your filing table, the work has been delivered to
+          Once you have opened your filing guide, the work has been delivered to
           you and the fee stands.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
@@ -215,7 +215,7 @@ export default function Terms() {
             The amount is the one shown to you at the moment you saved your
             card, and it does not change afterwards. If we cannot provide your
             completed return after payment, we refund the fee. If you change
-            your mind before you open your filing table, we refund you in full.
+            your mind before you open your filing guide, we refund you in full.
           </p>
         </div>
       </section>

@@ -693,7 +693,8 @@ it("loads ten cases by default and changes the server limit from the footer", as
   );
   const user = (await import("@testing-library/user-event")).default.setup();
   await user.click(screen.getByRole("combobox", { name: "Rows per page" }));
-  await user.click(screen.getByRole("option", { name: "25" }));
+  // Wait for Base UI to mount the popup before selecting its row limit.
+  await user.click(await screen.findByRole("option", { name: "25" }));
   await waitFor(() =>
     expect(fetcher).toHaveBeenCalledWith(
       "/api/admin/ai-testing/cases?offset=0&limit=25",

@@ -28,22 +28,25 @@ it("simulates payment locally and reveals the table only after confirmation", as
   expect(screen.getByText(/no real payment/i)).toBeTruthy();
   expect(transport).not.toHaveBeenCalled();
   expect(
-    screen.queryByRole("button", { name: "Pay £99 and open my filing table" }),
+    screen.queryByRole("button", { name: "Pay £99 and open my filing guide" }),
   ).toBeNull();
   for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
   fireEvent.click(
     screen.getByRole("button", { name: "Confirm and continue to payment" }),
   );
   await screen.findByRole("button", {
-    name: "Pay £99 and open my filing table",
+    name: "Pay £99 and open my filing guide",
   });
   expect(transport).not.toHaveBeenCalled();
   fireEvent.click(
-    screen.getByRole("button", { name: "Pay £99 and open my filing table" }),
+    screen.getByRole("button", { name: "Pay £99 and open my filing guide" }),
   );
   expect(screen.queryByRole("table")).toBeNull();
   fireEvent.click(await screen.findByRole("radio", { name: "No" }));
-  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  await screen.findByRole("heading", {
+    name: "File your return online, step by step",
+  });
+  expect(screen.queryByRole("table")).toBeNull();
   expect(transport).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox", { name: "Full name" })).toBeNull();
   expect(

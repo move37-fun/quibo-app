@@ -11,6 +11,7 @@ import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDeclarationStore } from "@/lib/declarations/store";
+import { isTradingLoss, preparePaidReturn } from "@/lib/filing/paid-return";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { getLeadStore } from "@/lib/leads/store";
@@ -114,19 +115,30 @@ export async function POST(request: Request) {
   const authorized = bound
     ? bound.figures
     : await getAuthorizationStore().latestForLead(leadId);
-  const artifactId = bound
-    ? bound.artifactId
-    : authorized
-      ? await getAuthorizationStore().latestPreparedArtifactId(leadId)
-      : null;
-  if (artifactId === "unavailable") {
-    return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
-  }
   const digest = authorized ? await preparedArtifactDigest(authorized) : null;
-  const artifactStore = getPreparedArtifactStore();
   if (!authorized || !digest) {
     return NextResponse.json({ error: "pdf_unavailable" }, { status: 409 });
   }
+  if (isTradingLoss(authorized)) {
+    // A loss purchase has a verified online handover and deliberately no PDF.
+    // Retry the same frozen authorization, never today's editable answers.
+    try {
+      preparePaidReturn(authorized, { retained: true, delivery: "online" });
+    } catch {
+      return NextResponse.json({ error: "guide_unavailable" }, { status: 409 });
+    }
+    const charge = await chargeFilingFee({ paymentId: payment.id });
+    if (RETURN_REVISIONS_ENABLED && charge.status === "succeeded")
+      await resolvePaidPurchase(leadId, authorized.taxYear);
+    return NextResponse.json({ ok: true, charge: charge.status });
+  }
+  const artifactId = bound
+    ? bound.artifactId
+    : await getAuthorizationStore().latestPreparedArtifactId(leadId);
+  if (artifactId === "unavailable") {
+    return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
+  }
+  const artifactStore = getPreparedArtifactStore();
   let ready =
     (artifactId
       ? await artifactStore.readyById(artifactId, leadId, digest)

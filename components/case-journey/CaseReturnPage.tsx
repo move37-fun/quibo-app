@@ -335,7 +335,7 @@ export async function CaseReturnPage({
         {body}
       </section>
 
-      {ownership.kind === "token" ? <Footer /> : null}
+      {ownership.kind === "token" ? <Footer ownership={ownership} /> : null}
     </main>
   );
 }

@@ -1979,7 +1979,7 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect(res.status).toBe(400);
   });
 
-  it("still refuses a snapshot whose expenses exceed its turnover", async () => {
+  it("serves a loss through the paid online guide without exposing a negative profit box", async () => {
     tokenWithAuthorization({ box9: 10_000, box20: 12_000 });
 
     const res = await POST(
@@ -1988,7 +1988,20 @@ describe("POST /api/prepared-return — the token figure source", () => {
         ownership: { kind: "token", token: "tok_live" },
       }),
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const rows = body.handover.figures as {
+      box: string;
+      action: { copyValue?: string };
+    }[];
+    expect(
+      rows.find((row) => row.box === "21")?.action.copyValue,
+    ).toBeUndefined();
+    expect(rows.find((row) => row.box === "22")?.action.copyValue).toBe("2000");
+    expect(rows.find((row) => row.box === "32")?.action.copyValue).toBe("2000");
+    expect(rows.some((row) => ["33", "34", "35"].includes(row.box))).toBe(
+      false,
+    );
   });
 
   it("still refuses a snapshot carrying an unrecognised region", async () => {
@@ -2036,6 +2049,46 @@ describe("question-free paid pack", () => {
     entitlementState.kind = "ready";
     artifactStore.stage.mockClear();
     artifactStore.markReady.mockClear();
+  });
+  it("preflights a trading loss as an online guide without staging an unsigned PDF", async () => {
+    const base = await liveFigure();
+    liveFigure.mockResolvedValueOnce({
+      ...base,
+      figure: {
+        ...base.figure,
+        result: {
+          ...base.figure.result,
+          boxes: {
+            ...base.figure.result.boxes,
+            box9: 3312,
+            box10: 0,
+            box20: 21242,
+            box21: -17930,
+            box28: 0,
+            box31: 0,
+            box38: 663,
+          },
+          expenses: { ...base.figure.result.expenses, totalPence: 2124200 },
+          taxDuePence: 0,
+          overpaidPence: 66300,
+        },
+      },
+    });
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=preflight", {
+        method: "POST",
+        body: JSON.stringify({
+          ownership: { kind: "token", token: "tok_live" },
+        }),
+      }),
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      ok: true,
+      delivery: "online",
+      figureDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
+    });
+    expect(artifactStore.stage).not.toHaveBeenCalled();
   });
   it.each(["token", "session"])(
     "recovers purchased source detail without consulting live documents for %s",

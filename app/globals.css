@@ -339,14 +339,15 @@ body:has(.admin-theme) [data-slot="admin-table-frame"] {
   }
 }
 
-/* Result pages keep their header, hero, calculator and footer. Derive this from
-   the rendered step so the lower page disappears in the same render as the result,
-   without waiting for a URL effect or a second navigation. */
-#calculator:has([data-calculator-step="result"]) ~ :not(footer) {
+/* Result and capture show only the header, calculator and footer. Derive this
+   from the rendered step so the landing content disappears in the same render. */
+main:has(#calculator [data-calculator-step="result"], #calculator [data-calculator-step="capture"])
+  > :not(header):not(#calculator):not(footer) {
   display: none;
 }
 
-/* Keep the result card visually separate from the retained footer. */
-#calculator:has([data-calculator-step="result"]) ~ footer {
+/* Keep the card visually separate from the retained footer on both steps. */
+main:has(#calculator [data-calculator-step="result"], #calculator [data-calculator-step="capture"])
+  > footer {
   @apply mt-10 sm:mt-16;
 }

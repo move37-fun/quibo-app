@@ -99,7 +99,7 @@ export function RevisionForm({
       router.refresh();
     } catch {
       setError(
-        "We couldn't confirm your revised return just now. Your saved answers and original filing table are still available.",
+        "We couldn't confirm your revised return just now. Your saved answers and original filing guide are still available.",
       );
       router.refresh();
     } finally {
@@ -138,7 +138,7 @@ export function RevisionForm({
             Review revised answers
           </a>
           <a href={formHref} className="underline">
-            View original filing table
+            View original filing guide
           </a>
         </div>
         {flags.map((flag) => (
@@ -172,7 +172,7 @@ export function RevisionForm({
               href={revisionHref(formHref, publishedId)}
               className="block text-sm underline"
             >
-              View revised filing table
+              View revised filing guide
             </a>
           </div>
         ) : (
@@ -190,7 +190,7 @@ export function RevisionForm({
               framed={false}
               heading="Confirm your revised return"
               intro="Review the revised figures and tick each statement. All four are required."
-              ctaLabel="Confirm and open revised filing table"
+              ctaLabel="Confirm and open revised filing guide"
               onInvalidated={invalidate}
               onConfirmed={(id) => void publish(id)}
             />

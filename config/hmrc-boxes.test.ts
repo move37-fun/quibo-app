@@ -54,7 +54,7 @@ function estimateWith(
 }
 
 describe("SA103S_BOX_MAP", () => {
-  it("maps exactly Aaron's confirmed boxes 9, 10, 20, 21, 24.1, 25, 28, 31, 38 in reading order", () => {
+  it("maps profit and loss boxes in the form's reading order", () => {
     // Boxes 24.1 and 25 sit between 21 and 28 because that is where the form prints
     // them — the capital-allowances block comes after the net profit and before the
     // taxable-profit calculation that subtracts it.
@@ -67,10 +67,12 @@ describe("SA103S_BOX_MAP", () => {
       "10",
       "20",
       "21",
+      "22",
       "24.1",
       "25",
       "28",
       "31",
+      "32",
       "38",
     ]);
     expect(SA103S_BOX_MAP.map((b) => b.key)).toEqual([
@@ -78,10 +80,12 @@ describe("SA103S_BOX_MAP", () => {
       "otherBusinessIncome",
       "totalAllowableExpenses",
       "netProfit",
+      "netLoss",
       "zeroEmissionCarAllowance",
       "capitalAllowances",
       "netBusinessProfit",
       "totalTaxableProfits",
+      "netBusinessLoss",
       "cisDeducted",
     ] satisfies Sa103sBoxKey[]);
   });
@@ -135,7 +139,7 @@ describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
   };
 
   it("sets box 28 = box 21 and box 31 = box 28", () => {
-    // On this simplified route boxes 22–27 and 29/30 are all empty, so the form's own sums
+    // On this profitable example box 22 is empty, as are 23–27 and 29/30, so the form's own sums
     // collapse to box 21. Asserted as a relationship, not a literal, so the identity is what
     // is being tested.
     const b = computeSa103sBoxes(figures);
@@ -152,8 +156,10 @@ describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
       totalAllowableExpenses: 42_000,
     });
     expect(b.box21).toBe(0);
+    expect(b.box22).toBeNull();
     expect(b.box28).toBeNull();
     expect(b.box31).toBeNull();
+    expect(b.box32).toBeNull();
   });
 
   it("leaves both blank on a negative net profit too", () => {
@@ -162,8 +168,10 @@ describe("computeSa103sBoxes — boxes 28 and 31 (Aaron, 3 Aug 2026)", () => {
       totalAllowableExpenses: 50_000,
     });
     expect(b.box21).toBeLessThan(0);
+    expect(b.box22).toBe(8_000);
     expect(b.box28).toBeNull();
     expect(b.box31).toBeNull();
+    expect(b.box32).toBe(8_000);
   });
 });
 
@@ -439,6 +447,19 @@ describe("computeSa103sBoxes — box 25 breaks the box-28 shortcut", () => {
     expect(b.box25).toBe(1_200);
     expect(b.box28).toBe(28_800);
     expect(b.box31).toBe(28_800);
+  });
+
+  it("moves a profit erased by capital allowances into box 32", () => {
+    const b = computeSa103sBoxes({
+      ...base,
+      totalAllowableExpenses: 39_000,
+      capitalAllowances: 1_200,
+    });
+    expect(b.box21).toBe(1_000);
+    expect(b.box22).toBeNull();
+    expect(b.box28).toBeNull();
+    expect(b.box31).toBeNull();
+    expect(b.box32).toBe(200);
   });
 
   it("rounds a capital allowance UP, in the taxpayer's favour", () => {

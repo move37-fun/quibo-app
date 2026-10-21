@@ -32,7 +32,7 @@ export function OnlineFilingWalkthrough({
   const supportedYear = handover.taxYear.replace("-", "/") === "2025/26";
   return (
     <section
-      className="space-y-5 border-t border-border pt-6"
+      className="space-y-5"
       data-slot="online-filing-guidance"
       aria-labelledby="walkthrough-title"
     >
@@ -43,8 +43,8 @@ export function OnlineFilingWalkthrough({
       </h3>
       <p className="text-sm leading-relaxed text-muted-foreground">
         {filed
-          ? "You have already filed this return. Use your revised table to correct the existing return through HMRC’s amendment process. Updating Quibo does not amend your return with HMRC."
-          : "Quibo does not submit your return. Use your filing table to complete the self-employment section, then check and submit the whole return yourself on HMRC’s website."}
+          ? "You have already filed this return. Use the revised figures in this guide to correct the existing return through HMRC’s amendment process. Updating Quibo does not amend your return with HMRC."
+          : "Quibo does not submit your return. Follow this guide to complete the self-employment section with your saved figures, then check and submit the whole return yourself on HMRC’s website."}
       </p>
       <Button
         render={
@@ -61,12 +61,22 @@ export function OnlineFilingWalkthrough({
       {filed ? (
         <AmendmentGuide handover={handover} />
       ) : !supportedYear ? (
-        <p className="text-sm leading-relaxed">
-          These screenshots cover 2025/26. Your saved table is for{" "}
-          {handover.taxYear}; check HMRC’s instructions and deadlines for that
-          year before entering its figures. Do not use these screenshots to
-          select a different tax year.
-        </p>
+        <div className="space-y-4">
+          <p className="text-sm leading-relaxed">
+            These screenshots cover 2025/26. Your saved figures are for{" "}
+            {handover.taxYear}; check HMRC’s instructions and deadlines for that
+            year before entering its figures. Do not use these screenshots to
+            select a different tax year.
+          </p>
+          <h4 className="text-lg font-semibold">
+            Your saved {handover.taxYear} figures
+          </h4>
+          <StepFigures
+            handover={handover}
+            boxes={handover.figures.map((row) => row.box)}
+            sourceLabels
+          />
+        </div>
       ) : (
         <>
           <p className="text-sm leading-relaxed">
@@ -78,14 +88,14 @@ export function OnlineFilingWalkthrough({
             Most screenshots are HMRC training examples for 2025/26, published
             in July 2026. The single-total expenses screen was captured on the
             live HMRC website on 21 October 2026 with demonstration details. Use
-            your own details and the amounts in your filing table. Your screens
+            your own details and the amounts shown in this guide. Your screens
             may differ with your answers.
           </div>
           <div className="rounded-xl border border-border p-4 text-sm leading-relaxed">
             <h4 className="font-semibold">Optional HMRC video help</h4>
             <p className="mt-1 text-muted-foreground">
               Watch HMRC’s 2025/26 examples if you want to see the full filing
-              process. Enter the figures from your Quibo table, not the example
+              process. Enter the figures shown in this guide, not the example
               amounts shown in the videos.
             </p>
             <ul className="mt-3 space-y-2">
@@ -141,8 +151,44 @@ export function OnlineFilingWalkthrough({
                 </AccordionTrigger>
                 <AccordionContent className="space-y-4 pb-5">
                   {step.paragraphs.map((paragraph) => (
-                    <p key={paragraph} className="text-sm leading-relaxed">
-                      {paragraph}
+                    <p
+                      key={
+                        typeof paragraph === "string"
+                          ? paragraph
+                          : paragraph.before
+                      }
+                      className="text-sm leading-relaxed"
+                    >
+                      {typeof paragraph === "string" ? (
+                        paragraph
+                      ) : (
+                        <>
+                          {paragraph.before}
+                          <a
+                            className="underline underline-offset-4"
+                            href={
+                              paragraph.link === "hmrc"
+                                ? HMRC_ONLINE_FILING_URL
+                                : "#amendment-walkthrough"
+                            }
+                            {...(paragraph.link === "hmrc"
+                              ? {
+                                  target: "_blank",
+                                  rel: "noopener noreferrer",
+                                }
+                              : { onClick: () => setShowAmendment(true) })}
+                          >
+                            {paragraph.label}
+                            {paragraph.link === "hmrc" && (
+                              <span className="sr-only">
+                                {" "}
+                                (opens in a new tab)
+                              </span>
+                            )}
+                          </a>
+                          {paragraph.after}
+                        </>
+                      )}
                     </p>
                   ))}
                   {step.id === "expenses" && (
@@ -152,8 +198,8 @@ export function OnlineFilingWalkthrough({
                       </p>
                       <p className="mt-1">
                         The detailed breakdown opens different fields. Your
-                        Quibo table supplies one total, so select “as a single
-                        total value” to reveal HMRC’s “Total allowable expenses”
+                        Quibo supplies one total, so select “as a single total
+                        value” to reveal HMRC’s “Total allowable expenses”
                         field.
                       </p>
                     </div>
@@ -170,7 +216,7 @@ export function OnlineFilingWalkthrough({
               </AccordionItem>
             ))}
           </Accordion>
-          <div className="space-y-4">
+          <div id="amendment-walkthrough" className="space-y-4">
             <Button
               variant="outline"
               aria-expanded={showAmendment}
@@ -181,7 +227,7 @@ export function OnlineFilingWalkthrough({
                 : "View amendment walkthrough"}
             </Button>
             {showAmendment && (
-              <div id="amendment-walkthrough" className="space-y-4">
+              <div className="space-y-4">
                 <h4 className="text-lg font-semibold">Already filed?</h4>
                 <AmendmentGuide handover={handover} />
               </div>
@@ -274,10 +320,10 @@ function AmendmentGuide({ handover }: { handover: OnlineHandover }) {
     <>
       <div className="rounded-xl bg-muted/50 p-4 text-sm leading-relaxed text-muted-foreground">
         These are 2024/25 amendment example screens captured on HMRC’s website
-        on 21 October 2026, with personal details replaced. Your filing table is
-        for {handover.taxYear}; select that year in your own account. HMRC
+        on 21 October 2026, with personal details replaced. Your saved figures
+        are for {handover.taxYear}; select that year in your own account. HMRC
         screens and available options may differ for another year or filing
-        method. The example amounts are hidden; use your revised table and
+        method. The example amounts are hidden; use the revised figures here and
         records.
       </div>
       <Accordion multiple defaultValue={["find-return"]} className="gap-3">
@@ -334,24 +380,25 @@ function StepFigures({
   handover,
   boxes,
   showOnlineQuestion = false,
+  sourceLabels = false,
 }: {
   handover: OnlineHandover;
   boxes: readonly string[];
   showOnlineQuestion?: boolean;
+  sourceLabels?: boolean;
 }) {
   return boxes.map((box) => {
     const row = handover.figures.find((value) => value.box === box);
     if (!row) return null;
     const field = ONLINE_FILING_FIELDS[box];
+    const label = sourceLabels ? row.label : (field?.label ?? row.label);
     return (
       <div
         key={box}
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4"
       >
         <div>
-          <p className="text-sm font-semibold">
-            Your {field?.label ?? row.label}
-          </p>
+          <p className="text-sm font-semibold">Your {label}</p>
           {showOnlineQuestion && field?.onlineQuestion && (
             <p className="mt-1 max-w-prose text-sm leading-relaxed">
               <span className="font-medium">
@@ -371,7 +418,7 @@ function StepFigures({
         {row.action.kind === "copy" && !field?.comparison && (
           <CopyFigureButton
             value={row.action.copyValue}
-            label={`${field?.label ?? row.label} for this step`}
+            label={`${label} for this step`}
           />
         )}
         {field?.comparison && !showOnlineQuestion && (
@@ -430,7 +477,7 @@ function LiveHmrcExample({
       </a>
       <figcaption className="text-xs leading-relaxed text-muted-foreground">
         HMRC example, {year}, captured 21 October 2026. Use the amounts in your
-        table, not the example.{" "}
+        guide, not the example.{" "}
         {highlights && <>Highlighted: {highlights.target}. </>}
         Open the full-size unmarked original{" "}
         <a

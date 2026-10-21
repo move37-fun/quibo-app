@@ -1,4 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+// Programmatic scrollIntoView can move a page even with overflow hidden. Use a
+// wheel action to prove a visitor can reach the footer and return to the navbar.
+async function expectPageScrollable(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        headerTop: document
+          .querySelector("main > header")
+          ?.getBoundingClientRect().top,
+        htmlOverflow: getComputedStyle(document.documentElement).overflowY,
+        bodyOverflow: getComputedStyle(document.body).overflowY,
+      })),
+    )
+    .toEqual({
+      headerTop: 0,
+      htmlOverflow: "visible",
+      bodyOverflow: "visible",
+    });
+  await page.mouse.move(10, 100);
+  await page.mouse.wheel(0, 600);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
 
 // Smoke test (b): the calculator flow. Enter one monthly figure, get a
 // low/central/high refund range with the "Estimate: confirm before you file."
@@ -38,11 +64,13 @@ test("calculator returns a refund range with the estimate disclaimer", async ({
   await expect(calc.getByText(/£[\d,]+/).first()).toBeVisible();
 });
 
-// The result replaces the lower marketing page immediately, including after reload.
+// Result and capture keep the page scrollable while showing only the calculator
+// and shared site chrome, including after a result reload.
 for (const path of ["/", "/electrician-tax-calculator"]) {
-  test(`result keeps only the hero, calculator and footer on ${path}`, async ({
+  test(`result and capture keep only the header, calculator and footer on ${path}`, async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
     await page.goto(path);
     const calc = page.locator("#calculator");
     await calc.getByLabel(/what's your average monthly pay/i).fill("2800");
@@ -62,16 +90,28 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
       await expect(
         page.locator("main > #calculator ~ :not(footer)").first(),
       ).toBeHidden();
-      await expect(page.locator("main h1")).toBeVisible();
+      await expect(page.locator("main h1")).toBeHidden();
+      await expect(page.locator("main > header")).toBeVisible();
       await expect(page.locator("main > footer")).toBeVisible();
+      await expectPageScrollable(page);
     }
-    // Back must not reopen the input form for an existing result.
-    await page.goBack();
+    await calc.getByRole("button", { name: /want the exact figure/i }).click();
+    await expect(page).toHaveURL(/step=capture/);
+    await expect(
+      calc.getByRole("heading", { name: "Want your exact figure?" }),
+    ).toBeVisible();
+    await expect(page.locator("main h1")).toBeHidden();
+    await expect(
+      page.getByRole("heading", { name: "How it works", exact: true }),
+    ).toBeHidden();
+    await expect(page.locator("main > header")).toBeVisible();
+    await expect(page.locator("main > footer")).toBeVisible();
+    await expectPageScrollable(page);
+    // Back from capture must return to the result, never reopen submitted input.
+    await page.goBack({ waitUntil: "networkidle" });
     await expect(calc.getByText(/you could be owed around/i)).toBeVisible();
     await expect(
       calc.getByLabel(/what's your average monthly pay/i),
     ).toHaveCount(0);
-    await calc.getByRole("button", { name: /want the exact figure/i }).click();
-    await expect(page).toHaveURL(/step=capture/);
   });
 }

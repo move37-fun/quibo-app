@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { RETURN_SCOPE_QUESTION } from "@/config/return-scope";
+import type { CaseContactDetails } from "@/lib/contact/case-details";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 /** Post-payment scope check. Additional schedules go to support on this page. */
@@ -14,6 +15,7 @@ export function AdditionalPagesQuestion({
   value,
   onChange,
   ownership,
+  savedContactDetails,
   disabled,
   loading,
   saving,
@@ -23,6 +25,7 @@ export function AdditionalPagesQuestion({
   value: "yes" | "no" | null;
   onChange: (value: "yes" | "no") => void;
   ownership?: CaseOwnership;
+  savedContactDetails?: CaseContactDetails | null;
   disabled?: boolean;
   loading?: boolean;
   saving?: boolean;
@@ -89,23 +92,27 @@ export function AdditionalPagesQuestion({
           Answer saved.
         </p>
       ) : null}
-      {/* Keep a drafted message and selected files when an answer is corrected. */}
+      {/* Keep a drafted message when an answer is corrected. */}
       <div hidden={value !== "yes"} className="space-y-5">
         <Alert>
           <AlertTitle>Your return needs additional pages</AlertTitle>
           <AlertDescription>
-            These sections are not covered by this filing table, so the table is
-            unavailable. Please contact us using the form below and attach your
-            supporting documents before submitting anything to HMRC. Submitting
-            without the additional pages can cause problems that are much harder
-            to resolve afterwards. We will reply by email.
+            These sections are not covered by this filing guide, so the guide is
+            unavailable. Tell us how much extra income you earned before
+            submitting anything to HMRC. Submitting without the additional pages
+            can cause problems that are much harder to resolve afterwards. We
+            will reply by email.
           </AlertDescription>
         </Alert>
         {value !== null && (
           <ContactForm
+            key={ownership ? JSON.stringify(ownership) : "general"}
             entryPoint="return-additional-pages"
             framed={false}
             documentOwnership={ownership}
+            active={value === "yes"}
+            messageOnly
+            initialSavedDetails={savedContactDetails}
           />
         )}
       </div>

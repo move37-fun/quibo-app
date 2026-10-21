@@ -12,7 +12,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Check } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
@@ -34,14 +34,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { DocumentUploadZone } from "@/components/upload/DocumentUploadZone";
 import { MAX_CONTACT_DOCUMENT_FILES } from "@/config/contact";
 import { MAX_STATEMENT_FILE_MB } from "@/config/uploads";
+import type { CaseContactDetails } from "@/lib/contact/case-details";
 import { sanitizeEntryPoint, sanitizeSourcePage } from "@/lib/contact/source";
 import { optionalTradeSchema } from "@/lib/leads/capture-trade";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
-// Same shape as the server validates in app/api/contact/route.ts — kept friendly
-// and plain for a non-technical tradesperson. name/email/message required;
-// phone/trade optional; consent must be ticked.
+// Same shape as the server validates in app/api/contact/route.ts. Case support
+// supplies saved contact fields and consent; general enquiries ask for them.
 const contactSchema = z
   .object({
     name: z.string().trim().min(1, { message: "Please tell us your name." }),
@@ -70,11 +70,20 @@ export function ContactForm({
   entryPoint = "contact-page",
   framed = true,
   documentOwnership,
+  active = true,
+  messageOnly = false,
+  initialSavedDetails = null,
 }: {
   entryPoint?: string;
   framed?: boolean;
   /** Optional verified case proof; general enquiries can also attach PDFs. */
   documentOwnership?: CaseOwnership;
+  /** Dialogs defer private lookups until opened while keeping drafts mounted. */
+  active?: boolean;
+  /** The paid return scope enquiry asks only for the extra income amount. */
+  messageOnly?: boolean;
+  /** A paid receipt can supply previously verified contact details server-side. */
+  initialSavedDetails?: CaseContactDetails | null;
 } = {}) {
   const form = useForm<ContactValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -82,23 +91,62 @@ export function ContactForm({
     shouldFocusError: false,
     resolver: zodResolver(contactSchema),
     defaultValues: {
-      name: "",
-      email: "",
-      phone: "",
+      name: initialSavedDetails?.name ?? "",
+      email: initialSavedDetails?.email ?? "",
+      phone: initialSavedDetails?.phone ?? "",
       tradeSelection: "",
       selfDescribedTrade: "",
       message: "",
-      consent: false,
+      consent: Boolean(initialSavedDetails),
     },
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
+  const [savedDetails, setSavedDetails] = useState<CaseContactDetails | null>(
+    initialSavedDetails,
+  );
+  const [loadingDetails, setLoadingDetails] = useState(
+    Boolean(documentOwnership && !initialSavedDetails),
+  );
+  const ownershipKey = documentOwnership
+    ? JSON.stringify(documentOwnership)
+    : null;
+  useEffect(() => {
+    if (!ownershipKey || !active || initialSavedDetails) return;
+    let current = true;
+    // The case proof controls the lookup; the returned details stay in form state
+    // so an expiring link cannot erase a message already being drafted.
+    void fetch("/api/contact/details", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ownership: JSON.parse(ownershipKey) }),
+    })
+      .then(async (response) => (response.ok ? response.json() : null))
+      .then((result: { details?: CaseContactDetails } | null) => {
+        if (!current || !result?.details) return;
+        setSavedDetails(result.details);
+        form.reset({
+          ...form.getValues(),
+          name: result.details.name,
+          email: result.details.email,
+          phone: result.details.phone ?? "",
+          consent: true,
+        });
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (current) setLoadingDetails(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [ownershipKey, active, form, initialSavedDetails]);
   const selected = useSelectedFiles(MAX_CONTACT_DOCUMENT_FILES);
-  // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
-  // and the consent action must be deliberate). zod also re-validates consent on
-  // submit, so bypassing the disabled state still can't post without consent.
-  const consentGiven = form.watch("consent");
+  // General enquiries need a deliberate consent tick. Case enquiries reuse the
+  // lead's saved contact permission and disclose that beside the send button.
+  const consentGiven =
+    savedDetails !== null || (!loadingDetails && form.watch("consent"));
 
   async function onSubmit(values: ContactValues) {
     setServerError(null);
@@ -110,7 +158,8 @@ export function ContactForm({
         name: values.name,
         email: values.email,
         phone: values.phone || undefined,
-        tradeSelection: values.tradeSelection,
+        trade: savedDetails?.trade ?? undefined,
+        tradeSelection: savedDetails ? undefined : values.tradeSelection,
         selfDescribedTrade:
           values.tradeSelection === "other"
             ? values.selfDescribedTrade
@@ -119,7 +168,7 @@ export function ContactForm({
         // Only a route template leaves the browser, never the private journey URL.
         sourcePage: sanitizeSourcePage(window.location.pathname),
         entryPoint: sanitizeEntryPoint(entryPoint),
-        consent: values.consent,
+        consent: savedDetails ? true : values.consent,
       };
       // Text-only general enquiries keep their JSON contract. Documents travel
       // with the same message in multipart, never as public or browser-supplied URLs.
@@ -189,79 +238,101 @@ export function ContactForm({
       >
         <FormErrorSummary />
 
+        {loadingDetails && active && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading your saved details…
+          </p>
+        )}
+
         <fieldset disabled={form.formState.isSubmitting} className="grid gap-4">
-          <FormField
-            control={form.control}
-            name="name"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Your name</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Full name"
-                    autoComplete="name"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {!messageOnly && !savedDetails && !loadingDetails && (
+            <FormField
+              control={form.control}
+              name="name"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Your name</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="Full name"
+                      autoComplete="name"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
 
-          <FormField
-            control={form.control}
-            name="email"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>Email</FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="you@example.com"
-                    inputMode="email"
-                    autoComplete="email"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {!messageOnly && !savedDetails && !loadingDetails && (
+            <FormField
+              control={form.control}
+              name="email"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Email</FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="you@example.com"
+                      inputMode="email"
+                      autoComplete="email"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
 
-          <FormField
-            control={form.control}
-            name="phone"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  Phone{" "}
-                  <span className="text-muted-foreground font-normal">
-                    (optional)
-                  </span>
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    placeholder="Mobile number"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {!messageOnly && !savedDetails && !loadingDetails && (
+            <FormField
+              control={form.control}
+              name="phone"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>
+                    Phone{" "}
+                    <span className="text-muted-foreground font-normal">
+                      (optional)
+                    </span>
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      placeholder="Mobile number"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
 
-          <TradeQuestion optional />
+          {!messageOnly && !savedDetails && !loadingDetails && (
+            <TradeQuestion optional />
+          )}
 
           <FormField
             control={form.control}
             name="message"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Message</FormLabel>
+                <FormLabel>
+                  {messageOnly
+                    ? "How much extra income did you earn?"
+                    : "Message"}
+                </FormLabel>
                 <FormControl>
                   <Textarea
-                    placeholder="Tell us how we can help."
+                    placeholder={
+                      messageOnly
+                        ? "Tell us how much extra income you earned."
+                        : "Tell us how we can help."
+                    }
                     className="min-h-28"
                     {...field}
                   />
@@ -270,43 +341,61 @@ export function ContactForm({
               </FormItem>
             )}
           />
-          <DocumentUploadZone
-            variant="field"
-            label="Supporting documents"
-            description={`Attach documents that relate to your enquiry. PDF only, up to ${MAX_CONTACT_DOCUMENT_FILES} files, ${MAX_STATEMENT_FILE_MB}MB each.`}
-            prompt="Add your supporting documents"
-            optional
-            files={selected.files}
-            error={selected.error}
-            maxFiles={MAX_CONTACT_DOCUMENT_FILES}
-            disabled={selected.atLimit || form.formState.isSubmitting}
-            accept="application/pdf"
-            onFiles={selected.add}
-            onRemove={selected.remove}
-            onClear={selected.clear}
-          />
+          {!messageOnly && (
+            <DocumentUploadZone
+              variant="field"
+              label="Supporting documents"
+              description={`Attach documents that relate to your enquiry. PDF only, up to ${MAX_CONTACT_DOCUMENT_FILES} files, ${MAX_STATEMENT_FILE_MB}MB each.`}
+              prompt="Add your supporting documents"
+              optional
+              files={selected.files}
+              error={selected.error}
+              maxFiles={MAX_CONTACT_DOCUMENT_FILES}
+              disabled={selected.atLimit || form.formState.isSubmitting}
+              accept="application/pdf"
+              onFiles={selected.add}
+              onRemove={selected.remove}
+              onClear={selected.clear}
+            />
+          )}
         </fieldset>
 
-        <FormField
-          control={form.control}
-          name="consent"
-          render={({ field }) => (
-            <FormItem orientation="horizontal">
-              <FormControl>
-                <Checkbox
-                  checked={field.value}
-                  onCheckedChange={(v) => field.onChange(v === true)}
-                />
-              </FormControl>
-              <FieldContent>
-                <FormLabel className="text-muted-foreground font-normal leading-snug">
-                  I&apos;m happy for Quibo to use these details to reply to me.
-                </FormLabel>
-                <FormMessage />
-              </FieldContent>
-            </FormItem>
-          )}
-        />
+        {!messageOnly && !savedDetails && !loadingDetails && (
+          <FormField
+            control={form.control}
+            name="consent"
+            render={({ field }) => (
+              <FormItem orientation="horizontal">
+                <FormControl>
+                  <Checkbox
+                    checked={field.value}
+                    onCheckedChange={(v) => field.onChange(v === true)}
+                  />
+                </FormControl>
+                <FieldContent>
+                  <FormLabel className="text-muted-foreground font-normal leading-snug">
+                    I&apos;m happy for Quibo to use these details to reply to
+                    me.
+                  </FormLabel>
+                  <FormMessage />
+                </FieldContent>
+              </FormItem>
+            )}
+          />
+        )}
+
+        {savedDetails && (
+          <p className="text-xs text-muted-foreground">
+            We will use your saved contact details to reply.
+          </p>
+        )}
+
+        {messageOnly && !savedDetails && !loadingDetails && (
+          <p role="alert" className="text-sm text-destructive">
+            We couldn&apos;t load your saved contact details. Refresh this page
+            to try again.
+          </p>
+        )}
 
         {serverError && (
           <FieldError className="font-medium">{serverError}</FieldError>

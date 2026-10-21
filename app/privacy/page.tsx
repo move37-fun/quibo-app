@@ -346,7 +346,7 @@ export default function Privacy() {
               days so you can resume before payment.
             </li>
             <li>
-              <strong>Your filing table</strong>: your confirmed financial
+              <strong>Your filing guide</strong>: your confirmed financial
               figures are saved with your purchase so you can return to the
               table after payment. Personal and repayment details are completed
               directly on HMRC’s website. We may retain private preparation

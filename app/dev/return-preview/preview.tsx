@@ -57,6 +57,17 @@ export function ReturnPreviewFixture({
     } | null = null;
     let scopeSequence = 0;
     window.fetch = async (input, init) => {
+      if (String(input) === "/api/contact/details") {
+        return Response.json({
+          ok: true,
+          details: {
+            name: "Synthetic Customer",
+            email: "synthetic@example.com",
+            phone: null,
+            trade: null,
+          },
+        });
+      }
       if (String(input) === "/api/return-scope-answer") {
         const body = JSON.parse(String(init?.body));
         if (body.action === "record")

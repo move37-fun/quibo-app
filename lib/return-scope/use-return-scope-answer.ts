@@ -16,12 +16,14 @@ type Pending = {
 type State = {
   value: ReturnScopeAnswer | null;
   saved: ReturnScopeAnswer | null;
+  opened: boolean;
   status: "loading" | "saving" | "ready" | "error";
   error: string | null;
 };
 const initial: State = {
   value: null,
   saved: null,
+  opened: false,
   status: "loading",
   error: null,
 };
@@ -81,11 +83,17 @@ export function useReturnScopeAnswer(proof: ReturnScopeProof, enabled = true) {
     let pending: Pending | null = null;
     let key: string | null = null;
     let selected: ReturnScopeAnswer | null = null;
+    let opened = false;
     const ownership = JSON.parse(identity) as ReturnScopeProof;
-    const update = (next: State) => {
+    const update = (next: Omit<State, "opened">) => {
       if (active) {
         selected = next.value;
-        setState({ ...next, identity });
+        // A focus recheck may lock the guide, but must not remount its steps.
+        opened =
+          next.value === "yes" || next.value === null
+            ? false
+            : opened || (next.status === "ready" && next.saved === "no");
+        setState({ ...next, opened, identity });
       }
     };
     async function request(body: Record<string, unknown>) {
@@ -266,6 +274,7 @@ export function useReturnScopeAnswer(proof: ReturnScopeProof, enabled = true) {
       current.status === "ready" &&
       current.value === "no" &&
       current.saved === "no",
+    keepTableMounted: current.opened && current.value === "no",
     change: (answer: ReturnScopeAnswer) => actions.current.change(answer),
     retry: () => actions.current.retry(),
   };

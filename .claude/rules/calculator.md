@@ -54,5 +54,5 @@ only monthly take-home pay; legacy submitted snapshots stay readable so an exist
 result does not change on reload. `showAdvanced` is accepted only as an optional
 legacy storage key and is never read or written by the calculator. `clampStep`
 keeps an existing estimate on `result` when an old input entry is requested.
-The rendered `data-calculator-step` drives the CSS rule that removes every lower
-landing-page sibling except the footer during `result`, with no extra URL effect.
+The rendered `data-calculator-step` drives the CSS rule that keeps only the header,
+calculator and footer during `result` and `capture`, with no extra URL effect.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import SpinnerBlurDemo from "@/components/shadcn-studio/spinner/spinner-08";
 import type { AnswerOwnership } from "@/lib/live-questions/answer-ownership";
@@ -19,6 +19,7 @@ export function QuestionsReviewGate({
   const router = useRouter();
   // Cached navigation may reuse old server output. Check before showing controls.
   const [verified, setVerified] = useState(false);
+  const verifiedRef = useRef(false);
   const kind = ownership.kind;
   const credential =
     ownership.kind === "token" ? ownership.token : ownership.leadId;
@@ -29,6 +30,7 @@ export function QuestionsReviewGate({
     let inFlight = false;
     const conceal = () => {
       generation += 1;
+      verifiedRef.current = false;
       flushSync(() => setVerified(false));
     };
     const check = async () => {
@@ -50,13 +52,18 @@ export function QuestionsReviewGate({
         const body = response.ok ? await response.json() : null;
         if (canceled || generation !== requestGeneration) return;
         if (body?.reviewComplete !== true) {
+          verifiedRef.current = false;
           setVerified(false);
           router.replace(reviewHref);
           return;
         }
+        verifiedRef.current = true;
         setVerified(true);
       } catch {
-        if (!canceled && generation === requestGeneration) setVerified(false);
+        if (!canceled && generation === requestGeneration) {
+          verifiedRef.current = false;
+          setVerified(false);
+        }
       } finally {
         inFlight = false;
       }
@@ -69,7 +76,12 @@ export function QuestionsReviewGate({
     window.addEventListener("pageshow", restore);
     document.addEventListener("visibilitychange", restore);
     void check();
-    const timer = setInterval(() => void check(), 4_000);
+    // A verified page is rechecked on restore, and answer saves are guarded
+    // server-side. Repeating this expensive read while it stays open slows
+    // the customer's answer saves and refreshes.
+    const timer = setInterval(() => {
+      if (!verifiedRef.current) void check();
+    }, 4_000);
     return () => {
       canceled = true;
       clearInterval(timer);

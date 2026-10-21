@@ -224,6 +224,50 @@ describe("VanSetup", () => {
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
+  it("shows finance immediately and saves an answer entered before the van id returns", async () => {
+    let resolveRoster!: (response: Response) => void;
+    vi.mocked(fetch).mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveRoster = resolve;
+        }),
+    );
+    render(
+      <VanSetup
+        ownership={{ kind: "token", token: "test-token" }}
+        van={null}
+        decided={false}
+        privateUsePercent={null}
+        details={null}
+        taxYear="2025/26"
+        embedded
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    const finance = screen.getByRole("radiogroup", {
+      name: "Is the van on finance?",
+    });
+    fireEvent.click(within(finance).getByRole("radio", { name: "Yes" }));
+    const provider = screen.getByLabelText("Who is the finance with?");
+    fireEvent.change(provider, { target: { value: "Cairnbridge Fleet" } });
+    fireEvent.blur(provider);
+    await waitFor(() => expect(fetch).toHaveBeenCalledOnce());
+
+    resolveRoster(
+      new Response(JSON.stringify({ vehicleId: "van-1" }), { status: 201 }),
+    );
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3));
+    expect(
+      JSON.parse(String(vi.mocked(fetch).mock.calls[2][1]?.body)).answer,
+    ).toMatchObject({
+      questionId: "van_details:van-1",
+      kind: "van_details",
+      onFinance: true,
+      financeProvider: "Cairnbridge Fleet",
+    });
+  });
+
   it("saves a valid work-share correction on blur and rejects invalid percentages", async () => {
     render(
       <VanSetup

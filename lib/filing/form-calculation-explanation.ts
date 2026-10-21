@@ -445,21 +445,27 @@ export function formCalculationExplanation(
       result: money(b.box20),
       destination: "SA103S box 20",
       reason:
-        "The short self-employment form accepts one total for actual allowable work costs. Enter the combined total once in the filing table’s matching HMRC field.",
+        "The short self-employment form accepts one total for actual allowable work costs. Enter the combined total once in the matching HMRC field shown in the filing guide.",
     },
     {
       id: "profit",
-      box: "21",
-      label: "Net profit",
+      box: b.box21 < 0 ? "22" : "21",
+      label: b.box21 < 0 ? "Net loss" : "Net profit",
       inputs: [
         `Box 9 ${money(b.box9)}`,
         `Box 10 ${money(b.box10 ?? 0)}`,
         `Box 20 ${money(b.box20)}`,
       ],
-      formula: `${money(b.box9)} + ${money(b.box10 ?? 0)} − ${money(b.box20)} = ${money(b.box21)}`,
-      result: money(b.box21),
-      destination: "SA103S box 21",
-      reason: "The form defines net profit as boxes 9 and 10 less box 20.",
+      formula:
+        b.box21 < 0
+          ? `${money(b.box20)} − ${money(b.box9)} − ${money(b.box10 ?? 0)} = ${money(-b.box21)}`
+          : `${money(b.box9)} + ${money(b.box10 ?? 0)} − ${money(b.box20)} = ${money(b.box21)}`,
+      result: money(Math.abs(b.box21)),
+      destination: b.box21 < 0 ? "SA103S box 22" : "SA103S box 21",
+      reason:
+        b.box21 < 0
+          ? "The form puts expenses above income in the net loss box, not as a negative net profit."
+          : "The form defines net profit as boxes 9 and 10 less box 20.",
     },
     {
       id: "zero-emission",
@@ -491,32 +497,55 @@ export function formCalculationExplanation(
       reason:
         "A car claimed on actual costs receives capital allowance relief here, rather than as a box 20 expense.",
     },
-    {
-      id: "taxable-profit",
-      box: "28",
-      label: "Taxable business profit",
-      inputs: [
-        `Box 21 ${money(b.box21)}`,
-        `Box 24.1 ${money(b.box24_1 ?? 0)}`,
-        `Box 25 ${money(b.box25 ?? 0)}`,
-      ],
-      formula: `${money(b.box21)} − ${money(b.box24_1 ?? 0)} − ${money(b.box25 ?? 0)} = ${money(b.box21 - (b.box24_1 ?? 0) - (b.box25 ?? 0))}`,
-      result: boxMoney(b.box28),
-      destination: "SA103S box 28",
-      reason:
-        "Capital allowances reduce profit for tax. This box is left blank if the result is not positive.",
-    },
-    {
-      id: "total-profit",
-      box: "31",
-      label: "Total taxable profit",
-      inputs: [`Box 28 ${money(b.box28 ?? 0)}`],
-      formula: "Box 28 + £0 other profits − £0 losses",
-      result: boxMoney(b.box31),
-      destination: "SA103S box 31",
-      reason:
-        "The supported route has no other business profits or losses to add or subtract. A nonpositive amount is left blank.",
-    },
+    ...(typeof b.box32 === "number"
+      ? [
+          {
+            id: "loss-for-tax",
+            box: "32",
+            label: "Net business loss for tax purposes",
+            inputs: [
+              `${b.box21 < 0 ? "Box 22" : "Box 21"} ${money(Math.abs(b.box21))}`,
+              `Box 24.1 ${money(b.box24_1 ?? 0)}`,
+              `Box 25 ${money(b.box25 ?? 0)}`,
+            ],
+            formula:
+              b.box21 < 0
+                ? "Trading loss + capital allowances"
+                : "Capital allowances − net profit",
+            result: money(b.box32),
+            destination: "SA103S box 32",
+            reason:
+              "This is the loss before you choose any loss relief on HMRC's return.",
+          },
+        ]
+      : [
+          {
+            id: "taxable-profit",
+            box: "28",
+            label: "Taxable business profit",
+            inputs: [
+              `Box 21 ${money(b.box21)}`,
+              `Box 24.1 ${money(b.box24_1 ?? 0)}`,
+              `Box 25 ${money(b.box25 ?? 0)}`,
+            ],
+            formula: `${money(b.box21)} − ${money(b.box24_1 ?? 0)} − ${money(b.box25 ?? 0)} = ${money(b.box21 - (b.box24_1 ?? 0) - (b.box25 ?? 0))}`,
+            result: boxMoney(b.box28),
+            destination: "SA103S box 28",
+            reason:
+              "Capital allowances reduce profit for tax. This box is left blank if the result is not positive.",
+          },
+          {
+            id: "total-profit",
+            box: "31",
+            label: "Total taxable profit",
+            inputs: [`Box 28 ${money(b.box28 ?? 0)}`],
+            formula: "Box 28 + £0 other profits − £0 losses",
+            result: boxMoney(b.box31),
+            destination: "SA103S box 31",
+            reason:
+              "The supported route has no other business profits or losses to add or subtract. A nonpositive amount is left blank.",
+          },
+        ]),
     {
       id: "cis",
       box: "38",

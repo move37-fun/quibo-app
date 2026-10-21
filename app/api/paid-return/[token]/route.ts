@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 
-/** Existing receipt links now open the table; the destination rechecks the paid capability. */
+/** Existing receipt links now open the guide; the destination rechecks the paid capability. */
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ token: string }> },

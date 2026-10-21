@@ -12,7 +12,7 @@ it("never sends obsolete PDF-template wording from legacy receipt configuration"
     "META_WHATSAPP_PAYMENT_TEMPLATE",
     "meta:payment_confirmation_v1:en_GB",
   );
-  vi.stubEnv("META_WHATSAPP_PAYMENT_TABLE_TEMPLATE", "");
+  vi.stubEnv("META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE", "");
   try {
     expect(await sendPaymentReceipt("payment", "intent", null)).toBe("done");
   } finally {

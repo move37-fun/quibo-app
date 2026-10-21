@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from "node:crypto";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -209,6 +210,17 @@ beforeEach(() => {
         json: async () => ({ ok: true, id: "decl_1" }),
       };
     }
+    if (url === "/api/contact/details") {
+      return Response.json({
+        ok: true,
+        details: {
+          name: "Synthetic Customer",
+          email: "synthetic@example.com",
+          phone: null,
+          trade: null,
+        },
+      });
+    }
     return {
       ok: true,
       status: 200,
@@ -245,6 +257,62 @@ async function chooseScope(answer: "Yes" | "No") {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it("keeps the opened filing step in place while a returned tab rechecks the answer", async () => {
+  const originalFetch = fetchMock.getMockImplementation();
+  let reads = 0;
+  let finishRead!: (response: Response) => void;
+  const no = {
+    id: "saved-no",
+    answer: "no",
+    seq: 1,
+    submittedAt: "2026-10-21T12:00:00Z",
+  };
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/api/return-scope-answer") {
+      const body = JSON.parse(String(init?.body));
+      if (body.action === "read") {
+        reads += 1;
+        if (reads > 1)
+          return new Promise<Response>((resolve) => {
+            finishRead = resolve;
+          });
+        return Response.json({ ok: true, latest: no });
+      }
+    }
+    return originalFetch?.(url, init);
+  });
+  const { container } = renderBody({
+    alreadyAuthorized: true,
+    initialPaymentState: "ready",
+    needsCard: false,
+  });
+  await screen.findByRole("heading", {
+    name: "File your return online, step by step",
+  });
+  const step = screen.getByRole("button", { name: /Enter your income/ });
+  fireEvent.click(step);
+  expect(step.getAttribute("aria-expanded")).toBe("true");
+  const guide = container.querySelector('[data-slot="online-filing-guidance"]');
+  const accessGate = guide?.parentElement;
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(reads).toBeGreaterThan(1));
+  expect(container.querySelector('[data-slot="online-filing-guidance"]')).toBe(
+    guide,
+  );
+  expect(container.querySelector("#filing-table")).toBeNull();
+  expect(accessGate?.classList.contains("invisible")).toBe(true);
+  expect(accessGate?.hasAttribute("inert")).toBe(true);
+
+  await act(async () => finishRead(Response.json({ ok: true, latest: no })));
+  expect(container.querySelector('[data-slot="online-filing-guidance"]')).toBe(
+    guide,
+  );
+  expect(container.querySelector("#filing-table")).toBeNull();
+  expect(step.getAttribute("aria-expanded")).toBe("true");
+  expect(accessGate?.classList.contains("invisible")).toBe(false);
 });
 
 it("shows the exact calculated refund, flat fee and guarantee with no Form questions or preview", () => {
@@ -405,10 +473,15 @@ it("keeps pending payment locked", () => {
   expect(screen.getByText(/Your bank is confirming/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Download my PDF" })).toBeNull();
 });
-it("recovers the filing table after reload without offering a PDF or charging", async () => {
+it("recovers only the filing guide after reload without charging", async () => {
   renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
   await chooseScope("No");
-  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  await screen.findByRole("heading", {
+    name: "File your return online, step by step",
+  });
+  expect(
+    screen.queryByRole("table", { name: "Figures to enter on HMRC" }),
+  ).toBeNull();
   expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
   expect(screen.queryByTestId("payment-control")).toBeNull();
   expect(
@@ -454,21 +527,56 @@ it.each(["card_required", "payment_pending", "payment_failed"] as const)(
   },
 );
 
-it("shows the filing table before the HMRC link after payment", async () => {
+it("shows the filing guide without a separate table after payment", async () => {
   renderBody({ initialPaymentState: "ready", alreadyAuthorized: true });
   await chooseScope("No");
-  const table = await screen.findByRole("table", {
-    name: "Figures to enter on HMRC",
+  const guide = await screen.findByRole("heading", {
+    name: "File your return online, step by step",
   });
   const online = screen.getByRole("link", { name: /File online with HMRC/ });
   expect(
-    table.compareDocumentPosition(online) & Node.DOCUMENT_POSITION_FOLLOWING,
+    guide.compareDocumentPosition(online) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+  expect(
+    screen.queryByRole("table", { name: "Figures to enter on HMRC" }),
+  ).toBeNull();
   expect(online.getAttribute("href")).toBe(
     "https://www.gov.uk/log-in-file-self-assessment-tax-return",
   );
   expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
   expect(screen.getByText(/31 January 2027/)).toBeTruthy();
+});
+
+it("ends the paid Form with a standalone thank-you card and case support action", async () => {
+  const { container } = renderBody({
+    initialPaymentState: "ready",
+    alreadyAuthorized: true,
+  });
+  expect(
+    screen.queryByRole("heading", { name: "Thank you for using Quibo" }),
+  ).toBeNull();
+  await chooseScope("No");
+  const heading = await screen.findByRole("heading", {
+    name: "Thank you for using Quibo",
+  });
+  const card = heading.closest('[data-slot="card"]');
+  const offer = container.querySelector('[data-slot="return-offer"]');
+  expect(card).not.toBeNull();
+  expect(card?.parentElement).toBe(offer?.parentElement);
+  expect(offer?.parentElement?.lastElementChild).toBe(card);
+  expect(card?.previousElementSibling?.textContent).toContain(
+    "How your figures were calculated",
+  );
+  expect(card?.textContent).toContain("1 to 2 weeks");
+  expect(card?.textContent).toContain("4 weeks or longer");
+  expect(card?.querySelector("button")?.textContent).toContain(
+    "Any issues? Contact support",
+  );
+  expect(
+    screen.queryByRole("button", {
+      name: "Need a correction? Contact support",
+    }),
+  ).toBeNull();
 });
 
 it("links a filed revision to HMRC's amendment process", async () => {
@@ -484,9 +592,15 @@ it("links a filed revision to HMRC's amendment process", async () => {
     ).getAttribute("href"),
   ).toBe("https://www.gov.uk/self-assessment-tax-returns/corrections");
   expect(screen.queryByText(/standard online deadline/)).toBeNull();
+  const heading = await screen.findByRole("heading", {
+    name: "Thank you for using Quibo",
+  });
+  const copy = heading.closest('[data-slot="card"]')?.textContent ?? "";
+  expect(copy).toContain("submit your amendment");
+  expect(copy).not.toContain("submit your return");
 });
 
-it("shows the warning, contact form and document uploader inline for Yes and keeps the table locked", async () => {
+it("asks only for extra income inline for Yes and keeps the guide locked", async () => {
   renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
   expect(
     screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
@@ -496,9 +610,13 @@ it("shows the warning, contact form and document uploader inline for Yes and kee
   ).toBe("false");
   await chooseScope("Yes");
   expect(screen.getByText(/Your return needs additional pages/)).toBeTruthy();
-  expect(screen.getByLabelText("Your name")).toBeTruthy();
-  expect(screen.getByLabelText("Email")).toBeTruthy();
-  expect(screen.getByLabelText("Supporting documents")).toBeTruthy();
+  expect(
+    screen.getByLabelText("How much extra income did you earn?"),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Your name")).toBeNull();
+  expect(screen.queryByLabelText("Email")).toBeNull();
+  expect(screen.queryByLabelText("Supporting documents")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByRole("button", { name: "Send message" })).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
   expect(

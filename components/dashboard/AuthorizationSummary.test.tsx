@@ -150,10 +150,12 @@ function result(over: Partial<RecomputeResult> = {}): RecomputeResult {
       box10: null,
       box20: 5_000,
       box21: 25_000,
+      box22: null,
       box25: null,
       box24_1: null,
       box28: 25_000,
       box31: 25_000,
+      box32: null,
       box38: 6_000,
     },
     taxDuePence: 323_180,
@@ -354,7 +356,7 @@ describe("AuthorizationSummary", () => {
 
     expect(
       screen.getByRole("button", {
-        name: "Pay £49.00 and open my filing table",
+        name: "Pay £49.00 and open my filing guide",
       }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /materials/i }));

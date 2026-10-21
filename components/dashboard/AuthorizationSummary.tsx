@@ -341,7 +341,7 @@ export function AuthorizationSummary({
    * `box38 (CIS deducted) - taxDuePence`, so a subbie whose tax bill exceeds what was
    * deducted at source gets a NEGATIVE figure: they owe money rather than being owed
    * it. Rendering that under a "you're due back" heading would be both wrong and
-   * alarming, and `POST /api/prepared-return` refuses a net loss anyway — so the sign
+   * alarming — so the sign
    * is branched on rather than assumed. Zero is its own case: nobody owes £0, so it
    * must not read as a debt.
    *
@@ -834,8 +834,8 @@ export function AuthorizationSummary({
              this person's mandate, so there is no band list to pick from and no way
              to show them the price they did not qualify for.
              Gated on a POSITIVE reclaim too: there is no completed form to unlock
-             when the figures show no refund, and the prepared-return route refuses a
-             net loss. */
+             when the figures show no refund. Trading losses can still have a
+             positive CIS reclaim and use the online filing guide. */
           <div
             data-slot="pay-to-see-form"
             className="flex w-full flex-col gap-2"
@@ -852,7 +852,7 @@ export function AuthorizationSummary({
             </div>
             <Button onClick={onAuthorize} className="w-full">
               Pay {formatPence(savedFeePence)} and{" "}
-              {payToDownload ? "open my filing table" : "see my form"}
+              {payToDownload ? "open my filing guide" : "see my form"}
             </Button>
           </div>
         ) : onAuthorize ? (

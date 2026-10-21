@@ -3566,6 +3566,142 @@ describe("ExpenseCardView payment disclosure", () => {
     );
   });
 
+  it("accepts more payment ticks while saving and persists their combined selection in order", async () => {
+    const card = screwfixCardWithLines();
+    const rows = screwfixCaseLedgerRows(card);
+    let finishFirst: ((saved: boolean) => void) | undefined;
+    const onSave = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            finishFirst = resolve;
+          }),
+      )
+      .mockResolvedValue(true);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={new Map()}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          ledgerRows={rows}
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          compact
+          paymentSelection
+          paymentDisclosureOpen
+        />
+      </Collapsible>,
+    );
+    const table = screen.getByRole("table", {
+      name: "Payments from Screwfix 402",
+    });
+    const payments = within(table)
+      .getAllByRole("checkbox")
+      .filter((box) => box.getAttribute("aria-label")?.startsWith("Count "));
+    expect(payments.length).toBeGreaterThan(1);
+    fireEvent.click(payments[0]);
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(
+      within(table)
+        .getByRole("checkbox", {
+          name: payments[1].getAttribute("aria-label") ?? "",
+        })
+        .hasAttribute("data-disabled"),
+    ).toBe(false);
+    fireEvent.click(
+      within(table).getByRole("checkbox", {
+        name: payments[1].getAttribute("aria-label") ?? "",
+      }),
+    );
+    expect(
+      within(table)
+        .getByRole("checkbox", {
+          name: payments[1].getAttribute("aria-label") ?? "",
+        })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    fireEvent.click(
+      within(table).getByRole("checkbox", {
+        name: payments[2].getAttribute("aria-label") ?? "",
+      }),
+    );
+    expect(onSave).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finishFirst?.(true);
+    });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    expect(onSave.mock.calls[1][0]).toMatchObject({
+      accepted: true,
+      selectedLineKeys: rows.slice(0, 3).map((row) => row.lineKey),
+    });
+  });
+
+  it("restores the last saved merchant selection when a queued save fails", async () => {
+    const card = screwfixCardWithLines();
+    const rows = screwfixCaseLedgerRows(card);
+    let finishFirst: ((saved: boolean) => void) | undefined;
+    const onSave = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            finishFirst = resolve;
+          }),
+      )
+      .mockResolvedValue(false);
+    render(
+      <Collapsible defaultOpen>
+        <ExpenseCardView
+          card={card}
+          values={new Map()}
+          onChange={noop}
+          onSave={onSave}
+          onSavePair={noop}
+          ledgerRows={rows}
+          ownership={{ kind: "session", leadId: "lead-1" }}
+          compact
+          paymentSelection
+          paymentDisclosureOpen
+        />
+      </Collapsible>,
+    );
+    const table = screen.getByRole("table", {
+      name: "Payments from Screwfix 402",
+    });
+    const payments = within(table)
+      .getAllByRole("checkbox")
+      .filter((box) => box.getAttribute("aria-label")?.startsWith("Count "));
+    fireEvent.click(payments[0]);
+    fireEvent.click(
+      within(table).getByRole("checkbox", {
+        name: payments[1].getAttribute("aria-label") ?? "",
+      }),
+    );
+    await act(async () => {
+      finishFirst?.(true);
+    });
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(
+        within(table)
+          .getByRole("checkbox", {
+            name: payments[0].getAttribute("aria-label") ?? "",
+          })
+          .getAttribute("aria-checked"),
+      ).toBe("true"),
+    );
+    expect(
+      within(table)
+        .getByRole("checkbox", {
+          name: payments[1].getAttribute("aria-label") ?? "",
+        })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+  });
+
   it("keeps the Workwear header checkbox visible in All work and Some work", async () => {
     const group = {
       merchantKey: "arco",

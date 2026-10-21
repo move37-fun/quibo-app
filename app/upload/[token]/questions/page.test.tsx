@@ -102,9 +102,10 @@ vi.mock("@/config/paper-post", async (importOriginal) => {
 });
 
 // Keep ordinary question tests on a finished AI job; guard tests override it.
-vi.mock("@/lib/case-status/store", () => ({
-  loadCaseArtefacts: async () => state.artefacts,
-}));
+const loadCaseArtefacts = vi.hoisted(() =>
+  vi.fn(async (): Promise<JourneyArtifacts | null> => null),
+);
+vi.mock("@/lib/case-status/store", () => ({ loadCaseArtefacts }));
 
 const findLeadForUnexpiredToken = vi.hoisted(() =>
   vi.fn(async (_token: string) => null as string | null),
@@ -290,6 +291,7 @@ beforeEach(() => {
     answerCount: 0,
     declarationCount: 0,
   };
+  loadCaseArtefacts.mockReset().mockImplementation(async () => state.artefacts);
   notFound.mockClear();
   redirectMock.mockClear();
   findLeadForUnexpiredToken
@@ -313,6 +315,33 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token]/questions — the review surface on a token", () => {
+  it("starts independent question reads while the artefact gate is loading", async () => {
+    let release: ((value: JourneyArtifacts | null) => void) | undefined;
+    loadCaseArtefacts.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const loading = TokenQuestionsPage({
+      params: Promise.resolve({ token: "tok-good" }),
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    try {
+      await vi.waitFor(
+        () => {
+          expect(taxYearFor).toHaveBeenCalled();
+          expect(listVehicles).toHaveBeenCalled();
+          expect(loadCaseProposals).toHaveBeenCalled();
+        },
+        { timeout: 1000, interval: 10 },
+      );
+    } finally {
+      release?.(state.artefacts);
+      await loading;
+    }
+  });
+
   it("passes saved added costs and this year's van method into the shared review", async () => {
     listVehicles.mockResolvedValueOnce([
       { id: "veh-1", label: "Van", kind: "van" },
@@ -357,7 +386,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(screen.queryByText(/Harwood Construction Ltd/)).toBeNull();
   });
 
-  it("renders the single-page review with the remaining interview questions", async () => {
+  it("shows only the CIS review card open when checked figures are ready", async () => {
     getCisReviewDraft.mockResolvedValue({
       status: "ready",
       grossPence: 4_200_000,
@@ -369,9 +398,21 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     });
     await renderPage();
     expect(
-      screen.getByRole("heading", { name: "Income on CIS statements" }),
-    ).toBeTruthy();
-    expect(screen.getByText("£33,600.00")).toBeTruthy();
+      screen.queryByRole("heading", { name: "Income on CIS statements" }),
+    ).toBeNull();
+    expect(screen.queryByText("£33,600.00")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Toggle Check your CIS figures" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      screen
+        .getByRole("button", {
+          name: "Toggle A few more things about your return",
+        })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
     expect(screen.getByTestId("runner")).toBeTruthy();
     expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
       "review",

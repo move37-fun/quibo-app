@@ -65,8 +65,8 @@ function FlowSummary({
         {busy
           ? "Processing payment…"
           : props.savedFeePence === 9900
-            ? "Pay £99 and open my filing table"
-            : `Pay ${formatPence(props.savedFeePence ?? 0)} and open my filing table`}
+            ? "Pay £99 and open my filing guide"
+            : `Pay ${formatPence(props.savedFeePence ?? 0)} and open my filing guide`}
       </Button>
     ) : null;
   return props.ledgerRows && props.ledgerRows.length > 0 ? (
@@ -372,7 +372,7 @@ export function AuthorizationFlow({
               : outcome?.charge === "processing"
                 ? "Your bank is confirming the payment. Your return will be available once it succeeds."
                 : "Carry on below to finish your return."
-            : "We'll check it over and be in touch about your filing table."}
+            : "We'll check it over and be in touch about your filing guide."}
         </p>
 
         {/* THE RECEIPT. Authorising is the moment the fee is taken, so a screen
@@ -421,7 +421,7 @@ export function AuthorizationFlow({
             // The default size is the stock height every form control now shares.
             className="w-full"
           >
-            Open my filing table
+            Open my filing guide
           </Button>
         )}
 

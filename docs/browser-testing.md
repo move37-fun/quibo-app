@@ -123,10 +123,14 @@ applies whenever a feature or change affects visible UI. Before the final handof
    or before/after views when they help explain the result.
 3. Inspect the actual images. Use synthetic data and keep credentials, private
    links and customer information out of anything shared.
-4. Embed the screenshots directly in the final response and link to the original
-   files with descriptive labels. For local captures, use absolute file paths,
-   for example `![Desktop result](/absolute/path/desktop-result.png)` and
-   `[Original screenshot](/absolute/path/desktop-result.png)`.
+4. Verify that every image file exists. Copy screenshots selected for handoff out
+   of hidden directories such as `.superpowers/` into a visible folder such as
+   `~/Downloads/quibo-screenshots/`. For each image, show its **full absolute
+   filesystem path as visible text** and provide a clickable Markdown link whose
+   target is that same absolute path. Embed a preview too when useful, but never
+   rely on the preview or a descriptive link label alone to reveal where the file
+   lives. For example: `[Desktop result](/absolute/path/desktop-result.png)`
+   followed by `/absolute/path/desktop-result.png` on its own line.
 5. Report the functional checks alongside the images. If capture is blocked,
    explain why and state which visual checks remain unverified; do not present
    an old screenshot as evidence of the new result.

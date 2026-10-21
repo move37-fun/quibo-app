@@ -83,6 +83,10 @@ live traps.
   exact state that produces it and confirm it's true and actionable in all of them; for a
   load-bearing test assertion, construct the plausible wrong implementation in your head and
   confirm the test would fail against it. Full incidents → [docs/corrections-log.md](docs/corrections-log.md).
+- **Sharing screenshots from a hidden folder with only image previews or labelled links** —
+  Gabriel cannot readily find the files in Finder. **Do instead:** verify the files exist,
+  copy review images to a visible folder, and show each full absolute path as text and a
+  clickable link. Handoff details → [docs/browser-testing.md#screenshot-handoff](docs/browser-testing.md#screenshot-handoff).
 
 ## Project Overview
 
@@ -90,7 +94,7 @@ live traps.
 
 ⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). The saved `capture.monthly_pay_net_cis` answer has the same meaning — one reading, two surfaces.
 
-⚠️ **The calculator asks nothing else.** The tax-year selector and region question are removed, and optional figures and the result's editing flow were removed on 20 Oct 2026. New submissions use the signed-off expense and CIS defaults; legacy submitted snapshots remain readable. A stored estimate cannot reopen the input through Back or an old URL. On `?step=result`, the header, hero, calculator and footer remain, while lower marketing sections disappear. The downstream real-figure gate remains: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
+⚠️ **The calculator asks nothing else.** The tax-year selector and region question are removed, and optional figures and the result's editing flow were removed on 20 Oct 2026. New submissions use the signed-off expense and CIS defaults; legacy submitted snapshots remain readable. A stored estimate cannot reopen the input through Back or an old URL. On `?step=result` and `?step=capture`, only the header, calculator and footer remain; both steps scroll normally. The downstream real-figure gate remains: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
 
 **Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement and CIS upload behind the tokenised `/upload/[token]` link, or a signed-in customer's dashboard) and — **live in production** — **paper-post filing**, producing the real SA100 + SA103S to print, sign and post. ⚠️ **On staging it now runs off the token link ALL THE WAY THROUGH THE MONEY** (behind `TOKEN_JOURNEY_STEPPED`): `/upload/[token]/return` shows the calculated refund and £99 fee, saves a card, authorizes, charges and downloads the return with personal fields left blank — with **no sign-in**. No automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
 
@@ -116,7 +120,8 @@ DevTools MCP, `browser:edge` / `browser:admin`, private admin sessions, Edge smo
 **Visual evidence before completion:** For every feature or change affecting visible UI,
 verify the finished result in the dedicated Edge testing profile and capture screenshots
 at desktop and mobile widths where relevant. Include focused screenshots directly in the
-final response, with links to the original files, so Gabriel can review the result quickly.
+final response, with each verified full absolute path shown visibly and linked, so Gabriel can
+find and open the original files quickly. Prefer a visible folder for review images.
 Use synthetic data; never share credentials or customer information. If capture is blocked,
 state the blocker and which visual checks remain unverified. Screenshots accompany functional
 verification, never replace it. Backend-only and documentation-only changes use relevant
@@ -259,7 +264,7 @@ Three upload doors hand documents over as **files + metadata only**: the tokenis
 
 ⚠️ **CIS document arrival uses `statements_received_at` on every upload door.** The internal `identity_claimed` boolean preserves single-use identity uploads independently of that receipt date. Files-only uploads remain repeatable. UTR/NI, legacy `submitted_at`, and manually entered statement periods are removed in a separate contract release after compatible readers deploy.
 
-The payment and download close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes prepare an exact private PDF before taking payment and unlock it after the charge. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
+The payment and filing-guide close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes use the frozen figures for a paid online filing guide. A profitable return still stages a private PDF before charging; a trading loss validates the online guide and digest without producing a PDF. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
 
 ⚠️ **THE QUESTIONS STEP HAS TWO DOORS, AND THE SECOND NEEDS NO SIGN-IN.** `/dashboard/questions` (session) and `/upload/[token]/questions` (token). Both render the SAME `ExpenseFormPage` from the SAME `deriveReviewSurface` call, so they cannot drift about what a subbie is asked. `POST /api/dashboard/answers` resolves the lead **server-side** on the token branch. ⛔ **The token page rides `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE, never `CUSTOMER_DASHBOARD_ENABLED`.** Per-token artefacts belong to the **lead** and are promoted onto the profile on first verified adoption.
 
@@ -292,7 +297,7 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 ## Online filing handoff and retained paper-form code
 
-**Customer delivery (20 October 2026):** the paid return now shows a personalised filing table and a 13-step walkthrough with genuine HMRC 2025/26 teaching screenshots. Both shared case routes use the same saved-purchase box handover; published revisions and durable receipt links do too. Active customer copy describes the table. PDF generation, preflight and historical PDF APIs remain retained infrastructure for possible future use. The new table-specific WhatsApp receipt template must be approved and configured before enabling new receipts. See [.claude/rules/filing.md](.claude/rules/filing.md) for the current delivery contract.
+**Customer delivery (21 October 2026):** the paid return shows a 13-step online filing guide with saved figures beside the relevant HMRC steps and genuine 2025/26 teaching screenshots. The separate filing table was removed. Both shared case routes use the same saved-purchase box handover; published revisions and durable receipt links do too. Active customer copy describes the guide. PDF generation, preflight and historical PDF APIs remain retained infrastructure for possible future use. The new guide-specific WhatsApp receipt template must be approved and configured before enabling new receipts. See [.claude/rules/filing.md](.claude/rules/filing.md) for the current delivery contract.
 
 ### Retained SA100 + SA103S implementation
 

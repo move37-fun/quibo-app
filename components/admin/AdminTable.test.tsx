@@ -151,7 +151,8 @@ it("paginates complete loaded rows and resets to page one when the row limit cha
   expect(screen.queryByText("Record 1")).toBeNull();
   const user = userEvent.setup();
   await user.click(screen.getByRole("combobox", { name: "Rows per page" }));
-  await user.click(screen.getByRole("option", { name: "25" }));
+  // Base UI mounts the popup asynchronously; wait for its option before clicking.
+  await user.click(await screen.findByRole("option", { name: "25" }));
   expect(screen.getAllByRole("cell")).toHaveLength(23);
   expect(screen.getByText("Record 1")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Next page" })).toHaveProperty(

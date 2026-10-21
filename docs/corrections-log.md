@@ -422,3 +422,7 @@ While applying the AdminCN/Shadcn Studio reference to the admin dashboard, an in
 ### 21 October 2026: full-width tables must also remove the card-content inset
 
 Gabriel identified that the Cases table still stopped inside `CardContent`'s `px-(--card-spacing)`, then clarified that the correction applies to all admin data tables. A table at 100% of a padded content box still misses the card edges. The shared admin table now extends through the enclosing card/panel/dialog inset, keeping table-owned footers padded. Redundant clipping wrappers were removed from AI cost and answer tables; the field-review scroller declares its frame so the expansion is applied once. Browser checks compare the table viewport's actual left and right bounds with its enclosing surface. The live rule is in `.claude/rules/admin-dashboard.md`.
+
+### 21 October 2026: screenshot links need visible full paths
+
+The filing-guide handoff embedded two local screenshots from `.superpowers/browser-testing/` and linked them with descriptive labels, but Gabriel could not readily find the files. That directory is hidden in Finder, and the handoff did not print the literal paths. The screenshot rule now requires a verified full absolute path both as visible text and as a clickable link, with review copies in a visible folder. The project handoff details are in `docs/browser-testing.md`; the shared agent rule applies to other projects too.

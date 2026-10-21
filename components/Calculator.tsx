@@ -190,7 +190,6 @@ export function Calculator({
     resolver: zodResolver(inputSchema),
     defaultValues: { monthlyPay: "" },
   });
-
   // Capture ?ref= from the URL once on mount (no Suspense boundary needed).
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -279,6 +278,13 @@ export function Calculator({
   // which moves the step by popstate without going through `setStep` at all.
   useEffect(() => {
     if (step !== "capture") setReturning(null);
+  }, [step]);
+
+  useEffect(() => {
+    if (step === "input") return;
+    // The result layout removes the hero above the calculator. Return to the top
+    // so the retained navbar is visible after transitions and stored-step restores.
+    window.scrollTo(0, 0);
   }, [step]);
 
   function onCalculate(values: InputValues) {
