@@ -30,11 +30,14 @@ export function ReceiptFilingGuide({
         error={scopeAnswer.error}
         onRetry={scopeAnswer.retry}
       />
-      {scopeAnswer.canOpenTable ? (
-        <>
+      {scopeAnswer.keepTableMounted ? (
+        <div
+          className={!scopeAnswer.canOpenTable ? "invisible" : undefined}
+          inert={!scopeAnswer.canOpenTable}
+        >
           <OnlineFilingTable handover={handover} />
           <OnlineFilingWalkthrough handover={handover} />
-        </>
+        </div>
       ) : additionalPages === null ? (
         <p className="text-sm text-muted-foreground">
           Answer the question above to open your filing table.

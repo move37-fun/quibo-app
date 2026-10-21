@@ -110,3 +110,23 @@ it("never exposes a previous case's saved No during the first render of another 
   hook.rerender({ token: "second-case" });
   expect(renders[0]).toEqual({ token: "second-case", unlocked: false });
 });
+
+it("retains an opened guide during a focus recheck, then removes it for a saved Yes", async () => {
+  let finishRead!: (response: Response) => void;
+  let deferRead = false;
+  send.mockImplementation(async () => {
+    if (!deferRead) return ok({ latest: view("no") });
+    return new Promise<Response>((resolve) => {
+      finishRead = resolve;
+    });
+  });
+  const { result } = renderHook(() => useReturnScopeAnswer(proof));
+  await waitFor(() => expect(result.current.canOpenTable).toBe(true));
+  deferRead = true;
+  act(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(result.current.loading).toBe(true));
+  expect(result.current.canOpenTable).toBe(false);
+  expect(result.current.keepTableMounted).toBe(true);
+  await act(async () => finishRead(ok({ latest: view("yes", 2) })));
+  expect(result.current.keepTableMounted).toBe(false);
+});

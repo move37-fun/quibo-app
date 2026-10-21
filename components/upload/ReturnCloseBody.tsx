@@ -188,13 +188,18 @@ export function ReturnCloseBody({
               error={scopeAnswer.error}
               onRetry={scopeAnswer.retry}
             />
-            {scopeAnswer.canOpenTable ? (
-              <PaidFilingGuide
-                key={JSON.stringify([proof, revisionId ?? "original"])}
-                ownership={proof}
-                revisionId={revisionId}
-                filed={filed}
-              />
+            {scopeAnswer.keepTableMounted ? (
+              <div
+                className={!scopeAnswer.canOpenTable ? "invisible" : undefined}
+                inert={!scopeAnswer.canOpenTable}
+              >
+                <PaidFilingGuide
+                  key={JSON.stringify([proof, revisionId ?? "original"])}
+                  ownership={proof}
+                  revisionId={revisionId}
+                  filed={filed}
+                />
+              </div>
             ) : additionalPages === null ? (
               <p className="text-sm text-muted-foreground">
                 Answer the question above to open your filing table.

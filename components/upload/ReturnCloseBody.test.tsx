@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from "node:crypto";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -245,6 +246,61 @@ async function chooseScope(answer: "Yes" | "No") {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it("keeps the opened filing step and table in place while a returned tab rechecks the answer", async () => {
+  const originalFetch = fetchMock.getMockImplementation();
+  let reads = 0;
+  let finishRead!: (response: Response) => void;
+  const no = {
+    id: "saved-no",
+    answer: "no",
+    seq: 1,
+    submittedAt: "2026-10-21T12:00:00Z",
+  };
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+    if (url === "/api/return-scope-answer") {
+      const body = JSON.parse(String(init?.body));
+      if (body.action === "read") {
+        reads += 1;
+        if (reads > 1)
+          return new Promise<Response>((resolve) => {
+            finishRead = resolve;
+          });
+        return Response.json({ ok: true, latest: no });
+      }
+    }
+    return originalFetch?.(url, init);
+  });
+  const { container } = renderBody({
+    alreadyAuthorized: true,
+    initialPaymentState: "ready",
+    needsCard: false,
+  });
+  await screen.findByRole("table", { name: "Figures to enter on HMRC" });
+  const step = screen.getByRole("button", { name: /Enter your income/ });
+  fireEvent.click(step);
+  expect(step.getAttribute("aria-expanded")).toBe("true");
+  const guide = container.querySelector('[data-slot="online-filing-guidance"]');
+  const table = container.querySelector("#filing-table");
+  const accessGate = guide?.parentElement?.parentElement;
+
+  act(() => window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(reads).toBeGreaterThan(1));
+  expect(container.querySelector('[data-slot="online-filing-guidance"]')).toBe(
+    guide,
+  );
+  expect(container.querySelector("#filing-table")).toBe(table);
+  expect(accessGate?.classList.contains("invisible")).toBe(true);
+  expect(accessGate?.hasAttribute("inert")).toBe(true);
+
+  await act(async () => finishRead(Response.json({ ok: true, latest: no })));
+  expect(container.querySelector('[data-slot="online-filing-guidance"]')).toBe(
+    guide,
+  );
+  expect(container.querySelector("#filing-table")).toBe(table);
+  expect(step.getAttribute("aria-expanded")).toBe("true");
+  expect(accessGate?.classList.contains("invisible")).toBe(false);
 });
 
 it("shows the exact calculated refund, flat fee and guarantee with no Form questions or preview", () => {
