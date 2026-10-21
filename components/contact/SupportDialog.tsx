@@ -9,6 +9,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { cn } from "@/lib/utils";
 import { ContactForm } from "./ContactForm";
 
@@ -17,10 +18,12 @@ export function SupportDialog({
   entryPoint,
   label = "Need help? Contact support",
   className,
+  ownership,
 }: {
   entryPoint: string;
   label?: string;
   className?: string;
+  ownership?: CaseOwnership;
 }) {
   return (
     <Dialog>
@@ -44,7 +47,11 @@ export function SupportDialog({
             experience.
           </DialogDescription>
         </DialogHeader>
-        <ContactForm entryPoint={entryPoint} framed={false} />
+        <ContactForm
+          entryPoint={entryPoint}
+          framed={false}
+          documentOwnership={ownership}
+        />
       </DialogContent>
     </Dialog>
   );

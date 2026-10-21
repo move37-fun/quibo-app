@@ -918,12 +918,16 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
    * step."* (Gabriel, staging.) `StatementUploadForm` is not even imported
    * by this page, so the file-input check is the assertion that actually
    * matters — a page that merely lacked the mocked form component could
-   * still smuggle in a raw `<input type="file">`.
+   * still smuggle in a raw `<input type="file">`. The shared support dialog
+   * may attach documents to an enquiry, separately from statement intake.
    */
-  it("renders no file input", async () => {
+  it("keeps file uploads inside the support dialog rather than the Questions step", async () => {
     await renderPage();
 
-    expect(document.querySelector('input[type="file"]')).toBeNull();
+    const inputs = document.querySelectorAll('input[type="file"]');
+    expect(inputs.length).toBeGreaterThan(0);
+    for (const input of inputs)
+      expect(input.closest('[data-slot="dialog-content"]')).not.toBeNull();
   });
 
   it("omits statement coverage and the checked-statements card from Questions", async () => {

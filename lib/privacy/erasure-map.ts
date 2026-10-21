@@ -68,6 +68,13 @@ export interface ErasureTarget {
  */
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   {
+    name: "return_scope_answers",
+    kind: "table",
+    linkedBy: "lead_id and authorization_id (restrictive FKs)",
+    disposition: "explicit",
+    why: "Append-only post-payment answer evidence. Review retention and use an approved evidence-erasure procedure; deleting a lead must not silently remove its recorded history.",
+  },
+  {
     name: "contact_enquiries",
     kind: "table",
     linkedBy: "lead_id (SET NULL), plus email for older enquiries",
@@ -77,7 +84,8 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
   {
     name: "contact-documents",
     kind: "storage",
-    linkedBy: "object path prefix {lead_id}/",
+    linkedBy:
+      "case object prefix {lead_id}/, or enquiry attachments matched by email",
     disposition: "explicit",
     why: "Supporting tax documents uploaded with a contact enquiry. No row deletion removes these private objects.",
   },

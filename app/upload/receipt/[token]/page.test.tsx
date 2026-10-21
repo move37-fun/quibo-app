@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { webcrypto } from "node:crypto";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "../../../../test/dom-stubs";
 
 const read = vi.hoisted(() => vi.fn());
@@ -16,9 +23,36 @@ vi.mock("@/components/contact/SupportDialog", () => ({
 
 import Page, { metadata } from "./page";
 
+const saveScope = vi.fn();
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.stubGlobal("crypto", webcrypto);
+  saveScope
+    .mockReset()
+    .mockImplementation(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body));
+      expect(body.proof).toEqual({ kind: "receipt", token: "a".repeat(64) });
+      return Response.json({
+        ok: true,
+        latest:
+          body.action === "read"
+            ? null
+            : {
+                id: body.id,
+                answer: body.answer,
+                seq: 1,
+                submittedAt: "2026-10-21T12:00:00Z",
+              },
+        acknowledgedId: body.id,
+      });
+    });
+  vi.stubGlobal("fetch", saveScope);
+});
+
 afterEach(() => {
   cleanup();
   read.mockReset();
+  vi.unstubAllGlobals();
 });
 const params = Promise.resolve({ token: "a".repeat(64) });
 it("uses only the paid receipt capability and protects its URL from referrers and indexing", async () => {
@@ -32,9 +66,14 @@ it("uses only the paid receipt capability and protects its URL from referrers an
   });
   render(await Page({ params }));
   expect(screen.queryByRole("table")).toBeNull();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("radio", { name: "No" }).getAttribute("aria-disabled"),
+    ).not.toBe("true"),
+  );
   fireEvent.click(screen.getByRole("radio", { name: "No" }));
   expect(
-    screen.getByRole("table", { name: "Figures to enter on HMRC" }),
+    await screen.findByRole("table", { name: "Figures to enter on HMRC" }),
   ).toBeTruthy();
   expect(metadata.referrer).toBe("no-referrer");
   expect(metadata.robots).toMatchObject({ index: false, follow: false });
@@ -60,12 +99,18 @@ it("keeps the receipt read-only and sends additional-page cases to inline suppor
     }),
   );
   render(await Page({ params }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-disabled"),
+    ).not.toBe("true"),
+  );
   fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+  await screen.findByText("Answer saved.");
   expect(screen.queryByRole("table")).toBeNull();
   expect(
     screen.queryByRole("link", { name: /File online with HMRC/ }),
   ).toBeNull();
   expect(screen.getByLabelText("Your name")).toBeTruthy();
-  expect(screen.queryByLabelText("Supporting documents")).toBeNull();
-  expect(screen.queryByText(/attach your supporting documents/)).toBeNull();
+  expect(screen.getByLabelText("Supporting documents")).toBeTruthy();
+  expect(screen.getByText(/attach your supporting documents/)).toBeTruthy();
 });

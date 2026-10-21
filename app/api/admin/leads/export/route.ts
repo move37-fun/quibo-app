@@ -19,7 +19,7 @@ export async function GET(request: Request) {
       { key: "name", label: "Name" },
       { key: "email", label: "Email" },
       { key: "mobile", label: "Mobile" },
-      { key: "product", label: "Trade" },
+      { key: "product", label: "Trade", kind: "trade" as const },
       { key: "source", label: "Source" },
       { key: "campaign", label: "Campaign" },
       { key: "consent", label: "Consent", kind: "bool" as const },

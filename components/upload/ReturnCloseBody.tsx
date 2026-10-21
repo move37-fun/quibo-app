@@ -21,6 +21,7 @@ import { rememberPaidCase } from "@/lib/journey/paid-navigation";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import { useReturnScopeAnswer } from "@/lib/return-scope/use-return-scope-answer";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 type PaymentState =
@@ -90,10 +91,9 @@ export function ReturnCloseBody({
   const [retrying, setRetrying] = useState(false);
   const retryInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [additionalPages, setAdditionalPages] = useState<"yes" | "no" | null>(
-    null,
-  );
   const paid = paymentState === "ready";
+  const scopeAnswer = useReturnScopeAnswer(proof, paid);
+  const additionalPages = scopeAnswer.value;
   useEffect(() => {
     // Protection lasts for this browser document, even after navigating away from
     // Form. A reload discards client caches and uses the server ownership guards.
@@ -180,10 +180,15 @@ export function ReturnCloseBody({
           >
             <AdditionalPagesQuestion
               value={additionalPages}
-              onChange={setAdditionalPages}
+              onChange={scopeAnswer.change}
               ownership={proof}
+              disabled={scopeAnswer.disabled}
+              loading={scopeAnswer.loading}
+              saving={scopeAnswer.saving}
+              error={scopeAnswer.error}
+              onRetry={scopeAnswer.retry}
             />
-            {additionalPages === "no" ? (
+            {scopeAnswer.canOpenTable ? (
               <PaidFilingGuide
                 key={JSON.stringify([proof, revisionId ?? "original"])}
                 ownership={proof}
@@ -295,6 +300,7 @@ export function ReturnCloseBody({
         )}
         {paid && additionalPages !== "yes" && (
           <SupportDialog
+            ownership={proof}
             entryPoint="paid-return"
             label="Need a correction? Contact support"
           />

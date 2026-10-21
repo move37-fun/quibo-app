@@ -23,6 +23,7 @@ import {
  * places, and the second one fails loudly if they don't.
  */
 const KNOWN_LEAD_LINKED_STORES = [
+  "return_scope_answers",
   "contact_enquiries",
   "contact-documents",
   "payment_receipts",

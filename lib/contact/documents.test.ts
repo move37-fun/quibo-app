@@ -104,3 +104,18 @@ it("does not claim documents were saved when storage is unconfigured", async () 
   expect(h.upload).not.toHaveBeenCalled();
   expect(h.save).not.toHaveBeenCalled();
 });
+
+it("keeps public support files private without inventing a case association", async () => {
+  expect((await saveContactDocuments(enquiry, [pdf()])).ok).toBe(true);
+  expect(h.upload.mock.calls[0][0]).toMatch(
+    /^enquiries\/[a-f0-9-]+\/0-p60\.pdf$/,
+  );
+  expect(h.save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      attachments: expect.arrayContaining([
+        expect.objectContaining({ name: "p60.pdf" }),
+      ]),
+    }),
+  );
+  expect(h.save.mock.calls[0][0]).not.toHaveProperty("leadId");
+});

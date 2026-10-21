@@ -11,7 +11,14 @@
  * card form. The station guard cannot catch it, because `form` is the LAST
  * station and nothing is ever ahead of it. Only the figure can.
  */
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { webcrypto } from "node:crypto";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LAUNCH_COHORT, PAID_COHORT } from "@/config/billing";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
@@ -231,6 +238,8 @@ async function renderPage(token = "tok") {
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  sessionStorage.clear();
+  vi.stubGlobal("crypto", webcrypto);
   state.stepped = true;
   state.paid = false;
   state.paperPost = true;
@@ -246,7 +255,23 @@ beforeEach(() => {
   resolveCohortForLead.mockResolvedValue(null);
 
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (url: string) => {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === "/api/return-scope-answer") {
+      const body = JSON.parse(String(init?.body));
+      return Response.json({
+        ok: true,
+        latest:
+          body.action === "read"
+            ? null
+            : {
+                id: body.id,
+                seq: 1,
+                answer: body.answer,
+                submittedAt: "2026-10-21T12:00:00Z",
+              },
+        acknowledgedId: body.id,
+      });
+    }
     if (url === "/api/filing-draft")
       return new Response(JSON.stringify({ ok: true, draft: null }));
     if (url !== "/api/prepared-return?format=boxes")
@@ -470,6 +495,13 @@ describe("/upload/[token]/return — what the close renders", () => {
       taxDuePence: 150000,
     };
     const ui = await renderPage("tok");
+    await waitFor(() =>
+      expect(
+        within(ui)
+          .getByRole("radio", { name: "No" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
     fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
       await within(ui).findByRole("table", {
@@ -498,6 +530,13 @@ describe("/upload/[token]/return — what the close renders", () => {
       taxDuePence: 150000,
     };
     const ui = await renderPage("tok");
+    await waitFor(() =>
+      expect(
+        within(ui)
+          .getByRole("radio", { name: "No" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
     fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
       await within(ui).findByRole("table", {
@@ -589,6 +628,13 @@ it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     const ui = await renderPage("tok");
     expect(within(ui).getByText("£4,500.00")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        within(ui)
+          .getByRole("radio", { name: "No" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
     fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
       await within(ui).findByRole("table", {

@@ -361,7 +361,10 @@ export async function CaseQuestionsPage({
               actions={
                 <>
                   <JourneyVideoTrigger />
-                  <SupportDialog entryPoint="step-header" />
+                  <SupportDialog
+                    entryPoint="step-header"
+                    ownership={ownership}
+                  />
                 </>
               }
               title="Check what we found"

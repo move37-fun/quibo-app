@@ -1,4 +1,10 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { SelectedFiles } from "@/components/upload/SelectedFiles";
 
@@ -19,6 +25,7 @@ export function DocumentUploadZone({
   footer,
   showDivider = true,
   legendAction,
+  variant = "section",
 }: {
   label: string;
   description: string;
@@ -35,7 +42,59 @@ export function DocumentUploadZone({
   footer?: ReactNode;
   showDivider?: boolean;
   legendAction?: ReactNode;
+  /** Match ordinary form fields when this upload sits beside inputs. */
+  variant?: "section" | "field";
 }) {
+  const id = useId();
+  const content = (
+    <>
+      <FileDropzone
+        id={id}
+        multiple
+        accept={accept}
+        aria-label={label}
+        aria-describedby={`${id}-description${error ? ` ${id}-error` : ""}`}
+        aria-invalid={error ? true : undefined}
+        prompt={prompt}
+        disabled={disabled}
+        className={variant === "section" ? "mt-3" : undefined}
+        onFiles={onFiles}
+      />
+      {error && (
+        <FieldError
+          id={`${id}-error`}
+          className={variant === "section" ? "mt-2" : undefined}
+        >
+          {error}
+        </FieldError>
+      )}
+      <SelectedFiles
+        files={files}
+        maxFiles={maxFiles}
+        onRemove={onRemove}
+        onClear={onClear}
+      />
+      {footer}
+    </>
+  );
+
+  if (variant === "field") {
+    return (
+      <Field data-disabled={disabled || undefined} data-invalid={!!error}>
+        <FieldLabel htmlFor={id}>
+          {label}{" "}
+          <span className="text-muted-foreground font-normal">
+            ({optional ? "optional" : "required"})
+          </span>
+        </FieldLabel>
+        <FieldDescription id={`${id}-description`}>
+          {description}
+        </FieldDescription>
+        {content}
+      </Field>
+    );
+  }
+
   return (
     <fieldset
       className={
@@ -53,28 +112,13 @@ export function DocumentUploadZone({
         </span>
         {legendAction}
       </legend>
-      <p className="text-muted-foreground mt-1 text-sm">{description}</p>
-      <FileDropzone
-        multiple
-        accept={accept}
-        aria-label={label}
-        prompt={prompt}
-        disabled={disabled}
-        className="mt-3"
-        onFiles={onFiles}
-      />
-      {error && (
-        <p className="text-destructive mt-2 text-sm font-medium" role="alert">
-          {error}
-        </p>
-      )}
-      <SelectedFiles
-        files={files}
-        maxFiles={maxFiles}
-        onRemove={onRemove}
-        onClear={onClear}
-      />
-      {footer}
+      <p
+        id={`${id}-description`}
+        className="text-muted-foreground mt-1 text-sm"
+      >
+        {description}
+      </p>
+      {content}
     </fieldset>
   );
 }

@@ -3,7 +3,7 @@
 /**
  * The trade picker used to print the RAW option value on its closed trigger — Base UI
  * resolves `<Select.Value>` against `Select.Root`'s `items` prop and falls back to the
- * value without it — so picking "Bricklayer" read "brickie" and "Other / not sure"
+ * value without it — so picking "Bricklayer" read "brickie" and "Other"
  * read "other". `config/trades.ts` keeps trade ids and display names deliberately
  * different, so the two can never be assumed interchangeable here.
  *
@@ -31,6 +31,10 @@ afterEach(() => {
 
 async function chooseTrade(label: string) {
   render(<ContactForm />);
+  return selectTrade(label);
+}
+
+async function selectTrade(label: string) {
   const trigger = screen.getByRole("combobox", { name: /your trade/i });
   fireEvent.pointerDown(trigger);
   fireEvent.pointerUp(trigger);
@@ -50,8 +54,9 @@ describe("ContactForm trade picker", () => {
   });
 
   it("shows the full wording of the catch-all option", async () => {
-    const trigger = await chooseTrade("Other / not sure");
-    expect(trigger.textContent).toContain("Other / not sure");
+    const trigger = await chooseTrade("Other");
+    expect(trigger.textContent).toContain("Other");
+    expect(screen.getByLabelText("Tell us your trade")).toBeTruthy();
   });
 
   it("offers the placeholder until a trade is picked", () => {
@@ -61,6 +66,38 @@ describe("ContactForm trade picker", () => {
     ).toContain("Select your trade");
   });
 });
+
+it.each([false, true])(
+  "sends Other text only while Other remains selected (switch: %s)",
+  async (switchTrade) => {
+    const send = vi
+      .fn()
+      .mockResolvedValue({ ok: true, json: async () => ({ ok: true }) });
+    vi.stubGlobal("fetch", send);
+    await chooseTrade("Other");
+    fireEvent.change(screen.getByLabelText("Your name"), {
+      target: { value: "Synthetic Customer" },
+    });
+    fireEvent.change(screen.getByLabelText("Email"), {
+      target: { value: "synthetic@example.com" },
+    });
+    fireEvent.change(screen.getByLabelText("Message"), {
+      target: { value: "Please help." },
+    });
+    fireEvent.change(screen.getByLabelText("Tell us your trade"), {
+      target: { value: "  Stone mason  " },
+    });
+    if (switchTrade) await selectTrade("Carpenter");
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await screen.findByText("Thanks. Message received");
+    const body = JSON.parse(send.mock.calls[0][1].body);
+    expect(body.tradeSelection).toBe(switchTrade ? "carpenter" : "other");
+    expect(body.selfDescribedTrade).toBe(
+      switchTrade ? undefined : "Stone mason",
+    );
+  },
+);
 
 it("sends the inline message and selected PDFs together, preserving them after a failed attempt", async () => {
   const send = vi

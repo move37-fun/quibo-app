@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { csvCell, csvFilename, toCsv } from "./csv";
 
 describe("csvCell", () => {
+  it("uses the shared trade labels in exports and preserves custom descriptions", () => {
+    expect(csvCell("trade", "brickie")).toBe("Bricklayer");
+    expect(csvCell("trade", "Stone mason")).toBe("Stone mason");
+  });
   it("renders blanks for nullish/empty rather than the on-screen em dash", () => {
     expect(csvCell("text", null)).toBe("");
     expect(csvCell("text", undefined)).toBe("");

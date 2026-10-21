@@ -52,6 +52,15 @@ beforeAll(async () => {
       "utf8",
     ),
   );
+  await db.exec(
+    readFileSync(
+      new URL(
+        "../supabase/migrations/20261021120000_return_scope_answers.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
 }, 20_000);
 afterAll(async () => {
   await db?.close();
@@ -124,6 +133,43 @@ async function evidence(id: string) {
   );
 }
 describe("paid revision database protections", () => {
+  it("records post-payment scope history without opening a revision or invalidating purchased figures", async () => {
+    const before = (
+      await db.query<{ v: number }>(
+        "select return_revision_source_version($1) v",
+        [lead],
+      )
+    ).rows[0].v;
+    for (const answer of ["yes", "no", "yes"]) {
+      await db.query(
+        `insert into return_scope_answers(id,lead_id,authorization_id,tax_year,actor_kind,answer,question_id,question_version,prompt,description,choices)
+        values(gen_random_uuid(),$1,$2,'2025/26','token',$3,'return.additional_pages','1','Question','Description','[]')`,
+        [lead, auth, answer],
+      );
+    }
+    expect(
+      (
+        await db.query<{ v: number }>(
+          "select return_revision_source_version($1) v",
+          [lead],
+        )
+      ).rows[0].v,
+    ).toBe(before);
+    expect(
+      (
+        await db.query<{ n: number }>(
+          "select count(*)::int n from question_submissions",
+        )
+      ).rows[0].n,
+    ).toBe(0);
+    expect(
+      (
+        await db.query<{ answer: string }>(
+          "select answer from return_scope_answers order by seq",
+        )
+      ).rows.map((row) => row.answer),
+    ).toEqual(["yes", "no", "yes"]);
+  });
   it("reuses the active draft and rejects a foreign predecessor or missing filed acknowledgment", async () => {
     const a = await start();
     expect(await start()).toEqual(a);

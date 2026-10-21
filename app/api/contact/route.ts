@@ -8,11 +8,15 @@
  */
 
 import { NextResponse } from "next/server";
+import { tradeLabel } from "@/config/capture-trades";
 import { MAX_CONTACT_DOCUMENT_FILES } from "@/config/contact";
-import { getPaymentStore } from "@/lib/billing/store";
 import { saveContactDocuments } from "@/lib/contact/documents";
 import { sanitizeEntryPoint, sanitizeSourcePage } from "@/lib/contact/source";
 import { type ContactEnquiry, getContactStore } from "@/lib/contact/store";
+import {
+  captureTradeName,
+  optionalTradeSchema,
+} from "@/lib/leads/capture-trade";
 import { resolveCaseRequest } from "@/lib/upload/resolve-case-request";
 import { validateStatementFiles } from "@/lib/uploads/files";
 
@@ -33,7 +37,8 @@ export async function POST(request: Request) {
       const form = await request.formData();
       body = Object.fromEntries(form.entries());
       body.consent = form.get("consent") === "true";
-      body.ownership = JSON.parse(String(form.get("ownership")));
+      if (form.has("ownership"))
+        body.ownership = JSON.parse(String(form.get("ownership")));
       const entries = form.getAll("files");
       if (entries.some((file) => !(file instanceof File)))
         throw new Error("Invalid files");
@@ -74,12 +79,32 @@ export async function POST(request: Request) {
     );
   }
 
+  // New forms share the calculator's selection/Other contract. Older clients
+  // may still send a single trade id; keep accepting those without changing history.
+  let trade = isNonEmpty(body.trade)
+    ? tradeLabel(body.trade.trim())
+    : undefined;
+  if (body.tradeSelection !== undefined) {
+    const parsed = optionalTradeSchema.safeParse(body);
+    if (!parsed.success)
+      return NextResponse.json(
+        {
+          ok: false,
+          error: parsed.error.issues[0]?.message ?? "Please check your trade.",
+        },
+        { status: 400 },
+      );
+    trade = parsed.data.tradeSelection
+      ? captureTradeName(parsed.data)
+      : undefined;
+  }
+
   const enquiry: ContactEnquiry = {
     name: body.name.trim(),
     email: body.email.trim(),
     // phone and trade are optional.
     phone: isNonEmpty(body.phone) ? body.phone.trim() : undefined,
-    trade: isNonEmpty(body.trade) ? body.trade.trim() : undefined,
+    trade,
     message: body.message.trim(),
     // Attribution is descriptive, never an ownership proof. Sanitize again at the boundary.
     sourcePage: sanitizeSourcePage(body.sourcePage),
@@ -93,28 +118,24 @@ export async function POST(request: Request) {
   if (files !== null) {
     try {
       // A form-supplied lead id or email never establishes ownership. Resolve
-      // the existing token/session proof, including MFA, before storing anything.
-      const owner = await resolveCaseRequest(body);
+      // any supplied token/session proof, including MFA, before linking a case.
+      // General enquiries remain unlinked and do not require payment.
+      const owner =
+        body.ownership !== undefined
+          ? await resolveCaseRequest(body)
+          : undefined;
       if (owner instanceof Response) return owner;
-      if (!owner)
+      if (body.ownership !== undefined && !owner)
         return NextResponse.json(
           { ok: false, error: "Not found." },
           { status: 404 },
-        );
-      if (!(await getPaymentStore().successfulPaymentForLead(owner.leadId)))
-        return NextResponse.json(
-          {
-            ok: false,
-            error: "Please complete payment before sending return documents.",
-          },
-          { status: 409 },
         );
       const error = files.length
         ? validateStatementFiles(files, MAX_CONTACT_DOCUMENT_FILES)
         : null;
       if (error)
         return NextResponse.json({ ok: false, error }, { status: 400 });
-      const result = await saveContactDocuments(enquiry, files, owner.leadId);
+      const result = await saveContactDocuments(enquiry, files, owner?.leadId);
       return NextResponse.json(result, { status: result.ok ? 201 : 503 });
     } catch {
       return NextResponse.json(

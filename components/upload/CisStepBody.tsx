@@ -129,7 +129,12 @@ export function CisStepBody({
           actions={
             <>
               <JourneyVideoTrigger />
-              <SupportDialog entryPoint="step-header" />
+              <SupportDialog
+                entryPoint="step-header"
+                ownership={
+                  ownership ?? (token ? { kind: "token", token } : undefined)
+                }
+              />
             </>
           }
           detail={
