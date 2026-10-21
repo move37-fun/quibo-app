@@ -190,10 +190,6 @@ export function Calculator({
     resolver: zodResolver(inputSchema),
     defaultValues: { monthlyPay: "" },
   });
-  // The page is freely scrollable only until the subbie starts entering pay.
-  // After that, keep the calculator in view throughout the estimate and capture.
-  const pageLocked = step !== "input" || form.watch("monthlyPay").trim() !== "";
-
   // Capture ?ref= from the URL once on mount (no Suspense boundary needed).
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -285,21 +281,11 @@ export function Calculator({
   }, [step]);
 
   useEffect(() => {
-    if (!pageLocked) return;
-
-    // Bring the active card into view before locking the landing page. The card
-    // itself remains scrollable so every field is reachable on short screens.
-    document.getElementById("calculator")?.scrollIntoView?.({ block: "start" });
-    const previousHtmlOverflow = document.documentElement.style.overflow;
-    const previousBodyOverflow = document.body.style.overflow;
-    document.documentElement.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.documentElement.style.overflow = previousHtmlOverflow;
-      document.body.style.overflow = previousBodyOverflow;
-    };
-  }, [pageLocked]);
+    if (step === "input") return;
+    // The result layout removes the hero above the calculator. Return to the top
+    // so the retained navbar is visible after transitions and stored-step restores.
+    window.scrollTo(0, 0);
+  }, [step]);
 
   function onCalculate(values: InputValues) {
     // Keep the legacy resume snapshot shape for sessions already in progress.
@@ -401,7 +387,7 @@ export function Calculator({
   return (
     <Card
       data-calculator-step={step}
-      className={`gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6 ${pageLocked ? "max-h-[calc(100dvh-3rem)] overflow-y-auto" : ""}`}
+      className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6"
     >
       {/* THE WHOLE JOURNEY, FROM THE FIRST SCREEN. Gabriel, 11 Sep 2026: a train
           station map, so a subbie can see how close they are and the job looks less
