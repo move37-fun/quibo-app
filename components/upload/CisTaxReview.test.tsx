@@ -129,13 +129,13 @@ describe("CisTaxReview — the materials declaration", () => {
         await Promise.resolve();
       });
       expect(
-        screen.queryByRole("heading", { name: "Review your CIS figures" }),
+        screen.queryByRole("region", { name: "Review CIS tax figures" }),
       ).toBeNull();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(5_000);
       });
       expect(
-        screen.getByRole("heading", { name: "Review your CIS figures" }),
+        screen.getByRole("region", { name: "Review CIS tax figures" }),
       ).toBeTruthy();
       expect(fetchMock).toHaveBeenCalledTimes(2);
     } finally {
