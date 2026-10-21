@@ -1,5 +1,5 @@
 /** Submit the payment receipt utility template to the current Meta account. Dry run by default. */
-const name = "payment_confirmation_table_v2";
+const name = "payment_confirmation_guide_v3";
 const payload = {
   name,
   language: "en_GB",
@@ -7,7 +7,7 @@ const payload = {
   components: [
     {
       type: "BODY",
-      text: "Hi {{1}}, we've received your payment of {{2}} for your Quibo filing table. Open your filing table and HMRC guide here: {{3}}. Keep this message to open your table again, and keep your link private. Reply STOP to stop WhatsApp messages.",
+      text: "Hi {{1}}, we've received your payment of {{2}} for your Quibo online filing guide. Open your guide here: {{3}}. Keep this message to open your guide again, and keep your link private. Reply STOP to stop WhatsApp messages.",
       example: {
         body_text: [
           [
@@ -90,7 +90,7 @@ async function main() {
     console.log(`Submitted. Status: ${result.status ?? "PENDING"}`);
   }
   console.log(
-    `After APPROVED / UTILITY, configure META_WHATSAPP_PAYMENT_TABLE_TEMPLATE=meta:${name}:en_GB. This script sends no messages and changes no Worker configuration.`,
+    `After APPROVED / UTILITY, configure META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE=meta:${name}:en_GB. This script sends no messages and changes no Worker configuration.`,
   );
 }
 main().catch(() => {

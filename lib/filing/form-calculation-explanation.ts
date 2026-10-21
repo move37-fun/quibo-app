@@ -445,7 +445,7 @@ export function formCalculationExplanation(
       result: money(b.box20),
       destination: "SA103S box 20",
       reason:
-        "The short self-employment form accepts one total for actual allowable work costs. Enter the combined total once in the filing table’s matching HMRC field.",
+        "The short self-employment form accepts one total for actual allowable work costs. Enter the combined total once in the matching HMRC field shown in the filing guide.",
     },
     {
       id: "profit",

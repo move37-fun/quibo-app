@@ -376,7 +376,7 @@ export async function POST(request: Request) {
           // unstamped 11-page pack with no page and no sign-in. Before Stage 4
           // there was no token branch, so the reachability was new.
           //
-          // Retained PDFs and filing tables are existing paid entitlements even
+          // Retained PDFs and filing guides are existing paid entitlements even
           // when new token purchases are disabled. The entitlement check below
           // rejects unpaid holders before preparing either format.
           if (

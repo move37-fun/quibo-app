@@ -354,7 +354,7 @@ describe("AuthorizationSummary", () => {
 
     expect(
       screen.getByRole("button", {
-        name: "Pay £49.00 and open my filing table",
+        name: "Pay £49.00 and open my filing guide",
       }),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /materials/i }));

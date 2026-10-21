@@ -126,7 +126,7 @@ export function authorizedCalculationRows(
     result: formatPence(entry.value * 100),
     destination: `SA103S box ${entry.box}`,
     reason:
-      "This is the saved amount used in your purchased filing table. Later changes to your documents do not change it.",
+      "This is the saved amount used in your purchased filing guide. Later changes to your documents do not change it.",
   }));
   const refund = authorizedRefundPence(snapshot);
   const tax = snapshot.taxDuePence ?? snapshot.box38 * 100 - refund;

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { OnlineHandover } from "@/lib/filing/online-handover";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
-import { OnlineFilingTable } from "./OnlineFilingTable";
 import { OnlineFilingWalkthrough } from "./OnlineFilingWalkthrough";
 
 /** Read-only recovery: every request rechecks ownership, payment and the saved purchase. */
@@ -58,27 +57,22 @@ export function PaidFilingGuide({
     return (
       <div className="space-y-3">
         <p role="alert" className="text-sm text-destructive">
-          Your payment is saved. We couldn’t load your filing table just now.
+          Your payment is saved. We couldn’t load your filing guide just now.
           Please try again.
         </p>
         <Button
           variant="outline"
           onClick={() => setAttempt((value) => value + 1)}
         >
-          Try loading my table again
+          Try loading my guide again
         </Button>
       </div>
     );
   if (!handover)
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Loading your saved filing table…
+        Loading your saved filing guide…
       </p>
     );
-  return (
-    <div className="space-y-6">
-      <OnlineFilingTable handover={handover} />
-      <OnlineFilingWalkthrough handover={handover} filed={filed} />
-    </div>
-  );
+  return <OnlineFilingWalkthrough handover={handover} filed={filed} />;
 }

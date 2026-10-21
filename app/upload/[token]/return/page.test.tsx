@@ -464,7 +464,7 @@ describe("/upload/[token]/return — what the close renders", () => {
     expect(within(ui).getByTestId("card-form")).toBeTruthy();
     expect(
       within(ui).queryByRole("button", {
-        name: "Pay £99 and open my filing table",
+        name: "Pay £99 and open my filing guide",
       }),
     ).toBeNull();
   });
@@ -479,7 +479,7 @@ describe("/upload/[token]/return — what the close renders", () => {
       within(ui).queryByRole("table", { name: "Figures to enter on HMRC" }),
     ).toBeNull();
   });
-  it("keeps an already paid filing table accessible without declaration or a second charge", async () => {
+  it("keeps an already paid filing guide accessible without declaration or a second charge", async () => {
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     state.mandate = { amountPence: 4900 };
     state.authorization = {
@@ -504,15 +504,15 @@ describe("/upload/[token]/return — what the close renders", () => {
     );
     fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      await within(ui).findByRole("table", {
-        name: "Figures to enter on HMRC",
+      await within(ui).findByRole("heading", {
+        name: "File your return online, step by step",
       }),
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
   });
 
-  it("keeps a paid private filing table available when the stepped journey is disabled", async () => {
+  it("keeps a paid private filing guide available when the stepped journey is disabled", async () => {
     state.stepped = false;
     state.paid = true;
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
@@ -539,8 +539,8 @@ describe("/upload/[token]/return — what the close renders", () => {
     );
     fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      await within(ui).findByRole("table", {
-        name: "Figures to enter on HMRC",
+      await within(ui).findByRole("heading", {
+        name: "File your return online, step by step",
       }),
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
@@ -637,8 +637,8 @@ it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
     );
     fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      await within(ui).findByRole("table", {
-        name: "Figures to enter on HMRC",
+      await within(ui).findByRole("heading", {
+        name: "File your return online, step by step",
       }),
     ).toBeTruthy();
     expect(redirectMock).not.toHaveBeenCalled();

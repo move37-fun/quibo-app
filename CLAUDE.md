@@ -83,6 +83,10 @@ live traps.
   exact state that produces it and confirm it's true and actionable in all of them; for a
   load-bearing test assertion, construct the plausible wrong implementation in your head and
   confirm the test would fail against it. Full incidents → [docs/corrections-log.md](docs/corrections-log.md).
+- **Sharing screenshots from a hidden folder with only image previews or labelled links** —
+  Gabriel cannot readily find the files in Finder. **Do instead:** verify the files exist,
+  copy review images to a visible folder, and show each full absolute path as text and a
+  clickable link. Handoff details → [docs/browser-testing.md#screenshot-handoff](docs/browser-testing.md#screenshot-handoff).
 
 ## Project Overview
 
@@ -116,7 +120,8 @@ DevTools MCP, `browser:edge` / `browser:admin`, private admin sessions, Edge smo
 **Visual evidence before completion:** For every feature or change affecting visible UI,
 verify the finished result in the dedicated Edge testing profile and capture screenshots
 at desktop and mobile widths where relevant. Include focused screenshots directly in the
-final response, with links to the original files, so Gabriel can review the result quickly.
+final response, with each verified full absolute path shown visibly and linked, so Gabriel can
+find and open the original files quickly. Prefer a visible folder for review images.
 Use synthetic data; never share credentials or customer information. If capture is blocked,
 state the blocker and which visual checks remain unverified. Screenshots accompany functional
 verification, never replace it. Backend-only and documentation-only changes use relevant
@@ -292,7 +297,7 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 ## Online filing handoff and retained paper-form code
 
-**Customer delivery (20 October 2026):** the paid return now shows a personalised filing table and a 13-step walkthrough with genuine HMRC 2025/26 teaching screenshots. Both shared case routes use the same saved-purchase box handover; published revisions and durable receipt links do too. Active customer copy describes the table. PDF generation, preflight and historical PDF APIs remain retained infrastructure for possible future use. The new table-specific WhatsApp receipt template must be approved and configured before enabling new receipts. See [.claude/rules/filing.md](.claude/rules/filing.md) for the current delivery contract.
+**Customer delivery (21 October 2026):** the paid return shows a 13-step online filing guide with saved figures beside the relevant HMRC steps and genuine 2025/26 teaching screenshots. The separate filing table was removed. Both shared case routes use the same saved-purchase box handover; published revisions and durable receipt links do too. Active customer copy describes the guide. PDF generation, preflight and historical PDF APIs remain retained infrastructure for possible future use. The new guide-specific WhatsApp receipt template must be approved and configured before enabling new receipts. See [.claude/rules/filing.md](.claude/rules/filing.md) for the current delivery contract.
 
 ### Retained SA100 + SA103S implementation
 

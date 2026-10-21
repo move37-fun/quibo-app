@@ -7,7 +7,7 @@ import type { OnlineHandover } from "@/lib/filing/online-handover";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
-  title: "Your paid filing table | Quibo",
+  title: "Your online filing guide | Quibo",
   robots: { index: false, follow: false, nocache: true },
   referrer: "no-referrer",
 };
@@ -39,12 +39,12 @@ export default async function PaidReceiptPage({
         Quibo
       </a>
       <div className="space-y-6 rounded-3xl border border-border bg-card p-5 sm:p-8">
-        <h1 className="text-2xl font-bold">Your paid filing table</h1>
+        <h1 className="text-2xl font-bold">Your online filing guide</h1>
         {data ? (
           <ReceiptFilingGuide handover={data.handover} receiptToken={token} />
         ) : (
           <p role="alert" className="text-sm leading-relaxed">
-            Your payment is saved. We couldn’t load your filing table just now.
+            Your payment is saved. We couldn’t load your filing guide just now.
             Refresh this page in a few minutes, or contact support. You do not
             need to pay again.
           </p>
