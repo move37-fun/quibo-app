@@ -9,6 +9,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
+
+// Preserve the restoration contract while the customer launch flag is closed.
+vi.mock("@/config/journey-video", () => ({
+  CUSTOMER_JOURNEY_VIDEO_ENABLED: true,
+}));
+
 import {
   JourneyVideoProvider,
   JourneyVideoTrigger,

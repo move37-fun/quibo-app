@@ -18,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { CUSTOMER_JOURNEY_VIDEO_ENABLED } from "@/config/journey-video";
 import { type JourneyVideo, parseJourneyVideo } from "@/lib/journey/video";
 
 type VideoControls = { open: () => void; afterUpload: () => void };
@@ -30,6 +31,21 @@ export function useJourneyVideo() {
 
 /** One dialog per page; completion polls never control or interrupt playback. */
 export function JourneyVideoProvider({
+  children,
+  caseId,
+}: {
+  children: ReactNode;
+  caseId?: string | null;
+}) {
+  if (!CUSTOMER_JOURNEY_VIDEO_ENABLED) return children;
+  return (
+    <EnabledJourneyVideoProvider caseId={caseId}>
+      {children}
+    </EnabledJourneyVideoProvider>
+  );
+}
+
+function EnabledJourneyVideoProvider({
   children,
   caseId,
 }: {
@@ -163,6 +179,7 @@ export function JourneyVideoPlayer({ video }: { video: JourneyVideo }) {
 /** Later stations can reopen the walkthrough without an upload provider. */
 export function JourneyVideoTrigger() {
   const video = useJourneyVideo();
+  if (!CUSTOMER_JOURNEY_VIDEO_ENABLED) return null;
   if (!video)
     return (
       <JourneyVideoProvider>
