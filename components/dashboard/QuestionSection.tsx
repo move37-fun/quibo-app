@@ -7,15 +7,18 @@ import { FormValidationScope } from "./QuestionsFormNavigation";
 /** Closed questions stay registered so validation can reveal and focus missing answers. */
 export function QuestionSection({
   title,
+  titleClassName,
   children,
 }: {
   title: string;
+  titleClassName?: string;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <CollapsibleSection
       title={title}
+      titleClassName={titleClassName}
       open={open}
       onOpenChange={setOpen}
       keepMounted

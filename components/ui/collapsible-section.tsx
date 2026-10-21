@@ -31,6 +31,7 @@ import {
  */
 export function CollapsibleSection({
   title,
+  titleClassName,
   count,
   defaultOpen = true,
   documentFamily,
@@ -42,6 +43,7 @@ export function CollapsibleSection({
   keepMounted = false,
 }: {
   title: string;
+  titleClassName?: string;
   count?: number;
   defaultOpen?: boolean;
   documentFamily?: "bank" | "credit_card";
@@ -62,7 +64,7 @@ export function CollapsibleSection({
       className={className}
     >
       <div className="flex items-center justify-between gap-2 py-1">
-        <span className="text-sm font-semibold">
+        <span className={titleClassName ?? "text-sm font-semibold"}>
           {count === undefined ? title : `${title} (${count})`}
         </span>
         <CollapsibleTrigger

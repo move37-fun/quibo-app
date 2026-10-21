@@ -257,8 +257,11 @@ function PaymentInclusionBody({
                 indeterminate:
                   selectedCorrectableCount > 0 &&
                   selectedCorrectableCount < correctable.length,
-                // Keep the header control mounted while preventing concurrent saves.
-                disabled: selectionLocked || saving.size > 0,
+                // Keep the header mounted; the controlled merchant queues clicks
+                // while standalone disposition saves still lock bulk selection.
+                disabled:
+                  selectionLocked ||
+                  (onSelectionChange === undefined && saving.size > 0),
                 onCheckedChange: (checked) => void setAll(checked),
               }
             : undefined
@@ -278,7 +281,7 @@ function PaymentInclusionBody({
               selectionLocked ||
               (onSelectionChange === undefined &&
                 row.notEditableReason !== null) ||
-              saving.has(row.lineKey)
+              (onSelectionChange === undefined && saving.has(row.lineKey))
             }
             onToggle={(checked) => void toggle(row, checked)}
           />

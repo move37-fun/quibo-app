@@ -301,7 +301,9 @@ function PaymentSelectionBody({
                 indeterminate:
                   selectedCorrectableCount > 0 &&
                   selectedCorrectableCount < correctable.length,
-                disabled: confirming || saving.size > 0,
+                disabled:
+                  confirming ||
+                  (onSelectionChange === undefined && saving.size > 0),
                 onCheckedChange: (checked) => void setAll(checked),
               }
             : undefined
@@ -323,7 +325,7 @@ function PaymentSelectionBody({
               (onSelectionChange === undefined &&
                 row.notEditableReason !== null) ||
               confirming ||
-              saving.size > 0
+              (onSelectionChange === undefined && saving.size > 0)
             }
             onToggle={(checked) => void toggle(row, checked)}
           />
