@@ -2,8 +2,9 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useCalculatorPageStep } from "@/components/calculator/CalculatorPageFocus";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
 import { InputStep } from "@/components/calculator/steps/InputStep";
 import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
@@ -180,6 +181,12 @@ export function Calculator({
   // behind the upload token, so clampStep no longer needs `captured`, `hasLeadId`
   // or `paperPostEnabled` to decide what a restored session can show.
   const { step, setStep, restore } = useStepUrl(() => ({ outcome }));
+  const setPageStep = useCalculatorPageStep();
+  // Remove landing sections before the browser paints the result or capture.
+  // The CSS step selector also covers the server-rendered frame on a reload.
+  useLayoutEffect(() => {
+    setPageStep?.(step);
+  }, [setPageStep, step]);
 
   // Page identity for the stored state — the town variant is a different page, so a
   // town's figures must not restore onto the canonical trade page.

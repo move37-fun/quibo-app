@@ -84,10 +84,9 @@ function findElement(node: ReactNode, type: unknown): ReactElement | null {
 }
 
 /**
- * Where a section sits among the page's top-level children.
+ * Where a section sits in the page tree, including the client focus wrappers.
  *
- * The template returns a <main> with a flat list of sections, so their ORDER is
- * just their index in that list. Read structurally rather than by rendering: the
+ * Read structurally rather than by rendering: the
  * only thing under test is which section comes first, and a DOM render would drag
  * the auth-aware navbar and the whole calculator subtree in to prove it.
  *
@@ -95,15 +94,19 @@ function findElement(node: ReactNode, type: unknown): ReactElement | null {
  * would otherwise silently satisfy "comes before" against another missing one.
  */
 function indexOfSection(tree: ReactElement, type: unknown): number {
-  const children = (tree.props as { children?: ReactNode }).children;
-  const list = Array.isArray(children) ? children : [children];
-  const index = list.findIndex(
-    (child) =>
-      !!child &&
-      typeof child === "object" &&
-      "type" in child &&
-      (child as ReactElement).type === type,
-  );
+  const sections: unknown[] = [];
+  function visit(node: ReactNode) {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (!node || typeof node !== "object" || !("type" in node)) return;
+    const element = node as ReactElement<{ children?: ReactNode }>;
+    sections.push(element.type);
+    visit(element.props?.children);
+  }
+  visit(tree);
+  const index = sections.indexOf(type);
   if (index === -1)
     throw new Error("section is not mounted on the page at all");
   return index;

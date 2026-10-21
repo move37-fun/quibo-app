@@ -1,4 +1,8 @@
 import type { Metadata } from "next";
+import {
+  CalculatorPageFocus,
+  LandingContent,
+} from "@/components/calculator/CalculatorPageFocus";
 import { CalculatorSection } from "@/components/pseo/CalculatorSection";
 import { FaqSection } from "@/components/pseo/FaqSection";
 import { FinalCta } from "@/components/pseo/FinalCta";
@@ -174,41 +178,45 @@ export default function Home() {
 
   return (
     <main className="relative min-h-dvh overflow-hidden">
-      {/* Signature glow — anchored to the very top of the page so it sits
+      <CalculatorPageFocus>
+        <LandingContent>
+          {/* Signature glow — anchored to the very top of the page so it sits
           behind the navbar too, not just the hero below it. */}
-      <div
-        aria-hidden
-        className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
-      />
+          <div
+            aria-hidden
+            className="tb-glow pointer-events-none absolute inset-x-0 top-0 h-[540px]"
+          />
+        </LandingContent>
 
-      {/* ── Header ──────────────────────────────────────────────── */}
-      <Navbar />
+        {/* ── Header ──────────────────────────────────────────────── */}
+        <Navbar />
 
-      {/* ── Hero ────────────────────────────────────────────────── */}
-      {/* No trade picker and no location: "There is no need for trade selection
+        {/* ── Hero ────────────────────────────────────────────────── */}
+        {/* No trade picker and no location: "There is no need for trade selection
           or location, that was ai seo or seo, we can have them on other pages"
           (Rich, 4 Sep 2026). The trade pages keep both, and the footer still
           links every trade calculator. There is no hero CTA either — the
           estimate widget itself is the next thing on the page. */}
-      <section className="relative">
-        <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
-          <Badge
-            variant="outline"
-            className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
-          >
-            CIS Refund
-          </Badge>
+        <LandingContent>
+          <section className="relative">
+            <div className="relative mx-auto w-full max-w-3xl px-5 pt-10 pb-4 text-center sm:pt-16">
+              <Badge
+                variant="outline"
+                className="border-primary/30 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-widest"
+              >
+                CIS Refund
+              </Badge>
 
-          {/* The figure comes from TYPICAL_REFUND_RANGE, never a literal: that
+              {/* The figure comes from TYPICAL_REFUND_RANGE, never a literal: that
               component exists so this published money claim changes in exactly
               one place and cannot drift between here and the pSEO pages the ads
               point at. Rich typed it "£2000-£3000"; the constant carries our
               house formatting (thousands separator, en dash). */}
-          <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
-            Typical CIS Refund {TYPICAL_REFUND_RANGE}
-          </h1>
+              <h1 className="mx-auto mt-6 max-w-2xl text-4xl font-bold sm:text-6xl">
+                Typical CIS Refund {TYPICAL_REFUND_RANGE}
+              </h1>
 
-          {/* NOTHING between the h1 and the pill — Rich's 4 Sep mockup goes
+              {/* NOTHING between the h1 and the pill — Rich's 4 Sep mockup goes
               straight from one to the other, checked against the live page on
               2026-09-07. The advance-not-a-bill correction that sat here (that the
               contractor's 20% is an advance towards tax rather than the final bill)
@@ -223,14 +231,15 @@ export default function Home() {
               breath ("before any of your expenses or your tax-free allowance were
               counted"). A bare, unexplained 20% anywhere on this page is what the
               cut sentence existed to answer — if one is ever added, add it back. */}
-          <p className="text-muted-foreground border-border bg-card/60 mx-auto mt-6 inline-block rounded-3xl border px-5 py-3 text-sm">
-            Find out how much you can reclaim below: takes under 10 seconds
-          </p>
-        </div>
-      </section>
+              <p className="text-muted-foreground border-border bg-card/60 mx-auto mt-6 inline-block rounded-3xl border px-5 py-3 text-sm">
+                Find out how much you can reclaim below: takes under 10 seconds
+              </p>
+            </div>
+          </section>
+        </LandingContent>
 
-      {/* ── Estimate ────────────────────────────────────────────── */}
-      {/* Mounted on the CATCH-ALL trade because this page asks for no trade. Its
+        {/* ── Estimate ────────────────────────────────────────────── */}
+        {/* Mounted on the CATCH-ALL trade because this page asks for no trade. Its
           average expense rate is 0.25, identical to plumber's, so removing the
           picker changed no figure and needed no new sign-off.
 
@@ -239,74 +248,77 @@ export default function Home() {
           Calculator reads `ref` from the URL of the page it is mounted on, and it
           was only ever mounted on the trade pages. It now reads this page's own
           URL, so a paid click landing here keeps its attribution with no help. */}
-      <CalculatorSection
-        trade={CATCH_ALL_TRADE}
-        paperPostEnabled={paperPostEnabled}
-        accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
-      />
+        <CalculatorSection
+          trade={CATCH_ALL_TRADE}
+          paperPostEnabled={paperPostEnabled}
+          accountsEnabled={CUSTOMER_DASHBOARD_ENABLED}
+        />
 
-      {/* ── Trust strip ────────────────────────────────────────── */}
-      {/* After the calculator, not before it. Campaign 2 put ~1,000 views on the
+        <LandingContent>
+          {/* ── Trust strip ────────────────────────────────────────── */}
+          {/* After the calculator, not before it. Campaign 2 put ~1,000 views on the
           trade pages with a trust card between the headline and the widget and
           got almost no completions — enough to push the calculator under the fold
           on a phone, which is most of this traffic. Same ordering here. */}
-      <TrustStripFixed />
+          <TrustStripFixed />
 
-      {/* ── What you can claim ─────────────────────────────────── */}
-      <WhatYouCanClaim
-        heading="What you can claim"
-        tradeName={CATCH_ALL_TRADE.name}
-        expenses={CLAIMS}
-      />
+          {/* ── What you can claim ─────────────────────────────────── */}
+          <WhatYouCanClaim
+            heading="What you can claim"
+            tradeName={CATCH_ALL_TRADE.name}
+            expenses={CLAIMS}
+          />
 
-      {/* ── A worked example ───────────────────────────────────── */}
-      <WorkedExample trade={EXAMPLE_TRADE} />
+          {/* ── A worked example ───────────────────────────────────── */}
+          <WorkedExample trade={EXAMPLE_TRADE} />
 
-      {/* ── How it works ───────────────────────────────────────── */}
-      <section
-        id="how-it-works"
-        className="border-border bg-card/40 scroll-mt-6 border-t"
-      >
-        <div className="mx-auto w-full max-w-3xl px-5 py-14">
-          <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
-          <p className="text-muted-foreground mt-2">
-            You stay in control the whole way: we do the digging and the
-            paperwork, you file your own claim.
-          </p>
+          {/* ── How it works ───────────────────────────────────────── */}
+          <section
+            id="how-it-works"
+            className="border-border bg-card/40 scroll-mt-6 border-t"
+          >
+            <div className="mx-auto w-full max-w-3xl px-5 py-14">
+              <h2 className="text-2xl font-bold sm:text-3xl">How it works</h2>
+              <p className="text-muted-foreground mt-2">
+                You stay in control the whole way: we do the digging and the
+                paperwork, you file your own claim.
+              </p>
 
-          <ol className="mt-8 grid gap-4 sm:grid-cols-2">
-            {STEPS.map((step, i) => (
-              <li
-                key={step.title}
-                className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5"
-              >
-                <span className="tb-mark flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold">
-                  {i + 1}
-                </span>
-                <h3 className="mt-4 text-lg font-semibold">{step.title}</h3>
-                <p className="text-muted-foreground mt-2 text-sm">
-                  {step.body}
-                </p>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
+              <ol className="mt-8 grid gap-4 sm:grid-cols-2">
+                {STEPS.map((step, i) => (
+                  <li
+                    key={step.title}
+                    className="border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5"
+                  >
+                    <span className="tb-mark flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold">
+                      {i + 1}
+                    </span>
+                    <h3 className="mt-4 text-lg font-semibold">{step.title}</h3>
+                    <p className="text-muted-foreground mt-2 text-sm">
+                      {step.body}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          </section>
 
-      {/* ── FAQ ────────────────────────────────────────────────── */}
-      {/* Wrapped so the footer's /#faq link still has an anchor to land on —
+          {/* ── FAQ ────────────────────────────────────────────────── */}
+          {/* Wrapped so the footer's /#faq link still has an anchor to land on —
           FaqSection renders its own <section> but carries no id. */}
-      <div id="faq" className="scroll-mt-6">
-        <FaqSection faqs={FAQS} />
-      </div>
+          <div id="faq" className="scroll-mt-6">
+            <FaqSection faqs={FAQS} />
+          </div>
 
-      {/* ── Closing CTA ────────────────────────────────────────── */}
-      {/* The shared component is already word-for-word what the mockup shows,
+          {/* ── Closing CTA ────────────────────────────────────────── */}
+          {/* The shared component is already word-for-word what the mockup shows,
           down to the button label, so there is nothing to fork here. */}
-      <FinalCta />
+          <FinalCta />
+        </LandingContent>
 
-      {/* ── Footer ─────────────────────────────────────────────── */}
-      <Footer />
+        {/* ── Footer ─────────────────────────────────────────────── */}
+        <Footer />
+      </CalculatorPageFocus>
     </main>
   );
 }
