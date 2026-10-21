@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,8 +26,9 @@ export function SupportDialog({
   className?: string;
   ownership?: CaseOwnership;
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
         render={<Button variant="subtle-link" type="button" />}
         className={cn(
@@ -48,9 +50,11 @@ export function SupportDialog({
           </DialogDescription>
         </DialogHeader>
         <ContactForm
+          key={ownership ? JSON.stringify(ownership) : "general"}
           entryPoint={entryPoint}
           framed={false}
           documentOwnership={ownership}
+          active={open}
         />
       </DialogContent>
     </Dialog>

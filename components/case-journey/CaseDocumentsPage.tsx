@@ -72,7 +72,7 @@ export async function CaseDocumentsPage({
         nextHref={caseStationHref(ownership, "questions")}
         documentUploadHref={`${caseStationHref(ownership, "documents")}#bank-statements`}
       />
-      {ownership.kind === "token" ? <Footer /> : null}
+      {ownership.kind === "token" ? <Footer ownership={ownership} /> : null}
     </main>
   );
 }
