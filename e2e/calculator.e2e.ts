@@ -38,11 +38,13 @@ test("calculator returns a refund range with the estimate disclaimer", async ({
   await expect(calc.getByText(/£[\d,]+/).first()).toBeVisible();
 });
 
-// The result replaces the lower marketing page immediately, including after reload.
+// Result and capture keep the page scrollable while showing only the calculator
+// and shared site chrome, including after a result reload.
 for (const path of ["/", "/electrician-tax-calculator"]) {
-  test(`result keeps only the hero, calculator and footer on ${path}`, async ({
+  test(`result and capture keep only the header, calculator and footer on ${path}`, async ({
     page,
   }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
     await page.goto(path);
     const calc = page.locator("#calculator");
     await calc.getByLabel(/what's your average monthly pay/i).fill("2800");
@@ -62,8 +64,12 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
       await expect(
         page.locator("main > #calculator ~ :not(footer)").first(),
       ).toBeHidden();
-      await expect(page.locator("main h1")).toBeVisible();
+      await expect(page.locator("main h1")).toBeHidden();
+      await expect(page.locator("main > header")).toBeVisible();
       await expect(page.locator("main > footer")).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.locator("main > footer").scrollIntoViewIfNeeded();
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
     }
     // Back must not reopen the input form for an existing result.
     await page.goBack();
@@ -73,5 +79,17 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
     ).toHaveCount(0);
     await calc.getByRole("button", { name: /want the exact figure/i }).click();
     await expect(page).toHaveURL(/step=capture/);
+    await expect(
+      calc.getByRole("heading", { name: "Want your exact figure?" }),
+    ).toBeVisible();
+    await expect(page.locator("main h1")).toBeHidden();
+    await expect(
+      page.getByRole("heading", { name: "How it works", exact: true }),
+    ).toBeHidden();
+    await expect(page.locator("main > header")).toBeVisible();
+    await expect(page.locator("main > footer")).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.locator("main > footer").scrollIntoViewIfNeeded();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   });
 }
