@@ -197,11 +197,7 @@ export function CisTaxReview(
     }
   };
   return (
-    <section
-      className="border-border bg-card rounded-xl border p-5"
-      aria-label="Review CIS tax figures"
-    >
-      <h2 className="text-lg font-semibold">Review your CIS figures</h2>
+    <section aria-label="Review CIS tax figures">
       <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
         {draft.reconciledFiles === 0
           ? "We could not read figures from your CIS statements. Enter the totals from them below, then confirm them before they are used in your return."
