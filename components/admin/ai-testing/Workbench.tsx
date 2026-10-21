@@ -1,8 +1,10 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DEFAULT_ADMIN_ROW_LIMIT } from "@/config/admin-tables";
 import {
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
@@ -42,17 +44,35 @@ async function jsonPost<T>(path: string, body: unknown): Promise<T> {
   );
 }
 
-export function Workbench() {
+/** The list and case routes share the same document, run and prompt controls. */
+export function Workbench({
+  caseId,
+  runId,
+}: {
+  caseId?: string;
+  runId?: string;
+}) {
+  const router = useRouter();
   const [tab, setTab] = useState("cases");
   const [cases, setCases] = useState<TestCaseSummary[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
+  const [casePageSize, setCasePageSize] = useState<number>(
+    DEFAULT_ADMIN_ROW_LIMIT,
+  );
+  const casePageSizeRef = useRef<number>(DEFAULT_ADMIN_ROW_LIMIT);
   const [detail, setDetail] = useState<TestCaseDetail | null>(null);
-  const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+  const [selectedRunId, setSelectedRunId] = useState<string | null>(
+    runId ?? null,
+  );
   const [prompts, setPrompts] = useState<PromptSummary[]>([]);
   const [reports, setReports] = useState<CorpusReportRow[]>([]);
   const [reportTotal, setReportTotal] = useState(0);
   const [reportPage, setReportPage] = useState(0);
+  const [reportPageSize, setReportPageSize] = useState<number>(
+    DEFAULT_ADMIN_ROW_LIMIT,
+  );
+  const reportPageSizeRef = useRef<number>(DEFAULT_ADMIN_ROW_LIMIT);
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,14 +88,20 @@ export function Workbench() {
   const caseSortRef = useRef<string | null>(null);
   const reportSortRef = useRef<string | null>(null);
   const loadCases = useCallback(
-    async (nextPage: number, nextSort: string | null = caseSortRef.current) => {
+    async (
+      nextPage: number,
+      nextSort: string | null = caseSortRef.current,
+      nextSize = casePageSizeRef.current,
+    ) => {
       const response = await fetch(
-        `/api/admin/ai-testing/cases?offset=${nextPage * 50}&limit=50${nextSort ? `&sort=${encodeURIComponent(nextSort)}` : ""}`,
+        `/api/admin/ai-testing/cases?offset=${nextPage * nextSize}&limit=${nextSize}${nextSort ? `&sort=${encodeURIComponent(nextSort)}` : ""}`,
       );
       const result = await readJson<{
         cases: TestCaseSummary[];
         total: number;
       }>(response);
+      casePageSizeRef.current = nextSize;
+      setCasePageSize(nextSize);
       caseSortRef.current = nextSort;
       setCaseSort(nextSort);
       setCases(result.cases);
@@ -95,6 +121,7 @@ export function Workbench() {
     async (
       nextPage: number,
       nextSort: string | null = reportSortRef.current,
+      nextSize = reportPageSizeRef.current,
     ) => {
       setReportLoading(true);
       setReportError(null);
@@ -104,9 +131,11 @@ export function Workbench() {
           total: number;
         }>(
           await fetch(
-            `/api/admin/ai-testing/corpus?offset=${nextPage * 50}&limit=50${nextSort ? `&sort=${encodeURIComponent(nextSort)}` : ""}`,
+            `/api/admin/ai-testing/corpus?offset=${nextPage * nextSize}&limit=${nextSize}${nextSort ? `&sort=${encodeURIComponent(nextSort)}` : ""}`,
           ),
         );
+        reportPageSizeRef.current = nextSize;
+        setReportPageSize(nextSize);
         reportSortRef.current = nextSort;
         setReportSort(nextSort);
         setReports(result.reports);
@@ -132,12 +161,15 @@ export function Workbench() {
   }, []);
 
   useEffect(() => {
-    Promise.all([loadCases(0), loadPrompts()]).catch((cause: unknown) =>
+    Promise.all([
+      caseId ? loadDetail(caseId) : loadCases(0),
+      loadPrompts(),
+    ]).catch((cause: unknown) =>
       setError(
         cause instanceof Error ? cause.message : "AI testing unavailable.",
       ),
     );
-  }, [loadCases, loadPrompts]);
+  }, [caseId, loadCases, loadDetail, loadPrompts]);
 
   async function safe(action: () => Promise<void>): Promise<boolean> {
     setBusy(true);
@@ -153,20 +185,17 @@ export function Workbench() {
     }
   }
 
-  async function selectCase(id: string) {
-    setSelectedBatchIds(null);
-    setSelectedRunId(null);
-    await safe(() => loadDetail(id));
+  function selectCase(id: string) {
+    router.push(`/admin/ai-testing/cases/${id}`);
   }
 
   async function createCase(name: string, taxYear: string): Promise<boolean> {
     return safe(async () => {
-      const created = await jsonPost<TestCaseSummary>(
-        "/api/admin/ai-testing/cases",
-        { name, taxYear },
-      );
+      await jsonPost<TestCaseSummary>("/api/admin/ai-testing/cases", {
+        name,
+        taxYear,
+      });
       await loadCases(0);
-      await loadDetail(created.id);
       setSelectedBatchIds(null);
       setSelectedRunId(null);
     });
@@ -282,6 +311,7 @@ export function Workbench() {
         setDetail(null);
         setSelectedRunId(null);
         await Promise.all([loadCases(page), loadPrompts()]);
+        if (caseId) router.replace("/admin/ai-testing");
         return;
       }
       if (result?.status === "retry_required") {
@@ -307,59 +337,74 @@ export function Workbench() {
         </Alert>
       )}
       <Tabs
+        className="min-w-0 gap-5"
         value={tab}
         onValueChange={(value) => {
           setTab(value);
           if (value === "corpus") void loadReports(0);
         }}
       >
-        <TabsList variant="line" className="max-w-full overflow-x-auto">
-          <TabsTrigger value="cases">Cases and runs</TabsTrigger>
-          <TabsTrigger value="prompts">Prompts</TabsTrigger>
-          <TabsTrigger value="rules">Rules</TabsTrigger>
-          <TabsTrigger value="corpus">Corpus reports</TabsTrigger>
-        </TabsList>
-        <TabsContent value="cases" className="pt-4">
-          <CasesTab
-            key={detail?.testCase.id ?? "empty"}
-            cases={cases}
-            sort={caseSort}
-            onSort={(next) => {
-              void safe(() => loadCases(0, next));
-            }}
-            total={total}
-            page={page}
-            detail={detail}
-            selectedRunId={selectedRunId}
-            busy={busy}
-            onPage={(next) => {
-              void safe(() => loadCases(next));
-            }}
-            onSelectCase={(id) => {
-              void selectCase(id);
-            }}
-            onCreate={createCase}
-            onUpload={uploadFiles}
-            onRun={runPublished}
-            onResume={resumeRun}
-            onSelectRun={setSelectedRunId}
-            onDelete={deleteCase}
-            selectedBatchIds={selectedBatchIds ?? undefined}
-            onToggleBatch={(batchId) =>
-              setSelectedBatchIds((current) => {
-                const selected = current ?? [
-                  ...new Set(
-                    detail?.documents.map((document) => document.batchId) ?? [],
-                  ),
-                ];
-                return selected.includes(batchId)
-                  ? selected.filter((id) => id !== batchId)
-                  : [...selected, batchId];
-              })
-            }
-          />
+        {/* Match the lead profile tabs, with scrolling confined to the tab bar. */}
+        <div className="overflow-x-auto overflow-y-hidden">
+          <TabsList className="w-max min-w-full justify-start">
+            <TabsTrigger value="cases">Cases and runs</TabsTrigger>
+            <TabsTrigger value="prompts">Prompts</TabsTrigger>
+            <TabsTrigger value="rules">Rules</TabsTrigger>
+            <TabsTrigger value="corpus">Corpus reports</TabsTrigger>
+          </TabsList>
+        </div>
+        <TabsContent value="cases">
+          {caseId && !detail ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              {error ? "This case could not be loaded." : "Loading case…"}
+            </p>
+          ) : (
+            <CasesTab
+              key={detail?.testCase.id ?? "empty"}
+              cases={cases}
+              sort={caseSort}
+              onSort={(next) => {
+                void safe(() => loadCases(0, next));
+              }}
+              total={total}
+              page={page}
+              pageSize={casePageSize}
+              onPageSizeChange={(size) => {
+                void safe(() => loadCases(0, caseSortRef.current, size));
+              }}
+              detail={detail}
+              selectedRunId={selectedRunId}
+              busy={busy}
+              onPage={(next) => {
+                void safe(() => loadCases(next));
+              }}
+              onSelectCase={(id) => {
+                selectCase(id);
+              }}
+              onCreate={createCase}
+              onUpload={uploadFiles}
+              onRun={runPublished}
+              onResume={resumeRun}
+              onSelectRun={setSelectedRunId}
+              onDelete={deleteCase}
+              selectedBatchIds={selectedBatchIds ?? undefined}
+              onToggleBatch={(batchId) =>
+                setSelectedBatchIds((current) => {
+                  const selected = current ?? [
+                    ...new Set(
+                      detail?.documents.map((document) => document.batchId) ??
+                        [],
+                    ),
+                  ];
+                  return selected.includes(batchId)
+                    ? selected.filter((id) => id !== batchId)
+                    : [...selected, batchId];
+                })
+              }
+            />
+          )}
         </TabsContent>
-        <TabsContent value="prompts" className="pt-4">
+        <TabsContent value="prompts">
           <PromptsTab
             prompts={prompts}
             detail={detail}
@@ -367,10 +412,10 @@ export function Workbench() {
             onStartDraft={runDraft}
           />
         </TabsContent>
-        <TabsContent value="rules" className="pt-4">
+        <TabsContent value="rules">
           <RulesTab />
         </TabsContent>
-        <TabsContent value="corpus" className="pt-4">
+        <TabsContent value="corpus">
           <CorpusTab
             reports={reports}
             sort={reportSort}
@@ -379,17 +424,19 @@ export function Workbench() {
             }}
             total={reportTotal}
             page={reportPage}
+            pageSize={reportPageSize}
+            onPageSizeChange={(size) => {
+              void loadReports(0, reportSortRef.current, size);
+            }}
             loading={reportLoading}
             error={reportError}
             onPage={(next) => {
               void loadReports(next);
             }}
             onOpenCase={(caseId, runId) => {
-              void safe(async () => {
-                await loadDetail(caseId);
-                setSelectedRunId(runId);
-                setTab("cases");
-              });
+              router.push(
+                `/admin/ai-testing/cases/${caseId}${runId ? `?run=${encodeURIComponent(runId)}` : ""}`,
+              );
             }}
           />
         </TabsContent>

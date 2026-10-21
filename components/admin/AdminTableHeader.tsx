@@ -42,14 +42,14 @@ export function sortAriaValue(direction?: HeaderDirection) {
       : undefined;
 }
 
-/** Shared Leads header surface, including static review/action columns. */
+/** Shared neutral Leads header, including static review/action columns. */
 export function AdminTableHeader({
   className,
   ...props
 }: ComponentProps<typeof TableHeader>) {
   return (
     <TableHeader
-      className={cn("bg-muted/50 [&>tr]:hover:bg-transparent", className)}
+      className={cn("[&>tr]:hover:bg-transparent", className)}
       {...props}
     />
   );

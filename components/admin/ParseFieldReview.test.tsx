@@ -41,7 +41,7 @@ it("records a positive field review through the admin route without editing the 
   expect(await screen.findByText("1200 (verified)")).toBeTruthy();
 });
 
-it("sorts all matching fields before applying the 100-row display limit", () => {
+it("sorts all matching fields before applying the selected page limit", () => {
   const fields = Array.from({ length: 120 }, (_, index) => ({
     path: `transactions.${119 - index}.amount`,
     value: index,
@@ -56,8 +56,8 @@ it("sorts all matching fields before applying the 100-row display limit", () => 
   );
   fireEvent.click(screen.getByRole("button", { name: "Field" }));
   const rows = screen.getAllByRole("row").slice(1);
-  expect(rows).toHaveLength(100);
+  expect(rows).toHaveLength(10);
   expect(rows[0].textContent).toContain("transactions.0.amount");
-  expect(rows[99].textContent).toContain("transactions.99.amount");
+  expect(rows[9].textContent).toContain("transactions.9.amount");
   expect(screen.queryByText("transactions.119.amount")).toBeNull();
 });

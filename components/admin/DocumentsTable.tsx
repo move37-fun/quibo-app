@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { type ReactNode, useId, useState } from "react";
 import {
   AdminTable as Table,
@@ -11,11 +12,16 @@ import {
   AdminTableHead,
   AdminTableHeader,
 } from "@/components/admin/AdminTableHeader";
-import { DocumentBatchTable } from "@/components/admin/DocumentBatchTable";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import {
+  DocumentBatchTable,
+  documentCategoryRows,
+} from "@/components/admin/DocumentBatchTable";
 import { ParseRunner } from "@/components/admin/ParseRunner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TableBody, TableCell } from "@/components/ui/table";
+import { DEFAULT_ADMIN_ROW_LIMIT } from "@/config/admin-tables";
 import type { DocumentTransactionReview } from "@/lib/admin/document-transactions";
 import type { BankFile } from "@/lib/admin/lead-detail";
 import type { ParseFileView } from "@/lib/admin/parse-view";
@@ -54,6 +60,7 @@ export function DocumentsTable({
   filterHrefBase,
   initialSearch = "",
   initialSort = "uploaded_at:desc",
+  serverPagination,
 }: {
   batches: DocumentBatch[];
   parsingEnabled: boolean;
@@ -62,13 +69,21 @@ export function DocumentsTable({
   filterHrefBase?: string;
   initialSearch?: string;
   initialSort?: string;
+  serverPagination?: { page: number; pageSize: number; total: number };
 }) {
+  const router = useRouter();
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_ADMIN_ROW_LIMIT);
   const [type, setType] = useState<DocumentType | "all">(initialType);
   const controlId = useId();
   const [search, setSearch] = useState(initialSearch);
   const [sort, setSort] = useState(initialSort);
   const filterHref = (value: string, nextSort = sort) => {
-    const params = new URLSearchParams({ q: search, sort: nextSort });
+    const params = new URLSearchParams({
+      q: search,
+      sort: nextSort,
+      size: String(serverPagination?.pageSize ?? pageSize),
+    });
     if (value !== "all") params.set("type", value);
     return `${filterHrefBase}?${params}`;
   };
@@ -85,7 +100,12 @@ export function DocumentsTable({
       direction,
       ...(filterHrefBase
         ? { href: filterHref(type, nextSort) }
-        : { onSort: () => setSort(nextSort) }),
+        : {
+            onSort: () => {
+              setSort(nextSort);
+              setPage(0);
+            },
+          }),
     };
   };
   // Local lead views contain the complete inventory. Global views delegate the
@@ -125,6 +145,52 @@ export function DocumentsTable({
             (sort.endsWith(":asc") ? 1 : -1)
           );
         });
+  // Page file rows, not whole batches. ParseRunner still owns the complete source
+  // manifest, so hidden files cannot change processing indices or batch controls.
+  const inventory = visibleBatches.flatMap((batch) => {
+    const files = batch.parse?.files.length
+      ? batch.parse.files
+      : batch.files.map((file, index) => ({
+          name: file.name ?? `File ${index + 1}`,
+          path: file.path ?? null,
+          status: "unparsed" as const,
+          reconCode: null,
+          detail: null,
+        }));
+    const rows = files.map((file, index) => ({ file, index }));
+    return (["cis", "bank", "credit_card"] as const).flatMap((kind) =>
+      documentCategoryRows(
+        batch,
+        rows,
+        kind,
+        type,
+        filterHrefBase ? "" : search,
+        sort,
+      ).map((row) => ({ key: `${batch.kind}:${batch.id}`, index: row.index })),
+    );
+  });
+  const localPage = Math.min(
+    page,
+    Math.max(0, Math.ceil(inventory.length / pageSize) - 1),
+  );
+  const visibleRows = inventory.slice(
+    localPage * pageSize,
+    (localPage + 1) * pageSize,
+  );
+  const navigatePage = (
+    nextPage: number,
+    size = serverPagination?.pageSize ?? pageSize,
+  ) => {
+    if (serverPagination && filterHrefBase) {
+      const url = new URL(filterHref(type), window.location.origin);
+      url.searchParams.set("page", String(nextPage + 1));
+      url.searchParams.set("size", String(size));
+      router.push(`${url.pathname}${url.search}`);
+    } else {
+      setPage(nextPage);
+      setPageSize(size);
+    }
+  };
   return (
     <div className="space-y-3 min-w-0">
       <form
@@ -151,10 +217,18 @@ export function DocumentsTable({
             placeholder="Filename or lead name"
             maxLength={80}
             value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(0);
+            }}
           />
         </label>
         <input type="hidden" name="sort" value={sort} />
+        <input
+          type="hidden"
+          name="size"
+          value={serverPagination?.pageSize ?? pageSize}
+        />
         {filterHrefBase ? (
           <Button type="submit" variant="outline">
             Apply
@@ -180,7 +254,10 @@ export function DocumentsTable({
             variant={type === value ? "secondary" : "outline"}
             aria-pressed={type === value}
             onClick={() => {
-              if (!filterHrefBase) setType(value);
+              if (!filterHrefBase) {
+                setType(value);
+                setPage(0);
+              }
             }}
             render={
               filterHrefBase ? <Link href={filterHref(value)} /> : undefined
@@ -191,6 +268,7 @@ export function DocumentsTable({
         ))}
       </fieldset>
       <Table
+        paginate={false}
         columns={[
           "name",
           ...(showLead ? ["lead"] : []),
@@ -278,6 +356,15 @@ export function DocumentsTable({
               renderFiles={(rows, controls) => (
                 <DocumentBatchTable
                   batch={batch}
+                  visibleIndices={
+                    serverPagination
+                      ? undefined
+                      : visibleRows
+                          .filter(
+                            (row) => row.key === `${batch.kind}:${batch.id}`,
+                          )
+                          .map((row) => row.index)
+                  }
                   typeFilter={type}
                   showLead={showLead}
                   search={filterHrefBase ? "" : search}
@@ -295,6 +382,13 @@ export function DocumentsTable({
           );
         })}
       </Table>
+      <AdminTablePagination
+        page={serverPagination?.page ?? localPage}
+        pageSize={serverPagination?.pageSize ?? pageSize}
+        total={serverPagination?.total ?? inventory.length}
+        onPageChange={navigatePage}
+        onPageSizeChange={(size) => navigatePage(0, size)}
+      />
     </div>
   );
 }

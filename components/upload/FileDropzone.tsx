@@ -131,6 +131,7 @@ export function FileDropzone({
 
   return (
     <label
+      data-slot="file-dropzone"
       data-dragging={dragging || undefined}
       data-disabled={disabled || undefined}
       onDragOver={onDragOver}

@@ -26,6 +26,7 @@ it("uses the shared controls while preserving saved hidden columns and layout or
       columnOrder: ["email", "hidden", "name"],
       columnVisibility: { hidden: false },
       columnSizing: { email: 200, name: 180 },
+      pageSize: 25,
     }),
   );
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
@@ -77,6 +78,9 @@ it("uses the shared controls while preserving saved hidden columns and layout or
       .getAllByRole("columnheader")
       .map((header) => header.dataset.columnId),
   ).toEqual(["email", "name"]);
+  expect(
+    screen.getByRole("combobox", { name: "Rows per page" }).textContent,
+  ).toContain("10");
   const user = userEvent.setup();
   screen.getByRole("button", { name: "Move Email column" }).focus();
   await user.keyboard("[Space][ArrowRight][Space]");

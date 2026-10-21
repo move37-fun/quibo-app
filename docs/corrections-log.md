@@ -413,3 +413,12 @@ Gabriel noticed that the newly themed Stripe inputs had partly hidden active edg
 ## 20 October 2026: Paid PDF confirmation repeated information
 
 Gabriel requested removing the remaining PDF-download-started message entirely rather than shortening it again. Removed that message and its state. The correction support link now follows the complete online filing section at the bottom of the paid card. Downloads retain their loading and error feedback.
+
+
+### 21 October 2026: the dashboard reference defines surfaces, not a replacement palette
+
+While applying the AdminCN/Shadcn Studio reference to the admin dashboard, an initial pass introduced cool grey/zinc surface tokens. Gabriel clarified that admin must use Quibo’s existing app theme, then confirmed that tab buttons must retain their theme colours too. The corrected design shares the existing warm canvas across content panels while preserving the distinct sidebar, muted tab bars and active tabs, filled action buttons, status badges, charts and interaction feedback. The reference is for surface hierarchy rather than colour selection. The live rule is in `.claude/rules/design-system.md`.
+
+### 21 October 2026: full-width tables must also remove the card-content inset
+
+Gabriel identified that the Cases table still stopped inside `CardContent`'s `px-(--card-spacing)`, then clarified that the correction applies to all admin data tables. A table at 100% of a padded content box still misses the card edges. The shared admin table now extends through the enclosing card/panel/dialog inset, keeping table-owned footers padded. Redundant clipping wrappers were removed from AI cost and answer tables; the field-review scroller declares its frame so the expansion is applied once. Browser checks compare the table viewport's actual left and right bounds with its enclosing surface. The live rule is in `.claude/rules/admin-dashboard.md`.

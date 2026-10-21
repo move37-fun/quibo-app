@@ -36,7 +36,7 @@ export function LeadConsentEvidence({
           Wording shown ({evidence.statementSource})
         </p>
         {evidence.statement ? (
-          <blockquote className="bg-muted/50 rounded-md border p-3 text-sm">
+          <blockquote className="rounded-md border p-3 text-sm">
             {evidence.statement}
           </blockquote>
         ) : (

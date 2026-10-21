@@ -1,6 +1,6 @@
 /**
  * Admin page header — one shared title rhythm for every /admin route. Renders an
- * optional amber-tinted icon chip, the page title (heading font) + an optional
+ * optional unfilled icon, the page title (heading font) + an optional
  * muted description, and an optional trailing `actions` slot (buttons, links).
  * Server-safe (no client hooks) so pages can render it directly.
  */
@@ -31,7 +31,7 @@ export function PageHeader({
     >
       <div className="flex items-start gap-3">
         {Icon ? (
-          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+          <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground">
             <Icon className="size-5" />
           </span>
         ) : null}

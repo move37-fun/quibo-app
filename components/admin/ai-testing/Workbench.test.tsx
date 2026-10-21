@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import "@/test/dom-stubs";
@@ -14,6 +15,10 @@ import { PromptsTab } from "./PromptsTab";
 import { RunDetail } from "./RunDetail";
 import type { PromptSummary, TestCaseDetail } from "./types";
 import { Workbench } from "./Workbench";
+
+const push = vi.fn();
+const replace = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace }) }));
 
 it("saves an internal run note without changing saved extraction evidence", async () => {
   const fetcher = vi.fn(
@@ -182,14 +187,7 @@ it("loads private corpus reports on tab selection and opens the linked case run"
     await screen.findByRole("button", { name: "Inspect van-finance" }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Open linked case" }));
-  await waitFor(() =>
-    expect(
-      screen
-        .getByRole("tab", { name: "Cases and runs" })
-        .getAttribute("aria-selected"),
-    ).toBe("true"),
-  );
-  expect(fetcher).toHaveBeenCalledWith("/api/admin/ai-testing/cases/case-1");
+  expect(push).toHaveBeenCalledWith("/admin/ai-testing/cases/case-1?run=run-1");
 });
 
 it("selects complete batches so retained case uploads can be tested separately", () => {
@@ -199,6 +197,8 @@ it("selects complete batches so retained case uploads can be tested separately",
       cases={[]}
       total={0}
       page={0}
+      pageSize={10}
+      onPageSizeChange={vi.fn()}
       detail={detail}
       selectedRunId={null}
       busy={false}
@@ -229,6 +229,8 @@ it("labels each upload file type and keeps run actions keyboard reachable", () =
       cases={[detail.testCase]}
       total={1}
       page={0}
+      pageSize={10}
+      onPageSizeChange={vi.fn()}
       detail={detail}
       selectedRunId={null}
       busy={false}
@@ -476,6 +478,8 @@ it("requires deletion confirmation and keeps a failed cleanup available to retry
     cases: [detail.testCase],
     total: 1,
     page: 0,
+    pageSize: 10,
+    onPageSizeChange: vi.fn(),
     detail,
     selectedRunId: null,
     busy: false,
@@ -539,11 +543,11 @@ it("sorts the full case list on the server and retains its order on the next pag
   );
   vi.stubGlobal("fetch", fetcher);
   render(<Workbench />);
-  await screen.findByRole("button", { name: "Sortable case" });
+  await screen.findByRole("link", { name: "Sortable case" });
   fireEvent.click(screen.getByRole("button", { name: "Case" }));
   await waitFor(() =>
     expect(fetcher).toHaveBeenCalledWith(
-      "/api/admin/ai-testing/cases?offset=0&limit=50&sort=name%3Aasc",
+      "/api/admin/ai-testing/cases?offset=0&limit=10&sort=name%3Aasc",
     ),
   );
   await waitFor(() =>
@@ -553,10 +557,146 @@ it("sorts the full case list on the server and retains its order on the next pag
         .getAttribute("aria-sort"),
     ).toBe("ascending"),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   await waitFor(() =>
     expect(fetcher).toHaveBeenCalledWith(
-      "/api/admin/ai-testing/cases?offset=50&limit=50&sort=name%3Aasc",
+      "/api/admin/ai-testing/cases?offset=10&limit=10&sort=name%3Aasc",
+    ),
+  );
+});
+
+it("opens creation in a modal, retains failed input and closes only after a saved case", async () => {
+  const onCreate = vi
+    .fn()
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true);
+  render(
+    <CasesTab
+      cases={[]}
+      total={0}
+      page={0}
+      pageSize={10}
+      onPageSizeChange={vi.fn()}
+      detail={null}
+      selectedRunId={null}
+      busy={false}
+      onPage={vi.fn()}
+      onSelectCase={vi.fn()}
+      onCreate={onCreate}
+      onUpload={vi.fn()}
+      onRun={vi.fn()}
+      onResume={vi.fn()}
+      onSelectRun={vi.fn()}
+      onDelete={vi.fn()}
+    />,
+  );
+  expect(screen.queryByRole("textbox", { name: "Internal name" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "New case" }));
+  const dialog = await screen.findByRole("dialog", { name: "New test case" });
+  fireEvent.change(
+    within(dialog).getByRole("textbox", { name: "Internal name" }),
+    { target: { value: "Synthetic test case" } },
+  );
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create case" }));
+  await waitFor(() =>
+    expect(onCreate).toHaveBeenCalledWith("Synthetic test case", "2025/26"),
+  );
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(
+    within(dialog).getByRole("textbox", { name: "Internal name" }),
+  ).toHaveProperty("value", "Synthetic test case");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Create case" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("opens a case from the row and provides a direct detail link", () => {
+  const select = vi.fn();
+  render(
+    <CasesTab
+      cases={[detail.testCase]}
+      total={1}
+      page={0}
+      pageSize={10}
+      onPageSizeChange={vi.fn()}
+      detail={null}
+      selectedRunId={null}
+      busy={false}
+      onPage={vi.fn()}
+      onSelectCase={select}
+      onCreate={vi.fn()}
+      onUpload={vi.fn()}
+      onRun={vi.fn()}
+      onResume={vi.fn()}
+      onSelectRun={vi.fn()}
+      onDelete={vi.fn()}
+    />,
+  );
+  const link = screen.getByRole("link", { name: "Fixture" });
+  expect(link.getAttribute("href")).toBe("/admin/ai-testing/cases/case-1");
+  const row = link.closest("tr");
+  if (!row) throw new Error("Case row missing");
+  fireEvent.click(row);
+  fireEvent.keyDown(row, { key: "Enter" });
+  expect(select).toHaveBeenCalledTimes(2);
+  expect(select).toHaveBeenCalledWith("case-1");
+  expect(
+    screen.queryByText("Select a test case to inspect documents and runs."),
+  ).toBeNull();
+});
+
+it("loads a directly opened case without showing the cases table or creation form", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async (url: string) =>
+        new Response(
+          JSON.stringify(url.endsWith("/cases/case-1") ? detail : []),
+        ),
+    ),
+  );
+  render(<Workbench caseId="case-1" />);
+  await screen.findByRole("heading", { name: "Fixture" });
+  expect(
+    screen.getByRole("link", { name: "Back to cases" }).getAttribute("href"),
+  ).toBe("/admin/ai-testing");
+  expect(screen.queryByRole("button", { name: "New case" })).toBeNull();
+  expect(screen.queryByRole("columnheader", { name: "Case" })).toBeNull();
+});
+
+it("loads ten cases by default and changes the server limit from the footer", async () => {
+  const fetcher = vi.fn(
+    async (url: string) =>
+      new Response(
+        JSON.stringify(
+          url.includes("/cases?")
+            ? { cases: [detail.testCase], total: 120 }
+            : [],
+        ),
+      ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  render(<Workbench />);
+  await screen.findByRole("link", { name: "Fixture" });
+  expect(fetcher).toHaveBeenCalledWith(
+    "/api/admin/ai-testing/cases?offset=0&limit=10",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/admin/ai-testing/cases?offset=10&limit=10",
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("combobox", { name: "Rows per page" }),
+    ).toHaveProperty("disabled", false),
+  );
+  const user = (await import("@testing-library/user-event")).default.setup();
+  await user.click(screen.getByRole("combobox", { name: "Rows per page" }));
+  await user.click(screen.getByRole("option", { name: "25" }));
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/admin/ai-testing/cases?offset=0&limit=25",
     ),
   );
 });

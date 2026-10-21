@@ -132,88 +132,86 @@ function TransactionTable({
     decision: (row) => decisionLabel(row.decision),
   });
   return (
-    <div className="overflow-x-auto">
-      <Table
-        columns={["date", "payment", "amount", "category", "work", "decision"]}
-        className="min-w-[720px]"
-      >
-        <AdminTableHeader>
-          <TableRow className="border-b">
-            <AdminTableHead
-              {...sorting.headerProps("date")}
-              className="py-2 pr-4 font-medium"
-            >
-              Date
-            </AdminTableHead>
-            <AdminTableHead
-              {...sorting.headerProps("payment")}
-              className="py-2 pr-4 font-medium"
-            >
-              Payment
-            </AdminTableHead>
-            <AdminTableHead
-              {...sorting.headerProps("amount")}
-              className="py-2 pr-4 text-right font-medium"
-            >
-              Amount
-            </AdminTableHead>
-            <AdminTableHead
-              {...sorting.headerProps("category")}
-              className="py-2 pr-4 font-medium"
-            >
-              Effective category
-            </AdminTableHead>
-            <AdminTableHead
-              {...sorting.headerProps("work")}
-              className="py-2 pr-4 font-medium"
-            >
-              Work use
-            </AdminTableHead>
-            <AdminTableHead
-              {...sorting.headerProps("decision")}
-              className="py-2 font-medium"
-            >
-              Decision
-            </AdminTableHead>
+    <Table
+      columns={["date", "payment", "amount", "category", "work", "decision"]}
+      className="min-w-[720px]"
+    >
+      <AdminTableHeader>
+        <TableRow className="border-b">
+          <AdminTableHead
+            {...sorting.headerProps("date")}
+            className="py-2 pr-4 font-medium"
+          >
+            Date
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("payment")}
+            className="py-2 pr-4 font-medium"
+          >
+            Payment
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("amount")}
+            className="py-2 pr-4 text-right font-medium"
+          >
+            Amount
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("category")}
+            className="py-2 pr-4 font-medium"
+          >
+            Effective category
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("work")}
+            className="py-2 pr-4 font-medium"
+          >
+            Work use
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("decision")}
+            className="py-2 font-medium"
+          >
+            Decision
+          </AdminTableHead>
+        </TableRow>
+      </AdminTableHeader>
+      <TableBody>
+        {sorting.rows.map((transaction) => (
+          <TableRow key={transaction.id} className="border-b last:border-0">
+            <TableCell className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
+              {transaction.date || "–"}
+            </TableCell>
+            <TableCell className="max-w-72 break-words py-2 pr-4">
+              {transaction.description}
+            </TableCell>
+            <TableCell className="whitespace-nowrap py-2 pr-4 text-right tabular-nums">
+              {formatPence(transaction.amountPence)}
+            </TableCell>
+            <TableCell className="py-2 pr-4">
+              {transaction.category
+                ? (expenseCategoryById(transaction.category)?.label ??
+                  transaction.category)
+                : "Not for the business"}
+            </TableCell>
+            <TableCell className="whitespace-nowrap py-2 pr-4">
+              {transaction.workUsePercent === null
+                ? "Not recorded"
+                : `${transaction.workUsePercent}% work use`}
+            </TableCell>
+            <TableCell className="py-2">
+              <DecisionBadge decision={transaction.decision} />
+            </TableCell>
           </TableRow>
-        </AdminTableHeader>
-        <TableBody>
-          {sorting.rows.map((transaction) => (
-            <TableRow key={transaction.id} className="border-b last:border-0">
-              <TableCell className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
-                {transaction.date || "–"}
-              </TableCell>
-              <TableCell className="max-w-72 break-words py-2 pr-4">
-                {transaction.description}
-              </TableCell>
-              <TableCell className="whitespace-nowrap py-2 pr-4 text-right tabular-nums">
-                {formatPence(transaction.amountPence)}
-              </TableCell>
-              <TableCell className="py-2 pr-4">
-                {transaction.category
-                  ? (expenseCategoryById(transaction.category)?.label ??
-                    transaction.category)
-                  : "Not for the business"}
-              </TableCell>
-              <TableCell className="whitespace-nowrap py-2 pr-4">
-                {transaction.workUsePercent === null
-                  ? "Not recorded"
-                  : `${transaction.workUsePercent}% work use`}
-              </TableCell>
-              <TableCell className="py-2">
-                <DecisionBadge decision={transaction.decision} />
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </div>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
 function MerchantDisclosure({ merchant }: { merchant: AdminExpenseMerchant }) {
   return (
-    <details className="rounded-lg border px-4">
+    <details data-slot="admin-table-panel" className="rounded-lg border px-4">
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1 font-medium">{merchant.name}</span>
         <span className="text-sm text-muted-foreground">
@@ -299,7 +297,7 @@ export function LeadAnswers({
       {data.answerStatus === "unavailable" ? (
         <p
           role="status"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm"
+          className="rounded-lg border border-amber-500/30 p-3 text-sm"
         >
           Current answers could not be loaded. The timestamped submission
           history is available in the Activity tab.

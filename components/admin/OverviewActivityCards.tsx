@@ -89,7 +89,7 @@ export function OverviewActivityCards({
             aria-labelledby={`overview-activity-${id}`}
           >
             <CardHeader className="flex flex-row items-center gap-3">
-              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+              <span className="flex size-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground">
                 <Icon className="size-4" aria-hidden="true" />
               </span>
               <CardTitle>

@@ -93,7 +93,7 @@ export function ConversationList({
                 aria-current={isSelected ? "true" : undefined}
                 className={cn(
                   "flex w-full items-start gap-3 rounded-md border border-transparent p-3 text-left text-sm transition-colors",
-                  isSelected ? "border-border bg-accent" : "hover:bg-muted/40",
+                  isSelected ? "border-foreground/30" : "hover:bg-muted/40",
                 )}
               >
                 <Avatar size="lg">

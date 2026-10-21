@@ -24,6 +24,55 @@ const categories = [
   { id: "credit_card", label: "Credit card statements", icon: CreditCard },
 ] as const;
 
+/** One display-order/filter rule for document pagination and live parse rows. */
+export function documentCategoryRows<
+  T extends Pick<ParseRowView, "file" | "index">,
+>(
+  batch: DocumentBatch,
+  rows: readonly T[],
+  id: string,
+  typeFilter: DocumentType | "all",
+  search: string,
+  sort: string,
+): T[] {
+  const categoryRows = rows.filter(({ file }) => {
+    const metadata = batch.files.find((entry) => entry.path === file.path);
+    if (batch.canonical && !metadata?.documentId) return false;
+    if (
+      search &&
+      !`${file.name} ${batch.leadName ?? ""}`
+        .toLowerCase()
+        .includes(search.toLowerCase())
+    )
+      return false;
+    return (
+      (batch.kind === "cis" ? "cis" : (metadata?.sourceType ?? "bank")) === id
+    );
+  });
+  // Sorting changes display order only; row.index still addresses the
+  // live processing manifest and remains the value sent to parse routes.
+  categoryRows.sort((a, b) => {
+    const value = (row: T) => {
+      const file = batch.files.find((file) => file.path === row.file.path);
+      return sort.startsWith("name:")
+        ? row.file.name
+        : sort.startsWith("size_bytes:")
+          ? (file?.size ?? 0)
+          : (file?.uploadedAt ?? batch.receivedAt ?? "");
+    };
+    const left = value(a),
+      right = value(b);
+    return (
+      (typeof left === "number" && typeof right === "number"
+        ? left - right
+        : String(left).localeCompare(String(right))) *
+      (sort.endsWith(":asc") ? 1 : -1)
+    );
+  });
+  if (typeFilter !== "all" && typeFilter !== id) return [];
+  return categoryRows;
+}
+
 /** One modal per batch keeps categorisation state shared across all document rows. */
 export function DocumentBatchTable({
   batch,
@@ -34,6 +83,7 @@ export function DocumentBatchTable({
   showLead = false,
   search = "",
   sort = "uploaded_at:desc",
+  visibleIndices,
 }: {
   batch: DocumentBatch;
   rows: ParseRowView[];
@@ -43,6 +93,7 @@ export function DocumentBatchTable({
   showLead?: boolean;
   search?: string;
   sort?: string;
+  visibleIndices?: readonly number[];
 }) {
   const [open, setOpen] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(rows[0]?.index ?? 0);
@@ -52,51 +103,20 @@ export function DocumentBatchTable({
     <Dialog open={open} onOpenChange={setOpen}>
       <TableBody>
         {categories.map(({ id, label, icon: Icon }) => {
-          const categoryRows = rows.filter(({ file }) => {
-            const metadata = batch.files.find(
-              (entry) => entry.path === file.path,
-            );
-            if (batch.canonical && !metadata?.documentId) return false;
-            if (
-              search &&
-              !`${file.name} ${batch.leadName ?? ""}`
-                .toLowerCase()
-                .includes(search.toLowerCase())
-            )
-              return false;
-            return (
-              (batch.kind === "cis"
-                ? "cis"
-                : (metadata?.sourceType ?? "bank")) === id
-            );
-          });
-          // Sorting changes display order only; row.index still addresses the
-          // live processing manifest and remains the value sent to parse routes.
-          categoryRows.sort((a, b) => {
-            const value = (row: ParseRowView) => {
-              const file = batch.files.find(
-                (file) => file.path === row.file.path,
-              );
-              return sort.startsWith("name:")
-                ? row.file.name
-                : sort.startsWith("size_bytes:")
-                  ? (file?.size ?? 0)
-                  : (file?.uploadedAt ?? batch.receivedAt ?? "");
-            };
-            const left = value(a),
-              right = value(b);
-            return (
-              (typeof left === "number" && typeof right === "number"
-                ? left - right
-                : String(left).localeCompare(String(right))) *
-              (sort.endsWith(":asc") ? 1 : -1)
-            );
-          });
-          if (typeFilter !== "all" && typeFilter !== id) return null;
+          const categoryRows = documentCategoryRows(
+            batch,
+            rows,
+            id,
+            typeFilter,
+            search,
+            sort,
+          ).filter(
+            (row) => !visibleIndices || visibleIndices.includes(row.index),
+          );
           if (!categoryRows.length) return null;
           return (
             <Fragment key={id}>
-              <TableRow className="bg-muted/50 hover:bg-muted/50">
+              <TableRow className="hover:bg-transparent">
                 <TableCell colSpan={showLead ? 11 : 10}>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="flex items-center gap-2 font-medium">

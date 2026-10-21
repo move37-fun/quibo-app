@@ -26,9 +26,9 @@ import type { RecentLead } from "@/lib/admin/overview";
 
 export function RecentLeadsCard({ leads }: { leads: RecentLead[] }) {
   const router = useRouter();
-  // Keep this an overview of the same five most recent leads, even when reordered.
+  // The shared table footer pages this loaded recent-lead inventory after sorting.
   const sorting = useTableSort(
-    leads.slice(0, 5),
+    leads,
     {
       name: (lead) => lead.name,
       contact: (lead) => lead.email ?? lead.mobile,

@@ -250,7 +250,7 @@ export function PromptsTab({
       </fieldset>
       <div className="min-w-0 space-y-4">
         {message && (
-          <p role="status" className="rounded-md border bg-muted p-2 text-sm">
+          <p role="status" className="rounded-md border p-2 text-sm">
             {message}
           </p>
         )}
@@ -309,7 +309,7 @@ export function PromptsTab({
                   defaultOpen={false}
                   keepMounted
                 >
-                  <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap">
+                  <pre className="mt-2 max-h-64 overflow-auto rounded-md border p-3 whitespace-pre-wrap">
                     {selected.renderedText}
                   </pre>
                 </CollapsibleSection>
@@ -330,7 +330,7 @@ export function PromptsTab({
                 <p className="break-all text-muted-foreground">
                   Schema SHA-256: {contract.schemaHashes[kind]}
                 </p>
-                <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap break-all">
+                <pre className="mt-2 max-h-64 overflow-auto rounded-md border p-3 whitespace-pre-wrap break-all">
                   {JSON.stringify(contract.schemas[kind], null, 2)}
                 </pre>
                 <p className="mt-2 text-muted-foreground">
@@ -346,7 +346,7 @@ export function PromptsTab({
                 keepMounted
                 className="text-xs"
               >
-                <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap break-all">
+                <pre className="mt-2 max-h-64 overflow-auto rounded-md border p-3 whitespace-pre-wrap break-all">
                   {JSON.stringify(selected?.publicationEvidence, null, 2)}
                 </pre>
               </CollapsibleSection>
@@ -553,7 +553,7 @@ function FieldChanges({ fields }: { fields: ComparedField[] }) {
       <p className="text-xs text-muted-foreground">No comparable fields.</p>
     );
   return (
-    <div className="mt-1 max-h-52 overflow-auto rounded-md bg-muted p-2 text-xs">
+    <div className="mt-1 max-h-52 overflow-auto rounded-md border p-2 text-xs">
       {fields.map((field) => (
         <div
           key={field.path}

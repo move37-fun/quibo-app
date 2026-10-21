@@ -80,6 +80,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { TableBody, TableCell, TableRow } from "@/components/ui/table";
+import {
+  ADMIN_ROW_LIMITS,
+  adminRowLimit,
+  DEFAULT_ADMIN_ROW_LIMIT,
+} from "@/config/admin-tables";
 import { usePagination } from "@/hooks/use-pagination";
 import { csvFilename, toCsv } from "@/lib/admin/csv";
 import { formatCell, plainCellText } from "@/lib/admin/format-cell";
@@ -99,8 +104,8 @@ export interface ClientTableView {
   rowHrefBase?: string;
 }
 
-const PAGE_SIZES = [10, 25, 50, 100];
-const DEFAULT_PAGE_SIZE = 25;
+const PAGE_SIZES = ADMIN_ROW_LIMITS;
+const DEFAULT_PAGE_SIZE = DEFAULT_ADMIN_ROW_LIMIT;
 
 export interface ServerTablePage {
   total: number;
@@ -130,6 +135,7 @@ interface PersistedPrefs {
   columnVisibility?: ColumnVisibilityState;
   columnSizing?: ColumnSizingState;
   pageSize?: number;
+  pageSizeVersion?: 1;
 }
 
 function prefsKey(table: string): string {
@@ -159,6 +165,7 @@ export function DataTableClient({
   serverPage?: ServerTablePage;
 }) {
   const router = useRouter();
+  const rowLimitId = React.useId();
 
   function navigate(overrides: Record<string, string>) {
     if (!serverPage) return;
@@ -256,8 +263,13 @@ export function DataTableClient({
       }
       if (p.columnVisibility) setColumnVisibility(p.columnVisibility);
       if (p.columnSizing) setColumnSizing(p.columnSizing);
-      if (p.pageSize)
-        setPagination((prev) => ({ ...prev, pageSize: p.pageSize as number }));
+      // Old preferences persisted the former default (25) even when no size was
+      // chosen. Migrate that default to 10 without discarding the saved layout.
+      if (p.pageSizeVersion === 1 && p.pageSize)
+        setPagination((prev) => ({
+          ...prev,
+          pageSize: adminRowLimit(p.pageSize),
+        }));
     } catch {
       // Corrupt/blocked storage — fall back to defaults.
     } finally {
@@ -276,6 +288,7 @@ export function DataTableClient({
         columnVisibility,
         columnSizing,
         pageSize: pagination.pageSize,
+        pageSizeVersion: 1,
       };
       window.localStorage.setItem(
         prefsKey(view.table),
@@ -590,6 +603,7 @@ export function DataTableClient({
       {/* Table */}
       <div className="overflow-x-auto rounded-lg border border-border">
         <AdminTable
+          paginate={false}
           columns={table.getVisibleLeafColumns().map((column) => column.id)}
           layout={{
             order: columnOrder,
@@ -631,7 +645,7 @@ export function DataTableClient({
                   className="h-40"
                 >
                   <div className="flex flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-                    <span className="flex size-10 items-center justify-center rounded-full bg-muted">
+                    <span className="flex size-10 items-center justify-center rounded-full border">
                       <Inbox className="size-5" />
                     </span>
                     <p className="text-sm font-medium text-foreground">
@@ -701,12 +715,14 @@ export function DataTableClient({
               : `${firstRow}–${lastRow} of ${totalRows}`}
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="text-xs">Rows per page</span>
+            <label htmlFor={rowLimitId} className="text-xs">
+              Rows per page
+            </label>
             <Select
               value={String(pageSize)}
               onValueChange={(v) => table.setPageSize(Number(v))}
             >
-              <SelectTrigger size="sm" className="w-16">
+              <SelectTrigger id={rowLimitId} size="sm" className="w-16">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
