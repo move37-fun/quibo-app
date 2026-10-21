@@ -40,9 +40,7 @@ it("previews the proposed URL and saves the same video", async () => {
     screen.getByTitle("Quibo video walkthrough").getAttribute("src"),
   ).toContain("/embed/abcdefghijk?");
   await user.click(screen.getByRole("button", { name: "Save video" }));
-  await screen.findByText(
-    "Video saved. Customers will see it the next time they open the walkthrough.",
-  );
+  await screen.findByText("Video saved.");
   expect(fetch).toHaveBeenCalledWith(
     "/api/admin/journey-video",
     expect.objectContaining({

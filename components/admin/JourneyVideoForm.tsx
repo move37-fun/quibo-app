@@ -41,7 +41,7 @@ export function JourneyVideoForm({
       setUrl(body.url);
       setMessage({
         error: false,
-        text: "Video saved. Customers will see it the next time they open the walkthrough.",
+        text: "Video saved.",
       });
     } catch (error) {
       setMessage({

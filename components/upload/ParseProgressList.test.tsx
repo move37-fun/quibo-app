@@ -10,6 +10,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
+
+// These upload integration cases exercise the walkthrough after restoration.
+vi.mock("@/config/journey-video", () => ({
+  CUSTOMER_JOURNEY_VIDEO_ENABLED: true,
+}));
+
 import {
   JourneyVideoProvider,
   JourneyVideoTrigger,
