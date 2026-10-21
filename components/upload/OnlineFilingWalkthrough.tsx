@@ -141,8 +141,44 @@ export function OnlineFilingWalkthrough({
                 </AccordionTrigger>
                 <AccordionContent className="space-y-4 pb-5">
                   {step.paragraphs.map((paragraph) => (
-                    <p key={paragraph} className="text-sm leading-relaxed">
-                      {paragraph}
+                    <p
+                      key={
+                        typeof paragraph === "string"
+                          ? paragraph
+                          : paragraph.before
+                      }
+                      className="text-sm leading-relaxed"
+                    >
+                      {typeof paragraph === "string" ? (
+                        paragraph
+                      ) : (
+                        <>
+                          {paragraph.before}
+                          <a
+                            className="underline underline-offset-4"
+                            href={
+                              paragraph.link === "hmrc"
+                                ? HMRC_ONLINE_FILING_URL
+                                : "#amendment-walkthrough"
+                            }
+                            {...(paragraph.link === "hmrc"
+                              ? {
+                                  target: "_blank",
+                                  rel: "noopener noreferrer",
+                                }
+                              : { onClick: () => setShowAmendment(true) })}
+                          >
+                            {paragraph.label}
+                            {paragraph.link === "hmrc" && (
+                              <span className="sr-only">
+                                {" "}
+                                (opens in a new tab)
+                              </span>
+                            )}
+                          </a>
+                          {paragraph.after}
+                        </>
+                      )}
                     </p>
                   ))}
                   {step.id === "expenses" && (
@@ -170,7 +206,7 @@ export function OnlineFilingWalkthrough({
               </AccordionItem>
             ))}
           </Accordion>
-          <div className="space-y-4">
+          <div id="amendment-walkthrough" className="space-y-4">
             <Button
               variant="outline"
               aria-expanded={showAmendment}
@@ -181,7 +217,7 @@ export function OnlineFilingWalkthrough({
                 : "View amendment walkthrough"}
             </Button>
             {showAmendment && (
-              <div id="amendment-walkthrough" className="space-y-4">
+              <div className="space-y-4">
                 <h4 className="text-lg font-semibold">Already filed?</h4>
                 <AmendmentGuide handover={handover} />
               </div>

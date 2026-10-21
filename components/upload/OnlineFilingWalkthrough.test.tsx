@@ -34,6 +34,25 @@ it("shows actual customer figures beside the relevant step and attributes genuin
       .getAttribute("rel"),
   ).toContain("noreferrer");
 });
+it("links the first filing step directly to HMRC and reveals the amendment section", () => {
+  render(<OnlineFilingWalkthrough handover={handover} />);
+
+  const hmrcLink = screen.getByRole("link", { name: /this link/ });
+  expect(hmrcLink.getAttribute("href")).toBe(
+    "https://www.gov.uk/log-in-file-self-assessment-tax-return",
+  );
+  expect(hmrcLink.getAttribute("target")).toBe("_blank");
+  expect(hmrcLink.getAttribute("rel")).toContain("noopener");
+
+  const amendmentLink = screen.getByRole("link", { name: /amendment link/ });
+  expect(amendmentLink.getAttribute("href")).toBe("#amendment-walkthrough");
+  expect(screen.queryByText("Already filed?")).toBeNull();
+  fireEvent.click(amendmentLink);
+  expect(screen.getByText("Already filed?")).toBeTruthy();
+  expect(
+    screen.getByText("Already filed?").closest("#amendment-walkthrough"),
+  ).not.toBeNull();
+});
 it("points each supplied amount at the exact online question and keeps expenses on the single-total route", () => {
   render(<OnlineFilingWalkthrough handover={handover} />);
   fireEvent.click(screen.getByRole("button", { name: /Enter your income/ }));
