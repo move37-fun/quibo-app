@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FILING_DRAFT_KEYS } from "@/lib/filing/filing-draft-values";
 
 // The route's behaviour hinges on the PAPER_POST_FLOW_ENABLED gate, so we mock the config
 // module to drive both states. A getter over hoisted state means the route (which reads the
@@ -16,10 +15,6 @@ async function storedPdfFixture() {
     .addPage({ size: "a4", insertAt: 0 })
     .drawText("Obsolete posting instructions");
   return new Uint8Array(await doc.save());
-}
-async function deliveredPdf(bytes: Uint8Array) {
-  const { onlineFilingPdf } = await import("@/lib/filing/online-filing-pdf");
-  return onlineFilingPdf(bytes, "2025/26");
 }
 const state = vi.hoisted(() => ({ flag: false }));
 vi.mock("@/config/paper-post", () => ({
@@ -356,6 +351,48 @@ describe("POST /api/prepared-return — flag gate", () => {
     state.flag = false;
     const res = await POST(post(validBody()));
     expect(res.status).toBe(404);
+  });
+});
+
+describe("retired generated-return formats", () => {
+  it.each(["pdf", "preflight"])(
+    "returns no document for %s across all ownership shapes",
+    async (format) => {
+      state.flag = true;
+      for (const body of [
+        validBody(),
+        { ownership: { kind: "session", leadId: "lead-1" } },
+        { ownership: { kind: "token", token: "token-1" } },
+        { downloadToken: "receipt-1" },
+        {
+          revisionId: "revision-1",
+          ownership: { kind: "session", leadId: "lead-1" },
+        },
+      ]) {
+        const response = await POST(
+          new Request(`http://localhost/api/prepared-return?format=${format}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(body),
+          }),
+        );
+        expect(response.status).toBe(410);
+        expect(response.headers.get("content-type")).not.toContain(
+          "application/pdf",
+        );
+      }
+    },
+  );
+  it("rejects unknown formats explicitly", async () => {
+    state.flag = true;
+    const response = await POST(
+      new Request("http://localhost/api/prepared-return?format=docx", {
+        method: "POST",
+        body: JSON.stringify(validBody()),
+      }),
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "invalid_format" });
   });
 });
 
@@ -785,21 +822,6 @@ describe("POST /api/prepared-return — the nine TR2 questions", () => {
     delete (body.personal as Partial<typeof body.personal>).supplementaryPages;
     expect((await POST(post(body))).status).toBe(400);
   });
-
-  it("produces a PDF when additional supplementary pages are needed", async () => {
-    state.flag = true;
-    const res = await POST(
-      new Request("http://localhost/api/prepared-return?format=pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(withAnswers({ foreign: true, employment: true })),
-      }),
-    );
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("application/pdf");
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe("%PDF-");
-  });
 });
 
 describe("POST /api/prepared-return?format=pdf — the customer's actual path", () => {
@@ -810,39 +832,13 @@ describe("POST /api/prepared-return?format=pdf — the customer's actual path", 
       body: JSON.stringify(body),
     });
 
-  it("returns a downloadable PDF of the official forms", async () => {
-    state.flag = true;
-    const res = await POST(pdfPost(validBody()));
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("application/pdf");
-    // Hyphenated, not "2025/26" — a slash in a download filename is a path separator.
-    expect(res.headers.get("content-disposition")).toContain(
-      'filename="prepared-tax-return-2025-26.pdf"',
-    );
-    expect(res.headers.get("content-disposition")).not.toContain("/26.pdf");
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    expect(String.fromCharCode(...bytes.slice(0, 4))).toBe("%PDF");
-    // 1 cover + SA100 TR1–TR8 + SA103S SES1–2. Proves the guidance sheet is gone end to end.
-    const { PDF } = await import("@libpdf/core");
-    expect((await PDF.load(bytes)).getPageCount()).toBe(11);
-  });
-
-  it("applies the same fail-closed guards to the PDF branch, not just the HTML one", async () => {
-    state.flag = true;
-    const wrongYear = validBody();
-    wrongYear.personal.taxYear = "2022/23";
-    const res = await POST(pdfPost(wrongYear));
-    expect(res.status).toBe(400);
-    expect(res.headers.get("content-type")).toContain("application/json");
-  });
-
   it("404s while the flow is dark, even for the PDF branch", async () => {
     state.flag = false;
     expect((await POST(pdfPost(validBody()))).status).toBe(404);
   });
 });
 
-describe("POST /api/prepared-return?format=boxes — the online handover", () => {
+describe("anonymous guide access", () => {
   const boxesPost = (body: unknown) =>
     new Request("http://localhost/api/prepared-return?format=boxes", {
       method: "POST",
@@ -850,76 +846,14 @@ describe("POST /api/prepared-return?format=boxes — the online handover", () =>
       body: JSON.stringify(body),
     });
 
-  it("returns the grouped handover rows", async () => {
+  it("requires a paid ownership proof before serving figures", async () => {
     state.flag = true;
-    const res = await POST(boxesPost(validBody()));
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as {
-      ok: boolean;
-      handover: {
-        taxYear: string;
-        business: { box: string }[];
-        figures: {
-          box: string;
-          action: { kind: string; copyValue?: string };
-        }[];
-      };
-    };
-    expect(body.ok).toBe(true);
-    expect(body.handover.taxYear).toBe("2025/26");
-    expect(body.handover.business.map((r) => r.box)).toEqual([
-      "1",
-      "2",
-      "5Q",
-      "6Q",
-      "7",
-      "8",
-    ]);
-    // turnover 42,000 − expenses 9,000 = 33,000 profit, copied bare.
-    const box21 = body.handover.figures.find((r) => r.box === "21");
-    expect(box21?.action.copyValue).toBe("33000");
+    const response = await POST(boxesPost(validBody()));
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: "ownership_required" });
   });
 
-  it("sends no identity or bank detail to the browser", async () => {
-    state.flag = true;
-    const withBank = validBody() as Record<string, unknown> & {
-      personal: Record<string, unknown>;
-    };
-    withBank.personal.bankDetails = validBank();
-    const text = await (await POST(boxesPost(withBank))).text();
-    for (const secret of [
-      "Jordan Reyes", // name
-      "1234567890", // UTR
-      "AB123456C", // NI number
-      "1985-03-07", // date of birth
-      "12 Example Row", // address line
-      "Newcastle", // town — was missing, so a town leak would not have been caught
-      "NE2 2BB", // HOME postcode (distinct from the business one shown in box 2)
-      "Example Bank plc", // bank name — was missing
-      "00-44-55", // sort code as typed — was missing
-      "004455", // …and normalised, since the route may strip separators
-      "01234567", // account number
-    ]) {
-      expect(text).not.toContain(secret);
-    }
-  });
-
-  // The control for the assertion above. Without it, every `not.toContain` would pass
-  // just as happily against an empty body or an error response, and the test would be
-  // asserting nothing at all — which is the failure mode a PII allow-list test cannot
-  // afford. The business postcode is the one location value the handover is SUPPOSED to
-  // carry (SES 1 box 2), so it doubles as proof the response is the real box list.
-  it("still carries the business postcode, proving the leak check reads a real handover", async () => {
-    state.flag = true;
-    const withBank = validBody() as Record<string, unknown> & {
-      personal: Record<string, unknown>;
-    };
-    withBank.personal.bankDetails = validBank();
-    const text = await (await POST(boxesPost(withBank))).text();
-    expect(text).toContain("NE1 1AA");
-  });
-
-  it("404s while the flow is dark, like every other branch", async () => {
+  it("stays dark when the flow is disabled", async () => {
     state.flag = false;
     expect((await POST(boxesPost(validBody()))).status).toBe(404);
   });
@@ -928,8 +862,8 @@ describe("POST /api/prepared-return?format=boxes — the online handover", () =>
 // Rich's scope reminder: "where the paper route refuses to proceed … this route must refuse
 // identically, because the constraint is the taxpayer's circumstances rather than the medium."
 // Parameterising over the formats is what stops the two drifting.
-describe.each(["pdf", "boxes"] as const)(
-  "POST /api/prepared-return?format=%s — refuses identically",
+describe.each(["html"] as const)(
+  "POST /api/prepared-return?format=%s — validates the anonymous HTML aid",
   (format) => {
     const send = (body: unknown) =>
       POST(
@@ -1068,12 +1002,12 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
   });
 
   it.each(["card_required", "payment_pending", "payment_failed"])(
-    "refuses clean boxes and PDF while the payment is %s",
+    "refuses clean boxes while the payment is %s",
     async (kind) => {
       state.flag = true;
       signedInWithAuthorization();
       entitlementState.kind = kind;
-      for (const format of ["boxes", "pdf"]) {
+      for (const format of ["boxes"]) {
         const res = await POST(
           new Request(`http://localhost/api/prepared-return?format=${format}`, {
             method: "POST",
@@ -1234,14 +1168,13 @@ describe("POST /api/prepared-return — the authorised-case figure source", () =
 
   // The calculator must be completely unaffected: no session, no snapshot, and
   // the body's own figures are still what gets prepared.
-  it("leaves the calculator path alone when no authorizedCase is sent", async () => {
+  it("requires ownership when no authorizedCase is sent", async () => {
     state.flag = true;
     authState.email = null;
 
     const res = await POST(boxesPost(validBody()));
 
-    expect(res.status).toBe(200);
-    expect((await boxValues(res))["20"]).toBe("9000");
+    expect(res.status).toBe(403);
   });
 
   // ⛔ THE ADDITIVE CONTRACT. `PrepareReturnForm` sends `authorizedCase` on the
@@ -1359,249 +1292,6 @@ describe("POST /api/prepared-return — the token figure source", () => {
     tokenState.leads = new Map([["tok_live", TOKEN_LEAD]]);
   });
 
-  describe.each(["session", "token"] as const)(
-    "recorded rendering profile for %s",
-    (kind) => {
-      function request(format: "preflight" | "pdf") {
-        if (kind === "session") {
-          authState.email = "owner@example.com";
-          authState.caseIds = [TOKEN_LEAD];
-        }
-        return new Request(
-          `http://localhost/api/prepared-return?format=${format}`,
-          {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({
-              ...validBody(),
-              ownership:
-                kind === "token"
-                  ? { kind, token: "tok_live" }
-                  : { kind, leadId: TOKEN_LEAD },
-              renderingProfile: "legacy-v1",
-            }),
-          },
-        );
-      }
-      it("new_preflight_stages_gotenberg_profile_before_payment", async () => {
-        rendering.selected = "gotenberg-v1";
-        const response = await POST(request("preflight"));
-        expect(response.status).toBe(200);
-        expect(response.headers.get("content-type")).toContain(
-          "application/json",
-        );
-        expect(await response.json()).toEqual({
-          ok: true,
-          artifactId: "artifact-1",
-          figureDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
-        });
-        expect(artifactStore.stage).toHaveBeenLastCalledWith(
-          expect.objectContaining({ renderingProfile: "gotenberg-v1" }),
-        );
-      });
-      it("unpaid_download_refuses", async () => {
-        tokenWithAuthorization();
-        entitlementState.kind = "unpaid";
-        try {
-          expect((await POST(request("pdf"))).status).toBe(409);
-          expect(rendering.render).not.toHaveBeenCalled();
-        } finally {
-          entitlementState.kind = "ready";
-        }
-      });
-      it("renderer_outage_serves_ready_artifact_after_flag_toggle", async () => {
-        tokenWithAuthorization();
-        authState.preparedArtifactId = "original";
-        rendering.lookup.mockResolvedValue({ kind: "unavailable" });
-        const bytes = await storedPdfFixture();
-        artifactStore.readyById.mockResolvedValueOnce({
-          id: "original",
-          leadId: TOKEN_LEAD,
-          bytes,
-        });
-        const response = await POST(request("pdf"));
-        expect(response.status).toBe(200);
-        expect(new Uint8Array(await response.arrayBuffer())).toEqual(
-          await deliveredPdf(bytes),
-        );
-        expect(rendering.render).not.toHaveBeenCalled();
-        expect(rendering.lookup).not.toHaveBeenCalled();
-      });
-      it("historical_missing_pdf_uses_original_profile", async () => {
-        tokenWithAuthorization();
-        authState.preparedArtifactId = "original";
-        rendering.lookup.mockImplementation(
-          async (artifactId, leadId, figureDigest) => ({
-            kind: "bound",
-            binding: {
-              artifactId,
-              leadId,
-              figureDigest,
-              profile: "gotenberg-v1",
-            },
-          }),
-        );
-        const response = await POST(request("pdf"));
-        expect(response.status).toBe(200);
-        expect(rendering.render).toHaveBeenCalledWith(
-          expect.objectContaining({ profile: "gotenberg-v1" }),
-        );
-        expect(artifactStore.latestReady).toHaveBeenLastCalledWith(
-          TOKEN_LEAD,
-          expect.any(String),
-          "original",
-          "gotenberg-v1",
-        );
-      });
-      it("replacement_profile_mismatch_refuses", async () => {
-        tokenWithAuthorization();
-        authState.preparedArtifactId = "original";
-        rendering.lookup.mockResolvedValue({ kind: "unavailable" });
-        expect((await POST(request("pdf"))).status).toBe(503);
-        expect(rendering.render).not.toHaveBeenCalled();
-      });
-      it("explicit_retry_can_prepare_after_failure", async () => {
-        rendering.selected = "gotenberg-v1";
-        artifactStore.stage.mockClear();
-        preflightEffects.saveAuthorization.mockClear();
-        preflightEffects.chargeFilingFee.mockClear();
-        // The conversion was forwarded, but its response was lost. Do not replay it.
-        rendering.render.mockRejectedValueOnce(
-          new Error("conversion_response_lost"),
-        );
-        const failed = await POST(request("preflight"));
-        expect(failed.status).toBe(503);
-        expect(await failed.json()).toMatchObject({
-          ok: false,
-          error: expect.stringContaining("before paying"),
-        });
-        expect(rendering.render).toHaveBeenCalledTimes(1);
-        expect(artifactStore.stage).not.toHaveBeenCalled();
-        expect(authState.authorised).toBeNull();
-        expect(preflightEffects.saveAuthorization).not.toHaveBeenCalled();
-        expect(preflightEffects.chargeFilingFee).not.toHaveBeenCalled();
-        // Only this separate caller request starts a new conversion.
-        const retried = await POST(request("preflight"));
-        expect(retried.status).toBe(200);
-        expect(rendering.render).toHaveBeenCalledTimes(2);
-        expect(artifactStore.stage).toHaveBeenCalledTimes(1);
-        expect(artifactStore.stage).toHaveBeenLastCalledWith(
-          expect.objectContaining({ renderingProfile: "gotenberg-v1" }),
-        );
-        expect(await retried.json()).toMatchObject({
-          ok: true,
-          artifactId: "artifact-1",
-        });
-        expect(preflightEffects.saveAuthorization).not.toHaveBeenCalled();
-        expect(preflightEffects.chargeFilingFee).not.toHaveBeenCalled();
-      });
-      it("historical_unbound_authorization_stays_legacy", async () => {
-        tokenWithAuthorization();
-        rendering.selected = "gotenberg-v1";
-        expect((await POST(request("preflight"))).status).toBe(200);
-        expect(rendering.render).toHaveBeenLastCalledWith(
-          expect.objectContaining({ profile: "legacy-v1" }),
-        );
-      });
-    },
-  );
-
-  it("validates filing details before authorization without disclosing clean figures", async () => {
-    const body = {
-      ...validBody(),
-      ownership: { kind: "token", token: "tok_live" },
-    };
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=preflight", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      ok: true,
-      artifactId: "artifact-1",
-      figureDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
-    });
-    expect(artifactStore.stage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        leadId: TOKEN_LEAD,
-        bytes: expect.any(Uint8Array),
-      }),
-    );
-    expect(liveFigure).toHaveBeenCalledWith({
-      kind: "lead",
-      leadId: TOKEN_LEAD,
-    });
-    expect(authState.authorised).toBeNull();
-  });
-
-  it("prepares the same private PDF for a verified dashboard case before payment", async () => {
-    authState.email = "owner@example.com";
-    authState.caseIds = ["dashboard-lead"];
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=preflight", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...validBody(),
-          ownership: { kind: "session", leadId: "dashboard-lead" },
-        }),
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect(artifactStore.stage).toHaveBeenCalledWith(
-      expect.objectContaining({
-        leadId: "dashboard-lead",
-        bytes: expect.any(Uint8Array),
-      }),
-    );
-    expect(liveFigure).toHaveBeenCalledWith({
-      kind: "profile",
-      leadId: "dashboard-lead",
-      profileId: "profile_1",
-      taxYear: "2025/26",
-      taxRegion: "rest_of_uk",
-    });
-  });
-
-  it("ignores old filing drafts when preparing a financial-only pack", async () => {
-    const draftValues = Object.fromEntries(
-      FILING_DRAFT_KEYS.map((key) => [key, ""]),
-    );
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=preflight", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...validBody(),
-          draftValues,
-          ownership: { kind: "token", token: "tok_live" },
-        }),
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect(artifactStore.stage).toHaveBeenCalled();
-    expect(markReviewed).not.toHaveBeenCalled();
-  });
-
-  it("ignores old supplementary answers and leaves those fields for handwriting", async () => {
-    const body = validBody();
-    body.personal.supplementaryPages = supplementaryPages({ ukProperty: true });
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=preflight", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...body,
-          ownership: { kind: "token", token: "tok_live" },
-        }),
-      }),
-    );
-    expect(response.status).toBe(200);
-  });
-
   afterEach(() => {
     authState.authorised = null;
     authState.authorizedForLeadId = null;
@@ -1627,35 +1317,6 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect(boxes["9"]).toBe("31000");
     expect(boxes["38"]).toBe("6200");
   });
-
-  it("downloads the purchased PDF through a receipt even without an upload token, sign-in or new-purchase flag", async () => {
-    tokenWithAuthorization();
-    journeyState.stepped = false;
-    tokenState.leads.clear();
-    receiptState.resolve.mockResolvedValue({
-      leadId: TOKEN_LEAD,
-      original: {
-        id: "purchased-authorization",
-        figures: authState.authorised,
-        artifactId: "purchased-artifact",
-        authorizedAt: "2026-10-01",
-        seq: 1,
-      },
-    });
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=pdf", {
-        method: "POST",
-        body: JSON.stringify({
-          downloadToken: "a".repeat(64),
-          figures: { turnover: 1 },
-        }),
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("application/pdf");
-    expect((await response.arrayBuffer()).byteLength).toBeGreaterThan(1000);
-    expect(receiptState.resolve).toHaveBeenCalledWith("a".repeat(64));
-  });
   it("returns only the receipt’s purchased figures as a private table without rendering", async () => {
     tokenWithAuthorization();
     const figures = { ...authState.authorised };
@@ -1679,93 +1340,6 @@ describe("POST /api/prepared-return — the token figure source", () => {
         .copyValue,
     ).toBe("31000");
     expect(rendering.render).not.toHaveBeenCalled();
-  });
-  it("delivers the receipt's purchased original rather than a later authorization", async () => {
-    tokenWithAuthorization();
-    const figures = { ...authState.authorised };
-    receiptState.resolve.mockResolvedValue({
-      leadId: TOKEN_LEAD,
-      original: {
-        id: "purchased-authorization",
-        figures,
-        artifactId: "purchased-artifact",
-        authorizedAt: "2026-10-01",
-        seq: 1,
-      },
-    });
-    tokenWithAuthorization({ box9: 70000 });
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=pdf", {
-        method: "POST",
-        body: JSON.stringify({ downloadToken: "a".repeat(64) }),
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect(rendering.render).toHaveBeenCalledWith(
-      expect.objectContaining({
-        snapshot: expect.objectContaining({ box9: 31000 }),
-      }),
-    );
-  });
-  it.each(["preflight", "html"])(
-    "a download receipt cannot prepare or access %s",
-    async (format) => {
-      tokenWithAuthorization();
-      receiptState.resolve.mockClear();
-      const response = await POST(
-        new Request(`http://localhost/api/prepared-return?format=${format}`, {
-          method: "POST",
-          body: JSON.stringify({
-            downloadToken: "a".repeat(64),
-            ...validBody(),
-          }),
-        }),
-      );
-      expect(response.status).toBe(404);
-      expect(receiptState.resolve).not.toHaveBeenCalled();
-    },
-  );
-  it("refuses an invalid or revoked receipt instead of falling through to anonymous figures", async () => {
-    tokenWithAuthorization();
-    receiptState.resolve.mockResolvedValue(null);
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=pdf", {
-        method: "POST",
-        body: JSON.stringify({ downloadToken: "invalid", ...validBody() }),
-      }),
-    );
-    expect(response.status).toBe(404);
-    expect(response.headers.get("content-type")).not.toBe("application/pdf");
-  });
-
-  it("updates the stored PDF guidance after payment without asking for identity again", async () => {
-    tokenWithAuthorization();
-    authState.preparedArtifactId = "artifact-1";
-    const bytes = await storedPdfFixture();
-    artifactStore.readyById.mockResolvedValueOnce({
-      id: "artifact-1",
-      leadId: TOKEN_LEAD,
-      bytes,
-    });
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ownership: { kind: "token", token: "tok_live" },
-        }),
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect(response.headers.get("content-type")).toBe("application/pdf");
-    expect(new Uint8Array(await response.arrayBuffer())).toEqual(
-      await deliveredPdf(bytes),
-    );
-    expect(artifactStore.readyById).toHaveBeenCalledWith(
-      "artifact-1",
-      TOKEN_LEAD,
-      expect.stringMatching(/^[0-9a-f]{64}$/),
-    );
   });
 
   // ⛔ THE ATTACK. A link holder must not be able to name somebody else's lead
@@ -1857,25 +1431,6 @@ describe("POST /api/prepared-return — the token figure source", () => {
     expect(response.status).toBe(200);
     expect((await boxValues(response))["20"]).toBe("7250");
     expect(response.headers.get("cache-control")).toContain("no-store");
-  });
-
-  it("allows only a confirmed paid PDF download when the stepped journey is disabled", async () => {
-    tokenWithAuthorization();
-    journeyState.stepped = false;
-    entitlementState.kind = "ready";
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=pdf", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ownership: { kind: "token", token: "tok_live" },
-        }),
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect(
-      new TextDecoder().decode((await response.arrayBuffer()).slice(0, 5)),
-    ).toBe("%PDF-");
   });
 
   it("⛔ leaves the SESSION branch preparing a return with the stepped journey off", async () => {
@@ -2050,140 +1605,7 @@ describe("question-free paid pack", () => {
     artifactStore.stage.mockClear();
     artifactStore.markReady.mockClear();
   });
-  it("preflights a trading loss as an online guide without staging an unsigned PDF", async () => {
-    const base = await liveFigure();
-    liveFigure.mockResolvedValueOnce({
-      ...base,
-      figure: {
-        ...base.figure,
-        result: {
-          ...base.figure.result,
-          boxes: {
-            ...base.figure.result.boxes,
-            box9: 3312,
-            box10: 0,
-            box20: 21242,
-            box21: -17930,
-            box28: 0,
-            box31: 0,
-            box38: 663,
-          },
-          expenses: { ...base.figure.result.expenses, totalPence: 2124200 },
-          taxDuePence: 0,
-          overpaidPence: 66300,
-        },
-      },
-    });
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=preflight", {
-        method: "POST",
-        body: JSON.stringify({
-          ownership: { kind: "token", token: "tok_live" },
-        }),
-      }),
-    );
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({
-      ok: true,
-      delivery: "online",
-      figureDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
-    });
-    expect(artifactStore.stage).not.toHaveBeenCalled();
-  });
-  it.each(["token", "session"])(
-    "recovers purchased source detail without consulting live documents for %s",
-    async (kind) => {
-      const { demoSnapshot, demoResult, demoAnswers, demoApplied } =
-        await import("@/app/dev/return-preview/fixture");
-      const { buildCalculationBreakdown } = await import(
-        "@/lib/filing/calculation-breakdown"
-      );
-      authState.authorised = {
-        ...demoSnapshot,
-        calculationBreakdown: buildCalculationBreakdown(
-          demoResult,
-          "rest_of_uk",
-          "2025/26",
-          demoAnswers,
-          demoApplied,
-        ),
-      };
-      authState.email = "owner@example.com";
-      authState.caseIds = ["lead-paid"];
-      liveFigure.mockClear();
-      const response = await POST(
-        new Request("http://localhost/api/prepared-return?format=pdf", {
-          method: "POST",
-          body: JSON.stringify({
-            ownership:
-              kind === "token"
-                ? { kind, token: "tok_live" }
-                : { kind, leadId: "lead-paid" },
-          }),
-        }),
-      );
-      expect(response.status).toBe(200);
-      const { PDF } = await import("@libpdf/core");
-      const pdf = await PDF.load(new Uint8Array(await response.arrayBuffer()));
-      const text = pdf
-        .getPages()
-        .slice(11)
-        .flatMap((page) =>
-          page
-            .extractText()
-            .lines.flatMap((line) =>
-              line.spans.flatMap((span) => span.chars.map((char) => char.char)),
-            ),
-        )
-        .join("");
-      expect(text).toContain("Public liability insurance");
-      expect(text).toContain("Exact expense total");
-      expect(text).toContain("£5,000.00");
-      expect(text).toContain("20%");
-      expect(liveFigure).not.toHaveBeenCalled();
-    },
-  );
-  it.each(["token", "session"])(
-    "prepares privately without identity or declaration for %s",
-    async (kind) => {
-      authState.email = "owner@example.com";
-      authState.caseIds = ["lead-paid"];
-      const ownership =
-        kind === "token"
-          ? { kind, token: "tok_live" }
-          : { kind, leadId: "lead-paid" };
-      const response = await POST(
-        new Request("http://localhost/api/prepared-return?format=preflight", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ownership }),
-        }),
-      );
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({
-        ok: true,
-        artifactId: "artifact-1",
-        figureDigest: expect.stringMatching(/^[0-9a-f]{64}$/),
-      });
-      expect(artifactStore.stage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          leadId: "lead-paid",
-          bytes: expect.any(Uint8Array),
-        }),
-      );
-    },
-  );
-  it("does not fall back to anonymous output for malformed explicit ownership", async () => {
-    const response = await POST(
-      new Request("http://localhost/api/prepared-return?format=pdf", {
-        method: "POST",
-        body: JSON.stringify({ ...validBody(), ownership: { kind: "token" } }),
-      }),
-    );
-    expect(response.status).toBe(400);
-    expect(response.headers.get("content-type")).not.toBe("application/pdf");
-  });
-  it.each(["pdf", "boxes", "html", ""])(
+  it.each(["boxes", "html", ""])(
     "never releases unpaid output through %s",
     async (format) => {
       authState.authorised = {
@@ -2232,102 +1654,6 @@ vi.mock("@/lib/return-revisions/download", () => ({
 vi.mock("@/lib/return-revisions/original", () => ({
   readOriginalPaidReturn: revisionDownload.original,
 }));
-describe("selected revised PDF", () => {
-  beforeEach(() => {
-    state.flag = true;
-    revisionDownload.owned = true;
-    revisionDownload.download.mockReset();
-    revisionDownload.download.mockImplementation(
-      async () => revisionDownload.result,
-    );
-  });
-  function revisionRequest() {
-    return new Request("http://localhost/api/prepared-return?format=pdf", {
-      method: "POST",
-      body: JSON.stringify({
-        ownership: { kind: "token", token: "private" },
-        revisionId: "revision",
-      }),
-    });
-  }
-  it("refuses draft PDFs", async () => {
-    revisionDownload.result = { kind: "error", code: "revision_required" };
-    expect((await POST(revisionRequest())).status).toBe(409);
-  });
-  it("returns selected published bytes", async () => {
-    revisionDownload.result = {
-      id: "pdf",
-      bytes: new Uint8Array([37, 80, 68, 70]),
-    };
-    const res = await POST(revisionRequest());
-    expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toBe("application/pdf");
-    expect(new Uint8Array(await res.arrayBuffer())).toEqual(
-      revisionDownload.result.bytes,
-    );
-  });
-  it("refuses foreign proof before reading a revision", async () => {
-    revisionDownload.owned = false;
-    expect((await POST(revisionRequest())).status).toBe(404);
-    expect(revisionDownload.download).not.toHaveBeenCalled();
-  });
-});
-
-it("regenerates an expired original from the bound original instead of a later authorization", async () => {
-  state.flag = true;
-  entitlementState.kind = "ready";
-  const original = {
-    taxYear: "2025/26",
-    taxRegion: "rest_of_uk",
-    box9: 30000,
-    box10: 0,
-    box20: 5000,
-    box38: 6000,
-    box25: null,
-    box24_1: null,
-  };
-  authState.email = "customer@example.com";
-  authState.caseIds = ["lead"];
-  authState.authorised = { ...original, box20: 15000 };
-  revisionDownload.original.mockResolvedValue({
-    id: "original",
-    figures: original,
-    artifactId: "original-pdf",
-  } as never);
-  try {
-    const res = await POST(
-      new Request("http://localhost/api/prepared-return?format=pdf", {
-        method: "POST",
-        body: JSON.stringify({
-          ownership: { kind: "session", leadId: "lead" },
-        }),
-      }),
-    );
-    expect(res.status).toBe(200);
-    expect(artifactStore.stage).toHaveBeenCalledWith(
-      expect.objectContaining({ replacesArtifactId: "original-pdf" }),
-    );
-    const { PDF } = await import("@libpdf/core");
-    const pages = (
-      await PDF.load(new Uint8Array(await res.arrayBuffer()))
-    ).getPages();
-    const text = pages
-      .map((p) =>
-        p
-          .extractText()
-          .lines.map((l) =>
-            l.spans.map((s) => s.chars.map((c) => c.char).join("")).join(""),
-          )
-          .join(" "),
-      )
-      .join(" ");
-    expect(text).toContain("SA103S box 20 allowable expenses: £5,000");
-    expect(text).not.toContain("revision");
-  } finally {
-    revisionDownload.original.mockResolvedValue(null);
-  }
-});
-
 vi.mock("@/lib/return-revisions/view", () => ({
   loadRevisionView: revisionDownload.view,
 }));

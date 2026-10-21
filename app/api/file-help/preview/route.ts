@@ -13,10 +13,7 @@
  */
 
 import { NextResponse } from "next/server";
-import { SA103S_PDF_LAYOUT_SIGNED_OFF } from "@/config/hmrc-pdf-layout";
 import { readEnv } from "@/lib/env";
-import { loadFilingTemplates } from "@/lib/filing/load-templates";
-import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
   prepareSa103sReturn,
   renderPreparedReturnHtml,
@@ -32,29 +29,12 @@ export async function GET(request: Request) {
     return new NextResponse(null, { status: 404 });
   }
 
+  if (new URL(request.url).searchParams.get("format") === "pdf") {
+    return NextResponse.json({ error: "format_retired" }, { status: 410 });
+  }
+
   // Pure generator over the fabricated sample — no PII, no store, no persistence.
   const prepared = prepareSa103sReturn(SAMPLE_RETURN_INPUT);
-
-  // `?format=pdf` renders the filled OFFICIAL HMRC PDFs so Aaron can review the real output.
-  // This is the sign-off tool for the coordinate layout, so it ALWAYS draws every overlay —
-  // stamped "DRAFT" while the layout is unsigned so it can't be mistaken for final.
-  if (new URL(request.url).searchParams.get("format") === "pdf") {
-    let pdf: Uint8Array<ArrayBuffer>;
-    try {
-      const templates = await loadFilingTemplates(request);
-      pdf = await fillPreparedReturnPdf(prepared, templates, {
-        overlayCoordinates: true,
-        draftStamp: !SA103S_PDF_LAYOUT_SIGNED_OFF,
-      });
-    } catch {
-      return new NextResponse("Failed to render preview PDF.", { status: 500 });
-    }
-    // Blob wrapper — a bare Uint8Array trips the Response body types; valid on Workers.
-    return new NextResponse(new Blob([pdf], { type: "application/pdf" }), {
-      status: 200,
-      headers: { "content-type": "application/pdf" },
-    });
-  }
 
   const html = renderPreparedReturnHtml(prepared);
   return new NextResponse(html, {

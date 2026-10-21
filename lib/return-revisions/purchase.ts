@@ -46,10 +46,7 @@ export async function bindAuthorizationForCharge(
   if (!original) return failure;
   const digest = await preparedArtifactDigest(original.figures);
   for (const record of records) {
-    if (
-      record.artifactId !== original.artifactId ||
-      (await preparedArtifactDigest(record.figures)) !== digest
-    )
+    if ((await preparedArtifactDigest(record.figures)) !== digest)
       return failure;
   }
   return (await deps.payments.bindPaymentAuthorization(
@@ -119,10 +116,7 @@ export async function resolvePaidPurchase(
       if (!original) return failure;
       const digest = await preparedArtifactDigest(original.figures);
       for (const candidate of candidates) {
-        if (
-          candidate.artifactId !== original.artifactId ||
-          (await preparedArtifactDigest(candidate.figures)) !== digest
-        )
+        if ((await preparedArtifactDigest(candidate.figures)) !== digest)
           return failure;
       }
     }

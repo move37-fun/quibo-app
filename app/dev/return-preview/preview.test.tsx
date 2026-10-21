@@ -12,9 +12,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("simulates payment locally and reveals the table only after confirmation", async () => {
+it("simulates payment locally and reveals the guide only after confirmation", async () => {
   const transport = vi.fn(
-    async () => new Response(new Blob(["%PDF"], { type: "application/pdf" })),
+    async () => new Response("unexpected", { status: 500 }),
   );
   vi.stubGlobal("fetch", transport);
   vi.stubGlobal(
@@ -74,19 +74,14 @@ it("shows a revision draft with fresh consent and rejects every billing transpor
   expect(transport).not.toHaveBeenCalled();
 });
 
-it("preview_profile_choice_selects_only_the_development_pdf_transport", async () => {
+it("development preview exposes only the online guide", async () => {
   const transport = vi.fn(
-    async () =>
-      new Response("%PDF", { headers: { "content-type": "application/pdf" } }),
+    async () => new Response("unexpected", { status: 500 }),
   );
   vi.stubGlobal("fetch", transport);
   render(<ReturnPreviewFixture />);
-  fireEvent.change(screen.getByLabelText("PDF renderer"), {
-    target: { value: "gotenberg-v1" },
-  });
-  await fetch("/api/prepared-return?format=pdf");
-  expect(transport).toHaveBeenCalledWith(
-    "/dev/return-preview/pdf?profile=gotenberg-v1",
-  );
+  expect(screen.queryByLabelText("PDF renderer")).toBeNull();
+  expect(screen.queryByRole("button", { name: /download.*pdf/i })).toBeNull();
   expect((await fetch("/api/billing/setup-intent")).status).toBe(403);
+  expect(transport).not.toHaveBeenCalled();
 });
