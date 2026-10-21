@@ -1,0 +1,182 @@
+[
+  {
+    "file": "public/hmrc/online-filing/live-captures/filing_2025_26/desktop_views/26_single_total_expenses.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2025/26",
+    "sha256": "a618cc0089e0730cb38e63a7938c17762f309409d852ade98145c3b33b5bb5bb"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/filing_2025_26/mobile_views/26_single_total_expenses.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2025/26",
+    "sha256": "75ce24e4c0750d552fcff2ca83c282faa8e4e25908946df8007b9574ece7ae39"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/00_amend_entry_point.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "f22c10039c31a0eaf8c86f1d038c10cab6fdc0565714c519f955870323d4c4a2"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/01_amendment_welcome.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "0c7947f38873cc1f1eb598a21229aeeb716c7eadd487649862981956f8d37a50"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/02_choose_amend_figures.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "c2824b03ce7a7b862f425071d56760a5f8fa1bb89a991b9ae120cfbf61c3a432"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/03_amendment_progress.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "ad92af0fc9a64a645615455b4fd465ed20a6343a4e52b5b8fc080ffabc71e943"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/04_amend_income.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "6c3a450a1a66dbe141ba797b5cc02de1269987e18466174a49c0444669a63146"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/05_amend_capital_allowances.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "d9cdc5af37c3909848cb429fcaa08de8dc445697ac800688ea19072cad6384ca"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/06_amend_adjustments.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "33fe431010c13b5472d5d83945cfcce90eb3a506337c158419417b7e1f7ab3b9"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/07_amend_cis_deductions.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "88b0939b4ede76026d2d8dc6530b2d3216c6479a621482284fcdf7f169362aa3"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/08_amend_self_employment_summary.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "252530e625f32f113993672a6247d05df971283bc33c9c2768b5ee0521ea321b"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/09_amend_check_return.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "519cd0a6832040a7663af20730025e297d53be9fc69e6952730a3538c106129a"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/10_amend_calculation_summary.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "9b189a23299b28fac83e9c9f45da762553da32c107803d5c3d6299a1acb4589d"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/11_amend_full_calculation.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "d768d589251a5f1aec9157e9dbf42e2792dd7dc3d26aec0b3b94c2ad9354c574"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/12_amend_save_return.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "a8a70e0750519a3659715ba36fb7175e301ce0c32f8b8016bfd8c9526d63b3af"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/desktop_views/13_amend_declaration_stop_here.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "834c8ef1534e9ac5d338e27bbc74cef588f27885591233dca0c95ec7a4d6f4a6"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/00_amend_entry_point.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "0c60eb66ce7202112a369d8e46723e29f1948e50db35505b91c824866368dbe3"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/01_amendment_welcome.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "8b18c9d7798f9838e2e9a6ac23a7f888297f20d4d663fb3fbc096251c4bd8ce5"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/02_choose_amend_figures.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "1c0150fedf17593cffa2d9fa1c9d8bfba5bdaa09ab4aa4a0f23f8828654c52a7"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/03_amendment_progress.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "3afb1b1105697177ace39ac27b995d2914945e0e5c1a233d05ef8b86a832eebf"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/04_amend_income.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "96e23d285e66c721e8c1475a99e0aab339fb3343314f4b6370a8f988ede78890"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/05_amend_capital_allowances.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "3e4d3d5e6c0c57f281b469d69994e8a111b3e4192addca846825844be591149b"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/06_amend_adjustments.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "057a4e2b983a6a358f1df6486d3a202c4867fe48b53c2ae251207c1347191594"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/07_amend_cis_deductions.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "655858c185e966d1f2c8918d11588009c193753be94412bfeec2d7c624d588d5"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/08_amend_self_employment_summary.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "71ae63e6ad82bc25cd28ff933b23324093ef0f62dc9612a2dd2b56e7c62a73bd"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/09_amend_check_return.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "c45a8791cafce2a88ad3dcebc04ed3ccb589b8e9ae9705201039556a76a59e63"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/10_amend_calculation_summary.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "55b2f8f0773dbe09a429f1daa8a04657f8a8c90855370113b8512cd7acecc121"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/11_amend_full_calculation.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "3da1cb6e74abd1e76b98df946306641b870417e97345d0a34e9a61fe538393a5"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/12_amend_save_return.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "a5644936b51d8c345e1b06d64dc49cbe357f16233e85d5de0f6ff403de3cc277"
+  },
+  {
+    "file": "public/hmrc/online-filing/live-captures/amendments_2024_25/mobile_views/13_amend_declaration_stop_here.png",
+    "source": "Signed-in HMRC Self Assessment example, captured 2026-10-21",
+    "taxYear": "2024/25",
+    "sha256": "83d179825a7a61039e123249e0e825f2de7249aabdbe5f8621ca8dec7665f305"
+  }
+]
