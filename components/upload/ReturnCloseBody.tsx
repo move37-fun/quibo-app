@@ -91,6 +91,7 @@ export function ReturnCloseBody({
   const [retrying, setRetrying] = useState(false);
   const retryInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [guideLoaded, setGuideLoaded] = useState(false);
   const paid = paymentState === "ready";
   const scopeAnswer = useReturnScopeAnswer(proof, paid);
   const additionalPages = scopeAnswer.value;
@@ -198,6 +199,7 @@ export function ReturnCloseBody({
                   ownership={proof}
                   revisionId={revisionId}
                   filed={filed}
+                  onLoaded={setGuideLoaded}
                 />
               </div>
             ) : additionalPages === null ? (
@@ -303,7 +305,7 @@ export function ReturnCloseBody({
             </Button>
           </div>
         )}
-        {paid && additionalPages !== "yes" && (
+        {paid && additionalPages !== "yes" && !scopeAnswer.canOpenTable && (
           <SupportDialog
             ownership={proof}
             entryPoint="paid-return"
@@ -312,6 +314,22 @@ export function ReturnCloseBody({
         )}
       </Card>
       <ReturnCalculationExplanation rows={calculationRows} />
+      {paid && scopeAnswer.canOpenTable && guideLoaded && (
+        <Card className="rounded-3xl border border-border bg-card p-6 ring-0 sm:p-8">
+          <h2 className="text-xl font-semibold">Thank you for using Quibo</h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            After you submit your {filed ? "amendment" : "return"}, HMRC will
+            decide whether a refund is due. If approved, you should usually
+            receive it within 1 to 2 weeks, but it may take 4 weeks or longer.
+          </p>
+          <SupportDialog
+            entryPoint="filing-guide"
+            label="Any issues? Contact support"
+            buttonVariant="outline"
+            ownership={proof}
+          />
+        </Card>
+      )}
     </div>
   );
 }

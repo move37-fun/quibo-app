@@ -20,19 +20,23 @@ export function SupportDialog({
   label = "Need help? Contact support",
   className,
   ownership,
+  buttonVariant = "subtle-link",
 }: {
   entryPoint: string;
   label?: string;
   className?: string;
   ownership?: CaseOwnership;
+  buttonVariant?: "subtle-link" | "outline";
 }) {
   const [open, setOpen] = useState(false);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        render={<Button variant="subtle-link" type="button" />}
+        render={<Button variant={buttonVariant} type="button" />}
         className={cn(
-          "h-auto w-fit p-0 text-sm underline underline-offset-4",
+          buttonVariant === "subtle-link"
+            ? "h-auto w-fit p-0 text-sm underline underline-offset-4"
+            : "w-fit",
           className,
         )}
       >
