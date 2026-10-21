@@ -2,7 +2,7 @@
 
 import { Info } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   RevisionFields,
   useRevisionFetch,
@@ -103,6 +103,19 @@ function PaymentSelectionBody({
     new Map<string, { row: LedgerRow; checked: boolean }>(),
   );
 
+  useEffect(() => {
+    if (!selectedLineKeys) return;
+    // Release optimistic values once the parent has accepted them, so later
+    // merchant-level choices can change the same rows.
+    setOverrides((current) => {
+      const next = new Map(current);
+      for (const [key, checked] of current) {
+        if (selectedLineKeys.has(key) === checked) next.delete(key);
+      }
+      return next.size === current.size ? current : next;
+    });
+  }, [selectedLineKeys]);
+
   async function confirmSelection() {
     if (!onConfirm || confirmationAnswered || confirmedLocally) return true;
     setConfirming(true);
@@ -149,11 +162,17 @@ function PaymentSelectionBody({
       const next = new Set(selectedLineKeys);
       if (checked) next.add(row.lineKey);
       else next.delete(row.lineKey);
+      setOverrides((current) => new Map(current).set(row.lineKey, checked));
       setSaving((current) => new Set(current).add(row.lineKey));
       try {
         if (!(await onSelectionChange([...next])))
           throw new Error("save_failed");
       } catch {
+        setOverrides((current) => {
+          const next = new Map(current);
+          next.delete(row.lineKey);
+          return next;
+        });
         setError("We couldn't save that payment. Please try again.");
       } finally {
         setSaving((current) => {
@@ -282,11 +301,18 @@ function PaymentSelectionBody({
   async function setAll(checked: boolean) {
     setError(null);
     if (onSelectionChange) {
-      if (
-        !(await onSelectionChange(
-          checked ? rows.map((row) => row.lineKey) : [],
-        ))
-      ) {
+      setOverrides((current) => {
+        const next = new Map(current);
+        for (const row of rows) next.set(row.lineKey, checked);
+        return next;
+      });
+      const keys = checked ? rows.map((row) => row.lineKey) : [];
+      if (!(await onSelectionChange(keys))) {
+        setOverrides((current) => {
+          const next = new Map(current);
+          for (const row of rows) next.delete(row.lineKey);
+          return next;
+        });
         setError("We couldn't save those payments. Please try again.");
       }
       return;
@@ -343,8 +369,8 @@ function PaymentSelectionBody({
   );
   const selectedCorrectableCount = correctable.filter(
     (row) =>
-      selectedLineKeys?.has(row.lineKey) ??
       overrides.get(row.lineKey) ??
+      selectedLineKeys?.has(row.lineKey) ??
       selected(row, category, financeProvider),
   ).length;
   return (
@@ -380,8 +406,8 @@ function PaymentSelectionBody({
             claimConfirmed={claimConfirmed}
             financeBadged={financeBadged(row)}
             checked={
-              selectedLineKeys?.has(row.lineKey) ??
               overrides.get(row.lineKey) ??
+              selectedLineKeys?.has(row.lineKey) ??
               selected(row, category, financeProvider)
             }
             disabled={
@@ -443,6 +469,7 @@ function PaymentRow({
       date={row.date}
       amountPence={row.amountPence}
       countedPence={countedPence}
+      selected={checked}
       selection={
         <Checkbox
           id={`payment-${row.lineKey}`}
