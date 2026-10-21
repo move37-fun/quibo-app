@@ -49,6 +49,52 @@ const stubFetch = (ok: boolean) => {
 };
 
 describe("PaymentInclusion", () => {
+  it("updates the whole row before a selected-line save resolves", () => {
+    const onSelectionChange = vi.fn(() => new Promise<boolean>(() => {}));
+    render(
+      <PaymentInclusion
+        rows={[row({ category: null, workUsePercent: 0 })]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        claimConfirmed={false}
+        selectedLineKeys={new Set()}
+        onSelectionChange={onSelectionChange}
+      />,
+    );
+
+    const checkbox = screen.getByLabelText(/Count SCREWFIX 402/);
+    const name = screen.getByText("SCREWFIX 402").parentElement;
+    expect(name?.className).toContain("line-through");
+    fireEvent.click(checkbox);
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    expect(name?.className).not.toContain("line-through");
+    expect(
+      screen.getAllByRole("cell")[3].firstElementChild?.className,
+    ).not.toContain("opacity-60");
+    expect(screen.getByText("£0.00 counted")).toBeTruthy();
+  });
+
+  it("mutes a checked payment immediately when unticked", () => {
+    render(
+      <PaymentInclusion
+        rows={[row()]}
+        category="materials"
+        ownership={TOKEN_OWNERSHIP}
+        selectedLineKeys={new Set(["k1"])}
+        onSelectionChange={() => new Promise<boolean>(() => {})}
+      />,
+    );
+
+    const checkbox = screen.getByLabelText(/Count SCREWFIX 402/);
+    fireEvent.click(checkbox);
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("SCREWFIX 402").parentElement?.className).toContain(
+      "line-through",
+    );
+    expect(
+      screen.getAllByRole("cell")[3].firstElementChild?.className,
+    ).toContain("opacity-60");
+  });
   it("places a mixed select-all checkbox in the table header", async () => {
     const onSelectionChange = vi.fn(async () => true);
     render(
@@ -68,6 +114,14 @@ describe("PaymentInclusion", () => {
     ).getByRole("checkbox", { name: "Select all payments" });
     expect(header.getAttribute("aria-checked")).toBe("mixed");
     fireEvent.click(header);
+    expect(
+      screen
+        .getByRole("checkbox", { name: /Count Second payment/ })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(
+      screen.getByText("Second payment").parentElement?.className,
+    ).not.toContain("line-through");
     await vi.waitFor(() =>
       expect(onSelectionChange).toHaveBeenCalledWith(["a", "b"]),
     );

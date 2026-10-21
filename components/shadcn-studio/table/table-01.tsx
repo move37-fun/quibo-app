@@ -126,6 +126,7 @@ export function ExpenseTableRow({
   source,
   amountPence,
   countedPence,
+  selected,
   testId,
 }: {
   selection?: ReactNode;
@@ -136,9 +137,11 @@ export function ExpenseTableRow({
   source?: ReactNode;
   amountPence: number;
   countedPence: number;
+  /** For selectable rows, visual inclusion follows the checkbox during saving. */
+  selected?: boolean;
   testId?: string;
 }) {
-  const leftOut = countedPence === 0;
+  const leftOut = selected === undefined ? countedPence === 0 : !selected;
   return (
     <TableRow
       data-testid={testId}
