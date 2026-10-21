@@ -38,6 +38,7 @@ import { LeadNotes } from "@/components/admin/LeadNotes";
 import { LeadProfilePanel } from "@/components/admin/LeadProfilePanel";
 import { LeadWorkflowCard } from "@/components/admin/LeadWorkflowCard";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { ReturnScopeHistory } from "@/components/admin/ReturnScopeHistory";
 import { SectionTitle } from "@/components/admin/SectionTitle";
 import { UploadLinkButton } from "@/components/admin/UploadLinkButton";
 import { WhatsAppOptInControl } from "@/components/admin/WhatsAppOptInControl";
@@ -54,6 +55,7 @@ import { visitedStationsFrom } from "@/lib/admin/lead-journey-source";
 import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
 import { leadJourneyFrom } from "@/lib/journey/lead-journey";
+import { getReturnScopeStore } from "@/lib/return-scope/store";
 import { isSmsConfigured } from "@/lib/whatsapp/send";
 
 export const dynamic = "force-dynamic";
@@ -131,6 +133,8 @@ export default async function LeadDetailPage({
     listAdminProfiles(),
   ]);
   if (!detail) notFound();
+  const scopeHistory =
+    (await getReturnScopeStore()?.history(id)) ?? "unavailable";
   const aiCosts = await loadLeadAiCosts(id);
   const verifiedProfileId = detail.lead.verified_profile_id;
   const leadAnswers = await loadAdminLeadAnswers({
@@ -371,6 +375,7 @@ export default async function LeadDetailPage({
 
           <TabsContent value="answers">
             <LeadAnswers data={leadAnswers} submissions={submissions} />
+            <ReturnScopeHistory records={scopeHistory} />
           </TabsContent>
 
           <TabsContent value="payments" className="space-y-4">

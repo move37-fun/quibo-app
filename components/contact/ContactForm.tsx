@@ -16,6 +16,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
+import { TradeQuestion } from "@/components/forms/TradeQuestion";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldContent, FieldError } from "@/components/ui/field";
@@ -28,68 +29,42 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { DocumentUploadZone } from "@/components/upload/DocumentUploadZone";
 import { MAX_CONTACT_DOCUMENT_FILES } from "@/config/contact";
-import { TRADES } from "@/config/trades";
 import { MAX_STATEMENT_FILE_MB } from "@/config/uploads";
 import { sanitizeEntryPoint, sanitizeSourcePage } from "@/lib/contact/source";
+import { optionalTradeSchema } from "@/lib/leads/capture-trade";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { useSelectedFiles } from "@/lib/uploads/use-selected-files";
 
 // Same shape as the server validates in app/api/contact/route.ts — kept friendly
 // and plain for a non-technical tradesperson. name/email/message required;
 // phone/trade optional; consent must be ticked.
-const contactSchema = z.object({
-  name: z.string().trim().min(1, { message: "Please tell us your name." }),
-  email: z
-    .string()
-    .trim()
-    .min(1, { message: "Please add your email." })
-    // Matches the server's looksLikeEmail check.
-    .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, {
-      message: "That email doesn't look right.",
+const contactSchema = z
+  .object({
+    name: z.string().trim().min(1, { message: "Please tell us your name." }),
+    email: z
+      .string()
+      .trim()
+      .min(1, { message: "Please add your email." })
+      // Matches the server's looksLikeEmail check.
+      .regex(/^[^\s@]+@[^\s@]+\.[^\s@]+$/, {
+        message: "That email doesn't look right.",
+      }),
+    phone: z.string().trim().optional(),
+    message: z
+      .string()
+      .trim()
+      .min(1, { message: "Please add a short message." }),
+    consent: z.boolean().refine((v) => v === true, {
+      message: "Please tick the box so we can get back to you.",
     }),
-  phone: z.string().trim().optional(),
-  trade: z.string().optional(),
-  message: z.string().trim().min(1, { message: "Please add a short message." }),
-  consent: z.boolean().refine((v) => v === true, {
-    message: "Please tick the box so we can get back to you.",
-  }),
-});
+  })
+  .and(optionalTradeSchema);
 
 type ContactValues = z.infer<typeof contactSchema>;
-
-// Named trades lead the picker; the existing "other" trade is relabelled to the
-// plain "Other / not sure" the brief asks for, so config/trades.ts stays the
-// single source rather than duplicating an option here.
-const NAMED_TRADES = TRADES.filter((t) => t.id !== "other");
-
-/**
- * The picker's options, built once and used for BOTH the popup items and
- * `Select`'s `items` prop — Base UI resolves `<SelectValue/>` against `items`, and
- * without it the closed trigger printed the raw option value, so choosing
- * bricklayer read "brickie" and "Other / not sure" read "other".
- *
- * The label carries its own capital rather than leaning on a `capitalize` class:
- * the trade names in config/trades.ts are lowercase, and the class would have to
- * sit on the trigger, where it would also title-case the placeholder.
- */
-const TRADE_OPTIONS: readonly { value: string; label: string }[] = [
-  ...NAMED_TRADES.map((t) => ({
-    value: t.id,
-    label: t.name.charAt(0).toUpperCase() + t.name.slice(1),
-  })),
-  { value: "other", label: "Other / not sure" },
-];
 
 export function ContactForm({
   entryPoint = "contact-page",
@@ -98,7 +73,7 @@ export function ContactForm({
 }: {
   entryPoint?: string;
   framed?: boolean;
-  /** Enables private support attachments for a verified paid case only. */
+  /** Optional verified case proof; general enquiries can also attach PDFs. */
   documentOwnership?: CaseOwnership;
 } = {}) {
   const form = useForm<ContactValues>({
@@ -110,7 +85,8 @@ export function ContactForm({
       name: "",
       email: "",
       phone: "",
-      trade: "",
+      tradeSelection: "",
+      selfDescribedTrade: "",
       message: "",
       consent: false,
     },
@@ -126,8 +102,7 @@ export function ContactForm({
 
   async function onSubmit(values: ContactValues) {
     setServerError(null);
-    if (documentOwnership && selected.files.length > 0 && selected.validate())
-      return;
+    if (selected.files.length > 0 && selected.validate()) return;
 
     let result: { ok: boolean; id?: string; error?: string };
     try {
@@ -135,22 +110,28 @@ export function ContactForm({
         name: values.name,
         email: values.email,
         phone: values.phone || undefined,
-        trade: values.trade || undefined,
+        tradeSelection: values.tradeSelection,
+        selfDescribedTrade:
+          values.tradeSelection === "other"
+            ? values.selfDescribedTrade
+            : undefined,
         message: values.message,
         // Only a route template leaves the browser, never the private journey URL.
         sourcePage: sanitizeSourcePage(window.location.pathname),
         entryPoint: sanitizeEntryPoint(entryPoint),
         consent: values.consent,
       };
-      // Existing contact forms keep their JSON contract. Case documents travel
+      // Text-only general enquiries keep their JSON contract. Documents travel
       // with the same message in multipart, never as public or browser-supplied URLs.
-      const multipart = documentOwnership ? new FormData() : null;
+      const multipart =
+        documentOwnership || selected.files.length ? new FormData() : null;
       if (multipart) {
         for (const [key, value] of Object.entries(payload)) {
           if (value !== undefined && value !== null)
             multipart.set(key, String(value));
         }
-        multipart.set("ownership", JSON.stringify(documentOwnership));
+        if (documentOwnership)
+          multipart.set("ownership", JSON.stringify(documentOwnership));
         for (const file of selected.files) multipart.append("files", file);
       }
       const res = await fetch("/api/contact", {
@@ -186,11 +167,10 @@ export function ContactForm({
           A real person will read this and get back to you, usually within a
           working day. No bots, no call centre.
         </p>
-        {documentOwnership && (
+        {selected.files.length > 0 && (
           <p role="status" className="mt-3 text-sm text-muted-foreground">
-            Your message{selected.files.length ? " and documents have" : " has"}{" "}
-            been received. Please wait for our email before submitting your
-            return.
+            Your message and documents have been received. We will reply by
+            email.
           </p>
         )}
       </div>
@@ -203,11 +183,11 @@ export function ContactForm({
         onSubmit={form.handleSubmit(onSubmit)}
         className={
           framed
-            ? "border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
-            : "space-y-4"
+            ? "flex flex-col gap-5 border-border bg-card rounded-3xl border p-6 shadow-sm shadow-black/5 sm:p-8"
+            : "flex flex-col gap-5"
         }
       >
-        <FormErrorSummary className="mb-4" />
+        <FormErrorSummary />
 
         <fieldset disabled={form.formState.isSubmitting} className="grid gap-4">
           <FormField
@@ -271,39 +251,7 @@ export function ContactForm({
             )}
           />
 
-          <FormField
-            control={form.control}
-            name="trade"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  Your trade{" "}
-                  <span className="text-muted-foreground font-normal">
-                    (optional)
-                  </span>
-                </FormLabel>
-                <Select
-                  value={field.value}
-                  items={TRADE_OPTIONS}
-                  onValueChange={field.onChange}
-                >
-                  <FormControl>
-                    <SelectTrigger className="w-full">
-                      <SelectValue placeholder="Select your trade" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {TRADE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          <TradeQuestion optional />
 
           <FormField
             control={form.control}
@@ -322,29 +270,28 @@ export function ContactForm({
               </FormItem>
             )}
           />
-          {documentOwnership && (
-            <DocumentUploadZone
-              label="Supporting documents"
-              description={`Attach the documents that relate to your additional income or circumstances. PDF only, up to ${MAX_CONTACT_DOCUMENT_FILES} files, ${MAX_STATEMENT_FILE_MB}MB each.`}
-              prompt="Add your supporting documents"
-              optional
-              files={selected.files}
-              error={selected.error}
-              maxFiles={MAX_CONTACT_DOCUMENT_FILES}
-              disabled={selected.atLimit || form.formState.isSubmitting}
-              accept="application/pdf"
-              onFiles={selected.add}
-              onRemove={selected.remove}
-              onClear={selected.clear}
-            />
-          )}
+          <DocumentUploadZone
+            variant="field"
+            label="Supporting documents"
+            description={`Attach documents that relate to your enquiry. PDF only, up to ${MAX_CONTACT_DOCUMENT_FILES} files, ${MAX_STATEMENT_FILE_MB}MB each.`}
+            prompt="Add your supporting documents"
+            optional
+            files={selected.files}
+            error={selected.error}
+            maxFiles={MAX_CONTACT_DOCUMENT_FILES}
+            disabled={selected.atLimit || form.formState.isSubmitting}
+            accept="application/pdf"
+            onFiles={selected.add}
+            onRemove={selected.remove}
+            onClear={selected.clear}
+          />
         </fieldset>
 
         <FormField
           control={form.control}
           name="consent"
           render={({ field }) => (
-            <FormItem orientation="horizontal" className="mt-5">
+            <FormItem orientation="horizontal">
               <FormControl>
                 <Checkbox
                   checked={field.value}
@@ -362,20 +309,20 @@ export function ContactForm({
         />
 
         {serverError && (
-          <FieldError className="mt-3 font-medium">{serverError}</FieldError>
+          <FieldError className="font-medium">{serverError}</FieldError>
         )}
 
         <Button
           type="submit"
           disabled={form.formState.isSubmitting || !consentGiven}
-          className="w-full mt-5"
+          className="w-full"
         >
           {form.formState.isSubmitting ? (
             <>
               <Spinner />
               Sending…
             </>
-          ) : documentOwnership ? (
+          ) : selected.files.length > 0 ? (
             "Send message and documents"
           ) : (
             "Send message"

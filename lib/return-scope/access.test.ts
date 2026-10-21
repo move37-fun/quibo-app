@@ -1,0 +1,111 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  owner: vi.fn(),
+  payment: vi.fn(),
+  binding: vi.fn(),
+  original: vi.fn(),
+  receipt: vi.fn(),
+}));
+vi.mock("@/lib/upload/resolve-case-request", () => ({
+  resolveCaseRequest: h.owner,
+}));
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    successfulPaymentForLead: h.payment,
+    authorizationForPayment: h.binding,
+  }),
+}));
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({ recordById: h.original }),
+}));
+vi.mock("@/lib/billing/payment-receipt-store", () => ({
+  resolvePaymentReceiptPurchase: h.receipt,
+}));
+
+import { resolveScopeAccess } from "./access";
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  h.owner.mockResolvedValue({ leadId: "verified", profileId: "actor" });
+  h.payment.mockResolvedValue({
+    id: "paid",
+    leadId: "verified",
+    status: "succeeded",
+    currency: "gbp",
+    amountPence: 9900,
+  });
+  h.binding.mockResolvedValue("original");
+  h.original.mockResolvedValue({
+    id: "original",
+    figures: { taxYear: "2025/26" },
+  });
+});
+it.each(["token", "session"] as const)(
+  "uses the %s proof's verified owner and exact purchased authorization",
+  async (kind) => {
+    const proof =
+      kind === "token"
+        ? { kind, token: "private" }
+        : { kind, leadId: "claimed" };
+    expect(await resolveScopeAccess(proof)).toEqual({
+      leadId: "verified",
+      profileId: "actor",
+      authorizationId: "original",
+      taxYear: "2025/26",
+      actorKind: kind,
+    });
+    expect(h.original).toHaveBeenCalledWith("original", "verified");
+  },
+);
+it("preserves session MFA refusals without touching payment or storage", async () => {
+  const blocked = new Response(null, { status: 403 });
+  h.owner.mockResolvedValue(blocked);
+  expect(await resolveScopeAccess({ kind: "session", leadId: "claimed" })).toBe(
+    blocked,
+  );
+  expect(h.payment).not.toHaveBeenCalled();
+});
+it.each([
+  null,
+  { status: "pending" },
+  { leadId: "foreign" },
+  { currency: "usd" },
+  { amountPence: 0 },
+])("rejects an absent or invalid purchase %j", async (override) => {
+  h.payment.mockResolvedValue(
+    override && {
+      id: "paid",
+      leadId: "verified",
+      status: "succeeded",
+      currency: "gbp",
+      amountPence: 9900,
+      ...override,
+    },
+  );
+  expect(
+    await resolveScopeAccess({ kind: "token", token: "private" }),
+  ).toBeNull();
+  expect(h.original).not.toHaveBeenCalled();
+});
+it("binds a receipt only to its verified original purchase, independently of case access", async () => {
+  h.receipt.mockResolvedValue({
+    leadId: "receipt-owner",
+    original: { id: "receipt-original", figures: { taxYear: "2024/25" } },
+  });
+  expect(
+    await resolveScopeAccess({ kind: "receipt", token: "a".repeat(64) }),
+  ).toEqual({
+    leadId: "receipt-owner",
+    profileId: null,
+    authorizationId: "receipt-original",
+    taxYear: "2024/25",
+    actorKind: "receipt",
+  });
+  expect(h.owner).not.toHaveBeenCalled();
+  expect(h.payment).not.toHaveBeenCalled();
+  h.receipt.mockResolvedValue(null);
+  expect(
+    await resolveScopeAccess({ kind: "receipt", token: "a".repeat(64) }),
+  ).toBeNull();
+});

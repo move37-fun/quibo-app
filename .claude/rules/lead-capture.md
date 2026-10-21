@@ -12,6 +12,13 @@ paths:
 
 # Lead Capture
 
+Trade questions use `components/forms/TradeQuestion.tsx` and the alphabetical
+`CAPTURE_TRADE_OPTIONS` list. Other reveals a required, trimmed description capped
+at 80 characters. Calculator capture uses `captureTradeSchema`; contact forms use
+`optionalTradeSchema`, so unanswered support enquiries remain valid. Admin views
+and CSV exports resolve stored ids through `tradeLabel`, preserving custom trade
+descriptions and historical data.
+
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 > **Scoped:** the `paths` frontmatter means this file loads only when Claude works with the

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { webcrypto } from "node:crypto";
 import {
   cleanup,
   fireEvent,
@@ -181,8 +182,26 @@ function renderBody(
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
+  vi.stubGlobal("crypto", webcrypto);
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (url: string) => {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === "/api/return-scope-answer") {
+      const body = JSON.parse(String(init?.body));
+      return Response.json({
+        ok: true,
+        latest:
+          body.action === "read"
+            ? null
+            : {
+                id: body.id,
+                answer: body.answer,
+                seq: 1,
+                submittedAt: "2026-10-21T12:00:00Z",
+              },
+        ...(body.action === "record" ? { acknowledgedId: body.id } : {}),
+      });
+    }
     if (url === "/api/return-declaration") {
       return {
         ok: true,
@@ -213,6 +232,16 @@ beforeEach(() => {
     },
   );
 });
+
+async function chooseScope(answer: "Yes" | "No") {
+  await waitFor(() =>
+    expect(
+      screen.getByRole("radio", { name: answer }).getAttribute("aria-disabled"),
+    ).not.toBe("true"),
+  );
+  fireEvent.click(screen.getByRole("radio", { name: answer }));
+  await screen.findByText("Answer saved.");
+}
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -338,7 +367,7 @@ it.each(["token", "session"])(
     expect(
       fetchMock.mock.calls.some(([url]) => url.includes("format=boxes")),
     ).toBe(false);
-    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    await chooseScope("No");
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         "/api/prepared-return?format=boxes",
@@ -378,12 +407,15 @@ it("keeps pending payment locked", () => {
 });
 it("recovers the filing table after reload without offering a PDF or charging", async () => {
   renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
-  fireEvent.click(screen.getByRole("radio", { name: "No" }));
+  await chooseScope("No");
   await screen.findByRole("table", { name: "Figures to enter on HMRC" });
   expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
   expect(screen.queryByTestId("payment-control")).toBeNull();
   expect(
-    fetchMock.mock.calls.every(([url]) => url.endsWith("format=boxes")),
+    fetchMock.mock.calls.every(
+      ([url]) =>
+        url.endsWith("format=boxes") || url === "/api/return-scope-answer",
+    ),
   ).toBe(true);
 });
 
@@ -424,7 +456,7 @@ it.each(["card_required", "payment_pending", "payment_failed"] as const)(
 
 it("shows the filing table before the HMRC link after payment", async () => {
   renderBody({ initialPaymentState: "ready", alreadyAuthorized: true });
-  fireEvent.click(screen.getByRole("radio", { name: "No" }));
+  await chooseScope("No");
   const table = await screen.findByRole("table", {
     name: "Figures to enter on HMRC",
   });
@@ -445,7 +477,7 @@ it("links a filed revision to HMRC's amendment process", async () => {
     alreadyAuthorized: true,
     filed: true,
   });
-  fireEvent.click(screen.getByRole("radio", { name: "No" }));
+  await chooseScope("No");
   expect(
     (
       await screen.findByRole("link", { name: /Amend your return with HMRC/ })
@@ -454,7 +486,7 @@ it("links a filed revision to HMRC's amendment process", async () => {
   expect(screen.queryByText(/standard online deadline/)).toBeNull();
 });
 
-it("shows the warning, contact form and document uploader inline for Yes and keeps the table locked", () => {
+it("shows the warning, contact form and document uploader inline for Yes and keeps the table locked", async () => {
   renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
   expect(
     screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
@@ -462,14 +494,12 @@ it("shows the warning, contact form and document uploader inline for Yes and kee
   expect(
     screen.getByRole("radio", { name: "No" }).getAttribute("aria-checked"),
   ).toBe("false");
-  fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+  await chooseScope("Yes");
   expect(screen.getByText(/Your return needs additional pages/)).toBeTruthy();
   expect(screen.getByLabelText("Your name")).toBeTruthy();
   expect(screen.getByLabelText("Email")).toBeTruthy();
   expect(screen.getByLabelText("Supporting documents")).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "Send message and documents" }),
-  ).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Send message" })).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
   expect(
     fetchMock.mock.calls.some(([url]) => url.includes("format=boxes")),
@@ -478,5 +508,11 @@ it("shows the warning, contact form and document uploader inline for Yes and kee
     screen.queryByRole("link", { name: /File online with HMRC/ }),
   ).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(fetchMock).not.toHaveBeenCalled();
+  const writes = fetchMock.mock.calls.filter(
+    ([url, init]) =>
+      url === "/api/return-scope-answer" &&
+      JSON.parse(init.body).action === "record",
+  );
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(writes[0][1].body).answer).toBe("yes");
 });

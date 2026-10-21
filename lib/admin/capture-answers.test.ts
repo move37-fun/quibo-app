@@ -60,11 +60,11 @@ describe("displayTradeFor", () => {
         ],
         "other",
       ),
-    ).toBe("other");
+    ).toBe("Other");
   });
   it("falls back for historical, blank or unavailable trade answers", () => {
-    expect(displayTradeFor([], "brickie")).toBe("brickie");
-    expect(displayTradeFor([submission([trade("  ")])], "other")).toBe("other");
+    expect(displayTradeFor([], "brickie")).toBe("Bricklayer");
+    expect(displayTradeFor([submission([trade("  ")])], "other")).toBe("Other");
     expect(displayTradeFor([], null)).toBeNull();
   });
 });

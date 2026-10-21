@@ -11,6 +11,7 @@
 import Link from "next/link";
 import { FileLink } from "@/components/admin/FileLink";
 import { Badge } from "@/components/ui/badge";
+import { tradeLabel } from "@/config/capture-trades";
 import { statusStyle } from "@/lib/admin/status";
 import type { ColumnKind } from "@/lib/admin/tables";
 
@@ -44,6 +45,8 @@ export function formatCell(
     return <span className="text-muted-foreground">–</span>;
   }
   switch (kind) {
+    case "trade":
+      return tradeLabel(String(value));
     case "contact-attachments":
       return Array.isArray(value) && value.length ? (
         <div className="flex flex-col gap-2">
@@ -126,6 +129,8 @@ export function plainCellText(
 ): string {
   if (value === null || value === undefined || value === "") return "–";
   switch (kind) {
+    case "trade":
+      return tradeLabel(String(value));
     case "contact-attachments":
       return Array.isArray(value) && value.length
         ? value.map((file) => file.name).join(", ")

@@ -65,3 +65,13 @@ it("does not retry unrelated insert failures", async () => {
   expect((await fixture.store.save(enquiry)).ok).toBe(false);
   expect(fixture.fetch).toHaveBeenCalledOnce();
 });
+
+it("persists attachment manifests for general enquiries without a lead id", async () => {
+  const fixture = store([{ status: 201, body: { id: "saved" } }]);
+  const attachments = [
+    { name: "support.pdf", path: "enquiries/fixture/0-support.pdf", size: 18 },
+  ];
+  expect((await fixture.store.save({ ...enquiry, attachments })).ok).toBe(true);
+  expect(fixture.rows[0]).toHaveProperty("attachments", attachments);
+  expect(fixture.rows[0]).not.toHaveProperty("lead_id");
+});

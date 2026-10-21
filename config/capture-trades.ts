@@ -22,3 +22,11 @@ export const CAPTURE_TRADE_OPTIONS = [
   // Keep the catch-all after every named trade, regardless of its label.
   { value: "other", label: "Other" },
 ];
+
+/** Human labels for both selected ids and historical admin records. Preserve custom trades. */
+export function tradeLabel(value: string): string {
+  return (
+    CAPTURE_TRADE_OPTIONS.find((option) => option.value === value)?.label ??
+    value
+  );
+}

@@ -49,7 +49,29 @@ export function ReturnPreviewFixture({
   // Install the local transport before a paid child starts its read-only effect.
   useLayoutEffect(() => {
     const original = window.fetch;
+    let scopeAnswer: {
+      id: string;
+      seq: number;
+      answer: "yes" | "no";
+      submittedAt: string;
+    } | null = null;
+    let scopeSequence = 0;
     window.fetch = async (input, init) => {
+      if (String(input) === "/api/return-scope-answer") {
+        const body = JSON.parse(String(init?.body));
+        if (body.action === "record")
+          scopeAnswer = {
+            id: body.id,
+            seq: ++scopeSequence,
+            answer: body.answer,
+            submittedAt: new Date().toISOString(),
+          };
+        return Response.json({
+          ok: true,
+          latest: scopeAnswer,
+          acknowledgedId: body.id,
+        });
+      }
       if (String(input) === "/api/prepared-return?format=boxes") {
         const body = JSON.parse(String(init?.body));
         return Response.json({

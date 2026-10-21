@@ -328,7 +328,7 @@ export async function CaseReturnPage({
           actions={
             <>
               <JourneyVideoTrigger />
-              <SupportDialog entryPoint="step-header" />
+              <SupportDialog entryPoint="step-header" ownership={ownership} />
             </>
           }
         />

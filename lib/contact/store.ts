@@ -13,14 +13,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface ContactEnquiry {
-  /** Server-verified case reference, present only for paid-return support. */
+  /** Server-verified case reference, absent for general support enquiries. */
   leadId?: string;
   attachments?: readonly ContactAttachment[];
   name: string;
   email: string;
   /** Optional phone number to call back on. */
   phone?: string;
-  /** Trade id the enquirer selected (e.g. "plumber") or "other". Optional. */
+  /** Selected trade label or the customer's Other description. Optional; older rows may hold ids. */
   trade?: string;
   message: string;
   /** Sanitized route template; never a private link or query string. */
@@ -100,8 +100,9 @@ export class SupabaseContactStore implements ContactStore {
       consent_at: enquiry.consentAt,
       // Leave the old contact insert compatible until the additive migration is
       // deployed. Document enquiries fail closed if their manifest cannot save.
-      ...(enquiry.leadId
-        ? { lead_id: enquiry.leadId, attachments: enquiry.attachments ?? [] }
+      ...(enquiry.leadId ? { lead_id: enquiry.leadId } : {}),
+      ...(enquiry.attachments !== undefined
+        ? { attachments: enquiry.attachments }
         : {}),
     };
     let { data, error } = await this.client

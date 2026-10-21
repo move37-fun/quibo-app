@@ -86,3 +86,48 @@ it("closes with Escape and returns focus to its trigger", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(trigger);
 });
+
+it.each([undefined, { kind: "token", token: "synthetic-token" } as const])(
+  "uses the shared form to send PDFs and optional case proof: %j",
+  async (ownership) => {
+    const fetch = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ ok: true }), { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const user = userEvent.setup();
+    render(<SupportDialog entryPoint="footer" ownership={ownership} />);
+    await user.click(
+      screen.getByRole("button", { name: "Need help? Contact support" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    const form = within(dialog);
+    fireEvent.change(form.getByLabelText("Your name"), {
+      target: { value: "Synthetic Customer" },
+    });
+    fireEvent.change(form.getByLabelText("Email"), {
+      target: { value: "synthetic@example.com" },
+    });
+    fireEvent.change(form.getByLabelText("Message"), {
+      target: { value: "Please check the attached document." },
+    });
+    await user.upload(
+      form.getByLabelText("Supporting documents"),
+      new File(["%PDF-1.4\nsynthetic"], "support.pdf", {
+        type: "application/pdf",
+      }),
+    );
+    await user.click(form.getByRole("checkbox"));
+    await user.click(
+      form.getByRole("button", { name: "Send message and documents" }),
+    );
+    await form.findByText("Thanks. Message received");
+    const body = fetch.mock.calls[0][1]?.body as FormData;
+    expect(body).toBeInstanceOf(FormData);
+    expect(body.get("ownership")).toBe(
+      ownership ? JSON.stringify(ownership) : null,
+    );
+    expect(body.get("entryPoint")).toBe("footer");
+    expect((body.get("files") as File).name).toBe("support.pdf");
+  },
+);

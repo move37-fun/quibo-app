@@ -1,3 +1,4 @@
+import { tradeLabel } from "@/config/capture-trades";
 import type {
   QuestionSubmission,
   SubmissionEntry,
@@ -40,5 +41,7 @@ export function displayTradeFor(
   const answer = latestCaptureAnswers(submissions).find(
     ({ entry }) => entry.questionId === "capture.selfDescribedTrade",
   )?.entry.value;
-  return typeof answer === "string" && answer.trim() ? answer.trim() : fallback;
+  const trade =
+    typeof answer === "string" && answer.trim() ? answer.trim() : fallback;
+  return trade ? tradeLabel(trade) : trade;
 }

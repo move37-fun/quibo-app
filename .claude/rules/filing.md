@@ -10,12 +10,31 @@ paths:
 ## Post-payment additional pages question
 
 Both case journeys ask the shared `AdditionalPagesQuestion` after successful payment.
-Neither answer is preselected. `ReturnCloseBody` opens the table only after an explicit
-No and never requests PDF bytes after charging. Yes hides the table and filing
+Neither answer is preselected before the first saved response. `ReturnCloseBody`
+restores the saved answer and opens the table only after an acknowledged No,
+with no pending write or load, and never requests PDF bytes after charging. Yes hides the table and filing
 actions and shows the warning and contact form inline, with private supporting PDFs.
 These files belong to support enquiries, not the statement-processing pipeline.
 Apply `20261020180000_contact_support_documents.sql` before accepting support attachments.
 Staff open them from Contact enquiries through the existing audited file access route.
+The inline form, support dialog and contact page all reuse `ContactForm` and its
+optional PDF uploader. General enquiries need no payment or case proof; their
+private files use an `enquiries/` prefix. Link a case only after verifying supplied
+`CaseOwnership`, including session MFA. Never infer ownership from an email or
+form-supplied lead id. The scope question uses standard circular radios.
+
+Apply `20261021120000_return_scope_answers.sql` before deploying the scope writer.
+Every accepted change appends to `return_scope_answers`, independently of the paid
+revision/calculation stores. The server verifies case or receipt access and binds
+the evidence to the purchased authorization and tax year. Never write these events
+to `question_submissions`: its revision guards and source counters affect figures.
+Each event has a retry-stable UUID, server timestamp and ordering sequence. Replies
+return the current scoped head, not just the replayed event. The UI serializes
+changes, locks the table during pending/failed saves, and keeps an unacknowledged
+answer/UUID/version in session storage under a hashed proof key. No bearer token is
+stored there; the temporary entry is removed after acknowledgement. Keep older
+wording in `RETURN_SCOPE_QUESTION_VERSIONS` when introducing a new question version.
+Admin lead Answers shows the newest 100 history records, including reversals.
 
 ## Saved calculation breakdown (October 2026)
 

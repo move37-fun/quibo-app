@@ -3,15 +3,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 const save = vi.hoisted(() => vi.fn());
 const documents = vi.hoisted(() => ({
   resolve: vi.fn(),
-  paid: vi.fn(),
   save: vi.fn(),
 }));
 vi.mock("@/lib/contact/store", () => ({ getContactStore: () => ({ save }) }));
 vi.mock("@/lib/upload/resolve-case-request", () => ({
   resolveCaseRequest: documents.resolve,
-}));
-vi.mock("@/lib/billing/store", () => ({
-  getPaymentStore: () => ({ successfulPaymentForLead: documents.paid }),
 }));
 vi.mock("@/lib/contact/documents", () => ({
   saveContactDocuments: documents.save,
@@ -22,7 +18,6 @@ import { POST } from "./route";
 beforeEach(() => {
   save.mockReset().mockResolvedValue({ ok: true, id: "saved" });
   documents.resolve.mockReset().mockResolvedValue({ leadId: "verified-lead" });
-  documents.paid.mockReset().mockResolvedValue({ id: "paid" });
   documents.save
     .mockReset()
     .mockResolvedValue({ ok: true, id: "with-documents" });
@@ -80,10 +75,44 @@ it("still refuses messages without consent", async () => {
   expect(save).not.toHaveBeenCalled();
 });
 
+it.each([
+  [{ tradeSelection: "carpenter" }, "Carpenter"],
+  [{ tradeSelection: "brickie", selfDescribedTrade: "stale" }, "Bricklayer"],
+  [
+    { tradeSelection: "other", selfDescribedTrade: "  Stone mason  " },
+    "Stone mason",
+  ],
+  [{ tradeSelection: "" }, undefined],
+] as const)(
+  "saves the standardized optional trade %j",
+  async (input, trade) => {
+    expect((await POST(request(input))).status).toBe(201);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ trade }));
+  },
+);
+
+it.each([
+  { tradeSelection: "bogus" },
+  { tradeSelection: "other" },
+  { tradeSelection: "other", selfDescribedTrade: "x".repeat(81) },
+])("rejects an invalid supplied trade: %j", async (input) => {
+  expect((await POST(request(input))).status).toBe(400);
+  expect(save).not.toHaveBeenCalled();
+  expect(documents.save).not.toHaveBeenCalled();
+});
+
+it("continues accepting a legacy contact client's trade", async () => {
+  expect((await POST(request({ trade: "plumber" }))).status).toBe(201);
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ trade: "Plumber" }),
+  );
+});
+
 function multipart(
   files = [
     new File(["%PDF-1.4\nfixture"], "p60.pdf", { type: "application/pdf" }),
   ],
+  ownership: unknown = { kind: "token", token: "private-token" },
 ) {
   const body = new FormData();
   for (const [key, value] of Object.entries({
@@ -91,15 +120,15 @@ function multipart(
     email: "dave@example.com",
     message: "I also had a PAYE job.",
     consent: "true",
-    ownership: JSON.stringify({ kind: "token", token: "private-token" }),
     leadId: "attacker-lead",
   }))
     body.set(key, value);
+  if (ownership !== undefined) body.set("ownership", JSON.stringify(ownership));
   for (const file of files) body.append("files", file);
   return new Request("http://localhost/api/contact", { method: "POST", body });
 }
 
-it("saves supporting PDFs against the server-verified paid case", async () => {
+it("saves supporting PDFs against the server-verified case", async () => {
   expect((await POST(multipart())).status).toBe(201);
   expect(documents.save).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -112,17 +141,47 @@ it("saves supporting PDFs against the server-verified paid case", async () => {
   expect(save).not.toHaveBeenCalled();
 });
 
-it.each(["missing-owner", "unpaid"])(
-  "refuses document submissions for %s before storing bytes",
-  async (mode) => {
-    if (mode === "missing-owner") documents.resolve.mockResolvedValue(null);
-    else documents.paid.mockResolvedValue(null);
-    expect((await POST(multipart())).status).toBe(
-      mode === "missing-owner" ? 404 : 409,
-    );
-    expect(documents.save).not.toHaveBeenCalled();
-  },
-);
+it("refuses an invalid supplied case proof before storing bytes", async () => {
+  documents.resolve.mockResolvedValue(null);
+  expect((await POST(multipart())).status).toBe(404);
+  expect(documents.save).not.toHaveBeenCalled();
+});
+
+it("preserves the session MFA gate before storing documents", async () => {
+  documents.resolve.mockResolvedValue(new Response(null, { status: 403 }));
+  expect((await POST(multipart())).status).toBe(403);
+  expect(documents.save).not.toHaveBeenCalled();
+});
+
+it("accepts general support attachments without trusting an asserted lead id", async () => {
+  const req = multipart();
+  const body = await req.formData();
+  body.delete("ownership");
+  expect(
+    (await POST(new Request(req.url, { method: "POST", body }))).status,
+  ).toBe(201);
+  expect(documents.resolve).not.toHaveBeenCalled();
+  expect(documents.save).toHaveBeenCalledWith(
+    expect.not.objectContaining({ leadId: "attacker-lead" }),
+    expect.anything(),
+    undefined,
+  );
+});
+
+it("saves a custom trade with a multipart attachment enquiry", async () => {
+  const req = multipart();
+  const body = await req.formData();
+  body.set("tradeSelection", "other");
+  body.set("selfDescribedTrade", "  Stone mason  ");
+  expect(
+    (await POST(new Request(req.url, { method: "POST", body }))).status,
+  ).toBe(201);
+  expect(documents.save).toHaveBeenCalledWith(
+    expect.objectContaining({ trade: "Stone mason" }),
+    expect.anything(),
+    "verified-lead",
+  );
+});
 
 it("rejects invalid attachment types before storing the enquiry", async () => {
   expect(

@@ -28,6 +28,9 @@ vi.mock("@/lib/admin/lead-workflow", () => ({
   listAdminProfiles: async () => [],
   MAX_NOTE_LENGTH: 2000,
 }));
+vi.mock("@/lib/return-scope/store", () => ({
+  getReturnScopeStore: () => ({ history: async () => [] }),
+}));
 vi.mock("@/lib/admin/lead-answers-data", () => ({
   loadAdminLeadAnswers: async () => ({
     answerStatus: "ready",

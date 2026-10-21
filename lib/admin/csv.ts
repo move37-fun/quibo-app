@@ -12,6 +12,7 @@
  * dates and numbers rather than text.
  */
 
+import { tradeLabel } from "@/config/capture-trades";
 import { statusStyle } from "@/lib/admin/status";
 import type { ColumnKind } from "@/lib/admin/tables";
 
@@ -49,6 +50,8 @@ function londonTimestamp(value: unknown, withTime: boolean): string {
 export function csvCell(kind: ColumnKind | undefined, value: unknown): string {
   if (value === null || value === undefined || value === "") return "";
   switch (kind) {
+    case "trade":
+      return tradeLabel(String(value));
     case "contact-attachments":
       // Export filenames only, never private Storage paths or temporary credentials.
       return Array.isArray(value)

@@ -41,7 +41,7 @@ export default async function PaidReceiptPage({
       <div className="space-y-6 rounded-3xl border border-border bg-card p-5 sm:p-8">
         <h1 className="text-2xl font-bold">Your paid filing table</h1>
         {data ? (
-          <ReceiptFilingGuide handover={data.handover} />
+          <ReceiptFilingGuide handover={data.handover} receiptToken={token} />
         ) : (
           <p role="alert" className="text-sm leading-relaxed">
             Your payment is saved. We couldn’t load your filing table just now.

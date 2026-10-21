@@ -16,7 +16,7 @@ import {
 export async function saveContactDocuments(
   enquiry: ContactEnquiry,
   files: readonly File[],
-  leadId: string,
+  leadId?: string,
 ): Promise<SaveEnquiryResult> {
   const client = getServiceSupabase();
   if (!client)
@@ -29,7 +29,9 @@ export async function saveContactDocuments(
     : null;
   if (validation) return { ok: false, error: validation };
   const bucket = client.storage.from(CONTACT_DOCUMENT_BUCKET);
-  const prefix = `${leadId}/${crypto.randomUUID()}`;
+  // General enquiries have no case ownership. Keep a separate server-minted
+  // namespace so staff audit never mistakes an enquiry id for a lead id.
+  const prefix = `${leadId ?? "enquiries"}/${crypto.randomUUID()}`;
   const attachments: ContactAttachment[] = [];
   try {
     // Read and release one file at a time to bound Worker memory. Validate the
@@ -52,7 +54,7 @@ export async function saveContactDocuments(
     }
     const result = await new SupabaseContactStore(client).save({
       ...enquiry,
-      leadId,
+      ...(leadId ? { leadId } : {}),
       attachments,
     });
     if (result.ok) return result;

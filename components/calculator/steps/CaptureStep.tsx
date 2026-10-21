@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
+import { TradeQuestion } from "@/components/forms/TradeQuestion";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -23,15 +24,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { CAPTURE_TRADE_OPTIONS } from "@/config/capture-trades";
 import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import type { TaxRegion } from "@/config/tax-rates";
@@ -419,45 +412,7 @@ function CaptureStep({
             inputMode="email"
             autoComplete="email"
           />
-          <FormField
-            control={form.control}
-            name="tradeSelection"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>What's your trade?</FormLabel>
-                <Select
-                  value={field.value}
-                  items={CAPTURE_TRADE_OPTIONS}
-                  onValueChange={field.onChange}
-                >
-                  <FormControl>
-                    <SelectTrigger className="w-full" aria-required>
-                      <SelectValue placeholder="Select your trade" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {CAPTURE_TRADE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {selectedTrade === "other" && (
-            <TextField
-              control={form.control}
-              name="selfDescribedTrade"
-              label="Tell us your trade"
-              placeholder="e.g. stone mason"
-              autoComplete="off"
-              maxLength={80}
-              required
-            />
-          )}
+          <TradeQuestion />
         </FieldGroup>
 
         <FormField

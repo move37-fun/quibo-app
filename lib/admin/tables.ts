@@ -20,6 +20,7 @@ import type { ProfileLabelSpec } from "@/lib/admin/display-name";
 
 export type ColumnKind =
   | "text"
+  | "trade"
   | "date"
   | "datetime"
   | "bool"
@@ -90,7 +91,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "assigned_to_label", label: "Owner" },
       { key: "email", label: "Email" },
       { key: "mobile", label: "Mobile" },
-      { key: "product", label: "Trade" },
+      { key: "product", label: "Trade", kind: "trade" },
       // Which paid cohort a lead came from. `source` is fetched but not shown: for an
       // import it is just the channel, and for a web capture it restates the trade.
       { key: "campaign", label: "Campaign" },
@@ -128,7 +129,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     columns: [
       { key: "declared_at", label: "Declared", kind: "datetime" },
       { key: "lead_id", label: "Lead", kind: "lead-ref" },
-      { key: "product", label: "Trade" },
+      { key: "product", label: "Trade", kind: "trade" },
       { key: "declaration_version", label: "Version" },
       { key: "confirm_accurate", label: "Accurate", kind: "bool" },
       {
@@ -158,7 +159,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
       { key: "name", label: "Name" },
       { key: "email", label: "Email" },
       { key: "phone", label: "Phone" },
-      { key: "trade", label: "Trade" },
+      { key: "trade", label: "Trade", kind: "trade" },
       { key: "source_page", label: "Page" },
       { key: "entry_point", label: "Entry point" },
       { key: "message", label: "Message" },
