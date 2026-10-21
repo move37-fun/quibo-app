@@ -87,6 +87,8 @@ function currentUrl(): string {
 }
 
 beforeEach(() => {
+  // jsdom has no scrolling layout; keep the browser API observable in step tests.
+  vi.stubGlobal("scrollTo", vi.fn());
   events.length = 0;
   setTracker({
     track: (event) => {
@@ -104,24 +106,26 @@ afterEach(() => {
 });
 
 describe("Calculator resume", () => {
-  it("allows page scrolling until monthly pay is entered and locks later steps", async () => {
+  it("keeps page scrolling available and returns to the header on later steps", async () => {
+    const scrollTo = vi.mocked(window.scrollTo);
     await mountAt(`/${trade.slug}`);
     expect(document.documentElement.style.overflow).not.toBe("hidden");
 
     fireEvent.change(screen.getByPlaceholderText("e.g. 3,000"), {
       target: { value: "3,000" },
     });
-    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
     await act(async () => {
       fireEvent.click(screen.getByText("See my estimate →"));
     });
-    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
 
     await act(async () => {
       fireEvent.click(screen.getByText(/Want the exact figure/));
     });
     expect(screen.getByLabelText("Full name")).toBeDefined();
-    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
   });
 
   it("shows the input step on a clean URL", async () => {
@@ -179,7 +183,7 @@ describe("Calculator resume", () => {
     seed(stored({ figures: { ...stored().figures, monthlyPay: "10,000" } }));
     await mountAt(`/${trade.slug}?step=vat`);
     expect(screen.getByText("This one needs a human")).toBeDefined();
-    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
   });
 
   // The region gate, driven through the STORED region rather than the Base UI select:
@@ -253,7 +257,7 @@ describe("Calculator resume", () => {
     seed(stored());
     await mountAt(`/${trade.slug}?step=capture`);
     expect(screen.getByLabelText("Full name")).toBeDefined();
-    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
     expect(events).toEqual([]);
   });
 

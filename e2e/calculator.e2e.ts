@@ -1,4 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
+
+// Programmatic scrollIntoView can move a page even with overflow hidden. Use a
+// wheel action to prove a visitor can reach the footer and return to the navbar.
+async function expectPageScrollable(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() => ({
+        headerTop: document
+          .querySelector("main > header")
+          ?.getBoundingClientRect().top,
+        htmlOverflow: getComputedStyle(document.documentElement).overflowY,
+        bodyOverflow: getComputedStyle(document.body).overflowY,
+      })),
+    )
+    .toEqual({
+      headerTop: 0,
+      htmlOverflow: "visible",
+      bodyOverflow: "visible",
+    });
+  await page.mouse.move(10, 100);
+  await page.mouse.wheel(0, 600);
+  await expect
+    .poll(() => page.evaluate(() => window.scrollY))
+    .toBeGreaterThan(0);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
 
 // Smoke test (b): the calculator flow. Enter one monthly figure, get a
 // low/central/high refund range with the "Estimate: confirm before you file."
@@ -67,16 +93,8 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
       await expect(page.locator("main h1")).toBeHidden();
       await expect(page.locator("main > header")).toBeVisible();
       await expect(page.locator("main > footer")).toBeVisible();
-      await page.evaluate(() => window.scrollTo(0, 0));
-      await page.locator("main > footer").scrollIntoViewIfNeeded();
-      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      await expectPageScrollable(page);
     }
-    // Back must not reopen the input form for an existing result.
-    await page.goBack();
-    await expect(calc.getByText(/you could be owed around/i)).toBeVisible();
-    await expect(
-      calc.getByLabel(/what's your average monthly pay/i),
-    ).toHaveCount(0);
     await calc.getByRole("button", { name: /want the exact figure/i }).click();
     await expect(page).toHaveURL(/step=capture/);
     await expect(
@@ -88,8 +106,12 @@ for (const path of ["/", "/electrician-tax-calculator"]) {
     ).toBeHidden();
     await expect(page.locator("main > header")).toBeVisible();
     await expect(page.locator("main > footer")).toBeVisible();
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.locator("main > footer").scrollIntoViewIfNeeded();
-    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await expectPageScrollable(page);
+    // Back from capture must return to the result, never reopen submitted input.
+    await page.goBack({ waitUntil: "networkidle" });
+    await expect(calc.getByText(/you could be owed around/i)).toBeVisible();
+    await expect(
+      calc.getByLabel(/what's your average monthly pay/i),
+    ).toHaveCount(0);
   });
 }
