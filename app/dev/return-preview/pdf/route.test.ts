@@ -29,7 +29,7 @@ it.each(["production", "test"])(
     expect(render).not.toHaveBeenCalled();
   },
 );
-it("development_explicitly_selects_branded_profile", async () => {
+it("development PDF preview is retired", async () => {
   vi.stubEnv("NODE_ENV", "development");
   expect(
     (
@@ -39,8 +39,6 @@ it("development_explicitly_selects_branded_profile", async () => {
         ),
       )
     ).status,
-  ).toBe(200);
-  expect(render).toHaveBeenCalledWith(
-    expect.objectContaining({ profile: "gotenberg-v1" }),
-  );
+  ).toBe(410);
+  expect(render).not.toHaveBeenCalled();
 });

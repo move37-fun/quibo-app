@@ -111,6 +111,29 @@ describe("original purchase recovery", () => {
       originalAuthorizationId: original.id,
     });
   });
+  it("binds identical historical figures even when their PDF artifacts differ", async () => {
+    const { leadId, paymentId, original, deps } = await setup();
+    await deps.authorizations.saveAuthorization({
+      leadId,
+      profileId: null,
+      taxYear: "2025/26",
+      taxRegion: "rest_of_uk",
+      result: demoResult,
+      claimCount: 1,
+      acknowledgedFlagCodes: [],
+      dispositionRevision: 0,
+      documentRemovalRevision: 0,
+      preparedArtifactId: "replacement-artifact",
+    });
+    expect(
+      await bindAuthorizationForCharge(paymentId, leadId, deps),
+    ).toMatchObject({
+      id: original.id,
+    });
+    expect(await resolvePaidPurchase(leadId, "2025/26", deps)).toMatchObject({
+      originalAuthorizationId: original.id,
+    });
+  });
   it("refuses unpaid, wrong-year and foreign associations", async () => {
     const { leadId, paymentId, original, deps } = await setup();
     expect(await resolvePaidPurchase("foreign", "2025/26", deps)).toEqual({

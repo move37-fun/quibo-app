@@ -264,7 +264,7 @@ Three upload doors hand documents over as **files + metadata only**: the tokenis
 
 ⚠️ **CIS document arrival uses `statements_received_at` on every upload door.** The internal `identity_claimed` boolean preserves single-use identity uploads independently of that receipt date. Files-only uploads remain repeatable. UTR/NI, legacy `submitted_at`, and manually entered statement periods are removed in a separate contract release after compatible readers deploy.
 
-The payment and filing-guide close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes use the frozen figures for a paid online filing guide. A profitable return still stages a private PDF before charging; a trading loss validates the online guide and digest without producing a PDF. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
+The payment and filing-guide close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes validate the frozen online guide before charging. Generated-return PDF and preflight requests return 410. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
 
 ⚠️ **THE QUESTIONS STEP HAS TWO DOORS, AND THE SECOND NEEDS NO SIGN-IN.** `/dashboard/questions` (session) and `/upload/[token]/questions` (token). Both render the SAME `ExpenseFormPage` from the SAME `deriveReviewSurface` call, so they cannot drift about what a subbie is asked. `POST /api/dashboard/answers` resolves the lead **server-side** on the token branch. ⛔ **The token page rides `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE, never `CUSTOMER_DASHBOARD_ENABLED`.** Per-token artefacts belong to the **lead** and are promoted onto the profile on first verified adoption.
 
@@ -297,13 +297,15 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 ## Online filing handoff and retained paper-form code
 
-**Customer delivery (21 October 2026):** the paid return shows a 13-step online filing guide with saved figures beside the relevant HMRC steps and genuine 2025/26 teaching screenshots. The separate filing table was removed. Both shared case routes use the same saved-purchase box handover; published revisions and durable receipt links do too. Active customer copy describes the guide. PDF generation, preflight and historical PDF APIs remain retained infrastructure for possible future use. The new guide-specific WhatsApp receipt template must be approved and configured before enabling new receipts. See [.claude/rules/filing.md](.claude/rules/filing.md) for the current delivery contract.
+**Customer delivery (21 October 2026):** the paid return shows a 13-step online filing guide with saved figures beside the relevant HMRC steps and genuine 2025/26 teaching screenshots. The separate filing table was removed. Both shared case routes use the same saved-purchase box handover; published revisions and durable receipt links do too. Generated-return PDF and preflight APIs are retired (410). Historical artifacts remain for audit and rollback, with no generated PDF delivery. The guide-specific WhatsApp receipt template must be approved and configured before enabling new receipts. See [.claude/rules/filing.md](.claude/rules/filing.md) for the current delivery contract.
+
+Apply `20261021190000_online_guide_revision_publication.sql` before deploying artifact-free revision publication; the migration keeps legacy workers compatible during rollout.
 
 ### Retained SA100 + SA103S implementation
 
-The following describes the retained generator and historical PDF endpoints, not the current customer deliverable.
+The following describes historical paper-form generation. Its PDF endpoints are retired; the customer deliverable is the online guide.
 
-`components/upload/ReturnCloseBody.tsx` offers the refund, £99 fee and paid download with no tax or identity questionnaire; `POST /api/prepared-return?format=pdf` returns the financial figures on the **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent. Case-owned flows stage a private 30-day prepared PDF, leave personal fields blank for completion after download, and require successful payment. The independent anonymous printed-form path remains stateless and fully validated.
+`components/upload/ReturnCloseBody.tsx` offers the refund, fee and paid online guide with no tax or identity questionnaire. `POST /api/prepared-return?format=boxes` serves the frozen figures after successful payment. Anonymous HTML preparation remains separately validated; generated PDF formats return 410.
 
 ⚠️ **TWO ROUTES, ONE FORM BODY**: `/dashboard/return` (session) and `/upload/[token]/return` (private link) both mount `ReturnCloseBody.tsx`. Every case route re-verifies its ownership proof. The token branch of `/api/prepared-return` also requires `TOKEN_JOURNEY_STEPPED`; the signed-in branch does not.
 
@@ -325,7 +327,7 @@ A **one-off fee** taken via a saved-card mandate. Live keys are wired on product
 
 ⚠️ **PAYMENT NO LONGER REQUIRES A SIGN-IN.** `ReturnCloseBody.tsx` mounts the card and payment flow on both Form routes; `/dashboard/questions` stops before payment. `POST /api/billing/setup-intent` and `POST /api/dashboard/authorize` both take the shared ownership discriminant. When `AUTHORIZE_CODE_REQUIRED` is set, the token branch requires a one-time code sent to the mobile on file before authorising or charging.
 
-⚠️ **THE CHARGE FIRES ON THE FINAL PRICED CONFIRMATION.** On both Form routes, the return PDF is prepared and stored before payment is offered, then unlocked only after a successful charge. Saving a card takes no payment. Keep the exact stored fee visible on every charge-capable button, including phone-code and second-check confirmations, and keep the mandate, Terms and intake copy aligned with that trigger.
+⚠️ **THE CHARGE FIRES ON THE FINAL PRICED CONFIRMATION.** On both Form routes, the frozen figures are checked for online-guide readiness before charging; successful payment unlocks the guide. Saving a card takes no payment. Keep the exact stored fee visible on every charge-capable button, including phone-code and second-check confirmations, and keep the mandate, Terms and intake copy aligned with that trigger.
 
 ⚠️ **`chargeFilingFee` bills the STORED `payments.amount_pence`**, so the fee-band fix does **not** retro-correct any mandate already saved at the wrong band — a live `payments` re-count is owed on quibo-live for any row priced before the fix.
 

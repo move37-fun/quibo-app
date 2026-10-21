@@ -417,3 +417,7 @@ Gabriel requested removing the remaining PDF-download-started message entirely r
 ### 21 October 2026: screenshot links need visible full paths
 
 The filing-guide handoff embedded two local screenshots from `.superpowers/browser-testing/` and linked them with descriptive labels, but Gabriel could not readily find the files. That directory is hidden in Finder, and the handoff did not print the literal paths. The screenshot rule now requires a verified full absolute path both as visible text and as a clickable link, with review copies in a visible folder. The project handoff details are in `docs/browser-testing.md`; the shared agent rule applies to other projects too.
+
+### 21 October 2026: payment must not prepare a PDF
+
+Gabriel clarified that the generated PDF is no longer needed and asked to remove generated-return PDF access. A staging preflight for an eligible synthetic case took 12.64 seconds because payment synchronously rendered and stored the PDF before charging. Authorization and retry now check the immutable online guide without rendering or artifact storage. Generated-return PDF and preflight formats, including receipt, revision, sample and development routes, return no PDF bytes. Historical storage remains for audit and rollback; uploaded bank and CIS source documents are outside this correction. The live contract is in `.claude/rules/filing.md` and `.claude/rules/billing.md`.

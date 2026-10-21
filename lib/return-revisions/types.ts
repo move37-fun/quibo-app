@@ -31,7 +31,7 @@ export interface PublishedRevision extends RevisionBase {
   digest: string;
   sourceVersion: number;
   declarationId: string;
-  artifactId: string;
+  artifactId: string | null;
   acknowledgedFlagCodes: readonly string[];
 }
 export type RevisionRecord = DraftRevision | PublishedRevision;

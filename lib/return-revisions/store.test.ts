@@ -133,6 +133,22 @@ describe("paid revision persistence", () => {
     });
     expect(result.kind === "published" && result.revision.version).toBe(2);
   });
+  it("publishes a guide revision without a PDF artifact", async () => {
+    const { store, start } = setup();
+    const draft = await start();
+    store.recordDeclaration("declaration", draft.id, "lead", candidate.digest);
+    const result = await store.publish({
+      draftId: draft.id,
+      leadId: "lead",
+      candidate,
+      declarationId: "declaration",
+      artifactId: null,
+      acknowledgedFlagCodes: [],
+    });
+    expect(result.kind).toBe("published");
+    if (result.kind !== "published") throw new Error("publication failed");
+    expect(result.revision.artifactId).toBeNull();
+  });
   it("refuses missing or mismatched consent, artifacts, years and second checks", async () => {
     const { store, start } = setup();
     const draft = await start();

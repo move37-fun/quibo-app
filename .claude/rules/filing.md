@@ -63,13 +63,13 @@ configured pound cell, and the short-form turnover ceiling is a 400 in
 
 The customer deliverable is the paid **illustrated online filing guide**, with saved figures beside the matching HMRC steps. The separate filing table was removed. `ReturnCloseBody` mounts `PaidFilingGuide`, which requests `format=boxes` only after successful payment. The figures use the immutable purchased authorisation or selected published revision. Never fall back to later live answers. Derived profits are comparison-only; only input amounts have copy controls.
 
-**Loss cases use the online handover.** A verified trading loss populates SA103S box 22 and, after capital allowances, box 32 as positive amounts; profit boxes 21, 28 and 31 stay blank. The guide does not choose a loss-relief election. A loss preflight validates the exact guide and figure digest without staging a PDF, so authorization and saved-card retry must accept that result for the same frozen figures. The signed paper PDF layout still has no approved coordinates for boxes 22 and 32 and must refuse a loss rather than omit it.
+**Loss cases use the online handover.** A verified trading loss populates SA103S box 22 and, after capital allowances, box 32 as positive amounts; profit boxes 21, 28 and 31 stay blank. The guide does not choose a loss-relief election. Authorization and saved-card retry validate the exact frozen online guide without staging a PDF. The signed paper PDF layout still has no approved coordinates for boxes 22 and 32 and must refuse a loss rather than omit it.
 
 Receipt URLs at `/api/paid-return/[token]` redirect to `/upload/receipt/[token]`, which rechecks the read-only paid receipt capability for the exact original purchase. Keep this route under `/upload` so analytics remains suppressed. It must retain no-referrer/noindex metadata and dynamic private delivery. A receipt is never authority to edit or charge. Draft revisions do not produce guides.
 
 `config/online-filing-steps.ts` describes the supported 2025/26 simplified cash-basis route. The 17 screenshots in `public/hmrc/online-filing/` come from HMRC's July 2026 teaching videos, with source timestamps and SHA-256 hashes in `docs/evidence/hmrc-online-filing-screenshots.json`. They are genuine 2025/26 examples, not live account screenshots. Keep the example disclaimer and source attribution visible; customer amounts come from the saved handover, never the images. Archived years and filed amendments must not receive first-time 2025/26 submission instructions.
 
-PDF generation, private preflight/artifact binding for profitable returns and historical PDF API formats are retained infrastructure. The legacy `onlineFilingPdf` delivery wrapper still updates obsolete cover instructions when a historical PDF API is requested. Do not delete this code or rewrite stored purchase evidence merely because the customer UI no longer requests PDF bytes.
+Generated-return PDF and preflight API formats return 410, including receipt and revision requests. Historical artifacts and form assets remain for audit and rollback, without customer PDF access. Guide-only revision publication needs `20261021190000_online_guide_revision_publication.sql` before the worker deploys.
 
 Customer copy must describe the guide, including payment controls, recovery, calculation explanations, terms and receipts. Historical explanation strings are translated for display without rewriting the stored evidence. New receipts require `META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE` or `WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID`; old table and PDF template configuration must not send. The submission script prepares `payment_confirmation_guide_v3`. Its approval and environment configuration are release prerequisites.
 
@@ -108,7 +108,7 @@ HMRC still lists paper filing generally: 2025/26 standard paper deadline 31 Octo
 > which a single loaded memory file warns. CLAUDE.md keeps the current state and the warnings; the
 > detail lives here and loads with the code it describes.
 
-`components/upload/ReturnCloseBody.tsx` offers the calculated refund, £99 fee, three-month fee-refund policy and paid online filing guide. It collects no tax or identity questions. The retained `?format=pdf` API prepares **11 pages** (cover sheet + SA100 TR1–TR8 + SA103S SES1–2) for a supported profitable case; that is historical infrastructure, not the current customer deliverable. A profitable case still stages a private 30-day PDF before charging, while a loss preflight verifies the online guide without a PDF. The anonymous printed-form route remains stateless and fully validated.
+`components/upload/ReturnCloseBody.tsx` offers the calculated refund, £99 fee, three-month fee-refund policy and paid online filing guide. It collects no tax or identity questions. `POST /api/prepared-return?format=boxes` serves immutable purchased figures after payment. Both profitable and loss cases validate the online guide before charging. The anonymous HTML preparation route remains stateless and fully validated; generated PDF access is retired.
 
 ⚠️ **TWO ROUTES, ONE FORM BODY.** `/dashboard/return?case=…` and `/upload/[token]/return` both mount `ReturnCloseBody` with a verified `CaseOwnership` proof. `PreparedReturnFlow` remains in the tree but has no route mounter. The signed-in branch requires the customer session and MFA; the private-link branch requires `TOKEN_JOURNEY_STEPPED` and an unexpired token. Both validate the exact frozen figures before authorisation and payment, then serve the guide only after payment entitlement is ready. Legacy `authorizedCase` / `authorisedCase` body keys remain accepted for an already-loaded dashboard tab.
 
@@ -124,9 +124,9 @@ It **REFUSES rather than mis-files.** Each of these is a 400, never a best-effor
 
 ## Local review of the paid Form
 
-- **Treating the incoming local URL as the template loader's request origin** — Next dev rewrites it to its wildcard bind address (`0.0.0.0`), so a loopback-only loader falls through to Wrangler's failing ASSETS proxy and blocks payment. **Do instead:** resolve that bind address to `127.0.0.1` in development only; production and nonlocal hosts must keep using ASSETS. Verify the actual browser payment and PDF download before claiming the paid flow works.
+- **Treating the incoming local URL as the template loader's request origin** — Next dev rewrites it to its wildcard bind address (`0.0.0.0`), so a loopback-only loader falls through to Wrangler's failing ASSETS proxy. The template loader is historical infrastructure after PDF access was retired; if it is restored, resolve that bind address to `127.0.0.1` in development only.
 
-Run `npm run dev -- --port 3043` in the calculator-flow worktree, then open `/dev/return-preview`. The development-only fixture uses fabricated figures, intercepts authorization, blocks real billing requests and downloads a generated example pack. Production responds 404 for the fixture and its PDF route. The retired customer preview endpoint responds 410.
+Run `npm run dev -- --port 3043` in the calculator-flow worktree, then open `/dev/return-preview`. The development-only fixture uses fabricated figures, intercepts authorization and blocks real billing requests. Its PDF route returns 410 in development and 404 elsewhere. The retired customer preview endpoint responds 410.
 
 ## Return-type support (7 October 2026)
 
@@ -136,6 +136,6 @@ TR2 answers no longer reject preparation. The supplied pack contains SA100 and S
 
 ## Branded rendering profiles
 
-Case-owned initial and revision PDFs now use `renderPreparedPack`, with `GOTENBERG_PDF_PAGES_ENABLED` default false. The flag selects **new preparations only**. `prepared_return_rendering_profiles` records immutable recipe identity independently of 30-day artifacts; the atomic stage RPC inserts both rows. Recovery resolves the original purchase/revision profile and only accepts replacements with its lead, digest, original id and profile. A ready original remains downloadable during registry/renderer outages. Genuine historical absence stays legacy; a failed registry read never does. Anonymous printed forms retain the legacy API. Deployment/rollback and measured evidence: [PDF rendering runbook](../../docs/gotenberg-pdf-rendering.md).
+Historical case-owned initial and revision PDFs used `renderPreparedPack`. That code and `prepared_return_rendering_profiles` remain for audit and rollback. `GOTENBERG_PDF_PAGES_ENABLED` has no effect on current customer delivery. Recovery reads the frozen figures for the online guide and never regenerates a PDF. The old rendering design and deployment evidence remain in the [PDF rendering runbook](../../docs/gotenberg-pdf-rendering.md).
 
 - **Assuming enabled background printing recreates the prototype’s fills** — the renderer prints only backgrounds declared in the production template. **Do instead:** preserve notice/formula/table-heading fills and verify actual rendered pixels alongside text and pagination.
