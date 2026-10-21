@@ -536,6 +536,38 @@ it("shows the filing guide without a separate table after payment", async () => 
   expect(screen.getByText(/31 January 2027/)).toBeTruthy();
 });
 
+it("ends the paid Form with a standalone thank-you card and case support action", async () => {
+  const { container } = renderBody({
+    initialPaymentState: "ready",
+    alreadyAuthorized: true,
+  });
+  expect(
+    screen.queryByRole("heading", { name: "Thank you for using Quibo" }),
+  ).toBeNull();
+  await chooseScope("No");
+  const heading = await screen.findByRole("heading", {
+    name: "Thank you for using Quibo",
+  });
+  const card = heading.closest('[data-slot="card"]');
+  const offer = container.querySelector('[data-slot="return-offer"]');
+  expect(card).not.toBeNull();
+  expect(card?.parentElement).toBe(offer?.parentElement);
+  expect(offer?.parentElement?.lastElementChild).toBe(card);
+  expect(card?.previousElementSibling?.textContent).toContain(
+    "How your figures were calculated",
+  );
+  expect(card?.textContent).toContain("1 to 2 weeks");
+  expect(card?.textContent).toContain("4 weeks or longer");
+  expect(card?.querySelector("button")?.textContent).toContain(
+    "Any issues? Contact support",
+  );
+  expect(
+    screen.queryByRole("button", {
+      name: "Need a correction? Contact support",
+    }),
+  ).toBeNull();
+});
+
 it("links a filed revision to HMRC's amendment process", async () => {
   renderBody({
     initialPaymentState: "ready",
@@ -549,6 +581,12 @@ it("links a filed revision to HMRC's amendment process", async () => {
     ).getAttribute("href"),
   ).toBe("https://www.gov.uk/self-assessment-tax-returns/corrections");
   expect(screen.queryByText(/standard online deadline/)).toBeNull();
+  const heading = await screen.findByRole("heading", {
+    name: "Thank you for using Quibo",
+  });
+  const copy = heading.closest('[data-slot="card"]')?.textContent ?? "";
+  expect(copy).toContain("submit your amendment");
+  expect(copy).not.toContain("submit your return");
 });
 
 it("shows the warning, contact form and document uploader inline for Yes and keeps the table locked", async () => {

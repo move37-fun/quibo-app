@@ -11,10 +11,12 @@ export function PaidFilingGuide({
   ownership,
   revisionId,
   filed = false,
+  onLoaded,
 }: {
   ownership: CaseOwnership;
   revisionId?: string;
   filed?: boolean;
+  onLoaded?: (loaded: boolean) => void;
 }) {
   const [handover, setHandover] = useState<OnlineHandover | null>(null);
   const [error, setError] = useState(false);
@@ -27,6 +29,7 @@ export function PaidFilingGuide({
     let active = true;
     setHandover(null);
     setError(false);
+    onLoaded?.(false);
     const proof: CaseOwnership =
       kind === "token" ? { kind, token: subject } : { kind, leadId: subject };
     void (async () => {
@@ -44,7 +47,10 @@ export function PaidFilingGuide({
         const body = await response.json();
         if (!body.ok || !body.handover || !Array.isArray(body.handover.figures))
           throw new Error("unavailable");
-        if (active) setHandover(body.handover);
+        if (active) {
+          setHandover(body.handover);
+          onLoaded?.(true);
+        }
       } catch {
         if (active) setError(true);
       }
@@ -52,7 +58,7 @@ export function PaidFilingGuide({
     return () => {
       active = false;
     };
-  }, [kind, subject, revisionId, attempt]);
+  }, [kind, subject, revisionId, attempt, onLoaded]);
   if (error)
     return (
       <div className="space-y-3">
