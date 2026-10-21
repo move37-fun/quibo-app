@@ -986,11 +986,13 @@ describe("SA103S boxes 28 and 31 — Aaron's totals", () => {
       figures: {
         ...SAMPLE_RETURN_INPUT.figures,
         totalAllowableExpenses: SAMPLE_RETURN_INPUT.figures.turnover,
+        capitalAllowances: 0,
+        zeroEmissionCarAllowance: 0,
       },
     });
     const chars = await drawnChars(await fill(nilProfit), SES2_OUTPUT_PAGE);
-    // Box 21 still shows the 0 it computes; 28 and 31 must be untouched, not zeroed.
-    expect(combChars(chars, SA103S_BOX_COMBS.netProfit)).toBe("0");
+    // Nil profit leaves all three profit boxes untouched, not zeroed.
+    expect(combChars(chars, SA103S_BOX_COMBS.netProfit)).toBe("");
     expect(combChars(chars, SA103S_BOX_COMBS.netBusinessProfit)).toBe("");
     expect(combChars(chars, SA103S_BOX_COMBS.totalTaxableProfits)).toBe("");
   });

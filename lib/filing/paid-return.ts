@@ -1,5 +1,8 @@
 import { SA103S_SHORT_FORM_TURNOVER_LIMIT } from "@/config/hmrc-boxes";
-import { SA_PDF_TEMPLATE_VERSION } from "@/config/hmrc-pdf-layout";
+import {
+  SA_PDF_TEMPLATE_VERSION,
+  SA103S_LAYOUT_SIGNED_OFF_BOXES,
+} from "@/config/hmrc-pdf-layout";
 import { canonicalTaxYear } from "@/config/live-questions";
 import { RETAINED_RETURN_TEMPLATES } from "@/config/return-template-archive";
 import {
@@ -17,10 +20,24 @@ import {
 } from "@/lib/filing/sa103s-return";
 import type { AuthorizedFigures } from "@/lib/recompute/authorization-store";
 
+/** The signed snapshot's whole-pound SA103S result is a trading loss. */
+export function isTradingLoss(boxes: {
+  box9: number;
+  box10: number | null;
+  box20: number;
+  box25?: number | null;
+  box24_1?: number | null;
+}): boolean {
+  return (
+    boxes.box20 + (boxes.box25 ?? 0) + (boxes.box24_1 ?? 0) >
+    boxes.box9 + (boxes.box10 ?? 0)
+  );
+}
+
 /** Build a financial pack from a verified snapshot, never from filing-draft identity. */
 export function preparePaidReturn(
   snapshot: AuthorizedFigures,
-  options: { retained?: boolean } = {},
+  options: { retained?: boolean; delivery?: "pdf" | "online" } = {},
 ): PreparedReturn {
   const year = canonicalTaxYear(snapshot.taxYear);
   const retained =
@@ -54,13 +71,21 @@ export function preparePaidReturn(
   if (snapshot.box9 >= SA103S_SHORT_FORM_TURNOVER_LIMIT) {
     throw new Error("turnover_above_short_form_limit");
   }
-  if (
-    snapshot.box20 + (snapshot.box25 ?? 0) + (snapshot.box24_1 ?? 0) >
-    snapshot.box9 + snapshot.box10
-  ) {
+  if (options.delivery !== "online" && isTradingLoss(snapshot)) {
     throw new Error("net_loss");
   }
   return prepareSa103sReturn({
+    // Online rows need no PDF coordinates. Keep the paper generator's default
+    // signed-layout guard intact, so a loss can never silently reach a PDF.
+    ...(options.delivery === "online"
+      ? {
+          signedOffBoxes: [
+            ...SA103S_LAYOUT_SIGNED_OFF_BOXES,
+            "netLoss",
+            "netBusinessLoss",
+          ] as const,
+        }
+      : {}),
     personal: {
       identifiers: "handwritten",
       fullName: "",
@@ -109,7 +134,10 @@ export function authorizedCalculationRows(
     if (!breakdown) throw new Error("invalid_calculation_breakdown");
     return [...breakdown.rows];
   }
-  const prepared = preparePaidReturn(snapshot, { retained: true });
+  const prepared = preparePaidReturn(snapshot, {
+    retained: true,
+    delivery: "online",
+  });
   const rows = prepared.sa103s.map((entry) => ({
     id: `saved-box-${entry.box}`,
     box: entry.box,

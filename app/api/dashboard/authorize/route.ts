@@ -47,6 +47,7 @@ import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { filingAnswerSummary } from "@/lib/filing/answer-summary";
 import { buildCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
+import { isTradingLoss } from "@/lib/filing/paid-return";
 import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
 import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
@@ -548,9 +549,10 @@ export async function POST(request: Request) {
   );
   let preparedArtifactId: string | null = null;
   let preparedFigureDigest: string | null = null;
+  const onlineLoss = isTradingLoss(figure.result.boxes);
 
   if (ownership.kind === "token" || ownership.kind === "session") {
-    // Stage the exact official pack from verified server figures before charging.
+    // Verify the exact online guide, or stage the signed paper pack, before charging.
     // The client supplies only its ownership proof, never personal details.
     const preflight = await prepareReturn(
       new Request(
@@ -568,6 +570,7 @@ export async function POST(request: Request) {
       error?: string;
       artifactId?: string;
       figureDigest?: string;
+      delivery?: string;
     } | null;
     if (!preflight.ok) {
       return NextResponse.json(
@@ -595,10 +598,15 @@ export async function POST(request: Request) {
       answerSummary,
       calculationBreakdown,
     });
-    if (!refusal?.artifactId || refusal.figureDigest !== expectedDigest) {
+    if (
+      refusal?.figureDigest !== expectedDigest ||
+      (onlineLoss
+        ? refusal.delivery !== "online" || Boolean(refusal.artifactId)
+        : !refusal.artifactId)
+    ) {
       return NextResponse.json({ error: "figure_changed" }, { status: 409 });
     }
-    preparedArtifactId = refusal.artifactId;
+    preparedArtifactId = refusal.artifactId ?? null;
     preparedFigureDigest = expectedDigest;
   }
 
@@ -654,8 +662,8 @@ export async function POST(request: Request) {
   // The declaration already confirms the whole return. Review thresholds no longer
   // interrupt the final priced payment action with another confirmation.
 
-  // Make the already-rendered return retrievable before committing an
-  // authorization. A failed Storage read must never be followed by a charge.
+  // A paper return must be retrievable before committing an authorization.
+  // A loss uses the validated online handover and has no paper artifact.
   if (
     preparedArtifactId &&
     preparedFigureDigest &&

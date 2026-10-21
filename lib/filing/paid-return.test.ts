@@ -58,6 +58,23 @@ describe("paid handwritten return", () => {
       );
     }
   });
+  it("prepares a trading loss for the online guide without inventing a loss-relief election", () => {
+    const prepared = preparePaidReturn(
+      { ...snapshot, box9: 3312, box10: 0, box20: 21242, box25: 0, box24_1: 0 },
+      { delivery: "online" },
+    );
+    expect(prepared.sa103s.find((entry) => entry.box === "22")?.value).toBe(
+      17930,
+    );
+    expect(prepared.sa103s.find((entry) => entry.box === "32")?.value).toBe(
+      17930,
+    );
+    expect(
+      prepared.sa103s.some((entry) =>
+        ["21", "28", "31", "33", "34", "35"].includes(entry.box),
+      ),
+    ).toBe(false);
+  });
   it.each([
     [{ taxYear: "2024/25" }, "unsupported_form_year"],
     [{ taxRegion: "scotland" }, "unsupported_region"],

@@ -114,6 +114,20 @@ export const demoSnapshot: AuthorizedFigures = {
   answerSummary: filingAnswerSummary(demoAnswers),
 };
 
+/** Fabricated loss case for reviewing the online filing handover locally. */
+export const demoLossSnapshot: AuthorizedFigures = {
+  taxYear: "2025/26",
+  taxRegion: "rest_of_uk",
+  box9: 3_312,
+  box10: 0,
+  box20: 21_242,
+  box25: null,
+  box24_1: null,
+  box38: 663,
+  overpaidPence: 66_300,
+  taxDuePence: 0,
+};
+
 // A second real recomputation keeps the demo's explanation and PDF consistent.
 export const demoRevisedAnswers: readonly Answer[] = demoAnswers.map(
   (answer) =>

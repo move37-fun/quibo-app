@@ -63,6 +63,14 @@ export const ONLINE_FILING_FIELDS: Readonly<
       "Compare with HMRC’s result after subtracting expenses from business income.",
     comparison: true,
   },
+  "22": {
+    section: "Income summary",
+    label: "Net loss",
+    onlineQuestion: "Net loss:",
+    instruction:
+      "Compare with HMRC’s result when expenses exceed business income. This is a positive loss amount, not another expense to enter.",
+    comparison: true,
+  },
   "28": {
     section: "Other tax adjustments",
     label: "Net business profit for tax purposes",
@@ -77,6 +85,14 @@ export const ONLINE_FILING_FIELDS: Readonly<
     onlineQuestion: "Total taxable profits from this business:",
     instruction:
       "Compare before your personal allowance. Earlier losses or other income can change HMRC’s result.",
+    comparison: true,
+  },
+  "32": {
+    section: "Self-employment summary",
+    label: "Net business loss for tax purposes",
+    onlineQuestion: "Net business loss for tax purposes:",
+    instruction:
+      "Compare after capital allowances. Choose how to use any loss separately on HMRC’s return.",
     comparison: true,
   },
 };
