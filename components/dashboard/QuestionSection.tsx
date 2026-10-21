@@ -3,6 +3,7 @@
 import { type ReactNode, useState } from "react";
 import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import { FormValidationScope } from "./QuestionsFormNavigation";
+import { QUESTION_CARD_TITLE_CLASS } from "./question-card-title-style";
 
 /** Closed questions stay registered so validation can reveal and focus missing answers. */
 export function QuestionSection({
@@ -18,7 +19,7 @@ export function QuestionSection({
   return (
     <CollapsibleSection
       title={title}
-      titleClassName={titleClassName}
+      titleClassName={titleClassName ?? QUESTION_CARD_TITLE_CLASS}
       open={open}
       onOpenChange={setOpen}
       keepMounted

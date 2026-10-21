@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ExpenseFormPage } from "@/components/dashboard/ExpenseFormPage";
+import { QuestionSection } from "@/components/dashboard/QuestionSection";
 import {
   ConfirmAnswersButton,
   QuestionsFormNavigation,
@@ -241,7 +242,11 @@ export function QuestionsPreview({
           claimMaterials: false,
         }}
       />
-      {confirmationPreview ? <CisTaxReview token="preview-only" /> : null}
+      {confirmationPreview ? (
+        <QuestionSection title="Check your CIS figures">
+          <CisTaxReview token="preview-only" />
+        </QuestionSection>
+      ) : null}
       <StatementSourceProvider
         opener={openSourceFile}
         fileNames={fileNames}

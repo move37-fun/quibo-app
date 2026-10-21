@@ -38,6 +38,7 @@ import {
   FormValidationField,
   useFormNavigation,
 } from "./QuestionsFormNavigation";
+import { QUESTION_CARD_TITLE_CLASS } from "./question-card-title-style";
 
 const REVIEW_GROUP_HELP: Record<ReviewCostGroupId, string> = {
   tools_and_equipment:
@@ -386,7 +387,7 @@ export function CategoryCardGroup({
         </CollapsibleTrigger>
         <div className="flex min-w-0 flex-1 flex-row items-center justify-between gap-2 py-3 pr-2">
           <span className="min-w-0">
-            <span className="block text-lg font-semibold leading-snug break-words">
+            <span className={`block ${QUESTION_CARD_TITLE_CLASS}`}>
               {title}
             </span>
             <span
