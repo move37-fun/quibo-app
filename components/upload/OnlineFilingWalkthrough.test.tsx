@@ -34,6 +34,32 @@ it("shows actual customer figures beside the relevant step and attributes genuin
       .getAttribute("rel"),
   ).toContain("noreferrer");
 });
+it("offers the official HMRC filing videos as optional help only for the supported original return", () => {
+  const { rerender } = render(<OnlineFilingWalkthrough handover={handover} />);
+  const videoLinks = [
+    ["Watch HMRC’s self-employment video", "x_-KhA14U2U"],
+    ["Watch HMRC’s starting video", "N4b0ZENXY18"],
+    ["Watch HMRC’s finishing video", "cRvG3ih4Op8"],
+  ];
+  for (const [name, videoId] of videoLinks) {
+    const link = screen.getByRole("link", { name: new RegExp(name) });
+    expect(link.getAttribute("href")).toBe(
+      `https://www.youtube.com/watch?v=${videoId}`,
+    );
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toContain("noreferrer");
+  }
+  rerender(<OnlineFilingWalkthrough handover={handover} filed />);
+  expect(
+    screen.queryByRole("link", { name: /Watch HMRC’s .* video/ }),
+  ).toBeNull();
+  rerender(
+    <OnlineFilingWalkthrough handover={{ ...handover, taxYear: "2024/25" }} />,
+  );
+  expect(
+    screen.queryByRole("link", { name: /Watch HMRC’s .* video/ }),
+  ).toBeNull();
+});
 it("uses amendment guidance for filed revisions and does not offer first-time submission instructions", () => {
   render(<OnlineFilingWalkthrough handover={handover} filed />);
   expect(

@@ -80,6 +80,49 @@ export function OnlineFilingWalkthrough({
             your own details and the amounts in your filing table. Your screens
             may differ with your answers.
           </div>
+          <div className="rounded-xl border border-border p-4 text-sm leading-relaxed">
+            <h4 className="font-semibold">Optional HMRC video help</h4>
+            <p className="mt-1 text-muted-foreground">
+              Watch HMRC’s 2025/26 examples if you want to see the full filing
+              process. Enter the figures from your Quibo table, not the example
+              amounts shown in the videos.
+            </p>
+            <ul className="mt-3 space-y-2">
+              <li>
+                <a
+                  className="underline underline-offset-4"
+                  href="https://www.youtube.com/watch?v=x_-KhA14U2U"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Watch HMRC’s self-employment video
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  className="underline underline-offset-4"
+                  href="https://www.youtube.com/watch?v=N4b0ZENXY18"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Watch HMRC’s starting video
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </li>
+              <li>
+                <a
+                  className="underline underline-offset-4"
+                  href="https://www.youtube.com/watch?v=cRvG3ih4Op8"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Watch HMRC’s finishing video
+                  <span className="sr-only"> (opens in a new tab)</span>
+                </a>
+              </li>
+            </ul>
+          </div>
           <Accordion multiple defaultValue={["start"]} className="gap-3">
             {ONLINE_FILING_STEPS.map((step, index) => (
               <AccordionItem
