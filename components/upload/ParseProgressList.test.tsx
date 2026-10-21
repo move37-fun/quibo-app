@@ -138,8 +138,15 @@ describe("ParseProgressList", () => {
     ).toBeNull();
     expect(screen.queryByText(/opening balance \+ money in/i)).toBeNull();
     expect(screen.queryByText(/previous balance \+ purchases/i)).toBeNull();
-    expect(screen.getByText("Materials 11")).toBeTruthy();
-    expect(screen.getByText("Need your help 5")).toBeTruthy();
+    const sortingRows = within(
+      screen.getByRole("list", { name: "Sorting totals" }),
+    ).getAllByRole("listitem");
+    expect(sortingRows).toHaveLength(2);
+    // Keep each category associated with its count when the list uses separate columns.
+    expect(within(sortingRows[0]).getByText("Materials")).toBeTruthy();
+    expect(within(sortingRows[0]).getByText("11")).toBeTruthy();
+    expect(within(sortingRows[1]).getByText("Need your help")).toBeTruthy();
+    expect(within(sortingRows[1]).getByText("5")).toBeTruthy();
     expect(
       screen.getByText(
         // No statement count in this sentence any more: `read` now includes CIS

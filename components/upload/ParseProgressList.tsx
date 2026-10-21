@@ -1566,15 +1566,18 @@ function AiReviewProgressCard({
             <>
               {(progress.sorting?.length ?? 0) > 0 && (
                 <ul
-                  className="mt-3 flex flex-wrap gap-2"
+                  className="mt-3 divide-y divide-border text-sm"
                   aria-label="Sorting totals"
                 >
                   {progress.sorting.map((item) => (
                     <li
                       key={item.key}
-                      className="border-border bg-muted rounded-full border px-3 py-1.5 text-sm font-medium"
+                      className="flex items-start justify-between gap-4 py-2.5"
                     >
-                      {item.label} {item.payments}
+                      <span className="min-w-0 font-medium">{item.label}</span>
+                      <span className="shrink-0 text-muted-foreground tabular-nums">
+                        {item.payments}
+                      </span>
                     </li>
                   ))}
                 </ul>
