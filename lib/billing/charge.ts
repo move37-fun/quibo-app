@@ -153,7 +153,14 @@ export async function chargeFilingFee(
 
     if (intent.status === "succeeded") {
       // Confirm synchronously too; the webhook is the authoritative backstop.
-      await store.updateChargeStatus(intent.id, "succeeded");
+      const saved = await store.updateChargeStatus(intent.id, "succeeded");
+      // Stripe may have taken the fee even if our status write failed. Keep the
+      // UI pending until the webhook records it, so a reload cannot undo a
+      // payment confirmation that was shown only in client memory.
+      if (!saved.ok) {
+        console.error("[billing] successful charge status was not saved");
+        return { status: "processing", paymentIntentId: intent.id };
+      }
       return { status: "succeeded", paymentIntentId: intent.id };
     }
     // e.g. "processing" — the webhook will finalise it.

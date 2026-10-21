@@ -163,6 +163,26 @@ describe("chargeFilingFee", () => {
     );
   });
 
+  it("keeps a successful Stripe charge pending when its status cannot be saved", async () => {
+    h.stripeMock.paymentIntents.create.mockResolvedValue({
+      id: "pi_unrecorded",
+      status: "succeeded",
+    });
+    h.store.updateChargeStatus.mockResolvedValue({
+      ok: false,
+      error: "Could not update charge status.",
+    });
+
+    expect(await chargeFilingFee({ paymentId: "pay_1" })).toEqual({
+      status: "processing",
+      paymentIntentId: "pi_unrecorded",
+    });
+    expect(h.store.recordChargeAttempt).toHaveBeenCalledWith(
+      "pay_1",
+      "pi_unrecorded",
+    );
+  });
+
   it("passes a stable idempotency key so a retry can't double-charge", async () => {
     h.stripeMock.paymentIntents.create.mockResolvedValue({
       id: "pi_ok",
