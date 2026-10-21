@@ -218,3 +218,71 @@ it("keeps the full form available when saved case details cannot load", async ()
   expect(screen.getByLabelText("Email")).toBeTruthy();
   expect(screen.getByRole("checkbox")).toBeTruthy();
 });
+
+it("sends a paid receipt enquiry with saved details and only the extra income field", async () => {
+  const send = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({ ok: true, id: "enquiry" }),
+  });
+  vi.stubGlobal("fetch", send);
+  render(
+    <ContactForm
+      framed={false}
+      entryPoint="return-additional-pages"
+      messageOnly
+      initialSavedDetails={{
+        name: "Synthetic Customer",
+        email: "synthetic@example.com",
+        phone: null,
+        trade: null,
+      }}
+    />,
+  );
+  expect(screen.queryByLabelText("Supporting documents")).toBeNull();
+  expect(screen.queryByLabelText("Your name")).toBeNull();
+  expect(screen.queryByLabelText("Email")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  fireEvent.change(
+    screen.getByLabelText("How much extra income did you earn?"),
+    {
+      target: { value: "£2,500 from PAYE work" },
+    },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+  await screen.findByText("Thanks. Message received");
+  expect(JSON.parse(send.mock.calls[0][1].body)).toMatchObject({
+    name: "Synthetic Customer",
+    email: "synthetic@example.com",
+    message: "£2,500 from PAYE work",
+    consent: true,
+    entryPoint: "return-additional-pages",
+  });
+});
+
+it("keeps the paid return enquiry message-only when saved details fail to load", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({ ok: false, json: async () => ({ ok: false }) }),
+  );
+  render(
+    <ContactForm
+      messageOnly
+      documentOwnership={{ kind: "token", token: "expired-fixture" }}
+    />,
+  );
+  expect(
+    await screen.findByText(/couldn't load your saved contact details/),
+  ).toBeTruthy();
+  expect(
+    screen.getByLabelText("How much extra income did you earn?"),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Your name")).toBeNull();
+  expect(screen.queryByLabelText("Email")).toBeNull();
+  expect(screen.queryByLabelText("Supporting documents")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(
+    screen
+      .getByRole("button", { name: "Send message" })
+      .hasAttribute("disabled"),
+  ).toBe(true);
+});

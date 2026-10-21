@@ -210,6 +210,17 @@ beforeEach(() => {
         json: async () => ({ ok: true, id: "decl_1" }),
       };
     }
+    if (url === "/api/contact/details") {
+      return Response.json({
+        ok: true,
+        details: {
+          name: "Synthetic Customer",
+          email: "synthetic@example.com",
+          phone: null,
+          trade: null,
+        },
+      });
+    }
     return {
       ok: true,
       status: 200,
@@ -589,7 +600,7 @@ it("links a filed revision to HMRC's amendment process", async () => {
   expect(copy).not.toContain("submit your return");
 });
 
-it("shows the warning, contact form and document uploader inline for Yes and keeps the table locked", async () => {
+it("asks only for extra income inline for Yes and keeps the guide locked", async () => {
   renderBody({ alreadyAuthorized: true, initialPaymentState: "ready" });
   expect(
     screen.getByRole("radio", { name: "Yes" }).getAttribute("aria-checked"),
@@ -599,9 +610,13 @@ it("shows the warning, contact form and document uploader inline for Yes and kee
   ).toBe("false");
   await chooseScope("Yes");
   expect(screen.getByText(/Your return needs additional pages/)).toBeTruthy();
-  expect(screen.getByLabelText("Your name")).toBeTruthy();
-  expect(screen.getByLabelText("Email")).toBeTruthy();
-  expect(screen.getByLabelText("Supporting documents")).toBeTruthy();
+  expect(
+    screen.getByLabelText("How much extra income did you earn?"),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Your name")).toBeNull();
+  expect(screen.queryByLabelText("Email")).toBeNull();
+  expect(screen.queryByLabelText("Supporting documents")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
   expect(screen.getByRole("button", { name: "Send message" })).toBeTruthy();
   expect(screen.queryByRole("table")).toBeNull();
   expect(

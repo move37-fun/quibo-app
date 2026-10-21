@@ -13,12 +13,11 @@ Both case journeys ask the shared `AdditionalPagesQuestion` after successful pay
 Neither answer is preselected before the first saved response. `ReturnCloseBody`
 restores the saved answer and opens the guide only after an acknowledged No,
 with no pending write or load, and never requests PDF bytes after charging. Yes hides the guide and filing
-actions and shows the warning and contact form inline, with private supporting PDFs.
-These files belong to support enquiries, not the statement-processing pipeline.
+actions and shows the warning and a message-only contact form inline.
 Apply `20261020180000_contact_support_documents.sql` before accepting support attachments.
 Staff open them from Contact enquiries through the existing audited file access route.
-The inline form, support dialog and contact page all reuse `ContactForm` and its
-optional PDF uploader. General enquiries need no payment or case proof; their
+The inline form, support dialog and contact page all reuse `ContactForm`; only the
+general support forms offer its optional PDF uploader. General enquiries need no payment or case proof; their
 private files use an `enquiries/` prefix. Link a case only after verifying supplied
 `CaseOwnership`, including session MFA. Never infer ownership from an email or
 form-supplied lead id. The scope question uses standard circular radios.

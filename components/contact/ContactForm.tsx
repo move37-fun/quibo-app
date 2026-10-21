@@ -71,6 +71,8 @@ export function ContactForm({
   framed = true,
   documentOwnership,
   active = true,
+  messageOnly = false,
+  initialSavedDetails = null,
 }: {
   entryPoint?: string;
   framed?: boolean;
@@ -78,6 +80,10 @@ export function ContactForm({
   documentOwnership?: CaseOwnership;
   /** Dialogs defer private lookups until opened while keeping drafts mounted. */
   active?: boolean;
+  /** The paid return scope enquiry asks only for the extra income amount. */
+  messageOnly?: boolean;
+  /** A paid receipt can supply previously verified contact details server-side. */
+  initialSavedDetails?: CaseContactDetails | null;
 } = {}) {
   const form = useForm<ContactValues>({
     // FormErrorSummary owns focus on a failed submit; RHF's default would move
@@ -85,29 +91,29 @@ export function ContactForm({
     shouldFocusError: false,
     resolver: zodResolver(contactSchema),
     defaultValues: {
-      name: "",
-      email: "",
-      phone: "",
+      name: initialSavedDetails?.name ?? "",
+      email: initialSavedDetails?.email ?? "",
+      phone: initialSavedDetails?.phone ?? "",
       tradeSelection: "",
       selfDescribedTrade: "",
       message: "",
-      consent: false,
+      consent: Boolean(initialSavedDetails),
     },
   });
   // Server/network failures aren't field-level — surfaced above the button.
   const [serverError, setServerError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
   const [savedDetails, setSavedDetails] = useState<CaseContactDetails | null>(
-    null,
+    initialSavedDetails,
   );
   const [loadingDetails, setLoadingDetails] = useState(
-    Boolean(documentOwnership),
+    Boolean(documentOwnership && !initialSavedDetails),
   );
   const ownershipKey = documentOwnership
     ? JSON.stringify(documentOwnership)
     : null;
   useEffect(() => {
-    if (!ownershipKey || !active) return;
+    if (!ownershipKey || !active || initialSavedDetails) return;
     let current = true;
     // The case proof controls the lookup; the returned details stay in form state
     // so an expiring link cannot erase a message already being drafted.
@@ -135,7 +141,7 @@ export function ContactForm({
     return () => {
       current = false;
     };
-  }, [ownershipKey, active, form]);
+  }, [ownershipKey, active, form, initialSavedDetails]);
   const selected = useSelectedFiles(MAX_CONTACT_DOCUMENT_FILES);
   // General enquiries need a deliberate consent tick. Case enquiries reuse the
   // lead's saved contact permission and disclose that beside the send button.
@@ -239,7 +245,7 @@ export function ContactForm({
         )}
 
         <fieldset disabled={form.formState.isSubmitting} className="grid gap-4">
-          {!savedDetails && !loadingDetails && (
+          {!messageOnly && !savedDetails && !loadingDetails && (
             <FormField
               control={form.control}
               name="name"
@@ -259,7 +265,7 @@ export function ContactForm({
             />
           )}
 
-          {!savedDetails && !loadingDetails && (
+          {!messageOnly && !savedDetails && !loadingDetails && (
             <FormField
               control={form.control}
               name="email"
@@ -280,7 +286,7 @@ export function ContactForm({
             />
           )}
 
-          {!savedDetails && !loadingDetails && (
+          {!messageOnly && !savedDetails && !loadingDetails && (
             <FormField
               control={form.control}
               name="phone"
@@ -306,17 +312,27 @@ export function ContactForm({
             />
           )}
 
-          {!savedDetails && !loadingDetails && <TradeQuestion optional />}
+          {!messageOnly && !savedDetails && !loadingDetails && (
+            <TradeQuestion optional />
+          )}
 
           <FormField
             control={form.control}
             name="message"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>Message</FormLabel>
+                <FormLabel>
+                  {messageOnly
+                    ? "How much extra income did you earn?"
+                    : "Message"}
+                </FormLabel>
                 <FormControl>
                   <Textarea
-                    placeholder="Tell us how we can help."
+                    placeholder={
+                      messageOnly
+                        ? "Tell us how much extra income you earned."
+                        : "Tell us how we can help."
+                    }
                     className="min-h-28"
                     {...field}
                   />
@@ -325,24 +341,26 @@ export function ContactForm({
               </FormItem>
             )}
           />
-          <DocumentUploadZone
-            variant="field"
-            label="Supporting documents"
-            description={`Attach documents that relate to your enquiry. PDF only, up to ${MAX_CONTACT_DOCUMENT_FILES} files, ${MAX_STATEMENT_FILE_MB}MB each.`}
-            prompt="Add your supporting documents"
-            optional
-            files={selected.files}
-            error={selected.error}
-            maxFiles={MAX_CONTACT_DOCUMENT_FILES}
-            disabled={selected.atLimit || form.formState.isSubmitting}
-            accept="application/pdf"
-            onFiles={selected.add}
-            onRemove={selected.remove}
-            onClear={selected.clear}
-          />
+          {!messageOnly && (
+            <DocumentUploadZone
+              variant="field"
+              label="Supporting documents"
+              description={`Attach documents that relate to your enquiry. PDF only, up to ${MAX_CONTACT_DOCUMENT_FILES} files, ${MAX_STATEMENT_FILE_MB}MB each.`}
+              prompt="Add your supporting documents"
+              optional
+              files={selected.files}
+              error={selected.error}
+              maxFiles={MAX_CONTACT_DOCUMENT_FILES}
+              disabled={selected.atLimit || form.formState.isSubmitting}
+              accept="application/pdf"
+              onFiles={selected.add}
+              onRemove={selected.remove}
+              onClear={selected.clear}
+            />
+          )}
         </fieldset>
 
-        {!savedDetails && !loadingDetails && (
+        {!messageOnly && !savedDetails && !loadingDetails && (
           <FormField
             control={form.control}
             name="consent"
@@ -369,6 +387,13 @@ export function ContactForm({
         {savedDetails && (
           <p className="text-xs text-muted-foreground">
             We will use your saved contact details to reply.
+          </p>
+        )}
+
+        {messageOnly && !savedDetails && !loadingDetails && (
+          <p role="alert" className="text-sm text-destructive">
+            We couldn&apos;t load your saved contact details. Refresh this page
+            to try again.
           </p>
         )}
 
