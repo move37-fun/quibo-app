@@ -223,6 +223,9 @@ describe("CisTaxReview — the materials declaration", () => {
     });
     expect(box.getAttribute("aria-checked")).toBe("false");
     expect(locked(box)).toBe(false);
+    expect(
+      screen.getByText(/not automatically included as an expense/i).textContent,
+    ).toContain("tick the box and select Confirm CIS figures");
   });
 
   it("warns that the tick is final BEFORE it is, not after", async () => {
@@ -241,6 +244,7 @@ describe("CisTaxReview — the materials declaration", () => {
     fireEvent.click(box);
 
     expect(screen.getByText(/this tick is final/i)).toBeTruthy();
+    expect(screen.getByText(/tick the box and select/i)).toBeTruthy();
     // And it is still undoable at this point, which is what makes the warning
     // useful rather than an apology.
     expect(locked(tick())).toBe(false);
@@ -260,7 +264,14 @@ describe("CisTaxReview — the materials declaration", () => {
     );
 
     // Awaiting the control's own re-render after the save resolves.
-    expect(await screen.findByText(/it cannot be unticked/i)).toBeTruthy();
+    expect(
+      await screen.findByText(/This choice cannot be undone/i),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/You confirmed that you paid for these materials/i)
+        .textContent,
+    ).toContain("want to claim them as an expense");
+    expect(screen.queryByText(/tick the box and select/i)).toBeNull();
     expect(locked(tick())).toBe(true);
   });
 

@@ -218,6 +218,30 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("shows Anything else as one disclosure without a nested expense card", () => {
+    const { container } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        presentation="review"
+        form={buildExpenseForm({
+          proposals: [],
+          answers: [],
+          taxYear: "2025/26",
+        })}
+      />,
+    );
+    const section = container.querySelector("#manual-costs");
+    expect(
+      section?.querySelectorAll('[data-slot="expense-card"]'),
+    ).toHaveLength(0);
+    expect(
+      within(section as HTMLElement).getByText("What was it?"),
+    ).toBeTruthy();
+    expect(
+      within(section as HTMLElement).queryAllByText("Anything else?"),
+    ).toHaveLength(1);
+  });
+
   it("intercepts the journey Form link and focuses an unfinished answer", async () => {
     const proposals = twoMaterialsProposals();
     const blocked = vi.fn();
