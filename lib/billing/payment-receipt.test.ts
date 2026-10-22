@@ -59,7 +59,7 @@ beforeEach(async () => {
       finish,
     },
     base: "https://quibo.co.uk",
-    template: "meta:payment_confirmation_v1:en_GB",
+    template: "meta:payment_confirmation_guide_v3:en_GB",
     contact: async () => ({
       name: "Alex Smith",
       mobile: "07911 123456",
@@ -82,7 +82,7 @@ it("sends once under concurrent duplicate confirmations, with the stored fee and
   expect(send).toHaveBeenCalledTimes(1);
   expect(send).toHaveBeenCalledWith(
     "+447911123456",
-    "meta:payment_confirmation_v1:en_GB",
+    "meta:payment_confirmation_guide_v3:en_GB",
     {
       "1": "Alex",
       "2": "£49.00",
