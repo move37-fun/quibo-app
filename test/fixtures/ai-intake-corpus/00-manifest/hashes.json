@@ -1,9 +1,9 @@
 {
-  "corpus_version": "2.1.0",
+  "corpus_version": "2.2.0",
   "files": {
     "00-manifest/coverage-checklist.md": {
-      "sha256": "84707cd6bde264050d1226f12e1a516b76870f192c359ea9c1b553ab065c4f61",
-      "sizeBytes": 3387
+      "sha256": "250dbccc977a1b73a2b18647d78d096a78ab9c464c4b924bb88e912a3c03a5db",
+      "sizeBytes": 3490
     },
     "00-manifest/README.md": {
       "sha256": "c30df73b50e3b013602ac94e8c18a302780d91c0fe746f1a1b309e5e628e742c",
@@ -14,8 +14,8 @@
       "sizeBytes": 47978
     },
     "00-manifest/scenarios.json": {
-      "sha256": "da149612c6f8ac1cfbaa51aaae5d52f3aa1eedbd1678a3768a08251454315b4a",
-      "sizeBytes": 8574
+      "sha256": "1984cff163c27d5b8c1cf87545f8e94ad0f957a04267e61efc15a2a8363a4539",
+      "sizeBytes": 8810
     },
     "00-manifest/validation.txt": {
       "sha256": "cd401012839e11892f47e0421ff2fc9c3a64750d2260a697cf629d44f5bac5e3",
@@ -1130,6 +1130,70 @@
     "09-van-finance/01-bank-card-payments/README.md": {
       "sha256": "8757dbf683c8d84b4af5a358501fe37fbbf6e21b803d5426cd20063744e5cb41",
       "sizeBytes": 1130
+    },
+    "02-parser-formats/06-balance-forward-bank/README.md": {
+      "sha256": "a2160e86a8753e9a597ebd41c45bd2df83613e84a9614d1afc33287d9eadd977",
+      "sizeBytes": 800
+    },
+    "02-parser-formats/06-balance-forward-bank/assertions.json": {
+      "sha256": "121306b63f9fe11f4d111767dddc67ff1aeae11f61b4e4ff7c915840b29135cb",
+      "sizeBytes": 71716
+    },
+    "02-parser-formats/06-balance-forward-bank/expected.json": {
+      "sha256": "00ceceb394ccfad63e70b9297b34113bf4b0a4a4d70bd34b1aeae54e66871bfd",
+      "sizeBytes": 60093
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_01_2025-04.pdf": {
+      "sha256": "3e0454fa255c194301d41e1c9fa22875bd1e8f5fbcad8a55ca9227446861648b",
+      "sizeBytes": 5936
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_02_2025-05.pdf": {
+      "sha256": "d461e7119824ece6834cae73c2e87dc665aa92bcf8b1fc48760f00ac4132550d",
+      "sizeBytes": 6068
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_03_2025-06.pdf": {
+      "sha256": "ecda330dc51c050b68370cbfdef77d569cdfbf7b71643e6d5321392fa0594c20",
+      "sizeBytes": 6103
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_04_2025-07.pdf": {
+      "sha256": "6c4549e6b5f0679c6061f4ea67ca88fbdd336928a20c1e0ebdfba1ffd1012940",
+      "sizeBytes": 6200
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_05_2025-08.pdf": {
+      "sha256": "f8a5b800130d7b9a47cd136013aaaecaf9bc14389ad76c110ded982838fcd56f",
+      "sizeBytes": 6006
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_06_2025-09.pdf": {
+      "sha256": "2c9e99469db0f91c66f816959450abab29c64fd41eb9411b40c3cd20f37b8b3f",
+      "sizeBytes": 6188
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_07_2025-10.pdf": {
+      "sha256": "dcac50335046c854d96aa730dfe3274051eaccf284e2419a07df7b71a70ad891",
+      "sizeBytes": 6144
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_08_2025-11.pdf": {
+      "sha256": "b8f6e7e1246f085e4c4418408d1dba7ae9c9f36856606d30b0f406efa8d55c4c",
+      "sizeBytes": 6005
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_09_2025-12.pdf": {
+      "sha256": "0ba420d37a136488de08d768ca97674c95b4c09d81dbaab7224281202c2138ee",
+      "sizeBytes": 6060
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_10_2026-01.pdf": {
+      "sha256": "928fe12f8cb5910d49e857d9a5c59588c7183f0710fdbc2f2540304fea1876b8",
+      "sizeBytes": 6091
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_11_2026-02.pdf": {
+      "sha256": "4d17980cfd167c06fed16477a200e7f06cda7c20989f92f345bc6126a551acd8",
+      "sizeBytes": 6133
+    },
+    "02-parser-formats/06-balance-forward-bank/inputs/Bank_Statement_12_2026-03.pdf": {
+      "sha256": "4da1f6145c70920e36b0ee0784f49728a6db3f8cad32bf6676d2451cbc911396",
+      "sizeBytes": 6017
+    },
+    "README.md": {
+      "sha256": "0fd3a3f83dab9464c22fe8303c52367754598ded0ca7f00236ee5bd110218a42",
+      "sizeBytes": 3742
     }
   }
 }

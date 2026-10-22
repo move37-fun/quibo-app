@@ -211,6 +211,21 @@ describe("buildParseProgress", () => {
     expect(progress.files[0]?.reason).toBe("figures_missing");
   });
 
+  it("names an amount-free model row without exposing the parser detail", () => {
+    const progress = buildParseProgress([{ name: "jan.pdf" }], [
+      {
+        kind: "failed",
+        source: "bank",
+        reconCode: "invalid_response",
+        detail: "transactions[0] had neither moneyIn nor moneyOut",
+      },
+    ] as FileParseStatus[]);
+
+    expect(progress.files[0]?.reason).toBe("payment_amount_missing");
+    expect(JSON.stringify(progress)).not.toContain("transactions[0]");
+    expect(JSON.stringify(progress)).not.toContain("invalid_response");
+  });
+
   it("keeps held files visible and completes an all-held review", () => {
     const progress = buildMergedParseProgress(
       [

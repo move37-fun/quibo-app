@@ -1,6 +1,6 @@
 # AI intake specimen corpus
 
-This directory holds fictional test documents and reviewed expected results. It has **40 registered scenarios and 127 PDFs**. The PDF bytes, source facts, scripted customer answers, and per-scenario `assertions.json` files are versioned together. The original Downloads folder is not needed at runtime.
+This directory holds fictional test documents and reviewed expected results. It has **41 registered scenarios and 139 PDFs**. The PDF bytes, source facts, scripted customer answers, and per-scenario `assertions.json` files are versioned together. The original Downloads folder is not needed at runtime.
 
 For staging credentials, migration verification, and the first live run, see [the staging setup guide](../../../docs/ai-corpus-staging-setup.md).
 

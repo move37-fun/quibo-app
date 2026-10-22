@@ -1,5 +1,5 @@
 {
-  "corpus_version": "2.1.0",
+  "corpus_version": "2.2.0",
   "tax_year": "2025/26",
   "generated_from_repo_branch": "feature/calculator-flow-support",
   "scenarios": [
@@ -37,6 +37,12 @@
       "id": "02-parser-formats/05-refund-credit",
       "title": "Bank purchase and refund in separate columns",
       "path": "02-parser-formats/05-refund-credit",
+      "result_type": "expected"
+    },
+    {
+      "id": "02-parser-formats/06-balance-forward-bank",
+      "title": "Twelve monthly bank statements with balance-forward rows",
+      "path": "02-parser-formats/06-balance-forward-bank",
       "result_type": "expected"
     },
     {

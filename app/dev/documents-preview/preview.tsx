@@ -12,6 +12,7 @@ type PreviewMode =
   | "categorizing"
   | "paused"
   | "attention"
+  | "balance_row"
   | "gap"
   | "processing_paused"
   | "status_error";
@@ -72,13 +73,21 @@ export function DocumentsPreview() {
         const scenario = mode.current;
         const processingPaused = scenario === "processing_paused";
         const waiting = scenario === "parsing" || processingPaused;
-        const attention = scenario === "attention";
+        const attention =
+          scenario === "attention" || scenario === "balance_row";
         const file = {
           name: "Example bank statement.pdf",
           family: "bank",
           state: waiting ? "waiting" : attention ? "unreadable" : "read",
           removeRef: "preview-bank-statement",
-          ...(attention ? { reason: "does_not_add_up" } : {}),
+          ...(attention
+            ? {
+                reason:
+                  scenario === "balance_row"
+                    ? "payment_amount_missing"
+                    : "does_not_add_up",
+              }
+            : {}),
           ...(processingPaused ? { processingPaused: true } : {}),
         };
         const includeCis = [
@@ -104,6 +113,7 @@ export function DocumentsPreview() {
           categorizing: "running",
           paused: "paused",
           attention: "blocked",
+          balance_row: "blocked",
           gap: "unchained",
           processing_paused: "paused",
           status_error: "unknown",
@@ -218,6 +228,7 @@ export function DocumentsPreview() {
             ["paused", "Sorting paused"],
             ["processing_paused", "Processing paused"],
             ["attention", "Needs attention"],
+            ["balance_row", "Balance row issue"],
             ["gap", "Statement gap"],
             ["status_error", "Status unavailable"],
           ] as const

@@ -25,13 +25,15 @@ it("opens a picker for this file and silently retries its selected replacement o
   render(
     <FailedDocumentReplacement
       name="march.pdf"
+      failureKind="processing"
+      reason="Our automated reading returned a response we could not use."
       fileRef="ref"
       ownership={{ kind: "token", token: "tok" }}
       onReplaced={changed}
     />,
   );
   expect(screen.getByRole("alert").textContent).toBe(
-    "We couldn’t upload march.pdf. Please upload it again.",
+    "We received march.pdf, but could not finish checking it. Our automated reading returned a response we could not use.",
   );
   const input = screen.getByLabelText(
     "Choose a replacement for march.pdf",
@@ -57,10 +59,14 @@ it("returns to its picker after two replacement transfer failures", async () => 
   render(
     <FailedDocumentReplacement
       name="march.pdf"
+      failureKind="missing"
       fileRef="ref"
       ownership={{ kind: "session", leadId: "case" }}
       onReplaced={vi.fn()}
     />,
+  );
+  expect(screen.getByRole("alert").textContent).toBe(
+    "We could not receive march.pdf. Please upload it again.",
   );
   fireEvent.change(
     screen.getByLabelText("Choose a replacement for march.pdf"),
@@ -71,6 +77,9 @@ it("returns to its picker after two replacement transfer failures", async () => 
     },
   );
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("alert").textContent).toBe(
+    "We could not upload the replacement for march.pdf. Please try again.",
+  );
   expect(
     await screen.findByRole("button", { name: "Upload march.pdf again" }),
   ).toBeTruthy();
@@ -91,6 +100,7 @@ it("keeps the selected replacement while a sibling is still processing", async (
   render(
     <FailedDocumentReplacement
       name="march.pdf"
+      failureKind="processing"
       fileRef="ref"
       ownership={{ kind: "token", token: "tok" }}
       onReplaced={changed}
