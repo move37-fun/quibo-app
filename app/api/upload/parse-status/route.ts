@@ -80,6 +80,7 @@ import { readPipelinePauses } from "@/lib/bank-statements/pipeline-queue";
  */
 
 import { NextResponse } from "next/server";
+import { isDurableStatementQueueEnabled } from "@/config/auto-pipeline";
 import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
@@ -194,8 +195,10 @@ export async function POST(request: Request) {
     // `resumeBatch`, which would couple the resume decision to whatever this
     // screen happens to render. Runs for every batch — a stalled second account
     // deserves the same free nudge as the first.
-    const resume = await resumeBatch(batchId);
-    if (resume.kind === "dispatched") restarted = true;
+    if (!isDurableStatementQueueEnabled()) {
+      const resume = await resumeBatch(batchId);
+      if (resume.kind === "dispatched") restarted = true;
+    }
 
     const batch = await store.getBatch(batchId);
     if (!batch) return cisOnly();

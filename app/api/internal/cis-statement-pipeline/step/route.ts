@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
-import { AUTO_PIPELINE_ENABLED } from "@/config/auto-pipeline";
+import {
+  AUTO_PIPELINE_ENABLED,
+  isDurableStatementQueueEnabled,
+} from "@/config/auto-pipeline";
 import { isUuid } from "@/lib/admin/audit-fields";
 import { scheduleBackground } from "@/lib/bank-statements/pipeline-scheduler";
 import { advanceCisPipeline } from "@/lib/cis-documents/pipeline-runner";
 import { timingSafeEqual } from "@/lib/crypto/timing-safe";
 import { readEnv } from "@/lib/env";
+import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +53,20 @@ export async function POST(request: Request) {
     chainDepth < 0
   ) {
     return NextResponse.json({ error: "invalid_body" }, { status: 400 });
+  }
+  if (isDurableStatementQueueEnabled()) {
+    const documentId = raw.documentId as string;
+    const hop = raw.hop as number;
+    const scheduled = await enqueueStatementWork({
+      version: 1,
+      kind: "cis_document",
+      documentId,
+      hop,
+    });
+    return NextResponse.json(
+      { ok: true, documentId, hop, scheduled },
+      { status: scheduled ? 202 : 503 },
+    );
   }
   const scheduled = scheduleBackground(() =>
     advanceCisPipeline({

@@ -48,12 +48,16 @@
  */
 
 import { NextResponse } from "next/server";
-import { AUTO_PIPELINE_ENABLED } from "@/config/auto-pipeline";
+import {
+  AUTO_PIPELINE_ENABLED,
+  isDurableStatementQueueEnabled,
+} from "@/config/auto-pipeline";
 import { isUuid } from "@/lib/admin/audit-fields";
 import { advancePipeline } from "@/lib/bank-statements/pipeline-runner";
 import { scheduleBackground } from "@/lib/bank-statements/pipeline-scheduler";
 import { timingSafeEqual } from "@/lib/crypto/timing-safe";
 import { readEnv } from "@/lib/env";
+import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -160,6 +164,19 @@ export async function POST(request: Request) {
     );
   }
   const { batchId, hop, chainDepth } = parsed;
+
+  if (isDurableStatementQueueEnabled()) {
+    const scheduled = await enqueueStatementWork({
+      version: 1,
+      kind: "bank_card_batch",
+      batchId,
+      hop,
+    });
+    return NextResponse.json(
+      { ok: true, batchId, hop, scheduled },
+      { status: scheduled ? 202 : 503 },
+    );
+  }
 
   // NOT AWAITED — see this file's header. The work runs after the response.
   const scheduled = scheduleBackground(() =>

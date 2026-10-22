@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { AUTO_PIPELINE_ENABLED } from "@/config/auto-pipeline";
+import {
+  AUTO_PIPELINE_ENABLED,
+  isDurableStatementQueueEnabled,
+} from "@/config/auto-pipeline";
 import {
   listStalledCisPipelineDocuments,
   MAX_CIS_PIPELINE_RESUMES_PER_SWEEP,
@@ -25,6 +28,10 @@ export async function POST(request: Request) {
     );
   if (!AUTO_PIPELINE_ENABLED)
     return new NextResponse("Not found", { status: 404 });
+  // The bank sweep reconciles both families in Queue mode. Keep this authenticated
+  // endpoint harmless for cron jobs still calling both legacy routes.
+  if (isDurableStatementQueueEnabled())
+    return NextResponse.json({ ok: true, resumed: 0 });
   const candidates = await listStalledCisPipelineDocuments();
   if (!candidates)
     return NextResponse.json(

@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
   advancePipeline: vi.fn(),
   scheduleBackground: vi.fn(),
+  queueEnabled: false,
+  enqueue: vi.fn(),
 }));
 
 vi.mock("@/lib/env", () => ({
@@ -26,6 +28,10 @@ vi.mock("@/config/auto-pipeline", () => ({
   get AUTO_PIPELINE_ENABLED() {
     return h.autoEnabled;
   },
+  isDurableStatementQueueEnabled: () => h.queueEnabled,
+}));
+vi.mock("@/lib/pipeline/queue-dispatch", () => ({
+  enqueueStatementWork: h.enqueue,
 }));
 
 vi.mock("@/lib/bank-statements/pipeline-runner", () => ({
@@ -63,6 +69,8 @@ let captured: (() => Promise<void>) | null = null;
 
 beforeEach(() => {
   h.autoEnabled = true;
+  h.queueEnabled = false;
+  h.enqueue.mockReset().mockResolvedValue(true);
   h.env = { PIPELINE_TOKEN: TOKEN };
   captured = null;
   h.advancePipeline.mockReset().mockResolvedValue(undefined);
@@ -74,6 +82,18 @@ beforeEach(() => {
 });
 
 describe("POST /api/internal/statement-pipeline/step", () => {
+  it("enqueues an authenticated legacy hop when durable transport is enabled", async () => {
+    h.queueEnabled = true;
+    const response = await POST(authorizedRequest({ batchId: BATCH, hop: 3 }));
+    expect(response.status).toBe(202);
+    expect(h.enqueue).toHaveBeenCalledWith({
+      version: 1,
+      kind: "bank_card_batch",
+      batchId: BATCH,
+      hop: 3,
+    });
+    expect(h.scheduleBackground).not.toHaveBeenCalled();
+  });
   it("responds BEFORE the work runs", async () => {
     // THE MECHANISM'S ONE LOAD-BEARING PROPERTY. Hop N awaits hop N+1's headers, so
     // if this route ever does its work before responding, every hop nests inside its

@@ -18,6 +18,12 @@ vi.mock("@/lib/bank-statements/pipeline-queue", () => ({
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const queueGate = vi.hoisted(() => ({ enabled: false }));
+vi.mock("@/config/auto-pipeline", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/auto-pipeline")>()),
+  isDurableStatementQueueEnabled: () => queueGate.enabled,
+}));
+
 vi.mock("@/lib/cis-documents/store", () => ({ getCisDocumentStore: vi.fn() }));
 vi.mock("@/lib/bank-statements/store", () => ({
   getBankStatementStore: vi.fn(),
@@ -69,6 +75,24 @@ const post = (body: unknown) =>
       body: JSON.stringify(body),
     }),
   );
+
+it("keeps status polling read-only when Queue recovery owns stalled work", async () => {
+  queueGate.enabled = true;
+  try {
+    cisStore(LEAD);
+    mockBank.mockReturnValue({
+      listBatchIdsForLead: vi.fn().mockResolvedValue([NEWEST]),
+      getBatch: vi.fn().mockResolvedValue(defaultBatch),
+    } as unknown as ReturnType<typeof getBankStatementStore>);
+    mockParsed.mockResolvedValue([]);
+    mockProposals.mockResolvedValue([]);
+    const response = await post({ token: TOKEN });
+    expect(response.status).toBe(200);
+    expect(mockResume).not.toHaveBeenCalled();
+  } finally {
+    queueGate.enabled = false;
+  }
+});
 
 const cisStore = (leadId: string | null) =>
   mockCis.mockReturnValue({

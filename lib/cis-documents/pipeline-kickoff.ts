@@ -1,14 +1,27 @@
 import {
   AUTO_PIPELINE_ENABLED,
   CIS_PIPELINE_STEP_PATH,
+  isDurableStatementQueueEnabled,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
+import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
 
 export async function kickOffCisStatementPipeline(
   documentId: string,
 ): Promise<void> {
   if (!AUTO_PIPELINE_ENABLED) return;
+  if (isDurableStatementQueueEnabled()) {
+    const queued = await enqueueStatementWork({
+      version: 1,
+      kind: "cis_document",
+      documentId,
+      hop: 0,
+    });
+    if (!queued)
+      console.error("[cis-pipeline] queue kickoff failed", { documentId });
+    return;
+  }
   const base = await getPipelineBaseUrl();
   const token = readEnv("PIPELINE_TOKEN");
   const apiKey = readEnv("ANTHROPIC_API_KEY");
