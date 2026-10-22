@@ -146,7 +146,10 @@ export const MAX_PIPELINE_STEPS_PER_DAY = 300;
  * routes take no lease and are never blocked by one. Ten minutes is well above the
  * ~90-second model call it guards, so a slow-but-alive parse is never stolen.
  */
-export const PIPELINE_LEASE_TTL_MS = 600_000;
+export const PIPELINE_LEASE_TTL_MS = 840_000;
+
+/** Leave two minutes after the AI deadline to persist a result or review hold. */
+export const AI_STEP_DEADLINE_MS = 720_000;
 
 /**
  * How long a batch must go with NOTHING HAPPENING before a resume may act on it.

@@ -3,7 +3,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 
 const TABLE = "document_pipeline_steps";
 
-export const CIS_PIPELINE_LEASE_TTL_MS = 600_000;
+export const CIS_PIPELINE_LEASE_TTL_MS = 840_000;
 export const MAX_CIS_PIPELINE_STEPS_PER_SUBMISSION = 30;
 export const MAX_CIS_PIPELINE_STEPS_PER_LEAD_DAY = 90;
 export const MAX_CIS_PIPELINE_STEPS_PER_DAY = 600;
