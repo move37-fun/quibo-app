@@ -57,14 +57,21 @@
 - Read: `supabase/migrations/20261013200000_ai_prompt_seed_and_pin.sql`, `supabase/migrations/20261013160000_canonical_document_pipeline.sql`, `supabase/migrations/20260728120000_admin_audit_log.sql`
 
 **Interfaces:**
-- Consumes: batch ID; exact old and new prompt IDs/hashes; thirteen stable document IDs plus SHA-256 fingerprints; nine failed document IDs; authenticated operator identity, all obtained in read-only preflight.
-- Produces: unchanged batch except `prompt_version_ids.bank_parse = newPromptId`, plus one append-only `admin_audit_log` success row carrying IDs, hashes, and reason. Abort atomically on any mismatch.
+- Consumes: batch ID; exact old and new prompt IDs/hashes; thirteen stable document IDs plus SHA-256 fingerprints; nine failed document IDs; agent execution channel and Gabriel's authorization, all obtained in read-only preflight.
+- Produces: unchanged batch except `prompt_version_ids.bank_parse = newPromptId`, plus one append-only `admin_audit_log` success row carrying IDs, hashes, reason, execution channel, and authorization. A linked CLI run has no app-admin actor. Abort atomically on any mismatch.
 
 - [x] **Step 1: Write the rejection checks first.** In the SQL transaction, lock the target batch and thirteen documents; assert an active nonsuperseded/unpaid statement batch, exact manifest/fingerprints, four latest reconciled and nine latest failed, no holds/removals or unexpired live parse claims, old pin equals supplied ID, and new prompt is the exact active published ID/hash. Raise an exception before any update on failure.
 - [x] **Step 2: Prove a check fails.** Run inside `BEGIN ... ROLLBACK` with a deliberately wrong expected manifest hash and confirm the transaction aborts with no changed pin or audit row. Repeat with a wrong new prompt hash and a simulated already-reconciled target. These are the Review Focus regression checks for changed input, stale publication, and repeat execution.
-- [x] **Step 3: Add the minimal mutation.** Update only the `bank_parse` JSON key, with an equality guard on the old pin. In the same transaction, insert an `admin_audit_log` row with action `bank_prompt_staging_repin`, subject type `lead`, batch/lead/operator IDs, old/new version IDs and hashes, nine stable document IDs, and reason. Add the action to `AuditAction` and a new migration re-commenting the column vocabulary. No PDF contents or financial values. Require exactly one updated batch and one audit row.
+- [x] **Step 3: Add the minimal mutation.** Update only the `bank_parse` JSON key, with an equality guard on the old pin. In the same transaction, insert an `admin_audit_log` row with action `bank_prompt_staging_repin`, subject type `lead`, batch/lead IDs, old/new version IDs and hashes, nine stable document IDs, reason, execution channel, and authorization. Add the action to `AuditAction` and a new migration re-commenting the column vocabulary. No PDF contents or financial values. Require exactly one updated batch and one audit row.
 - [x] **Step 4: Dry-run and execute once.** Re-read the staging manifest and latest attempts; run the valid transaction with rollback and inspect the expected row/audit output. Then execute the same reviewed transaction with commit. Read back the new pin, unchanged other prompt keys, unchanged thirteen attempts, and audit row. A second execution must reject the old-pin check.
 - [x] **Step 5: Commit the reviewed operator script.** Stage the operator SQL, vocabulary migration, and audit type; run the repository checks required by `CLAUDE.md`, then commit as `ops: guard staging bank prompt repin`.
+
+Final review correction: the checked-in script now takes a table lock that
+blocks concurrent held-file inserts. Linked CLI execution has no app-admin
+actor; its audit metadata names the agent and Gabriel's authorization. An
+initial append-only supplement incorrectly used the related browser admin as
+actor. A further append-only event corrects that attribution without editing
+the historical rows or repinning the batch.
 
 ### Task 3: Retry only the failed files and finish the journey
 

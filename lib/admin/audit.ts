@@ -132,6 +132,10 @@ export type AuditAction =
   | "ai_prompt_published"
   /** One-time staging repair that repinned a reviewed bank prompt for one existing batch. */
   | "bank_prompt_staging_repin"
+  /** Historical supplement; corrected by the action below because its actor columns were inaccurate. */
+  | "bank_prompt_staging_repin_attribution"
+  /** Append-only correction naming the linked-CLI executor and authorizing user. */
+  | "bank_prompt_staging_repin_attribution_correction"
   | "ai_test_case_deleted"
   | "document_schema_cutover_verified";
 

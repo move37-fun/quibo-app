@@ -60,6 +60,15 @@ admin one-file parser. Every permit was consumed and every new parse persisted.
 This differs from the planned direct admin retry, but preserved the guarded
 send and append-only audit evidence.
 
+Final review found that the held-file check did not lock the independently
+keyed `statement_file_decisions` table against a concurrent insert. The
+checked-in operator script now locks that table for the transaction. A linked
+CLI execution has no authenticated app-admin actor, so its audit actor columns
+stay null while metadata names the agent execution and Gabriel's authorization.
+An initial append-only supplement incorrectly used the related browser admin
+as actor. A further append-only event corrects that attribution, leaving both
+historical rows intact. The batch was not repinned again.
+
 A separately reported staging upload had one bank PDF with ten pending model
 request records, no saved parse, and an active `uncertain_ai` hold. Its automatic
 queue row was blocked to prevent further sends. The repeated ten-minute claim

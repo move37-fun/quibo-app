@@ -4,6 +4,9 @@
 -- may replace only the final ROLLBACK with COMMIT after the negative tests and
 -- valid dry run pass. Do not reuse this file for another batch.
 BEGIN;
+-- This table has no batch FK. SHARE blocks a new held-file INSERT until the
+-- manifest check and repin commit together; batch/document row locks alone do not.
+LOCK TABLE public.statement_file_decisions IN SHARE MODE;
 
 DO $repair$
 DECLARE
@@ -82,6 +85,8 @@ BEGIN
   GET DIAGNOSTICS v_updated=ROW_COUNT;
   IF v_updated<>1 THEN RAISE EXCEPTION 'Batch pin update did not affect exactly one row'; END IF;
 
+  -- Linked CLI execution has no authenticated app-admin actor. Keep actor
+  -- columns null and describe the agent execution and human authorization.
   INSERT INTO public.admin_audit_log(action,subject_type,subject_id,lead_id,outcome,metadata)
     VALUES('bank_prompt_staging_repin','lead',v_batch.lead_id::text,v_batch.lead_id,'success',
       jsonb_build_object('batchId',v_batch.id,'oldVersionId',v_old_id,'newVersionId',v_new_id,
@@ -89,7 +94,8 @@ BEGIN
         'failedDocumentIds',(SELECT jsonb_agg(expected->>'id' ORDER BY (expected->>'index')::integer)
           FROM jsonb_array_elements(v_expected) AS expected WHERE expected->>'outcome'='failed'),
         'reason','Gabriel-authorized staging repair of unpublished balance-forward bank prompt',
-        'operator','Codex agent; authorization in 22 Oct 2026 conversation'));
+        'execution','Codex agent via linked staging CLI',
+        'authorization','Gabriel instruction in 22 Oct 2026 conversation'));
 END;
 $repair$;
 
