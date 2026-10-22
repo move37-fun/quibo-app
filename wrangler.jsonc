@@ -403,12 +403,10 @@
         // propagates. Production answered 400 five times running, with a wrong-token
         // control returning 401.
         //
-        // ⚠️ THIS IS THE FIRST UNBOUNDED SPEND PATH IN PRODUCTION. The admin click has
-        // been doubling as the spend gate, and the trampoline is SELF-INVOKING, so a bug
-        // is a loop rather than a slow leak. What bounds it is config/auto-pipeline.ts's
-        // ceilings — 3 batches per lead per day, 300 steps per rolling 24h, a per-batch
-        // step cap and a 10-minute lease — which are plain constants, reviewable in a
-        // diff and asserted by unit test, not env vars.
+        // The automatic bank/card pipeline retains its 87-step per-lead and 29-step
+        // per-batch guards. BANK_CARD_AI_ADMISSION_ENABLED below replaces the temporary
+        // 900-step global stop with four database-atomic AI permits and a reviewed
+        // US$100 rolling 24-hour cost ceiling. CIS stays on its existing path.
         //
         // ⚠️ AND THIS IS WHERE ANTHROPIC_API_KEY STOPS BEING THEORETICAL. quibo-live has
         // run ZERO parses, so the key is proven NON-EMPTY and nothing more; the first
@@ -416,6 +414,10 @@
         // lands against a customer's own upload rather than an admin's click, so watch
         // the first live batch through rather than assuming the ceilings cover it.
         "AUTO_PIPELINE_ENABLED": "true",
+        // Phase 1 production activation after the isolated staging burst, delayed
+        // response, capacity saturation and scheduled-drain checks. Keep the shared
+        // durable Queue gate absent here: turning it on would also switch CIS.
+        "BANK_CARD_AI_ADMISSION_ENABLED": "true",
         // Sending also needs the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets on --env
         // production (`wrangler secret put …`); the 24h customer-service window applies.
         // Stripe LIVE publishable key (NON-secret — it ships to every browser by
