@@ -550,6 +550,15 @@ describe("listStalledPipelineBatches", () => {
     await expect(listStalledPipelineBatches()).resolves.toEqual([A]);
   });
 
+  it("reads beyond the raised global ceiling when finding stalled batches", async () => {
+    const scanLimit = vi.fn().mockResolvedValue({ data: [], error: null });
+    select.mockReturnValue({ gte: () => ({ limit: scanLimit }) });
+
+    await expect(listStalledPipelineBatches()).resolves.toEqual([]);
+    expect(scanLimit).toHaveBeenCalledWith(expect.any(Number));
+    expect(scanLimit.mock.calls[0][0]).toBeGreaterThan(900);
+  });
+
   it("skips a batch that is still moving", async () => {
     rows([
       {
