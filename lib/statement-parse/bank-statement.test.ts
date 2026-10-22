@@ -92,6 +92,12 @@ describe("buildBankStatementPrompt", () => {
     expect(prompt).toContain("Never use a minus sign");
   });
 
+  it("treats printed balance-forward rows as balance markers, not payments", () => {
+    expect(prompt).toContain("BALANCE BROUGHT FORWARD");
+    expect(prompt).toContain("BALANCE CARRIED FORWARD");
+    expect(prompt).toContain("not transactions");
+  });
+
   it("NEVER states the reconciliation rule", () => {
     // The single most important assertion in this file. A model told that
     // opening + in − out must equal closing will SATISFY it — inventing the line
@@ -111,6 +117,61 @@ describe("buildBankStatementPrompt", () => {
 /* ──────────────────────────────── response parse ──────────────────────────────── */
 
 describe("parseBankStatementResponse", () => {
+  it("omits only opening and closing balance markers without payment amounts", () => {
+    const transactions = JSON.parse(response()).transactions;
+    const result = parseBankStatementResponse(
+      response({
+        transactions: [
+          {
+            date: "2025-04-06",
+            description: "BALANCE BROUGHT FORWARD",
+            moneyIn: null,
+            moneyOut: null,
+          },
+          ...transactions,
+          {
+            date: "2025-05-05",
+            description: "BALANCE CARRIED FORWARD",
+            moneyIn: null,
+            moneyOut: null,
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.transactions).toHaveLength(2);
+    expect(reconcileBankStatement(result.value).status).toBe("reconciled");
+  });
+
+  it("rejects a balance marker in the middle or with a payment amount", () => {
+    const transactions = JSON.parse(response()).transactions;
+    for (const marker of [
+      [
+        transactions[0],
+        {
+          date: "2025-04-11",
+          description: "BALANCE BROUGHT FORWARD",
+          moneyIn: null,
+          moneyOut: null,
+        },
+        transactions[1],
+      ],
+      [
+        {
+          date: "2025-04-06",
+          description: "BALANCE BROUGHT FORWARD",
+          moneyIn: "1000.00",
+          moneyOut: null,
+        },
+        ...transactions,
+      ],
+    ]) {
+      expect(
+        parseBankStatementResponse(response({ transactions: marker })).ok,
+      ).toBe(false);
+    }
+  });
   it("parses a well-formed response into exact pence", () => {
     const result = parseBankStatementResponse(response());
     expect(result.ok).toBe(true);
