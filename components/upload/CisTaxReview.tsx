@@ -301,18 +301,22 @@ export function CisTaxReview(
           expense. I can provide proof if asked.
         </Label>
       </div>
-      <p className="text-muted-foreground mt-2 text-xs">
-        Materials shown on a CIS statement are not a claim by themselves. They
-        reach your return only when you explicitly confirm they were personally
-        paid and claimed.
-      </p>
-      {/* Two sentences, and which one shows depends on whether the tick can
-          still be taken back. Telling somebody it is final AFTER it is final
-          is no use to them. */}
+      {/* Once confirmed, the checkbox is locked, so action instructions belong
+          only to the state where the customer can still make that choice. */}
+      {saved && claimMaterials ? null : (
+        <p className="text-muted-foreground mt-2 text-xs">
+          Materials shown on a CIS statement are not automatically included as
+          an expense. If you paid for them yourself and want to claim them, tick
+          the box and select Confirm CIS figures.
+        </p>
+      )}
+      {/* Warn before the declaration becomes final, then describe the saved
+          choice and its only reversal path once confirmation succeeds. */}
       {saved && claimMaterials ? (
         <p className="text-muted-foreground mt-1 text-xs" role="status">
-          You have confirmed this, so it cannot be unticked. Your figures above
-          can still be changed until you authorise.
+          You confirmed that you paid for these materials and want to claim them
+          as an expense. This choice cannot be undone unless you send another
+          CIS statement.
         </p>
       ) : (
         claimMaterials && (

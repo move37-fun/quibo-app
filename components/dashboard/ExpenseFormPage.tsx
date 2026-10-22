@@ -1327,41 +1327,25 @@ function ExpenseFormBody({
               </div>
             ) : null}
           </div>
-          {otherCostsCard && anythingElseCard ? (
+          {anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
               <QuestionSection title="Anything else?">
-                {/* This shadcn Card defaults to a ring; review surfaces use
-                  the same flat border as the sidebar. */}
-                <ExpenseCardView
-                  card={otherCostsCard}
-                  className="border border-border ring-0"
-                  values={valuesFor(anythingElseCard)}
-                  onChange={(fieldId, value) =>
-                    handleChange(anythingElseCard, fieldId, value)
-                  }
-                  onSave={handleSave}
-                  onSavePair={(confirm, amount) =>
-                    void handleSavePair(confirm, amount)
-                  }
-                  ledgerRows={ledgerRows}
-                  onSaveDispositions={onSaveDispositions}
-                  ownership={ownership}
-                  manualCostsControl={
-                    <ManualCostsControl
-                      key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
-                      items={form.manualCosts}
-                      taxYear={form.taxYear}
-                      manualVanEligible={manualVanEligible}
-                      onSave={handleSave}
-                      onJumpToManualCost={(id) => {
-                        const item = form.manualCosts.find(
-                          (candidate) => candidate.id === id,
-                        );
-                        if (item) revealGroup(item.group, undefined, id);
-                      }}
-                    />
-                  }
-                />
+                {/* This section has one form, so it needs no inner card or repeated title. */}
+                <RevisionFields>
+                  <ManualCostsControl
+                    key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
+                    items={form.manualCosts}
+                    taxYear={form.taxYear}
+                    manualVanEligible={manualVanEligible}
+                    onSave={handleSave}
+                    onJumpToManualCost={(id) => {
+                      const item = form.manualCosts.find(
+                        (candidate) => candidate.id === id,
+                      );
+                      if (item) revealGroup(item.group, undefined, id);
+                    }}
+                  />
+                </RevisionFields>
               </QuestionSection>
             </div>
           ) : null}
