@@ -29,6 +29,10 @@ import { getCisParseTarget } from "@/lib/cis-documents/parse-target";
 import { getParsedCisStatementsForDocument } from "@/lib/cis-documents/parsed-store";
 import { readCisPipelineActivity } from "@/lib/cis-documents/pipeline-lease";
 import { summarizeCisFiles } from "@/lib/cis-documents/pipeline-status";
+import {
+  documentHasProcessingHold,
+  type ProcessingHold,
+} from "@/lib/pipeline/processing-hold";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import type { CisArrivalInput } from "@/lib/upload/parse-progress";
@@ -55,6 +59,10 @@ export async function loadCisArrival(
   leadId: string,
   viewerToken: string,
   retryPaths: ReadonlySet<string> = new Set(),
+  holds: readonly Pick<
+    ProcessingHold,
+    "document_id" | "family" | "sha256"
+  >[] = [],
 ): Promise<CisArrivalInput | null> {
   const client = getServiceSupabase();
   if (!client) return null;
@@ -175,6 +183,16 @@ export async function loadCisArrival(
           parsedAt: item.parsedAt,
         })),
         activity.liveClaim,
+        new Set(
+          target.target.files.flatMap((file, index) =>
+            documentHasProcessingHold(
+              { id: file.id, family: "cis", sha256: file.sha256 },
+              holds,
+            )
+              ? [index]
+              : [],
+          ),
+        ),
       );
       const retryFor = (file: (typeof statuses)[number]) =>
         file.state === "failed" && file.path && retryPaths.has(file.path)

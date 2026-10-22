@@ -22,6 +22,7 @@ const h = vi.hoisted(() => ({
   autoEnabled: true,
   env: {} as Record<string, string | undefined>,
   fetch: vi.fn(),
+  enqueue: vi.fn(),
   notifyOpsPipelineStalled: vi.fn(),
 }));
 
@@ -30,6 +31,9 @@ afterEach(() => vi.unstubAllEnvs());
 
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => h.env[key],
+}));
+vi.mock("@/lib/pipeline/queue-dispatch", () => ({
+  enqueueStatementWork: (message: unknown) => h.enqueue(message),
 }));
 
 vi.mock("@/config/auto-pipeline", async (importOriginal) => ({
@@ -51,6 +55,7 @@ beforeEach(() => {
     PIPELINE_TOKEN: "pipeline-secret",
   };
   h.fetch.mockReset();
+  h.enqueue.mockReset().mockResolvedValue(true);
   h.fetch.mockResolvedValue({
     ok: true,
     status: 202,
@@ -62,6 +67,17 @@ beforeEach(() => {
 });
 
 describe("kickOffStatementPipeline", () => {
+  it("enqueues hop zero when the durable transport is enabled", async () => {
+    h.env.DURABLE_STATEMENT_QUEUE_ENABLED = "true";
+    await kickOffStatementPipeline(BATCH);
+    expect(h.enqueue).toHaveBeenCalledWith({
+      version: 1,
+      kind: "bank_card_batch",
+      batchId: BATCH,
+      hop: 0,
+    });
+    expect(h.fetch).not.toHaveBeenCalled();
+  });
   it.each([
     ["the flag is off", () => (h.autoEnabled = false)],
     ["PIPELINE_TOKEN is unset", () => (h.env.PIPELINE_TOKEN = undefined)],

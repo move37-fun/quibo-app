@@ -20,6 +20,7 @@ which is what makes it expensive.
 ## Traps
 
 - **Using Next 16's `proxy.ts` for middleware** — `proxy` always runs on the **Node.js** runtime (it can't be set to edge; exporting `runtime` throws), and `@opennextjs/cloudflare` rejects Node.js middleware at build time (`Node.js middleware is not currently supported`), so the deploy fails *after* a green typecheck/test/build. Keep the edge-runtime **`middleware.ts`** (export `middleware`) instead — it's still supported in Next 16 and is the runtime the Supabase SSR cookie-refresh pattern expects.
+- **Bundling the Queue entry without Next's `server-only` marker resolution** — `worker/index.ts` imports pipeline modules directly, so Wrangler's bundle sees their `import "server-only"` statements and fails even after `next build` passes. Keep the top-level Wrangler `alias` to the empty Worker marker module and verify with `npx opennextjs-cloudflare build` before deploying.
 
 
 ## Deployment summary (from CLAUDE.md)

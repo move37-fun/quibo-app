@@ -80,6 +80,7 @@ import { readPipelinePauses } from "@/lib/bank-statements/pipeline-queue";
  */
 
 import { NextResponse } from "next/server";
+import { isDurableStatementQueueEnabled } from "@/config/auto-pipeline";
 import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
@@ -87,6 +88,10 @@ import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { batchCategorizationAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
+import {
+  documentHasProcessingHold,
+  listActiveProcessingHoldsForLead,
+} from "@/lib/pipeline/processing-hold";
 import { loadAutomaticRetryPaths } from "@/lib/upload/automatic-document-retry";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
@@ -130,11 +135,17 @@ export async function POST(request: Request) {
       ? new Set<string>()
       : await loadAutomaticRetryPaths(leadId);
   const store = getBankStatementStore();
+  const holds = await listActiveProcessingHoldsForLead(leadId);
+  if (!holds)
+    return NextResponse.json(
+      { ok: false, error: "status_unavailable" },
+      { status: 503 },
+    );
   // Read together: this endpoint is polled, so the CIS read rides alongside the batch
   // list rather than adding a second round trip to every tick.
   const [batchIds, cis] = await Promise.all([
     store.listBatchIdsForLead(leadId),
-    loadCisArrival(leadId, token, retryPaths),
+    loadCisArrival(leadId, token, retryPaths, holds),
   ]);
 
   /**
@@ -194,8 +205,10 @@ export async function POST(request: Request) {
     // `resumeBatch`, which would couple the resume decision to whatever this
     // screen happens to render. Runs for every batch — a stalled second account
     // deserves the same free nudge as the first.
-    const resume = await resumeBatch(batchId);
-    if (resume.kind === "dispatched") restarted = true;
+    if (!isDurableStatementQueueEnabled()) {
+      const resume = await resumeBatch(batchId);
+      if (resume.kind === "dispatched") restarted = true;
+    }
 
     const batch = await store.getBatch(batchId);
     if (!batch) return cisOnly();
@@ -252,6 +265,15 @@ export async function POST(request: Request) {
       cardAccount: batch.cardAccount,
       files: batch.files.map((file, fileIndex) => ({
         ...file,
+        needsReview: documentHasProcessingHold(
+          {
+            id: file.id,
+            family: file.sourceType ?? "bank",
+            sha256: file.sha256,
+          },
+          holds,
+        ),
+        reading: processing?.readingIndices.includes(fileIndex) ?? false,
         ...(automaticRetries.has(fileIndex)
           ? { automaticRetryRef: automaticRetries.get(fileIndex) }
           : {}),
@@ -308,6 +330,20 @@ export async function POST(request: Request) {
     proposalsUnreadable ? null : proposalsExist,
     cis,
   );
+  const waitingRefs = new Set(
+    merged.files
+      .filter((file) => file.state === "waiting")
+      .map((file) => file.openRef),
+  );
+  const visiblePauses = pauses?.filter(({ batchId }) => {
+    const index = batchIds.indexOf(batchId);
+    return (
+      index >= 0 &&
+      batches[index].files.some(
+        (file) => file.openRef && waitingRefs.has(file.openRef),
+      )
+    );
+  });
   const markPause = (file: (typeof merged.files)[number]) =>
     file.state === "waiting" && file.openRef && pausedRefs.has(file.openRef)
       ? { ...file, processingPaused: true }
@@ -322,8 +358,8 @@ export async function POST(request: Request) {
         ...upload,
         files: upload.files.map(markPause),
       })),
-      processingPauses: pauses?.length
-        ? pauses.map(({ retryAt }) => ({ retryAt }))
+      processingPauses: visiblePauses?.length
+        ? visiblePauses.map(({ retryAt }) => ({ retryAt }))
         : undefined,
       // TRUE WHEN ANY BATCH ACTUALLY DISPATCHED A HOP. The screen says "we've
       // picked it back up", so anything weaker would be a claim we cannot back: a

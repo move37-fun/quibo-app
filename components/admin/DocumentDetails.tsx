@@ -6,6 +6,7 @@ import { DocumentTransactions } from "@/components/admin/DocumentTransactions";
 import { FileLink } from "@/components/admin/FileLink";
 import type { DocumentBatch } from "@/components/admin/LeadDocuments";
 import type { ParseRowView } from "@/components/admin/ParseRunner";
+import { ProcessingHoldResolution } from "@/components/admin/ProcessingHoldResolution";
 import { Button } from "@/components/ui/button";
 import {
   DialogContent,
@@ -53,6 +54,7 @@ export function DocumentDetails({
 }) {
   const { file, label, status, action } = row;
   const metadata = batch.files.find((entry) => entry.path === file.path);
+  const processingHold = metadata?.processingHold;
   const type = documentType(metadata?.type, file.name);
   const size = documentSize(metadata?.size);
 
@@ -115,16 +117,20 @@ export function DocumentDetails({
               : "break-words"
           }
         >
-          {label.text}
+          {processingHold
+            ? "Needs staff review before another AI reading"
+            : label.text}
         </p>
         <p className="text-sm text-muted-foreground">
-          {status === "Reconciled"
-            ? "AI extracted the statement and its figures passed reconciliation checks."
-            : status === "Not parsed"
-              ? "No AI parsing result has been recorded for this document."
-              : status === "Held (excluded)"
-                ? "This document is held and excluded from processing."
-                : "Review the processing result above before continuing."}
+          {processingHold
+            ? "Review the prior AI request and any saved result before deciding whether to authorize another send."
+            : status === "Reconciled"
+              ? "AI extracted the statement and its figures passed reconciliation checks."
+              : status === "Not parsed"
+                ? "No AI parsing result has been recorded for this document."
+                : status === "Held (excluded)"
+                  ? "This document is held and excluded from processing."
+                  : "Review the processing result above before continuing."}
         </p>
         <div>
           <p className="text-xs text-muted-foreground">
@@ -140,7 +146,10 @@ export function DocumentDetails({
       >
         <h3 className="font-medium">Document actions</h3>
         <div className="divide-y rounded-lg border px-4">
-          {action ? (
+          {processingHold && metadata?.documentId ? (
+            <ProcessingHoldResolution documentId={metadata.documentId} />
+          ) : null}
+          {!processingHold && action ? (
             <ActionRow description="Resend this document to AI for parsing. You'll confirm before it is sent again.">
               {action}
             </ActionRow>
@@ -157,7 +166,7 @@ export function DocumentDetails({
               </Button>
             </ActionRow>
           ) : null}
-          {controls ? (
+          {!processingHold && controls ? (
             <div className="space-y-2 py-3">
               {controls}
               <p className="text-xs text-muted-foreground">

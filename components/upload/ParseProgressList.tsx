@@ -97,6 +97,9 @@ const MAX_POLLS = 150;
  */
 const STATE_COPY: Record<CustomerFileState, string> = {
   waiting: "Waiting to be read",
+  reading: "Reading this statement",
+  needs_review:
+    "Reading was interrupted. Quibo needs to check this file before trying again.",
   read: "Read and checked",
   unreadable: "Send it again below and we’ll try the new copy",
   missing: "This one didn’t reach us. Send it again below",
@@ -180,6 +183,7 @@ function FileStateMark({
 }) {
   switch (state) {
     case "waiting":
+    case "reading":
       return (
         <Loader2
           aria-label={`Reading ${name}`}
@@ -202,6 +206,7 @@ function FileStateMark({
       );
     case "unreadable":
     case "missing":
+    case "needs_review":
       return (
         <TriangleAlert
           aria-hidden
@@ -552,7 +557,10 @@ function FileRow({
       tabIndex={-1}
       className={cn(
         "border-border relative flex scroll-mt-24 flex-col gap-1 border-b pb-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring last:border-b-0 last:pb-0",
-        removeOwnership && file.removeRef && "min-h-8 pr-20",
+        removeOwnership &&
+          file.removeRef &&
+          file.state !== "needs_review" &&
+          "min-h-8 pr-20",
       )}
     >
       <span className="flex items-center gap-2">
@@ -586,7 +594,9 @@ function FileRow({
         <span
           className={cn(
             "text-xs",
-            file.state === "read" || file.state === "waiting"
+            file.state === "read" ||
+              file.state === "waiting" ||
+              file.state === "reading"
               ? "text-muted-foreground"
               : "text-destructive",
           )}
@@ -646,7 +656,7 @@ function FileRow({
           )}
         </div>
       )}
-      {removeOwnership && file.removeRef && (
+      {file.state !== "needs_review" && removeOwnership && file.removeRef && (
         <RemoveUploadedStatement
           ownership={removeOwnership}
           fileRef={file.removeRef}
@@ -774,7 +784,8 @@ const CIS_MARK_STATE: Record<
   CustomerFileState
 > = {
   waiting: "waiting",
-  reading: "waiting",
+  reading: "reading",
+  needs_review: "needs_review",
   reconciled: "read",
   failed: "unreadable",
   held: "held",
@@ -784,6 +795,8 @@ const CIS_MARK_STATE: Record<
 const CIS_STATE_COPY: Record<NonNullable<CisFileView["state"]>, string> = {
   waiting: "Waiting to be read",
   reading: "Reading this statement",
+  needs_review:
+    "Reading was interrupted. Quibo needs to check this file before trying again.",
   reconciled: "Read and checked",
   failed: "We could not check this statement. Please send it again below.",
   held: "Held out of this review at your request",
@@ -826,7 +839,10 @@ function CisFileRow({
     <li
       className={cn(
         "border-border relative flex flex-col gap-1 border-b pb-2 last:border-b-0 last:pb-0",
-        removeOwnership && file.removeRef && "min-h-8 pr-20",
+        removeOwnership &&
+          file.removeRef &&
+          state !== "needs_review" &&
+          "min-h-8 pr-20",
       )}
     >
       <span className="flex items-center gap-2">
@@ -854,7 +870,9 @@ function CisFileRow({
         <span
           className={cn(
             "text-xs",
-            state === "failed" ? "text-destructive" : "text-muted-foreground",
+            state === "failed" || state === "needs_review"
+              ? "text-destructive"
+              : "text-muted-foreground",
           )}
           // Announced while it changes, matching the bank rows' own live region.
           role={state === "reading" ? "status" : undefined}
@@ -871,7 +889,7 @@ function CisFileRow({
           onReplaced={() => onRestart?.()}
         />
       )}
-      {removeOwnership && file.removeRef && (
+      {state !== "needs_review" && removeOwnership && file.removeRef && (
         <RemoveUploadedStatement
           ownership={removeOwnership}
           fileRef={file.removeRef}

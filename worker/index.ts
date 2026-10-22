@@ -36,6 +36,7 @@
 // biome-ignore lint/suspicious/noTsIgnore: the generated entry exists only after a build
 // @ts-ignore
 import worker from "../.open-next/worker.js";
+import { processStatementQueueBatch } from "./statement-queue";
 import {
   type SweepEnv,
   sweepExpiredPreparedReturns,
@@ -59,6 +60,12 @@ export default {
   // one property off the generated default export is the same mistake this file
   // already refuses to make for the named DO re-exports above.
   ...worker,
+  async queue(
+    batch: Parameters<typeof processStatementQueueBatch>[0],
+    env: Parameters<typeof processStatementQueueBatch>[1],
+  ): Promise<void> {
+    await processStatementQueueBatch(batch, env);
+  },
   /**
    * Cron trigger — see wrangler.jsonc's `triggers.crons`, and ./sweep-tick.ts for why
    * this goes over HTTP rather than calling the pipeline directly.

@@ -36,3 +36,8 @@ import { readEnv } from "@/lib/env";
  */
 export const EXPENSE_CATEGORIZE_ENABLED =
   readEnv("EXPENSE_CATEGORIZE_ENABLED") === "true";
+
+/** Queue events do not initialize OpenNext's fetch context at module import. */
+export function isExpenseCategorizeEnabled(): boolean {
+  return readEnv("EXPENSE_CATEGORIZE_ENABLED") === "true";
+}

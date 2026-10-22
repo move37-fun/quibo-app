@@ -172,6 +172,13 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 
 ## Statement parsing — wired behind AI_PARSE_ENABLED
 
+**Changing the code-built bank prompt does not change live parsing.** Live batches
+pin a published `bank_parse` version in `document_batches.prompt_version_ids`;
+publishing a corrected version does not repin an existing batch. Compare the
+saved attempt's prompt hash with the active published hash and the batch pin
+before retrying. An exceptional one-batch repin needs an exact manifest check
+and audit entry, or a retry may resend the file under the same faulty prompt.
+
 **API cost evidence:** both Anthropic transports use `createTrackedMessage` with
 server-resolved lead/document/batch attribution. Each physical SDK attempt has
 one `ai_api_requests` row; capture usage before response validation. A missing
@@ -259,19 +266,18 @@ was not.** It said the index made the existing read-then-decide 409s
 `advancePipeline`; the admin parse and categorise routes call `runParseFile` /
 `runCategorize` **directly and take no lease**. So:
 
-- **What IS true:** two hops of the self-invoking automatic chain can never both
-  transmit the same file, and the ceilings counted off those claim rows bound the spend.
-- **What is NOT true:** the pre-existing race between two admin tabs is closed (it is
-  not — both can still pass a 409 guard and both transmit, exactly as before this
-  branch), or that an admin clicking parse during an automatic run is excluded (it is
-  not). Those 409s remain good error messages on their own terms, and nothing more.
-  `runCategorize`'s own "KNOWN LIMIT" comment says so and is the statement to trust.
+- **What IS true:** two automatic hops cannot hold the same live claim. The shared
+  guarded model begin now also serialises bank/card/CIS **parse transmissions** by
+  lead, family, and SHA-256 across Queue, legacy HTTP, and admin routes. An uncertain
+  earlier request records a hold; staff review can grant one audited retry permit.
+- **What this does not cover:** `runCategorize` keeps its own admin concurrency
+  limit. The old 409 read check alone is still not a transaction lock for that step.
 
-That gap is deliberate rather than overlooked: the admin click is the human fallback the
-whole automatic design leans on, and making it claim a lease would change that fallback.
-The design doc claimed the stronger property in §5 and records the correction in §13.
+The categorisation gap remains because the admin fallback does not claim the
+automatic step lease. The shared parse guard closes the model-disclosure race
+without making that admin fallback take a pipeline lease.
 
-The lock also has an expiry (`PIPELINE_LEASE_TTL_MS`, ten minutes), so a crashed runner
+The lock also has an expiry (`PIPELINE_LEASE_TTL_MS`, fourteen minutes), so a crashed runner
 cannot hold a step forever against a **later automatic attempt** at it — not against the
 admin fallback, which was never lease-gated.
 
@@ -548,7 +554,16 @@ calculator session to bind to). The token door exists because 28 of 31 live lead
 
 | Stage | State |
 | --- | --- |
-| Statement parsing ([lib/statement-parse/](lib/statement-parse/)) | Pure library, wired behind `AI_PARSE_ENABLED` ([config/ai-parse.ts](config/ai-parse.ts)), which is unset (off) *in code* but **now SET in both staging and production** (12 Aug 2026). **No longer "admin-triggered only" — that statement is now false.** A customer's upload can now drive parse and categorise with no operator click at all, via the `waitUntil` trampoline behind `AUTO_PIPELINE_ENABLED` ([config/auto-pipeline.ts](config/auto-pipeline.ts)); the trigger is hooked into `writeBatch` ([lib/bank-statements/store.ts](lib/bank-statements/store.ts)) so all three upload doors reach it. **`AUTO_PIPELINE_ENABLED` is off in code, but SET to `"true"` in BOTH the `production` and `preview` blocks of [wrangler.jsonc](../../wrangler.jsonc)** (checked 14 Sep 2026) — this used to say "still unset in production", which stopped being true when it was flipped there too (10 Sep 2026); uploads now drive the chain unattended in both environments. ⚠️ The flag alone is not enough: `kickOffStatementPipeline` reads `BASE_URL` and `PIPELINE_TOKEN` and returns early if either is missing, so an unset token leaves the journey exactly as manual as before — fail-safe, never an unauthenticated POST, but no automation either. Set it with `npx wrangler secret put PIPELINE_TOKEN --env preview` **from a real terminal**, because with no TTY `wrangler secret put` reads stdin and uploads an empty string while still printing success (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)'s "concurrency is now locked" note for the lease that serialises automatic runs against each other). The admin route **remains, unchanged, as the fallback** — bypassed when the flag is on, never removed. `ANTHROPIC_API_KEY` is **present by name in BOTH environments** (`wrangler secret list`, checked 18 Aug 2026) — so the older "production is inert until the secret is set" line is wrong, but a listed **name is not evidence of a non-empty value**: a non-interactive `wrangler secret put` uploads `""` and still prints success, and only `readEnv`'s `length > 0` check notices (503 `not_configured`). A secret cannot be read back, so **prove it behaviourally** — `npm run probe:anthropic-key` asks the deployed Worker for a nonexistent batch, reaching the credential check and stopping at the batch lookup (404 `not_found` ⇒ non-empty; 503 ⇒ empty), transmitting nothing. **BOTH environments are now proven non-empty** — staging and then production, each returning 404 `not_found` on 18 Aug 2026, production confirmed from a `quibo.co.uk` tab with the host echoed in the result. They had to be proven **separately**: the secret is per-environment and the staging pass transferred nothing, which is how the distinction was first missed (see the corrections list). What is proven is **length, not validity** — the route checks `length > 0`, then hands the key to Anthropic, so a wrong-but-non-empty key passes this and fails later, at the model call, as an auth failure against a customer's file. Nothing has exercised the key against Anthropic yet, so **the first real parse is still the first proof that it works**. quibo-live has run **zero** parses (0 batches, 0 proposals, 18 Aug 2026), so the first real customer's upload is also this key's first exercise. Transport lives outside it in [lib/anthropic/](lib/anthropic/); Anthropic is an **active** sub-processor, published on /privacy. |
+| Statement parsing ([lib/statement-parse/](lib/statement-parse/)) | Pure library, wired behind `AI_PARSE_ENABLED` ([config/ai-parse.ts](config/ai-parse.ts)), which is unset (off) *in code* but **now SET in both staging and production** (12 Aug 2026). **No longer "admin-triggered only" — that statement is now false.** A customer's upload can now drive parse and categorise with no operator click at all, via the legacy HTTP hop or the durable Queue consumer selected by `DURABLE_STATEMENT_QUEUE_ENABLED`, both behind `AUTO_PIPELINE_ENABLED` ([config/auto-pipeline.ts](config/auto-pipeline.ts)); the trigger is hooked into `writeBatch` ([lib/bank-statements/store.ts](lib/bank-statements/store.ts)) so all three upload doors reach it. **`AUTO_PIPELINE_ENABLED` is off in code, but SET to `"true"` in BOTH the `production` and `preview` blocks of [wrangler.jsonc](../../wrangler.jsonc)** (checked 14 Sep 2026) — this used to say "still unset in production", which stopped being true when it was flipped there too (10 Sep 2026); uploads now drive the chain unattended in both environments. ⚠️ For the legacy HTTP path, the flag alone is not enough: `kickOffStatementPipeline` reads `BASE_URL` and `PIPELINE_TOKEN` and returns early if either is missing, so an unset token leaves the journey exactly as manual as before — fail-safe, never an unauthenticated POST, but no automation either. Set it with `npx wrangler secret put PIPELINE_TOKEN --env preview` **from a real terminal**, because with no TTY `wrangler secret put` reads stdin and uploads an empty string while still printing success (see [.claude/rules/document-intake.md](.claude/rules/document-intake.md)'s "concurrency is now locked" note for the lease that serialises automatic runs against each other). The admin route **remains as the fallback**; its model-send boundary now uses the same guarded ledger begin and processing hold as automatic runs. `ANTHROPIC_API_KEY` is **present by name in BOTH environments** (`wrangler secret list`, checked 18 Aug 2026) — so the older "production is inert until the secret is set" line is wrong, but a listed **name is not evidence of a non-empty value**: a non-interactive `wrangler secret put` uploads `""` and still prints success, and only `readEnv`'s `length > 0` check notices (503 `not_configured`). A secret cannot be read back, so **prove it behaviourally** — `npm run probe:anthropic-key` asks the deployed Worker for a nonexistent batch, reaching the credential check and stopping at the batch lookup (404 `not_found` ⇒ non-empty; 503 ⇒ empty), transmitting nothing. **BOTH environments are now proven non-empty** — staging and then production, each returning 404 `not_found` on 18 Aug 2026, production confirmed from a `quibo.co.uk` tab with the host echoed in the result. They had to be proven **separately**: the secret is per-environment and the staging pass transferred nothing, which is how the distinction was first missed (see the corrections list). What is proven is **length, not validity** — the route checks `length > 0`, then hands the key to Anthropic, so a wrong-but-non-empty key passes this and fails later, at the model call, as an auth failure against a customer's file. Nothing has exercised the key against Anthropic yet, so **the first real parse is still the first proof that it works**. quibo-live has run **zero** parses (0 batches, 0 proposals, 18 Aug 2026), so the first real customer's upload is also this key's first exercise. Transport lives outside it in [lib/anthropic/](lib/anthropic/); Anthropic is an **active** sub-processor, published on /privacy. |
+
+**Durable Queue transition (22 Oct 2026):** `DURABLE_STATEMENT_QUEUE_ENABLED`
+selects the new one-message Queue consumer for automatic bank/card and CIS work;
+it defaults off and is enabled per environment after the additive migrations and
+Queue/DLQ exist. The customer status poll only reads state; it cannot restart a
+model request. The guarded AI ledger begin applies on **both** transports and on
+manual parse routes. A 12-minute AI deadline precedes the 14-minute claim lease;
+an unfinished ledger request becomes a durable `needs_review` hold instead of an
+automatic resend. See [the rollout runbook](../../docs/durable-statement-processing-rollout.md).
 
 - **Treating a held statement as still needing attention** — holding is an acknowledged
   exclusion. Sorting warnings must distinguish it from a failure, while still checking

@@ -31,6 +31,13 @@ vi.mock("./parsed-store", () => ({ getParsedStatementsForBatch: vi.fn() }));
 vi.mock("./proposal-store", () => ({ getProposalsForBatch: vi.fn() }));
 vi.mock("./store", () => ({ getBankStatementStore: vi.fn() }));
 vi.mock("@/lib/env", () => ({ readEnv: vi.fn() }));
+const queue = vi.hoisted(() => ({ enqueue: vi.fn(), assess: vi.fn() }));
+vi.mock("@/lib/pipeline/queue-dispatch", () => ({
+  enqueueStatementWork: queue.enqueue,
+}));
+vi.mock("@/lib/pipeline/ai-transmission-guard", () => ({
+  assessStatementTransmission: queue.assess,
+}));
 
 import { readEnv } from "@/lib/env";
 import { getParsedStatementsForBatch } from "./parsed-store";
@@ -60,6 +67,9 @@ const batchWith = (n = 2) => ({
   leadId: LEAD,
   uploadedAt: quiet(),
   files: Array.from({ length: n }, (_, i) => ({
+    id: `11111111-1111-4111-8111-11111111111${i}`,
+    sha256: "a".repeat(64),
+    sourceType: "bank",
     name: `statement-${i}.pdf`,
     type: "application/pdf",
     size: 1,
@@ -104,6 +114,8 @@ const failedRow = (index: number): ParsedStatementRecord =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queue.enqueue.mockResolvedValue(true);
+  queue.assess.mockResolvedValue("safe_to_send");
   // Configured by default; the "not configured" cases override this.
   mockEnv.mockImplementation((key) =>
     key === "BASE_URL"
@@ -123,6 +135,27 @@ beforeEach(() => {
 });
 
 describe("resumeBatch", () => {
+  it("checks uncertain evidence and enqueues a stalled batch without a legacy HTTP hop", async () => {
+    mockEnv.mockImplementation((key) =>
+      key === "DURABLE_STATEMENT_QUEUE_ENABLED" ? "true" : undefined,
+    );
+    await expect(resumeBatch(BATCH)).resolves.toEqual({
+      kind: "dispatched",
+      hop: 1,
+    });
+    expect(queue.assess).toHaveBeenCalledWith(
+      expect.objectContaining({
+        documentId: "11111111-1111-4111-8111-111111111110",
+      }),
+    );
+    expect(queue.enqueue).toHaveBeenCalledWith({
+      version: 1,
+      kind: "bank_card_batch",
+      batchId: BATCH,
+      hop: 1,
+    });
+    expect(mockDispatch).not.toHaveBeenCalled();
+  });
   it("dispatches the next hop when work is outstanding and nothing is live", async () => {
     await expect(resumeBatch(BATCH)).resolves.toEqual({
       kind: "dispatched",

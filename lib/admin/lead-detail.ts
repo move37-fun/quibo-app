@@ -64,6 +64,7 @@ export interface CisDocSummary {
 
 export interface BankFile {
   documentId?: string;
+  processingHold?: { id: string; reason: string; detectedAt: string };
   uploadedAt?: string;
   period?: string;
   name?: string;

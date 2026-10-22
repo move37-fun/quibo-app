@@ -51,6 +51,7 @@ export function documentRowsToBatches(
     for (const row of group) {
       files[row.fileIndex] = {
         documentId: row.id,
+        processingHold: row.processingHold,
         name: row.name,
         path: row.storagePath,
         type: row.mimeType ?? undefined,

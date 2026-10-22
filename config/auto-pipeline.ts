@@ -32,6 +32,15 @@ import { MAX_BANK_STATEMENT_FILES, MAX_CARD_STATEMENT_FILES } from "./uploads";
 export const AUTO_PIPELINE_ENABLED =
   readEnv("AUTO_PIPELINE_ENABLED") === "true";
 
+/** Queue handlers run without OpenNext's fetch context, so read these at invocation time. */
+export function isAutoPipelineEnabled(): boolean {
+  return readEnv("AUTO_PIPELINE_ENABLED") === "true";
+}
+
+export function isDurableStatementQueueEnabled(): boolean {
+  return readEnv("DURABLE_STATEMENT_QUEUE_ENABLED") === "true";
+}
+
 /**
  * The internal endpoint each pipeline hop POSTs to.
  *
@@ -146,7 +155,10 @@ export const MAX_PIPELINE_STEPS_PER_DAY = 900;
  * routes take no lease and are never blocked by one. Ten minutes is well above the
  * ~90-second model call it guards, so a slow-but-alive parse is never stolen.
  */
-export const PIPELINE_LEASE_TTL_MS = 600_000;
+export const PIPELINE_LEASE_TTL_MS = 840_000;
+
+/** Leave two minutes after the AI deadline to persist a result or review hold. */
+export const AI_STEP_DEADLINE_MS = 720_000;
 
 /**
  * How long a batch must go with NOTHING HAPPENING before a resume may act on it.

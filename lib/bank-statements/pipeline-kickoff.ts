@@ -26,15 +26,39 @@
  */
 import {
   AUTO_PIPELINE_ENABLED,
+  isDurableStatementQueueEnabled,
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
+import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
 import { preparePipelineDispatch } from "./pipeline-queue";
 
 export async function kickOffStatementPipeline(batchId: string): Promise<void> {
   // Off by default in every environment — see AUTO_PIPELINE_ENABLED's own doc.
   if (!AUTO_PIPELINE_ENABLED) return;
+
+  if (isDurableStatementQueueEnabled()) {
+    try {
+      const dispatch = await preparePipelineDispatch(batchId);
+      if (dispatch.kind !== "ready") return;
+      if (
+        !(await enqueueStatementWork({
+          version: 1,
+          kind: "bank_card_batch",
+          batchId,
+          hop: 0,
+        }))
+      )
+        console.error("[pipeline] queue kickoff failed", { batchId });
+    } catch (error) {
+      console.error("[pipeline] queue kickoff threw", {
+        batchId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+    return;
+  }
 
   const base = await getPipelineBaseUrl();
   const token = readEnv("PIPELINE_TOKEN");

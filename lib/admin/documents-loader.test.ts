@@ -42,6 +42,12 @@ beforeEach(() => {
     ],
   });
   h.from.mockReset().mockImplementation((table: string) => {
+    if (table === "document_processing_holds")
+      return {
+        select: () => ({
+          in: () => ({ is: async () => ({ data: [], error: null }) }),
+        }),
+      };
     if (table === "document_batches")
       return {
         select: () => ({
@@ -83,10 +89,18 @@ it("loads canonical batch metadata while keeping the inventory scoped to the lea
   expect(inventory.rows[0].parse.status).toBe("reconciled");
 });
 it("rejects a metadata read failure instead of silently dropping a file", async () => {
-  h.from.mockReturnValue({
-    select: () => ({
-      in: async () => ({ data: null, error: { message: "down" } }),
-    }),
+  h.from.mockImplementation((table: string) => {
+    if (table === "document_processing_holds")
+      return {
+        select: () => ({
+          in: () => ({ is: async () => ({ data: [], error: null }) }),
+        }),
+      };
+    return {
+      select: () => ({
+        in: async () => ({ data: null, error: { message: "down" } }),
+      }),
+    };
   });
   await expect(loadAdminDocuments({ offset: 0, limit: 50 })).rejects.toThrow(
     "Could not read document metadata",
