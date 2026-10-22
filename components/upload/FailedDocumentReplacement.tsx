@@ -10,11 +10,15 @@ import { validateStatementFiles } from "@/lib/uploads/files";
 /** A file-specific picker replaces the failed record instead of adding a duplicate. */
 export function FailedDocumentReplacement({
   name,
+  failureKind,
+  reason,
   fileRef,
   ownership,
   onReplaced,
 }: {
   name: string;
+  failureKind: "missing" | "processing";
+  reason?: string;
   fileRef: string;
   ownership: CaseOwnership;
   onReplaced: () => void;
@@ -30,10 +34,12 @@ export function FailedDocumentReplacement({
     "failed",
   );
   const [validation, setValidation] = useState<string | null>(null);
+  const [transferFailed, setTransferFailed] = useState(false);
   async function replace(file: File) {
     const error = validateStatementFiles([file], 1);
     setValidation(error);
     if (error) return;
+    setTransferFailed(false);
     setStatus("uploading");
     // A replacement transfer also gets one silent retry. The server's atomic
     // operation prevents two active records if an earlier response was lost.
@@ -70,6 +76,7 @@ export function FailedDocumentReplacement({
       attempt += 1;
     }
     if (!mounted.current) return;
+    setTransferFailed(true);
     setStatus("failed");
     onReplaced();
   }
@@ -82,7 +89,11 @@ export function FailedDocumentReplacement({
   return (
     <div className="mt-1 space-y-2">
       <p className="text-destructive text-xs" role="alert">
-        We couldn’t upload {name}. Please upload it again.
+        {transferFailed
+          ? `We could not upload the replacement for ${name}. Please try again.`
+          : failureKind === "missing"
+            ? `We could not receive ${name}. Please upload it again.`
+            : `We received ${name}, but could not finish checking it.${reason ? ` ${reason}` : " Please upload it again."}`}
       </p>
       <FileDropzone
         variant="button"

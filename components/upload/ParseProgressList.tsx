@@ -129,7 +129,8 @@ const STATE_COPY: Record<CustomerFileState, string> = {
  * including the legacy source_mismatch prefix, and never inferred from this copy.
  */
 const REASON_COPY: Record<ParseFailureReason, string> = {
-  ai_response: "We couldn’t process the AI’s response for this statement.",
+  ai_response:
+    "Our automated reading returned a response we could not use. Please upload the statement again or contact support.",
   figures_missing:
     "This one does not show both a previous and a new balance, so we could not check it adds up. Please send the summary page too.",
   does_not_add_up:
@@ -617,6 +618,8 @@ function FileRow({
         file.removeRef && (
           <FailedDocumentReplacement
             name={file.name}
+            failureKind={file.state === "missing" ? "missing" : "processing"}
+            reason={file.reason ? REASON_COPY[file.reason] : undefined}
             fileRef={file.reuploadRef ?? file.removeRef}
             ownership={removeOwnership}
             onReplaced={() => onRestart?.()}
@@ -859,6 +862,7 @@ function CisFileRow({
       {state === "failed" && removeOwnership && file.removeRef && (
         <FailedDocumentReplacement
           name={file.name}
+          failureKind="processing"
           fileRef={file.reuploadRef ?? file.removeRef}
           ownership={removeOwnership}
           onReplaced={() => onRestart?.()}

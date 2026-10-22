@@ -3041,13 +3041,48 @@ it("shows a file-specific picker when automatic recovery cannot complete", async
   );
   expect(
     await screen.findByText(
-      "We couldn’t upload bank.pdf. Please upload it again.",
+      "We received bank.pdf, but could not finish checking it. Please upload it again.",
     ),
   ).toBeTruthy();
   expect(
     screen.getByRole("button", { name: "Upload bank.pdf again" }),
   ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Retry reading" })).toBeNull();
+});
+
+it("shows the AI processing reason beside a failed bank statement picker", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () =>
+      progress({
+        files: [
+          {
+            name: "bank.pdf",
+            family: "bank",
+            state: "unreadable",
+            reason: "ai_response",
+            removeRef: "bank-ref",
+          },
+        ],
+      }),
+  });
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      familiesDefaultOpen={true}
+    />,
+  );
+  expect(
+    await screen.findByText(
+      /We received bank.pdf, but could not finish checking it/,
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(
+      /Our automated reading returned a response we could not use/,
+    ),
+  ).toBeTruthy();
 });
 
 it("keeps a selected manual replacement when a sibling swap reorders the files", async () => {
