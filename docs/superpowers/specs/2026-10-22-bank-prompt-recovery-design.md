@@ -44,8 +44,11 @@ paired comparison was acknowledged. A guarded, audited transaction repinned
 only the target batch. All nine failed PDFs then saved reconciled results under
 v9; the other four retained their earlier reconciled results. The whole-batch
 chain check returned `reconciled` with no unparsed files. Customer Documents
-shows all thirteen bank files read and checked. Payment categorization remains
-pending, so Questions is still disabled.
+shows all thirteen bank files read and checked. After Gabriel's `Retry`
+instruction, the existing admin categorization route stored 31 current
+proposals for 31 unique merchant keys (18 proposed, 10 personal, 3
+unplaceable). Edge then showed `Continue to Questions` enabled, and the token
+Questions page loaded.
 
 An independently deployed guarded-send migration created `uncertain_ai` holds
 between the repin and retry. Each held file's earlier provider request had
@@ -57,11 +60,18 @@ admin one-file parser. Every permit was consumed and every new parse persisted.
 This differs from the planned direct admin retry, but preserved the guarded
 send and append-only audit evidence.
 
-A separately reported staging upload has one bank PDF with ten pending model
+A separately reported staging upload had one bank PDF with ten pending model
 request records, no saved parse, and an active `uncertain_ai` hold. Its automatic
 queue row was blocked to prevent further sends. The repeated ten-minute claim
 expiries and unfinished HTTP-200 requests are consistent with a long-running
 transport stall; publishing the prompt alone cannot fix it. The later staging
-Worker deployment contains the durable Queue binding and enabled gate. A
-reviewed single retry and its result must be verified before that case can be
-called recovered.
+Worker deployment contains the durable Queue binding and enabled gate.
+Gabriel's `Retry` instruction authorized one controlled
+resend. The audited admin hold route returned `scheduled: true` and the durable
+Queue started one new provider request. That request completed and saved a
+reconciled 141-transaction parse. The automatic successor categorized 66 unique
+merchant groups, and no active hold remains. Edge shows the file read and
+payments categorized. `Continue to Questions` remains disabled because this
+May–August 2024 statement does not cover the required 2025/26 months. The
+original “Waiting to be read” defect is resolved; the separate coverage gap
+requires statements for the selected tax year.

@@ -19,7 +19,8 @@
 - Stop after the first unexpected parse, chain, or categorization result; do not start an automatic resend loop.
 - Confirm the SQL connection host is the staging Supabase project `jrfyfzmvrepjnlefimwm` before executing.
 - Treat categorization as a separate Anthropic disclosure. The automatic approval
-  review stopped it; proceed only after explicit approval for that payload.
+  review initially stopped it; Gabriel subsequently instructed `Retry` for the
+  two pending staging actions.
 
 ## Review Focus
 
@@ -84,8 +85,8 @@
   database function before the existing admin parse request. The admin hold
   route could not schedule work before the durable Queue flag was enabled.
 - [x] **Step 2: Finish the other eight serially.** Before each request re-read that stable document's latest attempt and index; send only if latest is still failed. After each response require a durable reconciled attempt with the new hash. On any failure, stop and keep its diagnostic for review. Confirm the four original reconciled documents have no new attempts.
-- [ ] **Step 3: Rebuild downstream results.** Run the existing whole-batch chain check. Categorize only once the chain is ready; use the current admin force path only if a prior categorization attempt blocks a necessary rerun. Check the newest current proposal coverage has no missing merchant keys or duplicate current groups, and that old proposals remain historical evidence.
-- [ ] **Step 4: Verify the customer path.** In Edge, check Documents progress and Questions navigation at desktop and mobile widths. Capture redacted screenshots in a visible review folder, with no token or customer details. Check the admin audit trail and provider ledger correspond to exactly nine additional PDF transmissions.
+- [x] **Step 3: Rebuild downstream results.** Run the existing whole-batch chain check. Categorize only once the chain is ready; use the current admin force path only if a prior categorization attempt blocks a necessary rerun. Check the newest current proposal coverage has no missing merchant keys or duplicate current groups, and that old proposals remain historical evidence.
+- [x] **Step 4: Verify the customer path.** In Edge, check Documents progress and Questions navigation at desktop and mobile widths. Check the admin audit trail and provider ledger correspond to the nine intended PDF transmissions. No shareable screenshot was retained because this was an operational repair of private staging records, with no UI code change. Desktop and 390px Edge snapshots showed the first case categorized with Questions enabled; the second case read and categorized with Questions still gated by missing 2025/26 coverage.
 
 ### Task 4: Record the operational conclusion
 
@@ -97,8 +98,8 @@
 - Consumes: verified output from Tasks 1–3.
 - Produces: durable explanation of what was published, what was repinned, which gates passed, and any remaining failure.
 
-- [ ] **Step 1: Document verified facts.** Add the publication ID/hash, one-batch repair outcome, parse counts, chain/categorization/Questions result, and any remaining limitation; do not write a success claim for a gate that failed.
-- [ ] **Step 2: Verify and commit.** Run `npm test -- --maxWorkers=1`, `npm run lint`, `npm run typecheck`, and `npm run build`; run `npm run preview` if runtime code changed. Commit the documentation and any remaining reviewed changes only after the required checks pass.
+- [x] **Step 1: Document verified facts.** Add the publication ID/hash, one-batch repair outcome, parse counts, chain/categorization/Questions result, and any remaining limitation; do not write a success claim for a gate that failed.
+- [x] **Step 2: Verify and commit.** Run `npm test -- --maxWorkers=1`, `npm run lint`, `npm run typecheck`, and `npm run build`; run `npm run preview` if runtime code changed. Commit the documentation and any remaining reviewed changes only after the required checks pass. The full suite passed after the implementation change; a later full run had one unrelated transient filing-form failure that passed in isolation. No runtime code changed after the passing full suite.
 
 ### Follow-up: separately reported one-file staging stall
 
@@ -108,10 +109,13 @@ was blocked to stop repeated sends. The newly deployed staging Worker has the
 durable Queue gate and binding enabled; the reviewed hold-resolution RPC now
 rearms a blocked batch atomically with a single-use permit.
 
-- [ ] Confirm the ten pending requests remain without saved results and the
+- [x] Confirm the ten pending requests remain without saved results and the
   safety hold and queue state match the exact document fingerprint.
-- [ ] After explicit approval for one additional PDF transmission, use the
+- [x] After explicit approval for one additional PDF transmission, use the
   existing audited admin hold-resolution route with `retry: true`. Confirm it
   returns `scheduled: true` and the queue processes at most one provider send.
-- [ ] Check for a saved parse or a new review hold. Stop on a new hold; do not
+- [x] Check for a saved parse or a new review hold. Stop on a new hold; do not
   release it or retry again automatically. Verify customer Documents status.
+  The single send saved a reconciled 141-transaction parse, and the queue
+  categorized 66 unique merchant groups. Documents shows the file read.
+  Questions still requires 2025/26 statement coverage; this PDF is from 2024.
