@@ -91,6 +91,13 @@ begin
     and h.lead_id=p_lead_id and h.family=p_family and (h.document_id=p_document_id or h.sha256=p_sha256)) then
     return jsonb_build_object('kind','needs_review');
   end if;
+  -- A staff decision creates one unconsumed permit. The guarded begin will
+  -- consume it atomically; a read-only recovery assessment must not recreate
+  -- the very hold the staff member just resolved.
+  if exists(select 1 from public.statement_send_permits p where p.lead_id=p_lead_id
+    and p.family=p_family and p.sha256=p_sha256 and p.consumed_at is null) then
+    return jsonb_build_object('kind','safe_to_send');
+  end if;
   select r.* into v_previous from public.ai_api_requests r
     join public.documents d on d.id=r.document_id
     where r.lead_id=p_lead_id and d.document_type=p_family and d.sha256=p_sha256

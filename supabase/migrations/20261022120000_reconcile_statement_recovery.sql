@@ -31,6 +31,13 @@ begin
       and not exists(select 1 from public.document_processing_holds h
         where h.resolved_at is null and h.lead_id=d.lead_id and h.family=d.document_type
           and (h.document_id=d.id or (d.sha256 is not null and h.sha256=d.sha256)))
+      -- A reviewed request stays reviewed, including the interval between a
+      -- staff retry decision and the next Queue claim. A later request starts
+      -- after that resolution and can create a fresh hold if still uncertain.
+      and not exists(select 1 from public.document_processing_holds h
+        where h.resolved_at is not null and h.detected_at>=last_request.started_at
+          and h.lead_id=d.lead_id and h.family=d.document_type
+          and (h.document_id=d.id or (d.sha256 is not null and h.sha256=d.sha256)))
     order by last_request.started_at asc,d.uploaded_at asc
     limit p_limit
   loop
