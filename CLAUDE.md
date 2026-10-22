@@ -216,8 +216,10 @@ automatic SMS notifications went (ops alerts, the parse-ready text, the charge r
 SMS paths remain: `POST /api/upload/authorize-code` (an
 auth factor, and `AUTHORIZE_CODE_REQUIRED` is off everywhere so it sends nothing today) and
 the admin composer's manual SMS channel (staff's only contact route outside WhatsApp's 24-hour
-window). ⛔ **A charged customer now gets NO notification from us at all** — we send no receipt
-email, so Stripe's own receipt emails are the only candidate.
+window). **A successful charge now sends the approved WhatsApp payment guide template**
+when the lead has explicit WhatsApp permission and has not sent STOP. It includes the
+stored fee and a private online filing guide link, reserved once per payment. We still
+send no charge SMS or app receipt email; Stripe may send its own receipt email.
 
 ⚠️ **A MONEY FIGURE CANNOT GO IN A URL** — hence `/estimate/[token]`, an **opaque token** resolved server-side, the **same** token as the upload link.
 

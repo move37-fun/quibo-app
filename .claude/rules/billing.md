@@ -47,9 +47,11 @@ in the environment (never sends a customer message). After Meta reports APPROVED
 UTILITY, set `META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE=meta:payment_confirmation_guide_v3:en_GB` in the
 intended Worker environment. For Twilio, create the same three-variable utility body and
 configure its HX content SID in `WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID` instead. Legacy
-table/PDF-template keys never enable sends. Account credentials were unavailable during
-implementation; Meta approval and environment configuration remain release prerequisites.
-Verify with synthetic data before production.
+table/PDF-template keys never enable sends. As of 22 October 2026, Meta approved the
+new guide template and it is configured in staging and production (#775, #778).
+A signed Stripe test-mode event replay sent one staging receipt to the test handset;
+Meta marked it delivered and its private guide URL returned 200. No live payment was
+made for this template rollout. The outdated `payment_guide_receipt_v1` remains unused.
 Template requirements: [WhatsApp templates](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates).
 Stripe delivery semantics: [webhooks](https://docs.stripe.com/webhooks).
 
