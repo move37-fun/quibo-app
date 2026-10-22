@@ -64,6 +64,7 @@ const h = vi.hoisted(() => ({
   runParseFile: vi.fn(),
   runCategorize: vi.fn(),
   runStatementAiStep: vi.fn(),
+  enqueue: vi.fn(),
   notifyOpsPipelineStalled: vi.fn(),
   sendParseReadyText: vi.fn(),
   /** Call order across the mocked modules, for the "expire before claim" assertion. */
@@ -132,12 +133,19 @@ vi.mock("./pipeline", () => ({
 vi.mock("@/lib/pipeline/ai-step-deadline", () => ({
   runStatementAiStep: (input: unknown) => h.runStatementAiStep(input),
 }));
+vi.mock("@/lib/pipeline/queue-dispatch", () => ({
+  enqueueStatementWork: (message: unknown) => h.enqueue(message),
+}));
 
 import { BATCH_WIDE_FILE_INDEX } from "./pipeline-lease";
 
 afterEach(() => vi.unstubAllEnvs());
 
-import { advancePipeline, dispatchNextHop } from "./pipeline-runner";
+import {
+  advanceBankCardQueueStep,
+  advancePipeline,
+  dispatchNextHop,
+} from "./pipeline-runner";
 
 const BATCH = "11111111-2222-3333-4444-555555555555";
 const LEAD = "lead-1";
@@ -167,6 +175,7 @@ beforeEach(() => {
     h.runParseFile,
     h.runCategorize,
     h.runStatementAiStep,
+    h.enqueue,
     h.notifyOpsPipelineStalled,
     h.sendParseReadyText,
   ])
@@ -177,6 +186,7 @@ beforeEach(() => {
       value: await input.work(new AbortController().signal),
     }),
   );
+  h.enqueue.mockResolvedValue(true);
 
   // The happy path: a one-file batch with nothing parsed yet, so nextStep selects
   // file 0 and the claim succeeds.
@@ -404,6 +414,20 @@ describe("advancePipeline — what it refuses to do", () => {
 });
 
 describe("advancePipeline — the lease and the hop", () => {
+  it("queues exactly one successor after one saved step, without an HTTP self-hop", async () => {
+    h.env.AUTO_PIPELINE_ENABLED = "true";
+    await expect(
+      advanceBankCardQueueStep({ batchId: BATCH, hop: 2 }),
+    ).resolves.toBe("next");
+    expect(h.enqueue).toHaveBeenCalledWith({
+      version: 1,
+      kind: "bank_card_batch",
+      batchId: BATCH,
+      hop: 3,
+    });
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.runParseFile).toHaveBeenCalledOnce();
+  });
   it("expires stale claims BEFORE attempting its own", async () => {
     // A crashed runner would otherwise hold the step against the admin fallback that
     // exists to rescue it, for the whole TTL.

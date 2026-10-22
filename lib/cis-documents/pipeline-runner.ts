@@ -1,7 +1,8 @@
-import { AI_PARSE_ENABLED } from "@/config/ai-parse";
+import { AI_PARSE_ENABLED, isAiParseEnabled } from "@/config/ai-parse";
 import {
   AUTO_PIPELINE_ENABLED,
   CIS_PIPELINE_STEP_PATH,
+  isAutoPipelineEnabled,
 } from "@/config/auto-pipeline";
 import { logAdminAction } from "@/lib/admin/audit";
 import { createSignedUrl } from "@/lib/admin/files";
@@ -13,6 +14,7 @@ import {
 import { readEnv } from "@/lib/env";
 import { runStatementAiStep } from "@/lib/pipeline/ai-step-deadline";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
+import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
 import {
   parseCisStatementResponse,
   reconcileCisStatement,
@@ -67,20 +69,34 @@ export async function dispatchNextCisHop(
   }
 }
 
-export async function advanceCisPipeline(input: {
+type CisPipelineInput = {
   documentId: string;
   hop: number;
   chainDepth?: number;
-}): Promise<void> {
+};
+type CisQueueOutcome = "done" | "next" | "review" | "retry";
+export function advanceCisPipeline(
+  input: CisPipelineInput & { queueMode: true },
+): Promise<CisQueueOutcome>;
+export function advanceCisPipeline(
+  input: CisPipelineInput & { queueMode?: false },
+): Promise<undefined>;
+export async function advanceCisPipeline(
+  input: CisPipelineInput & { queueMode?: boolean },
+): Promise<CisQueueOutcome | undefined> {
+  const queueMode = input.queueMode === true;
+  const outcome = (value: "done" | "next" | "review" | "retry") =>
+    queueMode ? value : undefined;
   if (
-    !AUTO_PIPELINE_ENABLED ||
-    !AI_PARSE_ENABLED ||
+    !(AUTO_PIPELINE_ENABLED || isAutoPipelineEnabled()) ||
+    !(AI_PARSE_ENABLED || isAiParseEnabled()) ||
     !readEnv("ANTHROPIC_API_KEY")
   )
-    return;
-  const origin = await getPipelineBaseUrl();
+    return outcome("retry");
+  const origin = queueMode ? undefined : await getPipelineBaseUrl();
   const chainDepth = input.chainDepth ?? 0;
-  if (chainDepth >= MAX_CIS_PIPELINE_CHAIN_DEPTH) return;
+  if (!queueMode && chainDepth >= MAX_CIS_PIPELINE_CHAIN_DEPTH)
+    return outcome("done");
 
   const targetResult = await getCisParseTarget(input.documentId);
   if (!targetResult.ok) {
@@ -91,13 +107,13 @@ export async function advanceCisPipeline(input: {
       documentId: input.documentId,
       reason: targetResult.reason,
     });
-    return;
+    return outcome(targetResult.reason === "read_failed" ? "retry" : "done");
   }
   const target = targetResult.target;
   const rows = await getParsedCisStatementsForDocument(input.documentId);
   const activity = await readCisPipelineActivity(input.documentId);
   const daily = await readCisPipelineDailyCounts(target.leadId);
-  if (!rows || !activity || !daily) return;
+  if (!rows || !activity || !daily) return outcome("retry");
   if (
     !withinCisPipelineCaps({
       stepsForSubmission: activity.rowCount,
@@ -109,9 +125,9 @@ export async function advanceCisPipeline(input: {
     console.error("[cis-pipeline] cap exceeded; stopping", {
       documentId: input.documentId,
     });
-    return;
+    return outcome("done");
   }
-  if (activity.liveClaim) return;
+  if (activity.liveClaim) return outcome("done");
 
   const statuses = summarizeCisFiles(
     target.files.map((file) => ({ name: file.name, path: file.path || null })),
@@ -119,9 +135,9 @@ export async function advanceCisPipeline(input: {
     null,
   );
   const fileIndex = selectFirstOutstandingCisFile(statuses, new Set());
-  if (fileIndex === null) return;
+  if (fileIndex === null) return outcome("done");
   const file = target.files[fileIndex];
-  if (!file.path) return;
+  if (!file.path) return outcome("done");
 
   const claim = await claimCisPipelineFile({
     documentId: input.documentId,
@@ -130,7 +146,8 @@ export async function advanceCisPipeline(input: {
     fileIndex,
     hop: input.hop,
   });
-  if (claim.kind !== "claimed") return;
+  if (claim.kind !== "claimed")
+    return outcome(claim.kind === "unavailable" ? "retry" : "done");
 
   let promptText: string | null = null;
   const stop = async (
@@ -184,7 +201,7 @@ export async function advanceCisPipeline(input: {
       parsed: null,
       usage: null,
     });
-    return;
+    return outcome("done");
   }
   const response = await fetch(url);
   if (!response.ok) {
@@ -195,7 +212,7 @@ export async function advanceCisPipeline(input: {
       parsed: null,
       usage: null,
     });
-    return;
+    return outcome("done");
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
   const mime =
@@ -211,7 +228,7 @@ export async function advanceCisPipeline(input: {
       parsed: null,
       usage: null,
     });
-    return;
+    return outcome("done");
   }
   promptText = promptVersion.text;
   const audited = await logAdminAction({
@@ -228,7 +245,7 @@ export async function advanceCisPipeline(input: {
     console.error("[cis-pipeline] audit unavailable; stopping", {
       documentId: input.documentId,
     });
-    return;
+    return outcome("retry");
   }
   if (!target.leadId || !file.id) {
     await finishCisPipelineStep(
@@ -236,7 +253,7 @@ export async function advanceCisPipeline(input: {
       "stopped",
       "file_identity_unavailable",
     );
-    return;
+    return outcome("retry");
   }
   const execution = await runStatementAiStep({
     documentId: file.id,
@@ -326,7 +343,7 @@ export async function advanceCisPipeline(input: {
   });
   if (execution.kind === "needs_review") {
     await finishCisPipelineStep(claim.claim.id, "held", "uncertain_ai");
-    return;
+    return outcome("review");
   }
   const reason = execution.value.reason;
   await finishCisPipelineStep(
@@ -334,14 +351,23 @@ export async function advanceCisPipeline(input: {
     reason === "reconciled" ? "succeeded" : "failed",
     reason,
   );
-  if (reason !== "reconciled") return;
+  if (reason !== "reconciled") return outcome("done");
+  if (queueMode) {
+    const queued = await enqueueStatementWork({
+      version: 1,
+      kind: "cis_document",
+      documentId: input.documentId,
+      hop: input.hop + 1,
+    });
+    return outcome(queued ? "next" : "retry");
+  }
   // Workers leave the next file to their sweep. Next dev has no cron, so reset
   // only its chain depth; hop and all submission/daily claim caps still apply.
   const nextChainDepth = nextCisPipelineChainDepth(
     chainDepth,
     process.env.NODE_ENV === "development",
   );
-  if (nextChainDepth === null) return;
+  if (nextChainDepth === null) return outcome("done");
   if (
     !(await dispatchNextCisHop(
       input.documentId,
@@ -354,5 +380,14 @@ export async function advanceCisPipeline(input: {
       documentId: input.documentId,
       hop: input.hop + 1,
     });
+    return outcome("retry");
   }
+  return outcome("next");
+}
+
+export async function advanceCisQueueStep(input: {
+  documentId: string;
+  hop: number;
+}): Promise<"done" | "next" | "review" | "retry"> {
+  return advanceCisPipeline({ ...input, queueMode: true });
 }

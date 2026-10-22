@@ -20,9 +20,12 @@
  * categorise). Read the one you are about to change.
  */
 
-import { AI_PARSE_ENABLED } from "@/config/ai-parse";
+import { AI_PARSE_ENABLED, isAiParseEnabled } from "@/config/ai-parse";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
-import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
+import {
+  EXPENSE_CATEGORIZE_ENABLED,
+  isExpenseCategorizeEnabled,
+} from "@/config/expense-categorize";
 import type { AuditActor } from "@/lib/admin/audit";
 import { logAdminAction } from "@/lib/admin/audit";
 import { fetchById } from "@/lib/admin/data";
@@ -412,7 +415,7 @@ export async function runParseFile(
   // why it is read here and not left to the admin route alone. That route also reads it
   // before parsing the body, so the endpoint effectively does not exist while off; this
   // check is what makes the same true of every non-HTTP caller.
-  if (!AI_PARSE_ENABLED) {
+  if (!(AI_PARSE_ENABLED || isAiParseEnabled())) {
     return { kind: "refused", code: "disabled", status: 404 };
   }
 
@@ -946,7 +949,7 @@ export async function runCategorize(
   // because they share one meaning to a caller — "this does not run here" — and the
   // route maps it to the same bare 404 either way; which of the two is shut is an
   // operator question answered by the config, never by the response.
-  if (!EXPENSE_CATEGORIZE_ENABLED) {
+  if (!(EXPENSE_CATEGORIZE_ENABLED || isExpenseCategorizeEnabled())) {
     return { kind: "refused", code: "disabled", status: 404 };
   }
   if (!EXPENSE_TAXONOMY_SIGNED_OFF) {

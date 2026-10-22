@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   record: vi.fn(),
   finish: vi.fn(),
   runStatementAiStep: vi.fn(),
+  enqueue: vi.fn(),
 }));
 
 vi.mock("next/headers", () => ({ headers: mocks.headers }));
@@ -58,6 +59,9 @@ vi.mock("./parse-target", () => ({
 vi.mock("@/lib/pipeline/ai-step-deadline", () => ({
   runStatementAiStep: (input: unknown) => mocks.runStatementAiStep(input),
 }));
+vi.mock("@/lib/pipeline/queue-dispatch", () => ({
+  enqueueStatementWork: (message: unknown) => mocks.enqueue(message),
+}));
 vi.mock("./parsed-store", () => ({
   getParsedCisStatementsForDocument: async () => [],
   recordParsedCisStatement: mocks.record,
@@ -91,12 +95,13 @@ vi.mock("@/lib/anthropic/parse-statement", () => ({
   })),
 }));
 
-import { advanceCisPipeline } from "./pipeline-runner";
+import { advanceCisPipeline, advanceCisQueueStep } from "./pipeline-runner";
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.headers.mockRejectedValue(new Error("No request"));
   mocks.record.mockResolvedValue(true);
+  mocks.enqueue.mockResolvedValue(true);
   mocks.runStatementAiStep.mockImplementation(
     async (input: { work: (signal: AbortSignal) => Promise<unknown> }) => ({
       kind: "completed",
@@ -119,6 +124,18 @@ afterEach(() => {
 });
 
 describe("CIS pipeline chain continuation", () => {
+  it("queues the next CIS step without an HTTP self-hop", async () => {
+    await expect(
+      advanceCisQueueStep({ documentId: "synthetic-document", hop: 2 }),
+    ).resolves.toBe("next");
+    expect(mocks.enqueue).toHaveBeenCalledWith({
+      version: 1,
+      kind: "cis_document",
+      documentId: "synthetic-document",
+      hop: 3,
+    });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  });
   it("holds an uncertain model outcome without dispatching a successor", async () => {
     mocks.runStatementAiStep.mockResolvedValue({ kind: "needs_review" });
     await advanceCisPipeline({ documentId: "synthetic-document", hop: 0 });

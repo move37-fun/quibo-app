@@ -1,4 +1,6 @@
 import { isDurableStatementQueueEnabled } from "@/config/auto-pipeline";
+import { advanceBankCardQueueStep } from "@/lib/bank-statements/pipeline-runner";
+import { advanceCisQueueStep } from "@/lib/cis-documents/pipeline-runner";
 import { type QueueBindings, withQueueEnv } from "@/lib/pipeline/queue-context";
 import {
   parseStatementQueueMessage,
@@ -8,11 +10,20 @@ import {
 type QueueDelivery = { body: unknown; ack(): void; retry(): void };
 type QueueBatch = { messages: QueueDelivery[] };
 
-/** Tasks 4-5 replace the fail-closed placeholder with one durable pipeline step. */
 export async function consumeStatementMessage(
-  _message: StatementQueueMessage,
+  message: StatementQueueMessage,
 ): Promise<"ack" | "retry"> {
-  return "retry";
+  const outcome =
+    message.kind === "bank_card_batch"
+      ? await advanceBankCardQueueStep({
+          batchId: message.batchId,
+          hop: message.hop,
+        })
+      : await advanceCisQueueStep({
+          documentId: message.documentId,
+          hop: message.hop,
+        });
+  return outcome === "retry" ? "retry" : "ack";
 }
 
 export async function processStatementQueueBatch(
