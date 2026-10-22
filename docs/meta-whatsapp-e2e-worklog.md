@@ -83,6 +83,31 @@ Historical task notes are retained below to preserve evidence as the Things note
   prove Facebook form-to-Sheets, an unsolicited approved-template send, real
   Twilio-number migration, or live handset STOP/START and admin replies.
 
+## Production Meta form test, 22 October 2026
+
+- Submitted one synthetic lead through Meta's Lead Ads Testing Tool using form
+  `Quibo_UK_Campaign3_MonthlyPay_v1-copy` (`1858661271969719`), £2,500 monthly
+  pay net of CIS, a unique `@move37.fun` test address, and Gabriel's previously
+  confirmed controlled WhatsApp recipient. Meta showed its completed form.
+- Meta lead `l:1628642882376972` appeared in the production Google Sheets
+  trigger with matching form ID `f:1858661271969719`. It is marked organic;
+  the test tool supplied no campaign, ad set, or ad ID. Production n8n
+  [execution 512](https://move-37.app.n8n.cloud/workflow/DpzvwzhHUErpmMPR/executions/512)
+  ran automatically at 15:56:24–15:56:31 UTC. Quibo returned `ok:true`,
+  `status:created`, `messageSent:true`, lead/case ID
+  `1d16e974-f346-46eb-9493-cf1390210d0f`; the Sheet write-back marked
+  `intake_status:created`, `message_sent:true`, with a private link present.
+- Opened that private link in Edge. The production estimate displayed the
+  submitted £2,500 monthly pay and a £3,110–£3,801 range; its Documents link
+  opened the token-specific case journey and greeted the synthetic lead.
+  The account creation is reported by the journey UI but Auth/profile records
+  were not directly queried. Gabriel confirmed receiving the WhatsApp and
+  supplied its private estimate link; it exactly matched the link returned by
+  execution 512. Opening that received link in Edge showed the same £2,500
+  monthly pay and £3,110–£3,801 estimate, with a Documents link. The test
+  proves the form-to-Sheet-to-handset path, but not ad-attributed delivery
+  because the test lead was organic.
+
 ## Historical Things worklog
 
 Verify the existing n8n workflow as if the Quibo Facebook campaign were running. A user submitting the campaign form must create a new row in Google Sheets, automatically trigger and complete the n8n workflow, and receive a WhatsApp message containing their tokenized journey link. The same flow must create an account in the Quibo database and open a case linked to that lead.

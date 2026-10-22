@@ -116,6 +116,7 @@ import { type LeadFormIntakeInput, runLeadFormIntake } from "./intake";
 
 const LEAD_ID = "3f2a9c10-5b7e-4d21-8a6f-1c9b0e4d7a52";
 const LINK = "https://quibo.co.uk/upload/tok-1";
+const DOCUMENTS_LINK = `${LINK}/documents`;
 
 const input: LeadFormIntakeInput = {
   leadgenId: "l:1234567890",
@@ -153,7 +154,7 @@ describe("runLeadFormIntake", () => {
     expect(result).toEqual({
       status: "created",
       leadId: LEAD_ID,
-      link: LINK,
+      link: DOCUMENTS_LINK,
       messageSent: true,
     });
 
@@ -180,7 +181,7 @@ describe("runLeadFormIntake", () => {
     expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
       "+447911123456",
       "HX_intake",
-      { "1": "Dave", "2": LINK },
+      { "1": "Dave", "2": DOCUMENTS_LINK },
     );
   });
 
@@ -300,7 +301,7 @@ describe("runLeadFormIntake", () => {
     expect(await runLeadFormIntake(input)).toEqual({
       status: "created",
       leadId: LEAD_ID,
-      link: LINK,
+      link: DOCUMENTS_LINK,
       messageSent: false,
     });
   });
@@ -311,7 +312,7 @@ describe("runLeadFormIntake", () => {
     expect(await runLeadFormIntake(input)).toEqual({
       status: "created",
       leadId: LEAD_ID,
-      link: LINK,
+      link: DOCUMENTS_LINK,
       messageSent: false,
     });
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
@@ -344,7 +345,7 @@ describe("runLeadFormIntake", () => {
     expect(result).toEqual({
       status: "created",
       leadId: LEAD_ID,
-      link: LINK,
+      link: DOCUMENTS_LINK,
       messageSent: false,
     });
   });
@@ -378,7 +379,7 @@ describe("runLeadFormIntake", () => {
     expect(await runLeadFormIntake(input)).toEqual({
       status: "created",
       leadId: LEAD_ID,
-      link: LINK,
+      link: DOCUMENTS_LINK,
       messageSent: false,
     });
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
@@ -436,7 +437,7 @@ describe("runLeadFormIntake", () => {
     expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
       "+447911123456",
       "HX_intake",
-      { "1": "Dave", "2": LINK },
+      { "1": "Dave", "2": DOCUMENTS_LINK },
     );
   });
 });
@@ -536,13 +537,9 @@ describe("runLeadFormIntake message recording", () => {
 });
 
 /**
- * Which of the token's two pages the WhatsApp link points at.
- *
- * The switch is gated on the DECLARED FIGURE rather than a flag, so every lead captured
- * before the Facebook form asks the earnings question keeps today's behaviour and new
- * ones move over on their own. These tests pin both directions, and that the estimate
- * page is a second door on the SAME token — a separately minted one would be a door
- * revocation does not close.
+ * Which page of the tokenised journey the WhatsApp link opens. Ordinary leads go
+ * straight to Documents; gated outcomes keep the explanatory estimate page. Both
+ * links use the SAME token, so revocation closes both doors.
  */
 describe("runLeadFormIntake — which link is sent", () => {
   const ESTIMATE_LINK = "https://quibo.co.uk/estimate/tok-1";
@@ -557,29 +554,27 @@ describe("runLeadFormIntake — which link is sent", () => {
     });
   });
 
-  it("sends the estimate link when a monthly figure was declared", async () => {
+  it("sends the documents link when a positive monthly figure was declared", async () => {
     await runLeadFormIntake({ ...input, declaredMonthlyPay: 3000 });
 
-    // Money before documents: the subbie sees what they may be owed before being
-    // asked for anything.
     expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
       "+447911123456",
       "HX_intake",
-      { "1": "Dave", "2": ESTIMATE_LINK },
+      { "1": "Dave", "2": DOCUMENTS_LINK },
     );
     // The SAME token as the upload link, not a second credential.
-    expect(ESTIMATE_LINK.endsWith("/tok-1")).toBe(true);
+    expect(DOCUMENTS_LINK).toBe(`${LINK}/documents`);
     expect(h.createUploadLink).toHaveBeenCalledTimes(1);
   });
 
-  it("reports the estimate link back to the caller, not the upload link", async () => {
+  it("reports the documents link back to n8n for the Sheet write-back", async () => {
     // What n8n writes into the sheet is what a human follows up with by hand. A sheet
     // link that disagreed with the message would send them to a different page.
     const result = await runLeadFormIntake({
       ...input,
       declaredMonthlyPay: 3000,
     });
-    expect(result).toMatchObject({ status: "created", link: ESTIMATE_LINK });
+    expect(result).toMatchObject({ status: "created", link: DOCUMENTS_LINK });
   });
 
   it("stores the declared figure on the lead", async () => {
@@ -589,15 +584,15 @@ describe("runLeadFormIntake — which link is sent", () => {
     );
   });
 
-  it("falls back to the upload link when the form never asked", async () => {
+  it("sends the documents link when the form never asked for pay", async () => {
     const result = await runLeadFormIntake(input);
 
     expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
       "+447911123456",
       "HX_intake",
-      { "1": "Dave", "2": LINK },
+      { "1": "Dave", "2": DOCUMENTS_LINK },
     );
-    expect(result).toMatchObject({ link: LINK });
+    expect(result).toMatchObject({ link: DOCUMENTS_LINK });
     // Never false — "never asked" and "withdrawn" are different states, and only one
     // of them is a withdrawal.
     expect(h.save).toHaveBeenCalledWith(
@@ -605,16 +600,21 @@ describe("runLeadFormIntake — which link is sent", () => {
     );
   });
 
-  it("falls back to the upload link rather than losing a lead when BASE_URL is unset", async () => {
-    // Unreachable in practice — createUploadLink fails first on the same variable —
-    // but the trade is deliberate: a captured lead is worth more than the second
-    // surface's link.
+  it("uses the minted upload link to build the documents link", async () => {
     h.env = {};
     const result = await runLeadFormIntake({
       ...input,
       declaredMonthlyPay: 3000,
     });
-    expect(result).toMatchObject({ status: "created", link: LINK });
+    expect(result).toMatchObject({ status: "created", link: DOCUMENTS_LINK });
+  });
+
+  it("keeps the estimate gate for an out-of-scope pay figure", async () => {
+    const result = await runLeadFormIntake({
+      ...input,
+      declaredMonthlyPay: 6000,
+    });
+    expect(result).toMatchObject({ status: "created", link: ESTIMATE_LINK });
   });
 
   it("keeps the token out of the audit trail", async () => {
@@ -667,7 +667,7 @@ describe("runLeadFormIntake — which template is sent", () => {
       {
         "1": "Dave",
         "2": `${formatGBP(outcome.estimate.low)} - ${formatGBP(outcome.estimate.high)}`,
-        "3": ESTIMATE_LINK,
+        "3": DOCUMENTS_LINK,
       },
     );
   });
@@ -685,13 +685,13 @@ describe("runLeadFormIntake — which template is sent", () => {
     );
   });
 
-  it("keeps the figure-free template and the upload link when the form never asked", async () => {
+  it("keeps the figure-free template and sends the documents link when the form never asked", async () => {
     await runLeadFormIntake(input);
 
     expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
       "+447911123456",
       "HX_intake",
-      { "1": "Dave", "2": LINK },
+      { "1": "Dave", "2": DOCUMENTS_LINK },
     );
   });
 
@@ -734,7 +734,7 @@ describe("Meta staging session intake", () => {
     expect(await runLeadFormIntake(input)).toMatchObject({ messageSent: true });
     expect(h.sendWhatsAppMessage).toHaveBeenCalledWith(
       input.mobile,
-      `Dave, here is your Quibo link: ${LINK}`,
+      `Dave, here is your Quibo link: ${DOCUMENTS_LINK}`,
     );
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
     expect(h.messageInsert).toHaveBeenCalledWith(

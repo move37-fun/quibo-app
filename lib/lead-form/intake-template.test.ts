@@ -46,10 +46,9 @@ describe("intakeTemplateFor", () => {
     });
   });
 
-  it("formats the amount as the estimate page renders it — low to high, never central", () => {
-    // The subbie reads this range in WhatsApp and then lands on /estimate/[token],
-    // which renders `formatGBP(low) - formatGBP(high)` from the SAME declared figure.
-    // Quoting `central` here would show them two different numbers a tap apart.
+  it("formats the amount low to high, never central", () => {
+    // The subbie reads this range in WhatsApp and then sees the same range in
+    // the Documents header. Quoting `central` would show two different numbers.
     const amount = intakeTemplateFor(withRange, ctx)?.variables["2"];
 
     expect(amount).toContain(formatGBP(withRange.estimate.low));

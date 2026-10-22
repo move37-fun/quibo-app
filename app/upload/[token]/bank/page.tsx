@@ -28,9 +28,9 @@ export const metadata: Metadata = {
  *
  * ⚠️ THE TARGET DIFFERS BY FLAG, BECAUSE THE PAGES DO. With `TOKEN_JOURNEY_STEPPED`
  * on, the Documents station is /upload/[token]/documents and /upload/[token] is a
- * redirector; with it off, /upload/[token] IS the Documents page and /documents 404s.
- * Sending the flag-off world to /documents would 404 a subbie who followed a link we
- * texted them.
+ * redirector; with it off, /upload/[token] IS the Documents page. New Facebook
+ * links use /documents directly; that route forwards to /upload/[token] while
+ * the flag is off. This compatibility door still chooses the serving URL itself.
  *
  * ⛔ TOKEN VALIDATION STAYS ABOVE THE REDIRECT. A guessed credential must look
  * like a page that does not exist, and a redirect is itself an answer: bouncing
