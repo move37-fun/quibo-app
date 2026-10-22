@@ -39,6 +39,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
  */
 export type AuditAction =
   | "statement_processing_hold_resolved"
+  | "ai_category_retry_approved"
   | "file_opened"
   | "message_sent"
   | "admin_invited"

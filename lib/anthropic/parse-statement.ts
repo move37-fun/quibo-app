@@ -27,6 +27,10 @@ import {
 import { buildStatementBlock } from "@/lib/anthropic/document-block";
 import { createTrackedMessage } from "@/lib/anthropic/tracked-message";
 import {
+  AiAdmissionError,
+  type AiAdmissionOutcome,
+} from "@/lib/pipeline/ai-transmission-guard";
+import {
   BANK_RESPONSE_JSON_SCHEMA,
   CARD_RESPONSE_JSON_SCHEMA,
   CIS_RESPONSE_JSON_SCHEMA,
@@ -76,7 +80,7 @@ export type TransportResult =
       text: string;
       usage: { inputTokens: number; outputTokens: number };
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; admissionOutcome?: AiAdmissionOutcome };
 
 interface SendInput {
   bytes: Uint8Array;
@@ -208,6 +212,12 @@ async function sendForParse(input: ParseRequest): Promise<TransportResult> {
       // NO temperature / top_p / top_k. See the file header.
     })) as FinalMessage;
   } catch (error) {
+    if (error instanceof AiAdmissionError)
+      return {
+        ok: false,
+        error: "AI processing is temporarily unavailable",
+        admissionOutcome: error.outcome,
+      };
     // Message only — never spread or serialise the error object. request context
     // (headers, the request body, etc.) can live on other properties of an SDK
     // error, and .message is the one property guaranteed not to carry them.

@@ -1,10 +1,108 @@
 import "server-only";
 import type { BeginAiRequest } from "@/lib/ai-costs/types";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { alertStaffForAiHold } from "./ai-admission-alert";
 import type { DocumentFamily } from "./processing-hold";
 
 export type GuardedBeginInput = BeginAiRequest & { sha256: string | null };
 export type GuardedBeginResult = "begun" | "already_done" | "needs_review";
+
+export type AiAdmissionOutcome =
+  | "waiting_capacity"
+  | "budget_hold"
+  | "provider_hold"
+  | "needs_review"
+  | "unavailable";
+
+export class AiAdmissionError extends Error {
+  constructor(readonly outcome: AiAdmissionOutcome) {
+    super(`AI admission ${outcome}`);
+  }
+}
+
+export async function prepareAiAdmission(
+  input: BeginAiRequest & { maxTokens: number },
+) {
+  const service = getServiceSupabase();
+  if (!service) throw new AiAdmissionError("unavailable");
+  const { data, error } = await service.rpc("prepare_statement_ai_admission", {
+    p_id: input.id,
+    p_lead_id: input.context.leadId,
+    p_batch_id: input.context.batchId ?? null,
+    p_document_id: input.context.documentId ?? null,
+    p_stage: input.stage,
+    p_model: input.requestedModel,
+    p_max_tokens: input.maxTokens,
+  });
+  if (data?.kind === "budget_hold" || data?.kind === "provider_hold")
+    await alertStaffForAiHold(data.kind);
+  if (error || !data || data.kind !== "prepared")
+    throw new AiAdmissionError(
+      ["waiting_capacity", "budget_hold", "provider_hold"].includes(data?.kind)
+        ? data.kind
+        : "unavailable",
+    );
+}
+
+/** Release only an unused reservation; a transmitted request is never released here. */
+export async function cancelUnusedAiAdmission(id: string) {
+  try {
+    const service = getServiceSupabase();
+    if (!service) return;
+    const { error } = await service.rpc("cancel_statement_ai_admission", {
+      p_id: id,
+    });
+    if (!error) return;
+    console.error("[ai-admission] unused reservation release failed", {
+      admissionId: id,
+      error: error.message,
+    });
+  } catch (error) {
+    console.error("[ai-admission] unused reservation release threw", {
+      admissionId: id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** The admission and evidence row become transmitted in one SQL transaction. */
+export async function beginControlledAiRequest(input: GuardedBeginInput) {
+  const service = getServiceSupabase();
+  if (!service) throw new AiAdmissionError("unavailable");
+  const category = input.stage === "merchant_category";
+  const { data, error } = await service.rpc(
+    category
+      ? "begin_controlled_category_request"
+      : "begin_controlled_statement_request",
+    category
+      ? {
+          p_request_id: input.id,
+          p_operation_id: input.operationId,
+          p_attempt_number: input.attemptNumber,
+          p_lead_id: input.context.leadId,
+          p_batch_id: input.context.batchId,
+          p_requested_model: input.requestedModel,
+          p_started_at: input.startedAt,
+          p_review_audit_id: input.context.categoryReviewAuditId ?? null,
+        }
+      : {
+          p_request_id: input.id,
+          p_operation_id: input.operationId,
+          p_attempt_number: input.attemptNumber,
+          p_document_id: input.context.documentId,
+          p_lead_id: input.context.leadId,
+          p_batch_id: input.context.batchId ?? null,
+          p_stage: input.stage,
+          p_requested_model: input.requestedModel,
+          p_started_at: input.startedAt,
+          p_sha256: input.sha256,
+        },
+  );
+  if (error || !data || data.kind !== "begun")
+    throw new AiAdmissionError(
+      data?.kind === "needs_review" ? "needs_review" : "unavailable",
+    );
+}
 
 export async function assessStatementTransmission(input: {
   documentId: string;

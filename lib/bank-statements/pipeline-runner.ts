@@ -49,12 +49,14 @@ import { retirePipelineBatch } from "./pipeline-queue";
 import {
   AUTO_PIPELINE_ENABLED,
   isAutoPipelineEnabled,
+  isBankCardAiAdmissionEnabled,
   MAX_CHAIN_DEPTH,
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { runStatementAiStep } from "@/lib/pipeline/ai-step-deadline";
+import { cancelUnusedAiAdmission } from "@/lib/pipeline/ai-transmission-guard";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
 import { summarizeParsedFiles } from "./parsed-status";
@@ -215,6 +217,7 @@ export async function advancePipeline(
   // block any later automatic attempt at that step for the whole TTL. (Not the admin
   // fallback — that takes no lease; see pipeline-lease.ts's header.)
   let claimId: string | null = null;
+  let reservedAdmissionId: string | null = null;
   let leadId: string | null = null;
 
   try {
@@ -330,6 +333,7 @@ export async function advancePipeline(
       return outcome(claim.kind === "unavailable" ? "retry" : "done");
     }
     claimId = claim.id;
+    if (isBankCardAiAdmissionEnabled()) reservedAdmissionId = claim.id;
 
     // ⚠️ A PARTIAL RUN IS STILL NOT A CLEAN RUN — NOBODY IS TOLD ANY MORE.
     // `nextStep` selects `categorise` as soon as ANY family is usable, so the batch
@@ -374,6 +378,9 @@ export async function advancePipeline(
         work: (signal) =>
           runParseFile({
             batchId,
+            ...(isBankCardAiAdmissionEnabled()
+              ? { admissionId: claimId ?? undefined }
+              : {}),
             index: step.fileIndex,
             force: false,
             actor: null,
@@ -390,6 +397,7 @@ export async function advancePipeline(
     } else {
       result = await runCategorize({
         batchId,
+        ...(isBankCardAiAdmissionEnabled() ? { admissionId: claimId } : {}),
         force: false,
         actor: null,
         systemActor: true,
@@ -491,6 +499,11 @@ export async function advancePipeline(
     });
     if (claimId) await finishPipelineStep(claimId, "failed", "runner_threw");
     return outcome("retry");
+  } finally {
+    // Validation, signed-URL and audit refusals happen after the atomic claim but
+    // before the SDK middleware begins. A prepared reservation must not occupy
+    // capacity until its crash expiry on these no-send paths.
+    if (reservedAdmissionId) await cancelUnusedAiAdmission(reservedAdmissionId);
   }
 }
 

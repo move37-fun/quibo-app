@@ -99,15 +99,17 @@ export async function queuedRecoveryCandidates(
 }
 
 /** Only an authenticated caller's batches are projected to the customer. */
-export async function readPipelinePauses(
-  batchIds: string[],
-): Promise<Array<{ batchId: string; retryAt: string | null }> | null> {
+export async function readPipelinePauses(batchIds: string[]): Promise<Array<{
+  batchId: string;
+  retryAt: string | null;
+  reason?: string | null;
+}> | null> {
   const svc = getServiceSupabase();
   if (!svc) return null;
   if (!batchIds.length) return [];
   const { data, error } = await svc
     .from(TABLE)
-    .select("batch_id,state,next_attempt_at,give_up_at")
+    .select("batch_id,state,reason,next_attempt_at,give_up_at")
     .in("batch_id", batchIds);
   if (error) return null;
   return (data ?? [])
@@ -118,5 +120,6 @@ export async function readPipelinePauses(
     .map((row) => ({
       batchId: String(row.batch_id),
       retryAt: row.state === "paused" ? String(row.next_attempt_at) : null,
+      reason: row.reason,
     }));
 }
