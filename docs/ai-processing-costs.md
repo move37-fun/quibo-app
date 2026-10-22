@@ -93,7 +93,9 @@ provider, and daily allowance waits recoverable by the scheduled sweep in
 either Queue or HTTP transport. A recorded parse failure retires the due row
 so a later upload can proceed. An uncertain parse blocks the row for staff
 review. The ledger and existing processing hold prevent an uncertain
-request from being sent again automatically.
+request from being sent again automatically. An audited staff retry inserts a
+one-use permit and rearms the matching CIS due row in the same database
+transaction; a missing live document rejects the approval.
 
 The bank/card and CIS gates are released independently. The CIS migration is
 additive, and a Worker with the CIS gate off continues through the old claim

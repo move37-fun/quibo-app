@@ -14,7 +14,7 @@ beforeAll(async () => {
     "create role anon; create role authenticated; create role service_role bypassrls;",
   );
   await db.exec(
-    "create table public.document_batches(id uuid primary key,lead_id uuid,intake_kind text,upload_link_id uuid); create table public.documents(id uuid primary key,batch_id uuid,lead_id uuid,document_type text,file_index integer,uploaded_at timestamptz default clock_timestamp(),removed_at timestamptz,sha256 text,storage_path text);",
+    "create table public.document_batches(id uuid primary key,lead_id uuid,intake_kind text,upload_link_id uuid,superseded_at timestamptz); create table public.documents(id uuid primary key,batch_id uuid,lead_id uuid,document_type text,file_index integer,uploaded_at timestamptz default clock_timestamp(),removed_at timestamptz,sha256 text,storage_path text);",
   );
   await db.exec(
     "create table public.admin_audit_log(id uuid primary key,action text,outcome text,actor_id uuid,subject_id text,metadata jsonb);",
@@ -24,6 +24,9 @@ beforeAll(async () => {
   );
   await db.exec(
     "create table public.categorize_proposals(batch_id uuid,proposed_at timestamptz);",
+  );
+  await db.exec(
+    "create table public.statement_send_permits(hold_id uuid,lead_id uuid,family text,sha256 text,audit_event_id uuid);",
   );
   await db.exec(
     readFileSync(
@@ -444,6 +447,41 @@ it("refuses a duplicate CIS delivery after an uncertain send was blocked", async
       )
     ).rows[0].n,
   ).toBe(0);
+});
+
+it("rearms a blocked CIS due row in the audited retry permit transaction", async () => {
+  await db.exec("truncate cis_pipeline_queue,statement_send_permits;");
+  await seedCisDocument();
+  await db.query("update documents set sha256=$2 where id=$1", [
+    cisDocument,
+    "a".repeat(64),
+  ]);
+  await db.query(
+    "insert into cis_pipeline_queue(upload_link_id,state,reason) values($1,'blocked','needs_review')",
+    [cisUpload],
+  );
+  await db.query(
+    "insert into statement_send_permits(hold_id,lead_id,family,sha256,audit_event_id) values($1,$2,'cis',$3,$4)",
+    [id(615), cisLead, "a".repeat(64), id(616)],
+  );
+  const due = await db.query<{ state: string; reason: string | null }>(
+    "select state,reason from cis_pipeline_queue where upload_link_id=$1",
+    [cisUpload],
+  );
+  expect(due.rows[0]).toEqual({ state: "pending", reason: null });
+  await expect(
+    db.query(
+      "insert into statement_send_permits(hold_id,lead_id,family,sha256,audit_event_id) values($1,$2,'cis',$3,$4)",
+      [id(617), cisLead, "b".repeat(64), id(618)],
+    ),
+  ).rejects.toThrow();
+  expect(
+    (
+      await db.query<{ n: number }>(
+        "select count(*)::integer as n from statement_send_permits",
+      )
+    ).rows[0].n,
+  ).toBe(1);
 });
 
 it("holds CIS on real reserved spend and removes the former 600-step global stop", async () => {

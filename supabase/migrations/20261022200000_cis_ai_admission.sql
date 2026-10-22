@@ -113,3 +113,34 @@ revoke all on function public.claim_budgeted_cis_pipeline_file(uuid,uuid,integer
   from public,anon,authenticated;
 grant execute on function public.claim_budgeted_cis_pipeline_file(uuid,uuid,integer,integer,uuid)
   to service_role;
+
+-- The existing audited hold resolution inserts a one-use send permit. Rearm
+-- the matching CIS due row in that same transaction, so a lost Queue delivery
+-- cannot strand an approved retry. A missing live document rolls the approval
+-- back instead of leaving a permit with no recoverable work.
+create function public.rearm_reviewed_cis_pipeline()
+returns trigger language plpgsql security invoker set search_path='' as $$
+declare v_upload_link_id uuid; v_now timestamptz; v_hop integer;
+begin
+  if new.family<>'cis' then return new; end if;
+  select b.upload_link_id into v_upload_link_id from public.documents d
+    join public.document_batches b on b.id=d.batch_id
+    where d.lead_id=new.lead_id and d.document_type='cis'
+      and d.sha256=new.sha256 and d.removed_at is null
+      and b.intake_kind='cis' and b.superseded_at is null
+    order by d.uploaded_at desc,d.id desc limit 1;
+  if v_upload_link_id is null then raise exception 'Live CIS submission unavailable'; end if;
+  select count(*) into v_hop from public.document_pipeline_steps
+    where upload_link_id=v_upload_link_id and step='cis_parse';
+  v_now:=clock_timestamp();
+  insert into public.cis_pipeline_queue(upload_link_id,state,reason,hop,next_attempt_at,give_up_at)
+    values(v_upload_link_id,'pending',null,v_hop,v_now,v_now+interval '30 minutes')
+    on conflict(upload_link_id) do update set state='pending',reason=null,
+      hop=excluded.hop,next_attempt_at=excluded.next_attempt_at,
+      give_up_at=excluded.give_up_at;
+  return new;
+end $$;
+revoke all on function public.rearm_reviewed_cis_pipeline() from public,anon,authenticated;
+grant execute on function public.rearm_reviewed_cis_pipeline() to service_role;
+create trigger rearm_reviewed_cis_pipeline after insert on public.statement_send_permits
+  for each row execute function public.rearm_reviewed_cis_pipeline();
