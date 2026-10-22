@@ -330,6 +330,20 @@ export async function POST(request: Request) {
     proposalsUnreadable ? null : proposalsExist,
     cis,
   );
+  const waitingRefs = new Set(
+    merged.files
+      .filter((file) => file.state === "waiting")
+      .map((file) => file.openRef),
+  );
+  const visiblePauses = pauses?.filter(({ batchId }) => {
+    const index = batchIds.indexOf(batchId);
+    return (
+      index >= 0 &&
+      batches[index].files.some(
+        (file) => file.openRef && waitingRefs.has(file.openRef),
+      )
+    );
+  });
   const markPause = (file: (typeof merged.files)[number]) =>
     file.state === "waiting" && file.openRef && pausedRefs.has(file.openRef)
       ? { ...file, processingPaused: true }
@@ -344,8 +358,8 @@ export async function POST(request: Request) {
         ...upload,
         files: upload.files.map(markPause),
       })),
-      processingPauses: pauses?.length
-        ? pauses.map(({ retryAt }) => ({ retryAt }))
+      processingPauses: visiblePauses?.length
+        ? visiblePauses.map(({ retryAt }) => ({ retryAt }))
         : undefined,
       // TRUE WHEN ANY BATCH ACTUALLY DISPATCHED A HOP. The screen says "we've
       // picked it back up", so anything weaker would be a claim we cannot back: a

@@ -9,7 +9,7 @@ Bank, credit card, and CIS parsing share one Queue transport per environment. Th
 | Staging (`preview`) | `quibo-staging` | `quibo-statement-processing-preview` | `quibo-statement-processing-preview-dlq` | `DURABLE_STATEMENT_QUEUE_ENABLED` |
 | Production | `quibo` | `quibo-statement-processing-production` | `quibo-statement-processing-production-dlq` | `DURABLE_STATEMENT_QUEUE_ENABLED` |
 
-`wrangler.jsonc` binds each producer and consumer with one message per invocation and three bounded delivery retries. The gate is absent in both environments by default. `AUTO_PIPELINE_ENABLED` continues to control automatic processing as a whole; the new gate selects the Queue transport only after it is explicitly enabled. The legacy authenticated step routes stay deployed until existing HTTP hops drain.
+`wrangler.jsonc` binds each producer and consumer with one message per invocation and three bounded delivery retries. The gate defaults off in code. It is set to `"true"` in staging after schema/resource preparation and remains absent in production. `AUTO_PIPELINE_ENABLED` continues to control automatic processing as a whole; the new gate selects the Queue transport only after it is explicitly enabled. The legacy authenticated step routes stay deployed until existing HTTP hops drain.
 
 Create each named Queue and dead letter queue with `npx wrangler queues create <name>`. Check `npx wrangler queues list` before creating them. A missing Queue binding prevents deploy; an unbound dead letter queue loses failure visibility.
 
@@ -66,3 +66,5 @@ RUN_STATEMENT_QUEUE_INTEGRATION=1 npx vitest run worker/statement-queue.integrat
 ```
 
 The Postgres test expects a disposable local container named `supabase_db_quibo_statement_integration` with repository migrations applied. `STATEMENT_DB_CONTAINER` overrides that name. The Workerd test creates its own local Queue and delays a synthetic runner for 31 seconds.
+
+**Staging schema-first observation, 22 October 2026:** The three migrations applied with no pending migrations afterward. A no-send recovery pass recorded 29 active uncertain statements as review holds. The separately reported bank case with ten HTTP-200/pending requests and no parse changed from `waiting` to `needs_review` without another model request. Its legacy blocked-queue record remains stored; the customer projection suppresses that old pause banner once no file is waiting.

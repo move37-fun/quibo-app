@@ -697,6 +697,9 @@
         // `readEnv` (which requires length > 0) takes its unset branch. Distinguishing
         // symptom on the routes: 503 means empty, 403 means wrong.
         "AUTO_PIPELINE_ENABLED": "true",
+        // Staging verified the additive schema, Queue/DLQ binding, and local
+        // Workerd delayed-stream test. Production deliberately has no such var.
+        "DURABLE_STATEMENT_QUEUE_ENABLED": "true",
         // Customer dashboard ON for staging — and, since the 2026-08-14 release,
         // in the production vars block above as well. This is the flag that makes
         // /dashboard and /dashboard/questions resolve at all: the live-questions

@@ -13,7 +13,7 @@ vi.mock("@/lib/bank-statements/customer-processing", () => ({
   statusesWithRequestedRetries: (statuses: unknown) => statuses,
 }));
 vi.mock("@/lib/bank-statements/pipeline-queue", () => ({
-  readPipelinePauses: async () => [],
+  readPipelinePauses: vi.fn(async () => []),
 }));
 vi.mock("@/lib/pipeline/processing-hold", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/pipeline/processing-hold")>()),
@@ -50,6 +50,7 @@ const retryPaths = vi.mocked(loadAutomaticRetryPaths);
 
 import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
+import { readPipelinePauses } from "@/lib/bank-statements/pipeline-queue";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
@@ -63,6 +64,7 @@ import { POST } from "./route";
 const mockCis = vi.mocked(getCisDocumentStore);
 const mockBank = vi.mocked(getBankStatementStore);
 const mockParsed = vi.mocked(getParsedStatementsForBatch);
+const mockPauses = vi.mocked(readPipelinePauses);
 const mockResume = vi.mocked(resumeBatch);
 const mockHolds = vi.mocked(listActiveProcessingHoldsForLead);
 const mockProposals = vi.mocked(getProposalsForBatch);
@@ -134,6 +136,33 @@ it("projects an active hold for identical reuploaded bytes without exposing evid
   expect(JSON.stringify(body)).not.toContain("old-document");
 });
 
+it("does not show a stale queue-pause banner when its only file needs review", async () => {
+  const fingerprint = "a".repeat(64);
+  mockHolds.mockResolvedValueOnce([
+    { document_id: NEWEST, family: "bank", sha256: fingerprint },
+  ]);
+  mockPauses.mockResolvedValueOnce([{ batchId: NEWEST, retryAt: null }]);
+  bankStore({
+    batch: {
+      ...defaultBatch,
+      files: [{ ...defaultBatch.files[0], id: NEWEST, sha256: fingerprint }],
+    },
+  });
+  const body = await (await post({ token: TOKEN })).json();
+  expect(body.progress.files[0].state).toBe("needs_review");
+  expect(body.progress.processingPauses).toBeUndefined();
+});
+
+it("keeps the queue-pause banner for a file that is still waiting", async () => {
+  mockPauses.mockResolvedValueOnce([{ batchId: NEWEST, retryAt: null }]);
+  const body = await (await post({ token: TOKEN })).json();
+  expect(body.progress.files[0]).toMatchObject({
+    state: "waiting",
+    processingPaused: true,
+  });
+  expect(body.progress.processingPauses).toEqual([{ retryAt: null }]);
+});
+
 /** A distinct batch for a given id, so a multi-batch test can tell which one a
  * projected file came from. */
 const batchOf = (id: string, fileName: string) => ({
@@ -173,6 +202,7 @@ const bankStore = (
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockPauses.mockResolvedValue([]);
   cisStore(LEAD);
   bankStore();
   mockParsed.mockResolvedValue([]);
