@@ -74,9 +74,14 @@ begin
   if v_result->>'kind'<>'needs_review' then raise exception 'duplicate bank send: %',v_result; end if;
   if (select count(*) from public.ai_api_requests where document_id=v_bank)<>1 then raise exception 'duplicate bank ledger row'; end if;
 
+  insert into public.document_pipeline_queue(batch_id,state,reason)
+    values(v_batch,'blocked','uncertain_ai');
   insert into public.admin_audit_log(actor_id,action,subject_type,subject_id,lead_id,outcome)
     values(v_actor,'statement_processing_hold_resolved','document_processing_hold',v_hold::text,v_lead,'success') returning id into v_audit;
   perform public.resolve_processing_hold(v_hold,v_actor,v_audit,'Synthetic result checked; staff approved one retry.',true);
+  if not exists(select 1 from public.document_pipeline_queue q where q.batch_id=v_batch
+    and q.state='pending' and q.reason is null and q.next_attempt_at<=clock_timestamp())
+    then raise exception 'reviewed batch was not rearmed for sweep recovery'; end if;
   v_result:=public.assess_statement_transmission(v_bank,v_lead,'bank',v_sha);
   if v_result->>'kind'<>'safe_to_send' then raise exception 'resolved hold recreated before retry: %',v_result; end if;
   if public.reconcile_uncertain_statement_requests(1000)<>0 then raise exception 'recovery recreated resolved hold'; end if;
