@@ -12,7 +12,9 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { formatPence } from "@/lib/expense-form/copy";
+import { caseRequestBody } from "@/lib/journey/case-navigation";
 import { parseAmountToPence } from "@/lib/statement-parse/money";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 type Draft = {
   status: "not_required" | "waiting" | "ready" | "unavailable";
@@ -28,7 +30,17 @@ type Draft = {
 /** The pound sign is rendered beside the input by CurrencyInput. */
 const poundsText = (pence: number) => formatPence(pence).slice(1);
 
-export function CisTaxReview({ token }: { token: string }) {
+/** One confirmation form for both verified account and private-link cases. */
+export function CisTaxReview(
+  props:
+    | { token: string; ownership?: never }
+    | { ownership: CaseOwnership; token?: never },
+) {
+  const ownership: CaseOwnership = props.ownership ?? {
+    kind: "token",
+    token: props.token,
+  };
+  const requestBody = JSON.stringify(caseRequestBody(ownership));
   const router = useRouter();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [gross, setGross] = useState("");
@@ -55,7 +67,7 @@ export function CisTaxReview({ token }: { token: string }) {
         const response = await fetch("/api/upload/cis-review", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ token, action: "draft" }),
+          body: JSON.stringify({ ...JSON.parse(requestBody), action: "draft" }),
         });
         body = (await response.json().catch(() => null)) as {
           draft?: Draft;
@@ -91,7 +103,7 @@ export function CisTaxReview({ token }: { token: string }) {
       aborted = true;
       if (timer) clearTimeout(timer);
     };
-  }, [token]);
+  }, [requestBody]);
 
   const grossPence = parseAmountToPence(gross);
   const deductedPence = parseAmountToPence(deducted);
@@ -159,7 +171,7 @@ export function CisTaxReview({ token }: { token: string }) {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          token,
+          ...caseRequestBody(ownership),
           grossPence,
           deductedPence,
           materialsPence,
@@ -185,11 +197,7 @@ export function CisTaxReview({ token }: { token: string }) {
     }
   };
   return (
-    <section
-      className="border-border bg-card rounded-xl border p-5"
-      aria-label="Review CIS tax figures"
-    >
-      <h2 className="text-lg font-semibold">Review your CIS figures</h2>
+    <section aria-label="Review CIS tax figures">
       <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
         {draft.reconciledFiles === 0
           ? "We could not read figures from your CIS statements. Enter the totals from them below, then confirm them before they are used in your return."
@@ -241,7 +249,7 @@ export function CisTaxReview({ token }: { token: string }) {
         </FormValidationField>
         <FormValidationField id="validation-cis-materials">
           <div className="text-sm">
-            <label htmlFor="cis-materials-pence">Materials shown</label>
+            <label htmlFor="cis-materials-pence">CIS Cost of Materials</label>
             <div className="mt-1">
               <CurrencyInput
                 id="cis-materials-pence"
@@ -293,18 +301,22 @@ export function CisTaxReview({ token }: { token: string }) {
           expense. I can provide proof if asked.
         </Label>
       </div>
-      <p className="text-muted-foreground mt-2 text-xs">
-        Materials shown on a CIS statement are not a claim by themselves. They
-        reach your return only when you explicitly confirm they were personally
-        paid and claimed.
-      </p>
-      {/* Two sentences, and which one shows depends on whether the tick can
-          still be taken back. Telling somebody it is final AFTER it is final
-          is no use to them. */}
+      {/* Once confirmed, the checkbox is locked, so action instructions belong
+          only to the state where the customer can still make that choice. */}
+      {saved && claimMaterials ? null : (
+        <p className="text-muted-foreground mt-2 text-xs">
+          Materials shown on a CIS statement are not automatically included as
+          an expense. If you paid for them yourself and want to claim them, tick
+          the box and select Confirm CIS figures.
+        </p>
+      )}
+      {/* Warn before the declaration becomes final, then describe the saved
+          choice and its only reversal path once confirmation succeeds. */}
       {saved && claimMaterials ? (
         <p className="text-muted-foreground mt-1 text-xs" role="status">
-          You have confirmed this, so it cannot be unticked. Your figures above
-          can still be changed until you authorise.
+          You confirmed that you paid for these materials and want to claim them
+          as an expense. This choice cannot be undone unless you send another
+          CIS statement.
         </p>
       ) : (
         claimMaterials && (

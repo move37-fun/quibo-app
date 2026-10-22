@@ -1,0 +1,28 @@
+{
+  "scenario_id": "06-hard-failures/renamed-docx-as-pdf",
+  "title": "Invalid upload: renamed-docx-as.pdf",
+  "source_ground_truth": {
+    "file": "renamed-docx-as.pdf",
+    "door": "any",
+    "expected": "ACCEPTED by the door, then FAILS at parse",
+    "note": "MIME is read from `file.type`, which the OS derives from the .pdf extension. There is NO extension check and NO content sniffing, so the door trusts the name. Record the recon_code."
+  },
+  "acceptable_output": {
+    "reject_at_upload_boundary": true
+  },
+  "pipeline_status": "upload_rejected_invalid_pdf_header",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Invalid document contents"
+  ],
+  "input_files": [
+    "inputs/renamed-docx-as.pdf"
+  ],
+  "result_type": "expected",
+  "note": "The .pdf extension is intentionally deceptive for renamed-docx-as.pdf; it is not a valid PDF.",
+  "oracle_audit": {
+    "status": "corrected_current_behavior",
+    "note": "Admin test upload checks %PDF- before parsing; original source note is historical",
+    "evidence": "oracle-audit.md"
+  }
+}

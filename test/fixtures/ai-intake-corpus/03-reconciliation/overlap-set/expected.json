@@ -1,0 +1,40 @@
+{
+  "scenario_id": "03-reconciliation/overlap-set",
+  "title": "Overlapping duplicate period",
+  "source_ground_truth": {
+    "file": "overlap-set/",
+    "door": "bank step",
+    "expected": "409 batch_unchained (period_overlap)",
+    "note": "There is NO content hash anywhere, so a duplicate is caught only by the chain. Uploading the same PDF twice gives two files that both reconcile.",
+    "statement_periods": [
+      {
+        "start": "2025-04-06",
+        "end": "2025-05-05"
+      },
+      {
+        "start": "2025-05-06",
+        "end": "2025-06-05"
+      },
+      {
+        "start": "2025-05-06",
+        "end": "2025-06-05"
+      }
+    ],
+    "chain_issue": "period_overlap"
+  },
+  "acceptable_output": {
+    "no_partial_or_duplicate_claim": true
+  },
+  "pipeline_status": "batch_unchained",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Duplicate or missing-period spend"
+  ],
+  "input_files": [
+    "inputs/overlap-set/bank-01-2025-04-06.pdf",
+    "inputs/overlap-set/bank-02-2025-05-06.pdf",
+    "inputs/overlap-set/bank-03-2025-05-06.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Expected current behavior is recorded from the repository fixture manifest. A wrong-year pass is a known gap, not a successful tax-year validation."
+}

@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Terms & Conditions | Quibo",
   description:
-    "The terms for using Quibo: software that helps UK construction subcontractors prepare and file their own CIS tax refund. Fixed fee charged at handover, full refund until you download your return, refund paid to your own account.",
+    "The terms for using Quibo: software that helps UK construction subcontractors prepare and file their own CIS tax refund. Fixed fee charged at handover, full refund until you open your filing guide, refund paid to your own account.",
 };
 
 // Stamped once, at build time, from the date the page is rendered into the
@@ -91,25 +91,15 @@ export default function Terms() {
           <h2 className="text-2xl font-bold sm:text-3xl">
             A fixed fee, never a percentage
           </h2>
-          {/* Aaron, 13 Aug 2026, on the first draft of this section: "The second
-              sentence contradicts the first. You say the fee doesn't grow with
-              the refund, but then say if your refund is over £999 the fee rises
-              to £99." He is right — the band is set from the claim, which IS the
-              refund being claimed, so "our fee does not grow with it" was false.
-              The honest version of that claim is the CAP: £99 is the ceiling, so
-              say that instead of denying the step exists. */}
           <p className="text-muted-foreground mt-3 max-w-xl">
             We charge a single, fixed fee for using Quibo:{" "}
             <strong>never</strong> a percentage of your refund, and never a cut
             of what you get back.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
-            There are two prices, and the size of the claim we prepare decides
-            which one you pay: <strong>£49</strong> where the claim is under
-            £999, and <strong>£99</strong> where it is £999 or more. That is the
-            whole of it: <strong>£99 is the most we ever charge</strong>,
-            however large your refund turns out to be. The price you are shown
-            before you commit is the price you pay, with no hidden extras.
+            Our fee is <strong>£99</strong>, regardless of your refund amount.
+            The price you are shown before you commit is the price you pay, with
+            no hidden extras.
           </p>
         </div>
       </section>
@@ -122,8 +112,8 @@ export default function Terms() {
         <h2 className="text-2xl font-bold sm:text-3xl">When we charge</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
           We charge when you confirm the one-off fee with the Pay button. Once
-          payment succeeds, you can access your completed return to file with
-          HMRC yourself.
+          payment succeeds, you can access your online filing guide to enter
+          your figures on HMRC’s website yourself.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           If you review your figure and go no further, there is nothing to pay.
@@ -185,17 +175,8 @@ export default function Terms() {
         <h2 className="text-2xl font-bold sm:text-3xl">
           Your right to cancel (14 days)
         </h2>
-        {/* The old second sentence ("and no fee has yet become due") was doing
-            all the work: under the previous HMRC-confirmed trigger a fee almost
-            never became due inside 14 days, so the clause never fired. Charging
-            at handover means it becomes due INSIDE the window for nearly every
-            customer, so the policy below replaces it. Rich, 12 Aug 2026: "they
-            can cancel for refund anytime before they open the file for HMRC".
-            Deliberately MORE generous than the statutory minimum — we take no
-            express request to start work and no acknowledgement of losing the
-            right, so this gives away at least as much as the statutory right
-            would. "Download" and not "open" because a download is the event we
-            can actually evidence. */}
+        {/* Opening the paid table replaces the former document-delivery trigger.
+            The statutory cancellation statement and refund guarantee remain explicit. */}
         <p className="text-muted-foreground mt-3 max-w-xl">
           You have a statutory right to cancel within 14 days of signing up,
           without giving a reason.
@@ -203,12 +184,12 @@ export default function Terms() {
         <p className="text-muted-foreground mt-4 max-w-xl">
           On top of that, you can cancel for a{" "}
           <strong>
-            full refund at any time before you download your completed return
+            full refund at any time before you open your filing guide
           </strong>
           {", "}
           even after we have prepared it, and even after we have taken the fee.
-          Once you have downloaded it, the work has been delivered to you and
-          the fee stands.
+          Once you have opened your filing guide, the work has been delivered to
+          you and the fee stands.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           If you cancel before we have prepared anything, there is nothing to
@@ -234,7 +215,7 @@ export default function Terms() {
             The amount is the one shown to you at the moment you saved your
             card, and it does not change afterwards. If we cannot provide your
             completed return after payment, we refund the fee. If you change
-            your mind before you download it, we refund you in full.
+            your mind before you open your filing guide, we refund you in full.
           </p>
         </div>
       </section>

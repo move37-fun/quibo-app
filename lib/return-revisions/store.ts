@@ -23,7 +23,7 @@ export interface PublishRevisionInput {
   leadId: string;
   candidate: RevisionCandidate;
   declarationId: string;
-  artifactId: string;
+  artifactId: string | null;
   acknowledgedFlagCodes: readonly string[];
   /** Number/instruction digest used while staging this exact PDF. */
   expectedVersion?: number;
@@ -157,7 +157,7 @@ export class MemoryRevisionStore implements RevisionStore {
       d.digest !== input.candidate.digest
     )
       return { kind: "error", code: "declaration_required" };
-    if (this.artifacts.get(input.artifactId) !== r.leadId)
+    if (input.artifactId && this.artifacts.get(input.artifactId) !== r.leadId)
       return { kind: "error", code: "pdf_unavailable" };
     const expected = [
       ...new Set(input.candidate.flags.map((f) => f.code)),
@@ -228,7 +228,7 @@ function revisionFromRow(r: Record<string, unknown>): RevisionRecord {
         digest: r.figure_digest as string,
         sourceVersion: Number(r.source_version),
         declarationId: r.declaration_id as string,
-        artifactId: r.artifact_id as string,
+        artifactId: (r.artifact_id as string | null) ?? null,
         acknowledgedFlagCodes: r.acknowledged_flag_codes as string[],
       };
 }

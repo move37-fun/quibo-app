@@ -1,4 +1,6 @@
 /** Record the seeded case so the capture stage shoots the same one. */
+
+import { ADMIN_EMAIL } from "../browser-testing/config.mjs";
 import { HERO, serviceClient } from "./cohort.mjs";
 import { loadEnv } from "./env.mjs";
 import { writeManifest } from "./manifest.mjs";
@@ -21,6 +23,6 @@ writeManifest({
   heroLeadId: lead.id,
   heroEmail: HERO.email,
   heroName: HERO.name,
-  adminEmail: "gabriel@move37.fun",
+  adminEmail: ADMIN_EMAIL,
 });
 console.log("manifest written for", HERO.name, lead.id);

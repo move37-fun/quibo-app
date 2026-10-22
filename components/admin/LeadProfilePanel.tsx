@@ -43,7 +43,7 @@ export function LeadProfilePanel({
       <CardContent className="space-y-5">
         <div className="flex flex-col items-center text-center">
           <Avatar className="size-20">
-            <AvatarFallback className="bg-primary/15 text-xl font-semibold text-primary">
+            <AvatarFallback className="text-xl font-semibold text-foreground">
               {initials(displayName)}
             </AvatarFallback>
           </Avatar>
@@ -56,7 +56,7 @@ export function LeadProfilePanel({
         </div>
 
         <div className="grid grid-cols-2 gap-3">
-          <div className="rounded-lg border bg-muted/40 p-3 text-center">
+          <div className="rounded-lg border p-3 text-center">
             <FileText
               aria-hidden="true"
               className="mx-auto mb-1 size-4 text-primary"
@@ -66,7 +66,7 @@ export function LeadProfilePanel({
             </p>
             <p className="text-xs text-muted-foreground">Documents</p>
           </div>
-          <div className="rounded-lg border bg-muted/40 p-3 text-center">
+          <div className="rounded-lg border p-3 text-center">
             <ReceiptText
               aria-hidden="true"
               className="mx-auto mb-1 size-4 text-primary"

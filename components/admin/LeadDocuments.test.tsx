@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@/test/dom-stubs";
 import {
   cleanup,
   fireEvent,
@@ -397,5 +398,52 @@ it("shows only the selected document's transactions and links to the entire batc
   ).toBeTruthy();
   expect(
     within(dialog).getByText(/resend this document.*parsing/i),
+  ).toBeTruthy();
+});
+
+it("pages files inside a batch while keeping original source indices for the details", async () => {
+  const files = Array.from({ length: 12 }, (_, index) => ({
+    name: `fixture-${index}.pdf`,
+    path: `lead/fixture-${index}.pdf`,
+    sourceType: "bank" as const,
+  }));
+  render(
+    <LeadDocuments
+      batches={[
+        {
+          ...batch,
+          files,
+          parse: {
+            readFailed: false,
+            files: files.map((file) => ({
+              ...file,
+              status: "unparsed" as const,
+              reconCode: null,
+              detail: null,
+            })),
+          },
+        },
+      ]}
+      parsingEnabled={false}
+    />,
+  );
+  expect(
+    screen.getAllByRole("button", { name: /^Details for fixture/ }),
+  ).toHaveLength(10);
+  expect(
+    screen.queryByRole("button", { name: "Details for fixture-10.pdf" }),
+  ).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  expect(
+    screen.getAllByRole("button", { name: /^Details for fixture/ }),
+  ).toHaveLength(2);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Details for fixture-10.pdf" }),
+  );
+  expect(await screen.findByRole("dialog")).toBeTruthy();
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", {
+      name: "fixture-10.pdf, opens in a new tab",
+    }),
   ).toBeTruthy();
 });

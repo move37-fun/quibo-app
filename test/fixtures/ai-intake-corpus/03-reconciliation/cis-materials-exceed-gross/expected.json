@@ -1,0 +1,24 @@
+{
+  "scenario_id": "03-reconciliation/cis-materials-exceed-gross",
+  "title": "CIS materials exceed gross",
+  "source_ground_truth": {
+    "file": "cis-materials-exceed-gross.pdf",
+    "door": "the \"cis\" step",
+    "expected": "unreconciled — materials_exceed_gross",
+    "note": "Checked BEFORE the liable identity, so this code wins over liable_mismatch."
+  },
+  "acceptable_output": {
+    "expected_status": "materials_exceed_gross",
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "materials_exceed_gross",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/cis-materials-exceed-gross.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

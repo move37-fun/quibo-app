@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   proposals: vi.fn(),
   audit: vi.fn(),
   cisSend: vi.fn(),
+  rawSave: vi.fn(),
 }));
 vi.mock("@/config/ai-parse", () => ({ AI_PARSE_ENABLED: true }));
 vi.mock("@/lib/cis-documents/parsed-store", () => ({
@@ -46,6 +47,9 @@ vi.mock("@/lib/bank-statements/pipeline", () => ({
 }));
 vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: mocks.proposals,
+}));
+vi.mock("@/lib/ai-corpus/store", () => ({
+  saveCorpusModelResponse: mocks.rawSave,
 }));
 
 import { sha256Bytes } from "./request-snapshot";
@@ -112,6 +116,7 @@ beforeEach(() => {
   mocks.load.mockImplementation(async () => run());
   mocks.attempts.mockResolvedValue([]);
   mocks.audit.mockResolvedValue(true);
+  mocks.rawSave.mockResolvedValue("evidence-id");
   mocks.cisSend.mockResolvedValue({ ok: false, error: "fixture failure" });
   mocks.parse.mockResolvedValue({
     kind: "ok",
@@ -169,6 +174,16 @@ it("retains only a document ID in CIS parse audit when the filename is sensitive
   );
   try {
     await advanceTestRun(db as unknown as SupabaseClient, "run-2", actor);
+    expect(mocks.cisSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        costContext: {
+          leadId: "case-1",
+          documentId: cis.documentId,
+          batchId: cis.batchId,
+          testRunId: "run-2",
+        },
+      }),
+    );
     expect(mocks.audit).toHaveBeenCalledWith(
       expect.objectContaining({ subjectId: cis.documentId }),
     );
@@ -242,6 +257,43 @@ it("reprocesses a document for this run and pins its expected identity", async (
     }),
   );
   expect(result.step).toMatchObject({ kind: "parse", outcome: "reconciled" });
+});
+
+it("passes a test-run-only raw response recorder to bank parsing", async () => {
+  mocks.parse.mockImplementation(async (input) => {
+    expect(await input.testRun.onModelResponse('{"fixture":true}')).toBe(true);
+    return {
+      kind: "ok",
+      report: { outcome: "reconciled", stored: true, reconCode: null },
+    };
+  });
+  const database = client();
+  await advanceTestRun(database, "run-2", actor as never);
+  expect(mocks.rawSave).toHaveBeenCalledWith(database, {
+    runId: "run-2",
+    documentId: "document-1",
+    stage: "bank_parse",
+    rawResponse: '{"fixture":true}',
+  });
+});
+
+it("passes the categorizer response recorder without a document ID", async () => {
+  mocks.load.mockImplementation(async () =>
+    run([{ kind: "parse", documentId: "document-1", outcome: "reconciled" }]),
+  );
+  mocks.categorize.mockImplementation(async (input) => {
+    expect(await input.testRun.onModelResponse('{"assignments":[]}')).toBe(
+      true,
+    );
+    return { kind: "ok", report: { stored: true } };
+  });
+  const database = client();
+  await advanceTestRun(database, "run-2", actor as never);
+  expect(mocks.rawSave).toHaveBeenCalledWith(database, {
+    runId: "run-2",
+    stage: "merchant_category",
+    rawResponse: '{"assignments":[]}',
+  });
 });
 
 it("resumes from its own saved attempt after a crash without sending again", async () => {

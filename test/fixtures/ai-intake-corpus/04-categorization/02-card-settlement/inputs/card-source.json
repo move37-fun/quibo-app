@@ -1,0 +1,32 @@
+{
+  "name": "card-settlement-card",
+  "title": "SPECIMEN COMMERCIAL CREDIT CARD STATEMENT",
+  "kind": "card",
+  "opening": 50000,
+  "lines": [
+    [
+      "2025-05-02",
+      "SCREWFIX DIRECT",
+      30000,
+      0
+    ],
+    [
+      "2025-05-05",
+      "TOOLSTATION",
+      20000,
+      0
+    ],
+    [
+      "2025-05-20",
+      "PAYMENT RECEIVED BARCLAYCARD",
+      0,
+      50000
+    ]
+  ],
+  "totalInPence": 50000,
+  "totalOutPence": 50000,
+  "closingPence": 50000,
+  "accountNumberLast4": "7612",
+  "statementPeriodStart": "2025-05-01",
+  "statementPeriodEnd": "2025-05-31"
+}

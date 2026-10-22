@@ -70,6 +70,8 @@ export type CustomerFileState =
   | "held";
 
 export interface CustomerFileView {
+  automaticRetryRef?: string;
+  reuploadRef?: string;
   retryRef?: string;
   retryRequested?: boolean;
   /** Processing is durably paused; a waiting file should not animate as reading. */
@@ -87,9 +89,9 @@ export interface CustomerFileView {
   openRef?: string;
   /**
    * Why a `failed` file could not be used, from the closed set
-   * `failureReasonFor` maps a recon code onto — or null for every other
-   * state. NEVER the raw `reconCode`/`detail`: those can quote transcribed
-   * statement content and must not cross this boundary (see the module doc).
+   * `failureReasonFor` maps a recon code and recognised structural detail onto.
+   * Null for every other state. NEVER the raw `reconCode`/`detail`: they can
+   * quote transcribed statement content and must not cross this boundary.
    */
   reason: ParseFailureReason | null;
   /**
@@ -184,6 +186,8 @@ export interface CisArrivalInput {
   files: readonly {
     name: string;
     path?: string;
+    automaticRetryRef?: string;
+    reuploadRef?: string;
     state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
     reason?: "unreadable" | "could_not_check" | "generic";
   }[];
@@ -195,6 +199,8 @@ export interface CisArrivalInput {
     files: readonly {
       name: string;
       path?: string;
+      automaticRetryRef?: string;
+      reuploadRef?: string;
       openRef?: string;
       removeRef?: string;
       state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
@@ -216,6 +222,8 @@ export interface CisArrivalView {
   files: readonly {
     name: string;
     openRef?: string;
+    automaticRetryRef?: string;
+    reuploadRef?: string;
     removeRef?: string;
     state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
     reason?: "unreadable" | "could_not_check" | "generic";
@@ -226,6 +234,8 @@ export interface CisArrivalView {
     files: readonly {
       name: string;
       openRef?: string;
+      automaticRetryRef?: string;
+      reuploadRef?: string;
       removeRef?: string;
       state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
       reason?: "unreadable" | "could_not_check" | "generic";
@@ -390,6 +400,8 @@ export interface ParseProgressBatch {
     sourceType?: StatementSourceType;
     holdRef?: string;
     fileRef?: string;
+    automaticRetryRef?: string;
+    reuploadRef?: string;
     removeRef?: string;
     openRef?: string;
     retryRef?: string;
@@ -552,6 +564,7 @@ export function buildMergedParseProgress(
       return {
         name: file.name ?? `File ${i + 1}`,
         ...(file.fileRef ? { fileRef: file.fileRef } : {}),
+        ...(file.reuploadRef ? { reuploadRef: file.reuploadRef } : {}),
         ...(file.removeRef ? { removeRef: file.removeRef } : {}),
         // A missing status is `no_file`: an index the summariser had nothing for is an
         // entry with nothing to read, which is exactly what that state means.
@@ -560,12 +573,17 @@ export function buildMergedParseProgress(
           : STATE_FOR[status?.kind ?? "no_file"],
         ...(file.holdRef ? { holdRef: file.holdRef } : {}),
         ...(file.openRef ? { openRef: file.openRef } : {}),
+        ...(file.automaticRetryRef
+          ? { automaticRetryRef: file.automaticRetryRef }
+          : {}),
         ...(file.retryRef ? { retryRef: file.retryRef } : {}),
         ...(file.retryRequested ? { retryRequested: true } : {}),
         // Mapped server-side from the closed set in parse-failure-reason.ts —
         // never the raw reconCode/detail, which can quote transcribed content.
         reason:
-          status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
+          status?.kind === "failed"
+            ? failureReasonFor(status.reconCode, status.detail)
+            : null,
         // Defaulted to "bank", which is what every pre-card row is: `sourceType`
         // did not exist before credit-card intake, so an older upload carries
         // none.
@@ -667,6 +685,10 @@ export function buildMergedParseProgress(
       ? {
           files: cis.files.map((file) => ({
             name: file.name,
+            ...(file.reuploadRef ? { reuploadRef: file.reuploadRef } : {}),
+            ...(file.automaticRetryRef
+              ? { automaticRetryRef: file.automaticRetryRef }
+              : {}),
             ...(file.state ? { state: file.state } : {}),
             ...(file.reason ? { reason: file.reason } : {}),
           })),
@@ -675,8 +697,18 @@ export function buildMergedParseProgress(
                 uploads: cis.uploads.map((upload) => ({
                   receivedAt: upload.receivedAt,
                   files: upload.files.map(
-                    ({ name, state, reason, openRef, removeRef }) => ({
+                    ({
                       name,
+                      state,
+                      reason,
+                      openRef,
+                      removeRef,
+                      automaticRetryRef,
+                      reuploadRef,
+                    }) => ({
+                      name,
+                      ...(reuploadRef ? { reuploadRef } : {}),
+                      ...(automaticRetryRef ? { automaticRetryRef } : {}),
                       ...(openRef ? { openRef } : {}),
                       ...(removeRef ? { removeRef } : {}),
                       ...(state ? { state } : {}),

@@ -135,7 +135,7 @@ it("keeps cost groups closed even when answers are outstanding", async () => {
   expect(screen.getByText("Required answers")).toBeTruthy();
 });
 
-it("does not override collapsed family defaults on the Documents page", async () => {
+it("opens only bank statements by default on the Documents page", async () => {
   vi.stubGlobal(
     "fetch",
     vi.fn(
@@ -160,6 +160,6 @@ it("does not override collapsed family defaults on the Documents page", async ()
     name: /Toggle Bank statements/i,
   });
   await waitFor(() =>
-    expect(trigger.getAttribute("aria-expanded")).toBe("false"),
+    expect(trigger.getAttribute("aria-expanded")).toBe("true"),
   );
 });

@@ -22,6 +22,8 @@
 import "server-only";
 import { readEnv } from "@/lib/env";
 import type { WhatsAppTemplate } from "@/lib/whatsapp/template-render";
+import { fetchMetaTemplates } from "./meta";
+import { whatsappProvider } from "./provider";
 
 export { renderTemplateBody } from "@/lib/whatsapp/template-render";
 export type { WhatsAppTemplate };
@@ -125,6 +127,16 @@ export function sendableTemplates(payload: unknown): WhatsAppTemplate[] {
 export async function fetchSendableTemplates(): Promise<
   { ok: true; templates: WhatsAppTemplate[] } | { ok: false; error: string }
 > {
+  if (whatsappProvider() === "meta") {
+    const result = await fetchMetaTemplates();
+    // The staff picker previews text only. Media intake is configured automation,
+    // matching the existing Twilio media-template exclusion from this picker.
+    return result.ok
+      ? { ok: true, templates: result.templates.filter((t) => !t.headerImage) }
+      : result;
+  }
+  if (whatsappProvider() === "disabled")
+    return { ok: false, error: "WhatsApp provider is unavailable." };
   const accountSid = readEnv("TWILIO_ACCOUNT_SID");
   const authToken = readEnv("TWILIO_AUTH_TOKEN");
   if (!accountSid || !authToken) {

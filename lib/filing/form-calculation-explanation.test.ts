@@ -21,10 +21,12 @@ const result = {
     box10: 200,
     box20: 144,
     box21: 30_056,
+    box22: null,
     box24_1: null,
     box25: 500,
     box28: 29_556,
     box31: 29_556,
+    box32: null,
     box38: 6_000,
   },
   taxDuePence: 4_077_60,
@@ -197,11 +199,11 @@ describe("formCalculationExplanation", () => {
   it("keeps indicative tax and overpayment out of official SA103S boxes", () => {
     const report = formCalculationExplanation(result, "rest_of_uk", "2025/26");
     expect(report.find((row) => row.id === "tax")?.destination).toContain(
-      "calculation appendix",
+      "Calculation breakdown",
     );
     expect(
       report.find((row) => row.id === "overpayment")?.destination,
-    ).toContain("calculation appendix");
+    ).toContain("Calculation breakdown");
     expect(report.find((row) => row.id === "overpayment")?.formula).toContain(
       "£6,000.00 − £4,077.60 = £1,922.40",
     );
@@ -218,6 +220,63 @@ describe("formCalculationExplanation", () => {
     );
     expect(report.find((row) => row.box === "28")?.result).toBe("Blank");
     expect(report.find((row) => row.box === "31")?.result).toBe("Blank");
+  });
+
+  it("labels a trading loss and its after-allowances amount with HMRC's loss boxes", () => {
+    const report = formCalculationExplanation(
+      {
+        ...result,
+        boxes: {
+          ...result.boxes,
+          box9: 3_312,
+          box10: null,
+          box20: 21_242,
+          box21: -17_930,
+          box22: 17_930,
+          box25: null,
+          box28: null,
+          box31: null,
+          box32: 17_930,
+        },
+      },
+      "rest_of_uk",
+      "2025/26",
+    );
+    expect(report.find((row) => row.box === "22")).toMatchObject({
+      label: "Net loss",
+      result: "£17,930",
+      destination: "SA103S box 22",
+    });
+    expect(report.find((row) => row.box === "32")?.result).toBe("£17,930");
+    expect(
+      report.some((row) => ["21", "28", "31"].includes(row.box ?? "")),
+    ).toBe(false);
+  });
+
+  it("explains a box 32 loss caused by capital allowances above profit", () => {
+    const rows = formCalculationExplanation(
+      {
+        ...result,
+        boxes: {
+          ...result.boxes,
+          box9: 40_000,
+          box10: null,
+          box20: 39_000,
+          box21: 1_000,
+          box22: null,
+          box25: 1_200,
+          box28: null,
+          box31: null,
+          box32: 200,
+        },
+      },
+      "rest_of_uk",
+      "2025/26",
+    );
+    expect(rows.find((row) => row.box === "32")).toMatchObject({
+      formula: "Capital allowances − net profit",
+      result: "£200",
+    });
   });
 
   it("shows question inputs and signed-off rates for mileage, home, and a car allowance", () => {

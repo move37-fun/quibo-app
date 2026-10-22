@@ -14,6 +14,22 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+it("stops repeat status reads after verification but rechecks a restored page", async () => {
+  vi.useFakeTimers();
+  fetchMock.mockResolvedValue(response(true));
+  show();
+  await act(async () => {});
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  await act(async () => vi.advanceTimersByTime(12_000));
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  act(() => window.dispatchEvent(new Event("pageshow")));
+  await act(async () => {});
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 const show = () =>
   render(

@@ -118,6 +118,8 @@ describe("whatsAppOptInFor — suppression by number", () => {
     const result = await whatsAppOptInFor(makeClient(), null, "+447911123456");
 
     expect(result.state).toBeUndefined();
+    // Unattended payment receipts can fail closed without changing the legacy allow rule.
+    expect(result.lookupFailed).toBe(true);
   });
 
   it("still allows a number with no record of any kind", async () => {

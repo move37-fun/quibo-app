@@ -1,5 +1,6 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { adminRowLimit } from "@/config/admin-tables";
 import { getAdminSupabase } from "./data";
 
 export const LEADS_SORT_COLUMNS = [
@@ -25,7 +26,6 @@ export interface LeadsQuery {
 export function parseLeadsQuery(params: URLSearchParams): LeadsQuery {
   const rawSort = params.get("sort") ?? "created_at";
   const rawPage = Number(params.get("page") ?? "0");
-  const rawSize = Number(params.get("size") ?? "25");
   return {
     includeTest: params.get("includeTest") === "1",
     search: (params.get("q") ?? "").trim().slice(0, 80),
@@ -34,7 +34,7 @@ export function parseLeadsQuery(params: URLSearchParams): LeadsQuery {
       : "created_at",
     descending: params.get("dir") !== "asc",
     page: Number.isSafeInteger(rawPage) && rawPage >= 0 ? rawPage : 0,
-    pageSize: [10, 25, 50, 100].includes(rawSize) ? rawSize : 25,
+    pageSize: adminRowLimit(params.get("size")),
   };
 }
 

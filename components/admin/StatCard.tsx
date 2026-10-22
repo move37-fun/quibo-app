@@ -41,7 +41,7 @@ export function StatCard({
       <CardContent className="flex items-start justify-between gap-3 p-4">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground">
               <Icon className="size-4" />
             </span>
             <span className="truncate text-sm font-medium text-muted-foreground">

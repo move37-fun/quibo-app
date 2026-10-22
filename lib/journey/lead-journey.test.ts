@@ -22,16 +22,20 @@ const progressOf = (
 ) => rows.find((r) => r.station === s)?.progress;
 
 describe("leadJourneyFrom", () => {
-  it("returns all five stations in order", () => {
+  it("returns the four customer-visible stations in order", () => {
     const rows = leadJourneyFrom(known(), visited());
 
     expect(rows.map((r) => r.station)).toEqual([
       "estimate",
       "documents",
-      "ai_review",
       "questions",
       "form",
     ]);
+  });
+
+  it("groups a historical AI review visit under Documents", () => {
+    const rows = leadJourneyFrom(known(), visited("ai_review"));
+    expect(progressOf(rows, "documents")).toBe("reached");
   });
 
   it("marks a station completed when its artefact is present", () => {
@@ -88,7 +92,6 @@ describe("leadJourneyFrom", () => {
     expect(rows.map((r) => r.label)).toEqual([
       "Estimate",
       "Documents",
-      "AI review",
       "Questions",
       "Form",
     ]);

@@ -146,3 +146,24 @@ describe("FileDropzone", () => {
     expect(input.accept).toBe("application/pdf");
   });
 });
+
+it("opens a single-file picker through its compact replacement button", async () => {
+  const onFiles = vi.fn();
+  render(
+    <FileDropzone
+      variant="button"
+      prompt="Upload march.pdf again"
+      aria-label="Replacement for march.pdf"
+      accept="application/pdf"
+      onFiles={onFiles}
+    />,
+  );
+  const input = screen.getByLabelText(
+    "Replacement for march.pdf",
+  ) as HTMLInputElement;
+  const click = vi.spyOn(input, "click");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Upload march.pdf again" }),
+  );
+  expect(click).toHaveBeenCalledOnce();
+});

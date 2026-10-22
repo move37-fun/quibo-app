@@ -11,6 +11,40 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 export interface AppEnv {
+  /** Direct WhatsApp integration, bound to each environment's real sender. Unset keeps Twilio. */
+  WHATSAPP_PROVIDER?: string;
+  META_WHATSAPP_ACCESS_TOKEN?: string;
+  META_WHATSAPP_APP_SECRET?: string;
+  META_WHATSAPP_VERIFY_TOKEN?: string;
+  META_WHATSAPP_PHONE_NUMBER_ID?: string;
+  META_WHATSAPP_BUSINESS_ACCOUNT_ID?: string;
+  META_WHATSAPP_FROM?: string;
+  META_WHATSAPP_GRAPH_VERSION?: string;
+  META_WHATSAPP_TEST_RECIPIENTS?: string;
+  META_WHATSAPP_INTAKE_TEMPLATE?: string;
+  META_WHATSAPP_ESTIMATE_TEMPLATE?: string;
+  /** Approved utility receipt template; unset keeps automatic payment confirmations off. */
+  META_WHATSAPP_PAYMENT_TEMPLATE?: string;
+  /** Guide-specific receipt wording; never fall back to the old table or PDF template. */
+  META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE?: string;
+  WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID?: string;
+  WHATSAPP_PAYMENT_TEMPLATE_SID?: string;
+  /** Calculator-only templates, separate from the Facebook capture wording. */
+  META_WHATSAPP_CALCULATOR_TEMPLATE?: string;
+  META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE?: string;
+  /** Approved returning-case utility template, separate from signup wording. */
+  META_WHATSAPP_RETURN_TEMPLATE?: string;
+  RETURN_LINK_TEMPLATE_SID?: string;
+  CALCULATOR_TEMPLATE_SID?: string;
+  CALCULATOR_ESTIMATE_TEMPLATE_SID?: string;
+  /** Explicit staging/local test mode only; production always uses approved templates. */
+  META_WHATSAPP_SESSION_INTAKE?: string;
+  /** Scoped AI corpus runner. Only "staging" or explicit loopback "local" is accepted. */
+  AI_CORPUS_TARGET?: string;
+  /** Dedicated runner bearer secret, at least 32 characters. Never put in wrangler vars. */
+  AI_CORPUS_RUN_TOKEN?: string;
+  /** UUID of a dedicated DB-verified admin profile for corpus runs. */
+  AI_CORPUS_ACTOR_ID?: string;
   /** New PDF preparations only; purchased profiles remain recoverable when disabled. */
   GOTENBERG_PDF_PAGES_ENABLED?: string;
   /** Explicit loopback renderer for development; ignored in deployed environments. */

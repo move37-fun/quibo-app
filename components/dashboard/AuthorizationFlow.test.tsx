@@ -33,10 +33,17 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("@/components/billing/CardMandateForm", () => ({
   CardMandateForm: ({
     onSaved,
+    onPay,
   }: {
+    onPay?: (paymentId: string, amountPence: number) => Promise<void>;
     onSaved: (paymentId: string, amountPence: number) => void;
   }) => (
-    <button type="button" onClick={() => onSaved("payment-1", 4900)}>
+    <button
+      type="button"
+      onClick={() =>
+        onPay ? void onPay("payment-1", 4900) : onSaved("payment-1", 4900)
+      }
+    >
       Save test card
     </button>
   ),
@@ -86,10 +93,12 @@ const RESULT: RecomputeResult = {
     box10: null,
     box20: 5_000,
     box21: 25_000,
+    box22: null,
     box25: null,
     box24_1: null,
     box28: 25_000,
     box31: 25_000,
+    box32: null,
     box38: 6_000,
   },
   taxDuePence: 323_180,
@@ -208,7 +217,7 @@ describe("AuthorizationFlow — what the done branch promises", () => {
     renderFlow({ alreadyAuthorized: true });
 
     expect(
-      screen.getByText(/be in touch about signing and posting your return/i),
+      screen.getByText(/be in touch about your filing guide/i),
     ).toBeTruthy();
     expect(screen.queryByText(/carry on below/i)).toBeNull();
   });
@@ -223,7 +232,7 @@ describe("AuthorizationFlow — what the done branch promises", () => {
       screen.getByText(/carry on below to finish your return/i),
     ).toBeTruthy();
     expect(
-      screen.queryByText(/be in touch about signing and posting your return/i),
+      screen.queryByText(/be in touch about your filing guide/i),
     ).toBeNull();
   });
 
@@ -288,18 +297,17 @@ describe("AuthorizationFlow", () => {
     ).toBeNull();
   });
 
-  it("shows the exact saved-card fee on the final payment button", () => {
+  it("charges immediately after the card is confirmed without a second click", async () => {
+    const fetchMock = stubAuthorize({ charge: "succeeded", feePence: 4900 });
     const onCardSaved = vi.fn();
     renderFlow({ needsCard: true, payToDownload: true, onCardSaved });
-
     fireEvent.click(screen.getByRole("button", { name: "Save test card" }));
-
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(onCardSaved).toHaveBeenCalledWith(4900);
-    expect(
-      screen.getByRole("button", {
-        name: "Pay £49.00 and download my return",
-      }),
-    ).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      paymentId: "payment-1",
+    });
+    await screen.findByText(/taken the £49.00 filing fee/i);
   });
 
   it("sends ONLY the proof of ownership — never a figure", async () => {
@@ -493,7 +501,7 @@ describe("AuthorizationFlow — token authorise code", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "Pay £49.00 and download my return",
+        name: "Pay £49.00 and open my filing guide",
       }),
     );
 
@@ -633,7 +641,7 @@ it("takes payment once without showing a high-figures warning", async () => {
     ],
   });
   fireEvent.click(
-    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
+    screen.getByRole("button", { name: "Pay £99 and open my filing guide" }),
   );
   await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   expect(
@@ -646,7 +654,7 @@ it("renders only the priced download control in the compact final card", async (
   const fetchMock = stubAuthorize({ charge: "succeeded", feePence: 9900 });
   renderFlow({ compact: true, savedFeePence: 9900, payToDownload: true });
   const button = screen.getByRole("button", {
-    name: "Pay £99 and download my PDF",
+    name: "Pay £99 and open my filing guide",
   });
   expect(button).toBeTruthy();
   fireEvent.click(button);

@@ -1,0 +1,20 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/cis-rate-25pc.pdf": "cis"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/code",
+      "operator": "eq",
+      "expected": "implausible_rate",
+      "sourcePath": "expected.json#/pipeline_status"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/acceptable_output"
+    }
+  ]
+}

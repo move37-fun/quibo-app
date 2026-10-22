@@ -1,9 +1,10 @@
 "use client";
 
+import { LoaderCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { ComponentProps } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,15 +46,27 @@ function RefreshingAuthorizationSummary(
 /** Avoid requiring a router when there is no editable ledger to refresh. */
 function FlowSummary({
   compact,
+  busy = false,
   ...props
-}: ComponentProps<typeof AuthorizationSummary> & { compact?: boolean }) {
+}: ComponentProps<typeof AuthorizationSummary> & {
+  compact?: boolean;
+  busy?: boolean;
+}) {
   // The final Form already owns a collapsed calculation explanation.
   if (compact)
     return props.onAuthorize ? (
-      <Button className="w-full" onClick={props.onAuthorize}>
-        {props.savedFeePence === 9900
-          ? "Pay £99 and download my PDF"
-          : `Pay ${formatPence(props.savedFeePence ?? 0)} and download my PDF`}
+      <Button
+        className="w-full"
+        onClick={props.onAuthorize}
+        disabled={busy}
+        aria-busy={busy}
+      >
+        {busy && <LoaderCircle aria-hidden className="animate-spin" />}
+        {busy
+          ? "Processing payment…"
+          : props.savedFeePence === 9900
+            ? "Pay £99 and open my filing guide"
+            : `Pay ${formatPence(props.savedFeePence ?? 0)} and open my filing guide`}
       </Button>
     ) : null;
   return props.ledgerRows && props.ledgerRows.length > 0 ? (
@@ -228,9 +241,12 @@ export function AuthorizationFlow({
   const [codeNotice, setCodeNotice] = useState<string | null>(null);
   const [codeFallback, setCodeFallback] = useState(false);
   const [requestingCode, setRequestingCode] = useState(false);
+  const authorizationInFlight = useRef(false);
 
   /** The priced action authorises the declared figures and takes payment once. */
-  async function authorize(presentedCode?: string) {
+  async function authorize(presentedCode?: string, paymentId = savedPaymentId) {
+    if (authorizationInFlight.current) return;
+    authorizationInFlight.current = true;
     setState("saving");
     try {
       const res = await fetch("/api/dashboard/authorize", {
@@ -240,7 +256,7 @@ export function AuthorizationFlow({
         // its own: the route resolves the case from whichever proof arrives.
         body: JSON.stringify({
           ownership,
-          ...(savedPaymentId ? { paymentId: savedPaymentId } : {}),
+          ...(paymentId ? { paymentId } : {}),
           code: presentedCode,
           ...(filingDetails ? { filingDetails } : {}),
         }),
@@ -285,6 +301,8 @@ export function AuthorizationFlow({
       onAuthorized?.();
     } catch {
       setState("failed");
+    } finally {
+      authorizationInFlight.current = false;
     }
   }
 
@@ -354,7 +372,7 @@ export function AuthorizationFlow({
               : outcome?.charge === "processing"
                 ? "Your bank is confirming the payment. Your return will be available once it succeeds."
                 : "Carry on below to finish your return."
-            : "We'll check it over and be in touch about signing and posting your return."}
+            : "We'll check it over and be in touch about your filing guide."}
         </p>
 
         {/* THE RECEIPT. Authorising is the moment the fee is taken, so a screen
@@ -403,7 +421,7 @@ export function AuthorizationFlow({
             // The default size is the stock height every form control now shares.
             className="w-full"
           >
-            Prepare my return to print and post
+            Open my filing guide
           </Button>
         )}
 
@@ -440,6 +458,18 @@ export function AuthorizationFlow({
           // The claim is the figure the server just recomputed, so the fee band
           // is derived from a number the customer cannot influence.
           claimPence={result.overpaidPence}
+          onPay={
+            payToDownload
+              ? async (paymentId, amountPence) => {
+                  setSavedPaymentId(paymentId);
+                  setNewCardFeePence(amountPence);
+                  onCardSaved?.(amountPence);
+                  // Pass the just-confirmed record directly; state updates have not rendered yet.
+                  await authorize(undefined, paymentId);
+                  setCardSaved(true);
+                }
+              : undefined
+          }
           onSaved={(paymentId, amountPence) => {
             // Concurrent setup requests can finish out of order; retain this exact record.
             setSavedPaymentId(paymentId);
@@ -522,6 +552,7 @@ export function AuthorizationFlow({
       )}
       <FlowSummary
         compact={compact}
+        busy={state === "saving"}
         result={result}
         applied={applied}
         flags={flags}
@@ -531,10 +562,8 @@ export function AuthorizationFlow({
         // Straight through: the summary owns the priced action, this owns the POST.
         savedFeePence={amountToPayPence}
         payToDownload={payToDownload}
-        // Disabled while in flight by omitting the handler would hide the
-        // button entirely (that is the provisional signal), so the guard is
-        // inside `authorize` instead: a second click while saving re-POSTs,
-        // and the table is append-only, so it would write a duplicate row.
+        // Keep the priced action visible while saving; the ref guard also
+        // rejects duplicate submissions before React has rendered the busy state.
         // WRAPPED, never passed bare. `onAuthorize` is wired straight to a
         // Button's onClick, so React would supply the click EVENT as the first
         // argument — which `authorize` would read as a phone code and

@@ -26,10 +26,15 @@ export async function GET(request: Request) {
   if (!client) return failure(new TestCaseError("unavailable"));
   const url = new URL(request.url);
   const offset = Number(url.searchParams.get("offset") ?? "0");
-  const limit = Number(url.searchParams.get("limit") ?? "50");
+  const limit = Number(url.searchParams.get("limit") ?? "10");
+  const sort = url.searchParams.get("sort");
   try {
     return NextResponse.json(
-      await listTestCases(client, gate.session.profile, { offset, limit }),
+      await listTestCases(client, gate.session.profile, {
+        offset,
+        limit,
+        ...(sort ? { sort } : {}),
+      }),
     );
   } catch (error) {
     return failure(error);

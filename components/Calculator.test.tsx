@@ -87,6 +87,8 @@ function currentUrl(): string {
 }
 
 beforeEach(() => {
+  // jsdom has no scrolling layout; keep the browser API observable in step tests.
+  vi.stubGlobal("scrollTo", vi.fn());
   events.length = 0;
   setTracker({
     track: (event) => {
@@ -104,14 +106,36 @@ afterEach(() => {
 });
 
 describe("Calculator resume", () => {
+  it("keeps page scrolling available and returns to the header on later steps", async () => {
+    const scrollTo = vi.mocked(window.scrollTo);
+    await mountAt(`/${trade.slug}`);
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
+
+    fireEvent.change(screen.getByPlaceholderText("e.g. 3,000"), {
+      target: { value: "3,000" },
+    });
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
+    await act(async () => {
+      fireEvent.click(screen.getByText("See my estimate →"));
+    });
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+
+    await act(async () => {
+      fireEvent.click(screen.getByText(/Want the exact figure/));
+    });
+    expect(screen.getByLabelText("Full name")).toBeDefined();
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
+  });
+
   it("shows the input step on a clean URL", async () => {
     await mountAt(`/${trade.slug}`);
     expect(screen.getByText("Your CIS refund estimate")).toBeDefined();
   });
 
-  it("persists exactly the six money fields to sessionStorage on submit", async () => {
+  it("persists monthly pay with empty legacy optional fields", async () => {
     // The regression this guards: onCalculate must pass an explicit six-field
-    // literal to setSubmitted, never the raw form `values` — a variable is exempt
+    // literal for the snapshot, never the raw form `values` — a variable is exempt
     // from excess-property checking, so a future non-money field added to
     // inputSchema would otherwise ride along into sessionStorage unnoticed (PII
     // risk, and a corrupt payload that fails resumeStateSchema on the next read).
@@ -129,6 +153,14 @@ describe("Calculator resume", () => {
     expect(Object.keys(written.figures).sort()).toEqual(
       ["assetPurchases", "cis", "expenses", "materials", "monthlyPay"].sort(),
     );
+    expect(written.figures).toEqual({
+      monthlyPay: "42,000",
+      cis: "",
+      expenses: "",
+      materials: "",
+      assetPurchases: "",
+    });
+    expect(written).not.toHaveProperty("showAdvanced");
   });
 
   it("falls back to the input step when a step token has nothing behind it", async () => {
@@ -143,14 +175,15 @@ describe("Calculator resume", () => {
     seed(stored());
     await mountAt(`/${trade.slug}?step=result`);
     expect(screen.getByText("You could be owed around")).toBeDefined();
-    // The income the estimate was built from, proving the figures came back.
-    expect(screen.getByText("£45,000")).toBeDefined();
+    // The entered monthly income remains visible after the breakdown was removed.
+    expect(screen.getByText(/Worked out from £3,000 a month/)).toBeDefined();
   });
 
   it("resumes the VAT gate for a total at the threshold", async () => {
     seed(stored({ figures: { ...stored().figures, monthlyPay: "10,000" } }));
     await mountAt(`/${trade.slug}?step=vat`);
     expect(screen.getByText("This one needs a human")).toBeDefined();
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
   });
 
   // The region gate, driven through the STORED region rather than the Base UI select:
@@ -200,7 +233,7 @@ describe("Calculator resume", () => {
       seed(stored({ region: "rest_of_uk" }));
       await mountAt(`/${trade.slug}?step=region`);
       expect(screen.queryByText(GATE_HEADLINE)).toBe(null);
-      expect(currentUrl()).toBe(`/${trade.slug}`);
+      expect(currentUrl()).toBe(`/${trade.slug}?step=result`);
     });
   });
 
@@ -224,6 +257,7 @@ describe("Calculator resume", () => {
     seed(stored());
     await mountAt(`/${trade.slug}?step=capture`);
     expect(screen.getByLabelText("Full name")).toBeDefined();
+    expect(document.documentElement.style.overflow).not.toBe("hidden");
     expect(events).toEqual([]);
   });
 
@@ -320,7 +354,12 @@ describe("Calculator resume", () => {
       const replace = vi.fn();
 
       await captureWithoutToken({
-        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        captureResponse: {
+          ok: true,
+          returning: true,
+          maskedMobile: "•••0123",
+          returnLinkStatus: "sent",
+        },
         // Stubbed here, not before the mount: see the note on `beforeSubmit`.
         beforeSubmit: () =>
           vi.stubGlobal("location", { ...window.location, replace }),
@@ -328,7 +367,7 @@ describe("Calculator resume", () => {
 
       expect(
         await screen.findByText(
-          /we have sent your link to the mobile ending 123\./i,
+          /sent your sign-in link via WhatsApp.*ending 0123/i,
         ),
       ).toBeTruthy();
       // The form must not come back: a second submit would send a second SMS.
@@ -352,9 +391,9 @@ describe("Calculator resume", () => {
       });
 
       expect(
-        await screen.findByText(/we do not have a mobile number we can text/i),
+        await screen.findByText(/could not send your WhatsApp sign-in link/i),
       ).toBeTruthy();
-      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+      expect(screen.queryByText(/we have sent your sign-in link/i)).toBeNull();
     });
 
     it.each([["•••123"], [null]])(
@@ -376,6 +415,41 @@ describe("Calculator resume", () => {
       },
     );
 
+    it.each(["failed", "recent"])(
+      "reports %s honestly and offers email sign-in",
+      async (returnLinkStatus) => {
+        await captureWithoutToken({
+          captureResponse: {
+            ok: true,
+            returning: true,
+            maskedMobile: "•••0123",
+            returnLinkStatus,
+          },
+        });
+        expect(
+          (
+            await screen.findByRole("link", { name: "Sign in by email" })
+          ).getAttribute("href"),
+        ).toBe("/login");
+        expect(
+          screen.getByText(/email address associated with your case/i),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(/click the sign-in link sent to your inbox/i),
+        ).toBeTruthy();
+        expect(
+          screen.queryByText(/we have sent your sign-in link/i),
+        ).toBeNull();
+        expect(
+          screen.getByText(
+            returnLinkStatus === "failed"
+              ? /could not send your WhatsApp sign-in link/i
+              : /recently sent your sign-in link via WhatsApp/i,
+          ),
+        ).toBeTruthy();
+      },
+    );
+
     /**
      * THE RETURNING SCREEN IS LIVE-ONLY, AND THAT IS THE POINT OF NOT SETTING
      * `captured` THERE.
@@ -390,9 +464,16 @@ describe("Calculator resume", () => {
      */
     it("returns to the capture form after a reload, so a mistyped address can be corrected", async () => {
       await captureWithoutToken({
-        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        captureResponse: {
+          ok: true,
+          returning: true,
+          maskedMobile: "•••0123",
+          returnLinkStatus: "sent",
+        },
       });
-      expect(await screen.findByText(/we have sent your link/i)).toBeTruthy();
+      expect(
+        await screen.findByText(/we have sent your sign-in link/i),
+      ).toBeTruthy();
 
       // The reload: a fresh mount over the same sessionStorage, which is exactly what
       // the restore effect sees after a refresh.
@@ -402,7 +483,7 @@ describe("Calculator resume", () => {
       expect(screen.getByLabelText("Full name")).toBeDefined();
       // Neither ending survives: the returning one is not persisted, and the generic
       // one would be a claim this subbie never made.
-      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+      expect(screen.queryByText(/we have sent your sign-in link/i)).toBeNull();
       expect(screen.queryByText(/we have got your details/i)).toBeNull();
     });
 
@@ -413,9 +494,16 @@ describe("Calculator resume", () => {
       // of the page view. The acknowledgement describes one submission, not a durable
       // state of the session.
       await captureWithoutToken({
-        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        captureResponse: {
+          ok: true,
+          returning: true,
+          maskedMobile: "•••0123",
+          returnLinkStatus: "sent",
+        },
       });
-      expect(await screen.findByText(/we have sent your link/i)).toBeTruthy();
+      expect(
+        await screen.findByText(/we have sent your sign-in link/i),
+      ).toBeTruthy();
 
       // Stand in for the Back button: rewind the URL, then fire popstate. jsdom's
       // history.back() is asynchronous and unreliable under fake session history —
@@ -431,7 +519,7 @@ describe("Calculator resume", () => {
       });
 
       expect(screen.getByLabelText("Full name")).toBeDefined();
-      expect(screen.queryByText(/we have sent your link/i)).toBeNull();
+      expect(screen.queryByText(/we have sent your sign-in link/i)).toBeNull();
     });
 
     it("acknowledges a tokenless capture in place, but releases it on a reload", async () => {
@@ -464,7 +552,12 @@ describe("Calculator resume", () => {
       // where submitting the same address asks the server again and gets the mask
       // back. That is the accepted trade, not a bug to fix by persisting this.
       await captureWithoutToken({
-        captureResponse: { ok: true, returning: true, maskedMobile: "•••123" },
+        captureResponse: {
+          ok: true,
+          returning: true,
+          maskedMobile: "•••0123",
+          returnLinkStatus: "sent",
+        },
       });
 
       expect(

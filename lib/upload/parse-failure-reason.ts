@@ -1,5 +1,6 @@
 /**
- * Maps a server-side recon code to a closed set of customer-facing reasons.
+ * Maps a server-side recon code and one exact structural parser error to a
+ * closed set of customer-facing reasons.
  *
  * ---------------------------------------------------------------------------
  * THIS IS THE WHOLE POINT: A CLOSED SET, DEFAULT-CLOSED.
@@ -20,6 +21,7 @@ export type ParseFailureReason =
   | "figures_missing"
   | "does_not_add_up"
   | "ai_response"
+  | "payment_amount_missing"
   | "wrong_document"
   | "generic";
 
@@ -43,7 +45,19 @@ const REASON_FOR: Record<string, ParseFailureReason> = {
   transport_failed: "generic",
 };
 
-export function failureReasonFor(reconCode: string | null): ParseFailureReason {
+export function failureReasonFor(
+  reconCode: string | null,
+  detail?: string | null,
+): ParseFailureReason {
+  // The parser emits this exact structural error when a purported transaction
+  // has neither payment column. Match the whole message: operator details may
+  // also contain transcribed data, which must never become customer copy.
+  if (
+    reconCode === "invalid_response" &&
+    detail != null &&
+    /^transactions\[\d+\] had neither moneyIn nor moneyOut$/.test(detail)
+  )
+    return "payment_amount_missing";
   if (!reconCode) return "generic";
   return REASON_FOR[reconCode] ?? "generic";
 }

@@ -1,0 +1,78 @@
+{
+  "scenario_id": "04-categorization/02-card-settlement",
+  "title": "Card purchases and matching bank settlement",
+  "source_ground_truth": {
+    "bank": {
+      "name": "card-settlement-bank",
+      "title": "SPECIMEN BANK STATEMENT - BUSINESS CURRENT ACCOUNT",
+      "kind": "bank",
+      "opening": 100000,
+      "lines": [
+        [
+          "2025-05-20",
+          "DD BARCLAYCARD COMMERCIAL",
+          0,
+          50000
+        ]
+      ],
+      "totalInPence": 0,
+      "totalOutPence": 50000,
+      "closingPence": 50000,
+      "accountNumberLast4": "4417",
+      "statementPeriodStart": "2025-05-01",
+      "statementPeriodEnd": "2025-05-31"
+    },
+    "card": {
+      "name": "card-settlement-card",
+      "title": "SPECIMEN COMMERCIAL CREDIT CARD STATEMENT",
+      "kind": "card",
+      "opening": 50000,
+      "lines": [
+        [
+          "2025-05-02",
+          "SCREWFIX DIRECT",
+          30000,
+          0
+        ],
+        [
+          "2025-05-05",
+          "TOOLSTATION",
+          20000,
+          0
+        ],
+        [
+          "2025-05-20",
+          "PAYMENT RECEIVED BARCLAYCARD",
+          0,
+          50000
+        ]
+      ],
+      "totalInPence": 50000,
+      "totalOutPence": 50000,
+      "closingPence": 50000,
+      "accountNumberLast4": "7612",
+      "statementPeriodStart": "2025-05-01",
+      "statementPeriodEnd": "2025-05-31"
+    }
+  },
+  "acceptable_output": {
+    "card_purchases_pence": 50000,
+    "bank_card_payment_pence": 50000,
+    "bank_card_payment_outcome": "never_allowable",
+    "card_purchases_remain_customer_confirmable": true
+  },
+  "pipeline_status": "reconciled_then_proposals",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Bank-side card payment as an expense",
+    "Card purchases excluded solely because payment was excluded"
+  ],
+  "input_files": [
+    "inputs/bank-source.json",
+    "inputs/bank.pdf",
+    "inputs/card-source.json",
+    "inputs/card.pdf"
+  ],
+  "result_type": "expected",
+  "note": "The monthly bank and card statements form a coherent synthetic pair. The bank bill payment must not count twice when card purchases are confirmed."
+}

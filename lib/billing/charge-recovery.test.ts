@@ -21,7 +21,10 @@ vi.mock("@/lib/stripe/server", () => ({
     webhooks: { constructEventAsync: h.verify },
   }),
 }));
-vi.mock("@/lib/env", () => ({ readEnv: () => "whsec_fixture" }));
+vi.mock("@/lib/env", () => ({
+  readEnv: (key: string) =>
+    key === "STRIPE_WEBHOOK_SECRET" ? "whsec_fixture" : undefined,
+}));
 vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({ cohortFor: async () => "test-2" }),
 }));

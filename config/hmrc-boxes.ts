@@ -216,10 +216,12 @@ export type Sa103sBoxKey =
   | "otherBusinessIncome" // box 10 — disposal proceeds; NOT part of CIS turnover
   | "totalAllowableExpenses" // box 20 — single figure, real expenses only
   | "netProfit" // box 21 — box 9 + box 10 − box 20
+  | "netLoss" // box 22 — excess of box 20 over boxes 9 and 10
   | "capitalAllowances" // box 25 — writing-down allowances on a car on actual costs
   | "zeroEmissionCarAllowance" // box 24.1 — the 100% FYA on a new, unused electric car
   | "netBusinessProfit" // box 28 — = box 21 − box 24.1 − box 25; only if positive
   | "totalTaxableProfits" // box 31 — = box 28 on this route; only if positive
+  | "netBusinessLoss" // box 32 — trading loss after capital allowances
   | "cisDeducted"; // box 38
 
 /** A single SA103S box we help the subbie fill in. */
@@ -301,6 +303,12 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     hint: "What's left after taking your costs and expenses off your turnover.",
   },
   {
+    box: "22",
+    key: "netLoss",
+    label: "Net loss",
+    hint: "The amount your allowable expenses exceed your business income. This is a comparison figure, not an extra expense to enter.",
+  },
+  {
     box: "24.1",
     key: "zeroEmissionCarAllowance",
     // The form's own printed heading, read off the 2025-26 template: SES 2 prints
@@ -354,13 +362,19 @@ export const SA103S_BOX_MAP: readonly Sa103sBox[] = [
     // the row above it showed. Someone who trusts this hint over the printed box 25 copies
     // box 21 into box 28 by hand, reinstating exactly the over-statement box 25 exists to
     // remove. The complete-if-positive instruction is the form's own rule and is unchanged.
-    hint: "Box 21, minus any capital allowance shown in box 25 above. Leave it blank if that isn't a profit.",
+    hint: "Box 21, minus any capital allowances shown in boxes 24.1 and 25 above. Leave it blank if the result is not a profit.",
   },
   {
     box: "31",
     key: "totalTaxableProfits",
     label: "Total taxable profits from this business",
-    hint: "The same figure again. Nothing is added or taken off after box 28. Leave it blank if box 21 isn't a profit.",
+    hint: "The same profit as box 28. Nothing is added or taken off after that figure. Leave it blank if box 28 is blank.",
+  },
+  {
+    box: "32",
+    key: "netBusinessLoss",
+    label: "Net business loss for tax purposes",
+    hint: "Your business loss after capital allowances, including when those allowances exceed a small profit. HMRC asks you separately how to use a loss; this figure does not choose relief for you.",
   },
   {
     box: "38",
@@ -553,6 +567,8 @@ export interface Sa103sBoxFigures {
   box20: number;
   /** Box 21 — net profit. THE FORM'S OWN SUM: box 9 + box 10 − box 20. */
   box21: number;
+  /** Box 22 — positive loss amount when expenses exceed income; otherwise blank. */
+  box22: number | null;
   /**
    * Box 24.1 — the 100% first-year allowance on a NEW AND UNUSED zero-emission
    * car. `null` when nil, on the same reasoning as box 25: a printed 0 asserts a
@@ -577,6 +593,8 @@ export interface Sa103sBoxFigures {
   box28: number | null;
   /** Box 31 — total taxable profits. `null` on the same "only if positive" rule as box 28. */
   box31: number | null;
+  /** Box 32 — positive loss after capital allowances; otherwise blank. */
+  box32: number | null;
   /** Box 38 — CIS deducted. */
   box38: number;
 }
@@ -635,16 +653,15 @@ export function roundCostUp(value: number): number {
  *            when nil). INCOME, so it is a term in box 21 — not a box-30 addition.
  *   box 20 = total allowable expenses (real expenses only — NEVER a trade average)
  *   box 21 = box 9 + box 10 − box 20   ← the net-profit formula, defined once, here
+ *   box 22 = box 20 − box 9 − box 10, when that amount is positive
  *   box 24.1 = the 100% first-year allowance on a new, unused zero-emission car
  *   box 25 = writing-down allowances (a car claimed on actual costs; null when nil)
  *   box 28 = box 21 − box 24.1 − box 25  ← the form's real sum. Its printed term is
  *            "(boxes 22 to 25.2)", so BOTH allowance boxes are inside it. Its remaining
- *            terms — boxes 22, 23, 24, 25.1, 25.2, 26 and 27 — are empty for TWO
- *            different reasons: 23, 24, 25.1, 25.2 and 26 are named on
- *            SA103S_CASH_BASIS_EMPTY_BOXES, while 22 and 27 are simply absent from
- *            SA103S_BOX_MAP, so nothing writes them. Only if positive.
- *   box 31 = box 28           ← collapses only because boxes 29 and 30 are absent from
- *            SA103S_BOX_MAP too; only if positive (see below)
+ *            terms stay empty on the profit route. Box 22 is populated only
+ *            when box 21 is negative, so box 28 is blank then. Only if positive.
+ *   box 31 = box 28           ← collapses because boxes 29 and 30 are absent; only if positive
+ *   box 32 = box 24.1 + box 25 − box 21, when that amount is positive
  *   box 38 = CIS deducted
  *
  * Callers own the "is this a real figure?" decision: `deriveSa103sValues` withholds
@@ -675,6 +692,7 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   // BELOW box 21 — boxes 28, 31, the tax — would follow it consistently. Nothing on
   // the page would look wrong.
   const box21 = box9 + (box10 ?? 0) - box20;
+  const box22 = box21 < 0 ? -box21 : null;
 
   // BOX 10.1 IS NOT WRITTEN BY ANYTHING HERE, and the form gives box 28 a SECOND
   // formula when it is completed: "Or if you've completed box 10.1 (box 21 + box 26
@@ -731,8 +749,21 @@ export function computeSa103sBoxes(figures: Sa103sFigures): Sa103sBoxFigures {
   // figure leaves them BLANK rather than printing a 0 (or a minus sign).
   const box28 = netForTax > 0 ? netForTax : null;
   const box31 = box28;
+  const box32 = netForTax < 0 ? -netForTax : null;
 
-  return { box9, box10, box20, box21, box24_1, box25, box28, box31, box38 };
+  return {
+    box9,
+    box10,
+    box20,
+    box21,
+    box22,
+    box24_1,
+    box25,
+    box28,
+    box31,
+    box32,
+    box38,
+  };
 }
 
 /**
@@ -808,8 +839,10 @@ export function deriveSa103sValues(
       turnover: { value: boxes.box9 },
       totalAllowableExpenses: withheld,
       netProfit: withheld,
+      netLoss: withheld,
       netBusinessProfit: withheld,
       totalTaxableProfits: withheld,
+      netBusinessLoss: withheld,
       cisDeducted: { value: boxes.box38 },
       capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
       otherBusinessIncome: NOT_APPLICABLE_ON_THE_ESTIMATE,
@@ -828,9 +861,11 @@ export function deriveSa103sValues(
   return {
     turnover: { value: boxes.box9 },
     totalAllowableExpenses: { value: boxes.box20 },
-    netProfit: { value: boxes.box21 },
+    netProfit: ifPositive(boxes.box21 > 0 ? boxes.box21 : null),
+    netLoss: ifPositive(boxes.box22),
     netBusinessProfit: ifPositive(boxes.box28),
     totalTaxableProfits: ifPositive(boxes.box31),
+    netBusinessLoss: ifPositive(boxes.box32),
     cisDeducted: { value: boxes.box38 },
     capitalAllowances: NOT_APPLICABLE_ON_THE_ESTIMATE,
     otherBusinessIncome: NOT_APPLICABLE_ON_THE_ESTIMATE,

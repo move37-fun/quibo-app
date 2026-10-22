@@ -1,0 +1,24 @@
+{
+  "scenario_id": "03-reconciliation/cis-rate-25pc",
+  "title": "Implausible CIS rate",
+  "source_ground_truth": {
+    "file": "cis-rate-25pc.pdf",
+    "door": "the \"cis\" step",
+    "expected": "unreconciled — implausible_rate",
+    "note": "25% is not a real CIS rate. The arithmetic is INTERNALLY consistent (3000 × 25% = 750), so only the rate check catches it."
+  },
+  "acceptable_output": {
+    "expected_status": "implausible_rate",
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "implausible_rate",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/cis-rate-25pc.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

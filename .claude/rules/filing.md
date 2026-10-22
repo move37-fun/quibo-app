@@ -5,7 +5,35 @@ paths:
   - "public/hmrc/**"
 ---
 
-# HMRC paper-post returns — filling SA100/SA103S
+# HMRC filing figures and retained SA100/SA103S generation
+
+## Post-payment additional pages question
+
+Both case journeys ask the shared `AdditionalPagesQuestion` after successful payment.
+Neither answer is preselected before the first saved response. `ReturnCloseBody`
+restores the saved answer and opens the guide only after an acknowledged No,
+with no pending write or load, and never requests PDF bytes after charging. Yes hides the guide and filing
+actions and shows the warning and a message-only contact form inline.
+Apply `20261020180000_contact_support_documents.sql` before accepting support attachments.
+Staff open them from Contact enquiries through the existing audited file access route.
+The inline form, support dialog and contact page all reuse `ContactForm`; only the
+general support forms offer its optional PDF uploader. General enquiries need no payment or case proof; their
+private files use an `enquiries/` prefix. Link a case only after verifying supplied
+`CaseOwnership`, including session MFA. Never infer ownership from an email or
+form-supplied lead id. The scope question uses standard circular radios.
+
+Apply `20261021120000_return_scope_answers.sql` before deploying the scope writer.
+Every accepted change appends to `return_scope_answers`, independently of the paid
+revision/calculation stores. The server verifies case or receipt access and binds
+the evidence to the purchased authorization and tax year. Never write these events
+to `question_submissions`: its revision guards and source counters affect figures.
+Each event has a retry-stable UUID, server timestamp and ordering sequence. Replies
+return the current scoped head, not just the replayed event. The UI serializes
+changes, locks the guide during pending/failed saves, and keeps an unacknowledged
+answer/UUID/version in session storage under a hashed proof key. No bearer token is
+stored there; the temporary entry is removed after acknowledgement. Keep older
+wording in `RETURN_SCOPE_QUESTION_VERSIONS` when introducing a new question version.
+Admin lead Answers shows the newest 100 history records, including reversals.
 
 ## Saved calculation breakdown (October 2026)
 
@@ -31,11 +59,27 @@ re-derives every printed `£` from the template and asserts it falls outside eve
 configured pound cell, and the short-form turnover ceiling is a 400 in
 [app/api/prepared-return/route.ts](../../app/api/prepared-return/route.ts).
 
+## Online filing handoff (20 October 2026)
+
+The customer deliverable is the paid **illustrated online filing guide**, with saved figures beside the matching HMRC steps. The separate filing table was removed. `ReturnCloseBody` mounts `PaidFilingGuide`, which requests `format=boxes` only after successful payment. The figures use the immutable purchased authorisation or selected published revision. Never fall back to later live answers. Derived profits are comparison-only; only input amounts have copy controls.
+
+**Loss cases use the online handover.** A verified trading loss populates SA103S box 22 and, after capital allowances, box 32 as positive amounts; profit boxes 21, 28 and 31 stay blank. The guide does not choose a loss-relief election. Authorization and saved-card retry validate the exact frozen online guide without staging a PDF. The signed paper PDF layout still has no approved coordinates for boxes 22 and 32 and must refuse a loss rather than omit it.
+
+Receipt URLs at `/api/paid-return/[token]` redirect to `/upload/receipt/[token]`, which rechecks the read-only paid receipt capability for the exact original purchase. Keep this route under `/upload` so analytics remains suppressed. It must retain no-referrer/noindex metadata and dynamic private delivery. A receipt is never authority to edit or charge. Draft revisions do not produce guides.
+
+`config/online-filing-steps.ts` describes the supported 2025/26 simplified cash-basis route. The 17 screenshots in `public/hmrc/online-filing/` come from HMRC's July 2026 teaching videos, with source timestamps and SHA-256 hashes in `docs/evidence/hmrc-online-filing-screenshots.json`. They are genuine 2025/26 examples, not live account screenshots. Keep the example disclaimer and source attribution visible; customer amounts come from the saved handover, never the images. Archived years and filed amendments must not receive first-time 2025/26 submission instructions.
+
+Generated-return PDF and preflight API formats return 410, including receipt and revision requests. Historical artifacts and form assets remain for audit and rollback, without customer PDF access. Guide-only revision publication needs `20261021190000_online_guide_revision_publication.sql` before the worker deploys.
+
+Customer copy must describe the guide, including payment controls, recovery, calculation explanations, terms and receipts. Historical explanation strings are translated for display without rewriting the stored evidence. New receipts require `META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE` or `WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID`; old table and PDF template configuration must not send. The submission script prepares `payment_confirmation_guide_v3`. Its approval and environment configuration are release prerequisites.
+
+HMRC still lists paper filing generally: 2025/26 standard paper deadline 31 October 2026 and online deadline 31 January 2027. That does not establish acceptance of Quibo's retained generated PDF. The customer guide uses HMRC's online entry service.
+
 ## Traps
 
 - **Reading live case readiness after a return has been authorized** — later uploads or removed documents can block a paid download or change its displayed refund. Both Form doors must use the immutable authorization for recovery, refund and calculation rows.
 
-- **Returning a clean case-owned PDF before successful payment** — removing the preview UI does not close direct API requests. Keep every document format behind verified ownership, successful payment and the artifact digest; preflight returns only artifact identifiers. The customer Form requires all four declarations before payment, but collects no identity or tax questions. New packs leave those fields blank for completion after download.
+- **Returning a clean case-owned PDF before successful payment** — removing the preview UI does not close direct API requests. Keep every document format behind verified ownership and successful payment. Paper preflight returns only artifact identifiers and a figure digest; loss preflight returns a verified online delivery marker and digest. The customer Form requires all four declarations before payment, but collects no identity or tax questions. New packs leave those fields blank for completion after download.
 
 - **Showing an expense as £0.00 beside only its original statement amount** — that shows arithmetic without the decision, so a customer cannot tell whether they marked it personal, selected no work payments, supplied 100% private use, or hit a specific exclusion. Use the confirmed claim basis or `AppliedAnswers.excluded.reason` for the explanation; never infer a personal or ineligible classification from a zero amount alone. Group the displayed claims by their effective category, sum in pence, and distinguish the exact total from box 20's whole-pound rounding.
 
@@ -47,7 +91,7 @@ configured pound cell, and the short-form turnover ceiling is a 400 in
 
 - **Counting the leftmost cell of an HMRC money comb as a whole-pound digit cell** — the row's first 13.7pt cell holds the **pre-printed `£`**, inset ~3.7pt from its left edge, i.e. exactly where `HMRC_CELL_DIGIT_DX` puts *our* digits. Nothing looks wrong for a realistic figure, because right-alignment fills from the right: a 5-digit turnover in a 6-cell list leaves the `£` cell empty and the output is byte-identical either way. It only bites at the top of the range, where the extra cell lets `placeCombChars` accept one digit too many and print it **on top of the `£`** instead of throwing — so the failure mode is a silently defaced figure on a posted return, not an error. HMRC's own sizing is the tell: box 9 (turnover) has **one fewer** pound cell than boxes 20/21/25/28/31/38 (5 vs 6, so £99,999 max), matching the form's printed "turnover was below £90,000". List only the pound cells in `cellXs`, and note the corollary — box 9's 5 cells mean the short form genuinely cannot hold ≥£100k, which is why [app/api/prepared-return/route.ts](app/api/prepared-return/route.ts) now 400s at `SA103S_SHORT_FORM_TURNOVER_LIMIT` (a ≥£90k subbie needs SA103F, and we were handing them a convincingly-filled *wrong form*). A test in [lib/filing/sa103s-pdf.test.ts](lib/filing/sa103s-pdf.test.ts) re-derives every printed `£` from the template and asserts it falls outside every configured pound cell.
 
-- **Assuming SA103S box 28/31 still collapse to "= box 21"** — they no longer do, and this entry used to warn that they would stop being true "later"; later has arrived. The form's real sums are `box 28 = box 21 + box 26 + box 27 − (boxes 22 to 25.2)` and `box 31 = box 28 + box 30 − box 29`. Of those terms, **TWO** are now genuinely populated — box 25 and box 24.1. Aaron's cash-basis ruling (7 Aug 2026) put a car's capital allowance in box 25, so `SA103S_CASH_BASIS_EMPTY_BOXES` — the constant that forces boxes empty on this route — dropped box 25 while keeping the rest of the block on it (boxes 8, 23, 24, 25.1, 25.2, 26). On 18 Aug 2026 he added box **24.1**, the 100% zero-emission car allowance: "box 24.1 for the 100% zero-emission car allowance; box 25 for the normal writing-down allowances on cars." Box 24.1 was never ON that list — it was an unconsidered blank rather than a deliberate one — but the list's own prose quoted him as saying "boxes 23 to 25.2 … stay empty", which textually included it, so read the list and not the prose. The remaining terms in the two formulas — boxes 22, 27, 29 and 30 — are empty for a related but distinct reason: `SA103S_BOX_MAP` simply never lists them, so nothing writes them, on this simplified route; they were never named on `SA103S_CASH_BASIS_EMPTY_BOXES` the way the six cash-basis boxes are. `computeSa103sBoxes` ([config/hmrc-boxes.ts](../../config/hmrc-boxes.ts)) implements the real formula rather than the old shortcut, and it now subtracts **both** allowance boxes: `box28 = box21 − (box24_1 ?? 0) − (box25 ?? 0)`. Subtracting only box 25 was the live bug this trap predicted in advance — "boxes 22 to 25.2" INCLUDES 24.1, so omitting it over-states profit by the whole zero-emission allowance while still reconciling against box 21. Each allowance box is `null` (not `0`) when there is no car or its allowance is withheld. Boxes 28 and 31 keep the form's "complete **if positive**" rule: `null` when box 21 isn't a profit, so `prepareSa103sReturn` drops the cells entirely and the filler's "absent ⇒ skip" branch leaves them untouched — writing a `0` there would be a positive assertion the subbie never made. **The trap survives, narrowed to the eight boxes still empty**: populate box 22, 23, 24, 25.1, 25.2, 26, 27 or 29 — not box 24.1 or box 25, which are now handled, and not box 30, on which see the next entry — and it reproduces exactly the same failure: a wrong figure that still reconciles against box 21, with nothing on the page or in the tests to reveal it.
+- **Treating a trading loss as a negative box 21 or a PDF with empty profit boxes** — HMRC uses box 22 for the positive loss before allowances and box 32 for the positive loss after allowances. Boxes 21, 28 and 31 are populated only when positive. The online guide can show boxes 22 and 32 without PDF coordinates; paper PDF generation must still fail closed until those coordinates are approved. Capital allowances in boxes 24.1 and 25 can also turn a positive box 21 into a loss in box 32. Never invent a loss-relief election in boxes 33–35.
 
 - **Reading "other business income" as one box** — SA103S has **two**, with near-identical labels and different arithmetic, and picking the wrong one produces a return whose tax is *correct* while its composition is wrong. **Box 10** ("Any other business income not included in box 9") sits in the income section and is a term in box 21: the form prints `box 21 = box 9 + box 10 − box 20`. **Box 30** ("Any other business income not included in box 9 **or box 10**") sits in the taxable-profits section and is added *after* box 28. Aaron ruled on 18 Aug 2026 that disposal proceeds of previously-expensed kit go to "other business income rather than turnover" — naming the concept, not the number — and **confirmed the number itself on 21 Aug 2026**: "Box 10 is correct if on a cash basis." Everyone here is on the cash basis, so box 30 is ruled out and this is settled rather than shipped-pending. His confirmation added the **car carve-out**: cars are dealt with through the capital allowances, so their proceeds must NOT reach box 10 at all — see `disposalPlacement`, and note a **van is ordinary kit** under the cash basis, not part of the exception. Two further hazards here: filling box 10 while leaving `box21 = box9 − box20` understates profit by exactly the proceeds and every figure below follows it consistently; and **box 10.1** (trading income allowance, the row directly beneath box 10, with four pound cells rather than five) puts box 28 on the form's *alternative* formula when completed, so a figure landing there rewrites the sum rather than merely sitting in the wrong cell. We never populate 10.1, and the branch is named in `computeSa103sBoxes` so its absence is a decision rather than an oversight. Note the error that produced this entry: both the code comment and the email that asked Aaron said "box 15/16" — those are **expense** boxes on the short form. Read the numbers off `public/hmrc/SA103S-2026.pdf`, never from memory.
 
@@ -64,9 +108,9 @@ configured pound cell, and the short-form turnover ceiling is a 400 in
 > which a single loaded memory file warns. CLAUDE.md keeps the current state and the warnings; the
 > detail lives here and loads with the code it describes.
 
-`components/upload/ReturnCloseBody.tsx` offers the calculated refund, £99 fee, three-month fee-refund policy and paid download. It collects no tax or identity questions. `POST /api/prepared-return` prepares the financial figures on the **official** forms: `?format=pdf` gives **11 pages** (cover sheet + SA100 TR1–TR8 + SA103S SES1–2), which the subbie checks, **signs and posts themselves**. Software-not-agent — Quibo prepares the figures, the subbie files. Case-owned Form flows stage a private 30-day PDF before charging and serve it after a successful payment. Personal details, trading answers and signatures remain blank for the customer to complete. The anonymous printed-form route remains stateless and fully validated.
+`components/upload/ReturnCloseBody.tsx` offers the calculated refund, £99 fee, three-month fee-refund policy and paid online filing guide. It collects no tax or identity questions. `POST /api/prepared-return?format=boxes` serves immutable purchased figures after payment. Both profitable and loss cases validate the online guide before charging. The anonymous HTML preparation route remains stateless and fully validated; generated PDF access is retired.
 
-⚠️ **TWO ROUTES, ONE FORM BODY.** `/dashboard/return?case=…` and `/upload/[token]/return` both mount `ReturnCloseBody` with a verified `CaseOwnership` proof. `PreparedReturnFlow` remains in the tree but has no route mounter. The signed-in branch requires the customer session and MFA; the private-link branch requires `TOKEN_JOURNEY_STEPPED` and an unexpired token. Both preflight and store the same exact PDF before authorisation and payment, and both serve it only after payment entitlement is ready. Legacy `authorizedCase` / `authorisedCase` body keys remain accepted for an already-loaded dashboard tab.
+⚠️ **TWO ROUTES, ONE FORM BODY.** `/dashboard/return?case=…` and `/upload/[token]/return` both mount `ReturnCloseBody` with a verified `CaseOwnership` proof. `PreparedReturnFlow` remains in the tree but has no route mounter. The signed-in branch requires the customer session and MFA; the private-link branch requires `TOKEN_JOURNEY_STEPPED` and an unexpired token. Both validate the exact frozen figures before authorisation and payment, then serve the guide only after payment entitlement is ready. Legacy `authorizedCase` / `authorisedCase` body keys remain accepted for an already-loaded dashboard tab.
 
 
 **Box 10 is carried through the authorised snapshot.** Disposal proceeds belong in `return_authorizations.box10`, the private preflight and the prepared SA103S. Keep both ownership paths and the PDF appendix reading the same stored figure.
@@ -80,9 +124,9 @@ It **REFUSES rather than mis-files.** Each of these is a 400, never a best-effor
 
 ## Local review of the paid Form
 
-- **Treating the incoming local URL as the template loader's request origin** — Next dev rewrites it to its wildcard bind address (`0.0.0.0`), so a loopback-only loader falls through to Wrangler's failing ASSETS proxy and blocks payment. **Do instead:** resolve that bind address to `127.0.0.1` in development only; production and nonlocal hosts must keep using ASSETS. Verify the actual browser payment and PDF download before claiming the paid flow works.
+- **Treating the incoming local URL as the template loader's request origin** — Next dev rewrites it to its wildcard bind address (`0.0.0.0`), so a loopback-only loader falls through to Wrangler's failing ASSETS proxy. The template loader is historical infrastructure after PDF access was retired; if it is restored, resolve that bind address to `127.0.0.1` in development only.
 
-Run `npm run dev -- --port 3043` in the calculator-flow worktree, then open `/dev/return-preview`. The development-only fixture uses fabricated figures, intercepts authorization, blocks real billing requests and downloads a generated example pack. Production responds 404 for the fixture and its PDF route. The retired customer preview endpoint responds 410.
+Run `npm run dev -- --port 3043` in the calculator-flow worktree, then open `/dev/return-preview`. The development-only fixture uses fabricated figures, intercepts authorization and blocks real billing requests. Its PDF route returns 410 in development and 404 elsewhere. The retired customer preview endpoint responds 410.
 
 ## Return-type support (7 October 2026)
 
@@ -92,6 +136,6 @@ TR2 answers no longer reject preparation. The supplied pack contains SA100 and S
 
 ## Branded rendering profiles
 
-Case-owned initial and revision PDFs now use `renderPreparedPack`, with `GOTENBERG_PDF_PAGES_ENABLED` default false. The flag selects **new preparations only**. `prepared_return_rendering_profiles` records immutable recipe identity independently of 30-day artifacts; the atomic stage RPC inserts both rows. Recovery resolves the original purchase/revision profile and only accepts replacements with its lead, digest, original id and profile. A ready original remains downloadable during registry/renderer outages. Genuine historical absence stays legacy; a failed registry read never does. Anonymous printed forms retain the legacy API. Deployment/rollback and measured evidence: [PDF rendering runbook](../../docs/gotenberg-pdf-rendering.md).
+Historical case-owned initial and revision PDFs used `renderPreparedPack`. That code and `prepared_return_rendering_profiles` remain for audit and rollback. `GOTENBERG_PDF_PAGES_ENABLED` has no effect on current customer delivery. Recovery reads the frozen figures for the online guide and never regenerates a PDF. The old rendering design and deployment evidence remain in the [PDF rendering runbook](../../docs/gotenberg-pdf-rendering.md).
 
 - **Assuming enabled background printing recreates the prototype’s fills** — the renderer prints only backgrounds declared in the production template. **Do instead:** preserve notice/formula/table-heading fills and verify actual rendered pixels alongside text and pagination.

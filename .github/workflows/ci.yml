@@ -49,6 +49,9 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      - name: Validate versioned AI intake corpus
+        run: npm run corpus:validate && npm run corpus:local
+
       - name: Build
         run: npm run build
 

@@ -1,4 +1,17 @@
+import type { CorpusResult, CorpusStatus } from "@/lib/ai-corpus/types";
 import type { PromptKind } from "@/lib/ai-testing/types";
+
+export interface CorpusReportRow {
+  id: string;
+  scenario_id: string;
+  fixture_version: string;
+  case_id: string;
+  run_id: string | null;
+  status: CorpusStatus;
+  created_at: string;
+  updated_at: string;
+  report: CorpusResult;
+}
 
 export interface TestCaseSummary {
   id: string;

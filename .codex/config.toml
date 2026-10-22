@@ -1,0 +1,37 @@
+# Quibo testing Edge is started by npm run browser:edge.
+[mcp_servers.edge-devtools]
+command = "npx"
+args = ["-y", "chrome-devtools-mcp@1.10.1", "--browser-url=http://127.0.0.1:9222", "--no-usage-statistics", "--no-performance-crux"]
+startup_timeout_sec = 30
+tool_timeout_sec = 60
+
+[mcp_servers.edge-devtools.tools.new_page]
+approval_mode = "approve"
+
+[mcp_servers.edge-devtools.tools.take_snapshot]
+approval_mode = "approve"
+
+[mcp_servers.edge-devtools.tools.click]
+approval_mode = "approve"
+
+[mcp_servers.edge-devtools.tools.take_screenshot]
+approval_mode = "approve"
+
+[mcp_servers.edge-devtools.tools.resize_page]
+approval_mode = "approve"
+
+[mcp_servers.edge-devtools.tools.evaluate_script]
+approval_mode = "approve"
+
+# Folder-scoped n8n connection.
+[mcp_servers.move37-n8n]
+url = "https://move-37.app.n8n.cloud/mcp-server/http"
+
+[mcp_servers.move37-n8n.tools.execute_workflow]
+approval_mode = "approve"
+
+[mcp_servers.move37-n8n.tools.update_workflow]
+approval_mode = "approve"
+
+[mcp_servers.move37-n8n.tools.test_workflow]
+approval_mode = "approve"

@@ -1,8 +1,8 @@
 /** Section 3 — Trust strip. FIXED.
  *  The exact four reassurance points specified for the pSEO pages. (Distinct from
- *  components/TrustStrip.tsx, whose wording — "Fixed fee from £49" — differs; these
+ *  components/TrustStrip.tsx, whose wording — "Fixed £99 fee" — differs; these
  *  pages use the bare "Fixed fee", which quotes no price and so needs no change
- *  when the bands move.)
+ *  when the fee changes.)
  *
  *  "Fixed fee, never a cut" lost its second clause on 2026-09-07, checking the
  *  live page against Rich's 4 Sep mockup, which carries only "Fixed fee". The
@@ -16,7 +16,7 @@ import { Check } from "lucide-react";
 const POINTS = [
   "Conservative, accountant-set rules",
   "Fixed fee",
-  "Refund to your account",
+  "Refund to your bank account",
   "Free to check",
 ];
 

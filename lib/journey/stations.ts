@@ -28,6 +28,16 @@ export const JOURNEY_STATIONS: readonly JourneyStation[] = [
   "form",
 ];
 
+/** AI processing belongs to Documents in every customer and staff progress view. */
+export function visibleJourneyStation(station: JourneyStation): JourneyStation {
+  return station === "ai_review" ? "documents" : station;
+}
+
+export const VISIBLE_JOURNEY_STATIONS: readonly JourneyStation[] =
+  JOURNEY_STATIONS.filter(
+    (station) => visibleJourneyStation(station) === station,
+  );
+
 /** The one linear state machine rendered by every journey rail. */
 export type JourneyStationState = "done" | "current" | "upcoming";
 
@@ -370,7 +380,8 @@ function navFor(
   formReachable: boolean,
   formReady: boolean,
 ): JourneyStationNav | undefined {
-  if (!source) return undefined;
+  // Form is the final handoff: earlier stations remain progress labels, not links.
+  if (!source || source.here === "form") return undefined;
   // A saved answer advances the artefact position before the whole question
   // set is complete. The return page would redirect an unfinished case back.
   if (station === "form" && !formReady) return undefined;
@@ -396,7 +407,7 @@ function navFor(
 }
 
 /** Signed-in URLs carry only a case selector, which each page rechecks. */
-function sessionStepPathFor(
+export function sessionStepPathFor(
   station: JourneyStation,
   leadId: string,
   formReachable: boolean,
@@ -409,8 +420,9 @@ function sessionStepPathFor(
       return `/dashboard/questions${query}`;
     case "form":
       return formReachable ? `/dashboard/return${query}` : null;
-    case "estimate":
     case "ai_review":
+      return `/dashboard/documents${query}#ai-review`;
+    case "estimate":
       return null;
   }
 }
@@ -452,11 +464,13 @@ export function journeyStationsFrom(
   if (knowledge.kind === "unreadable") return null;
   if (!position) return null;
 
-  const stations = JOURNEY_STATIONS.filter(
-    (station) => station !== "ai_review",
+  const stations = VISIBLE_JOURNEY_STATIONS.filter(
+    (station) => !(options.nav?.kind === "session" && station === "estimate"),
   );
-  const visiblePosition = position === "ai_review" ? "documents" : position;
-  const visibleHere = options.here === "ai_review" ? "documents" : options.here;
+  const visiblePosition = visibleJourneyStation(position);
+  const visibleHere = options.here
+    ? visibleJourneyStation(options.here)
+    : undefined;
 
   const raw = stations.indexOf(visiblePosition);
   const lastReachable = options.formReachable

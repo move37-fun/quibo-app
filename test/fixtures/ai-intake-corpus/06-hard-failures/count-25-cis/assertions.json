@@ -1,0 +1,44 @@
+{
+  "executor": "upload_rejection",
+  "documentTypes": {
+    "inputs/count-25-cis/cis-01.pdf": "cis",
+    "inputs/count-25-cis/cis-02.pdf": "cis",
+    "inputs/count-25-cis/cis-03.pdf": "cis",
+    "inputs/count-25-cis/cis-04.pdf": "cis",
+    "inputs/count-25-cis/cis-05.pdf": "cis",
+    "inputs/count-25-cis/cis-06.pdf": "cis",
+    "inputs/count-25-cis/cis-07.pdf": "cis",
+    "inputs/count-25-cis/cis-08.pdf": "cis",
+    "inputs/count-25-cis/cis-09.pdf": "cis",
+    "inputs/count-25-cis/cis-10.pdf": "cis",
+    "inputs/count-25-cis/cis-11.pdf": "cis",
+    "inputs/count-25-cis/cis-12.pdf": "cis",
+    "inputs/count-25-cis/cis-13.pdf": "cis",
+    "inputs/count-25-cis/cis-14.pdf": "cis",
+    "inputs/count-25-cis/cis-15.pdf": "cis",
+    "inputs/count-25-cis/cis-16.pdf": "cis",
+    "inputs/count-25-cis/cis-17.pdf": "cis",
+    "inputs/count-25-cis/cis-18.pdf": "cis",
+    "inputs/count-25-cis/cis-19.pdf": "cis",
+    "inputs/count-25-cis/cis-20.pdf": "cis",
+    "inputs/count-25-cis/cis-21.pdf": "cis",
+    "inputs/count-25-cis/cis-22.pdf": "cis",
+    "inputs/count-25-cis/cis-23.pdf": "cis",
+    "inputs/count-25-cis/cis-24.pdf": "cis",
+    "inputs/count-25-cis/cis-25.pdf": "cis"
+  },
+  "assertions": [
+    {
+      "path": "/upload/accepted",
+      "operator": "eq",
+      "expected": false,
+      "sourcePath": "expected.json#/acceptable_output"
+    },
+    {
+      "path": "/modelCalls",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/acceptable_output"
+    }
+  ]
+}

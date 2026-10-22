@@ -45,6 +45,7 @@ describe("JourneyFunnelCard", () => {
     render(<JourneyFunnelCard {...props} />);
 
     expect(screen.getByText("Documents")).toBeTruthy();
+    expect(screen.queryByText(/AI review/i)).toBeNull();
     expect(screen.getByText(/reached/i)).toBeTruthy();
     expect(screen.getByText(/completed/i)).toBeTruthy();
   });
@@ -62,7 +63,7 @@ describe("JourneyFunnelCard", () => {
       <JourneyFunnelCard
         {...props}
         stations={{
-          reached: { ...zeros(), ai_review: null },
+          reached: { ...zeros(), documents: null },
           completed: zeros(),
         }}
       />,

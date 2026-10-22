@@ -31,8 +31,26 @@ both identifiers. If the sheet exposes `form_id`, the n8n expression is
 }
 ```
 
-Keep optional `campaign`, `ref` and monthly net-of-CIS `monthlyPay` mappings where
-present. Retries retain the same `leadgenId`; the existing idempotency rule prevents
+Keep optional `campaign` and `ref` mappings where present. The monthly answer must
+be pay **after CIS deductions**, for one month, not gross revenue or annual pay.
+Use the Facebook question “What do you usually get paid each month, after CIS
+deductions?” and map its answer to the Sheet column `monthly_pay_net_cis`.
+The staging workflow now passes that column to Quibo as
+`monthlyPay = {{ String($json.monthly_pay_net_cis ?? '') }}`. Missing values remain
+blank; no gross-revenue column is used as a substitute. The future Facebook form's
+question-to-Sheet mapping must use this exact column.
+
+Quibo stores the answer and uses `declaredEstimateFrom` for both the WhatsApp
+refund range and the private estimate page. The template receives first name,
+formatted low-to-high refund range and opaque private link as variables 1, 2 and 3.
+The amount never enters the URL. Missing, VAT-gated or no-refund estimates use the
+existing message without an amount. Invalid or nonpositive submitted monthly pay
+is rejected by the intake endpoint with HTTP 400 before creating a lead or sending
+a message. The replacement estimate message is
+recorded verbatim in [n8n/whatsapp-refund-template.txt](n8n/whatsapp-refund-template.txt),
+including the £99 fee, tax year, preparation time, return-later wording and STOP.
+
+Retries retain the same `leadgenId`; the existing idempotency rule prevents
 a second lead or automatic message. Do not use this sample to contact anyone.
 
 The old batchId contract stays available during the compatibility window. Verify

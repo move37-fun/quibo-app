@@ -92,9 +92,14 @@ describe("EstimatePanel", () => {
     // No refund range alongside the refusal.
     expect(screen.queryByText(/–\s*£/)).toBeNull();
 
-    // The gate's own button must reveal the field: a refusal caused by a mistyped
-    // figure has to be correctable, or it is a dead end.
-    fireEvent.click(screen.getByRole("button", { name: /edit my numbers/i }));
+    // Private-link estimates retain their own correction control, independently
+    // of the retired edit flow in the public calculator.
+    expect(
+      screen.queryByRole("button", { name: /edit my numbers/i }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: /not what I get paid/i }),
+    );
     expect(
       screen.getByLabelText(/what's your average monthly pay/i),
     ).toBeTruthy();

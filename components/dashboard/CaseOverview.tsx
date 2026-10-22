@@ -169,7 +169,7 @@ function copyFor(step: CaseNextStep): {
         body: step.preparedReturnHref
           ? [
               "Thanks. That's everything we needed from you.",
-              "Your return is ready to look over, print and post.",
+              "Your filing guide is ready to use on HMRC’s website.",
             ]
           : [
               "Thanks. That's everything we needed from you.",

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@/test/dom-stubs";
 import {
   cleanup,
   fireEvent,
@@ -26,6 +27,9 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/admin/lead-workflow", () => ({
   listAdminProfiles: async () => [],
   MAX_NOTE_LENGTH: 2000,
+}));
+vi.mock("@/lib/return-scope/store", () => ({
+  getReturnScopeStore: () => ({ history: async () => [] }),
 }));
 vi.mock("@/lib/admin/lead-answers-data", () => ({
   loadAdminLeadAnswers: async () => ({
@@ -78,7 +82,12 @@ vi.mock("@/lib/admin/documents", () => ({
 vi.mock("@/lib/admin/lead-detail", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/admin/lead-detail")>()),
   getLeadDetail: async (): Promise<LeadDetail> => ({
-    lead: { id: "lead-1", name: "Test lead", tax_year: "2025/26" },
+    lead: {
+      id: "lead-1",
+      name: "Test lead",
+      product: "other",
+      tax_year: "2025/26",
+    },
     cisDocuments: [],
     bankStatements: [
       { id: "batch-1", files: [{ path: "lead/bank.pdf", name: "bank.pdf" }] },
@@ -87,7 +96,26 @@ vi.mock("@/lib/admin/lead-detail", async (importOriginal) => ({
     payments: [],
     declarations: [],
     events: [],
-    submissions: [],
+    submissions: [
+      {
+        id: "capture-1",
+        seq: 1,
+        leadId: "lead-1",
+        profileId: null,
+        taxYear: "2025/26",
+        source: "capture",
+        submittedAt: "2026-10-20T10:00:00Z",
+        entries: [
+          {
+            type: "capture",
+            questionId: "capture.selfDescribedTrade",
+            value: "Stone mason",
+            prompt: "What’s your trade?",
+            questionVersion: "1",
+          },
+        ],
+      },
+    ],
     messages: [],
     notes: [],
     auditTrail: [],
@@ -98,7 +126,30 @@ vi.mock("@/lib/admin/lead-detail", async (importOriginal) => ({
   }),
 }));
 
-afterEach(cleanup);
+const costState = vi.hoisted(() => ({ available: false }));
+vi.mock("@/lib/admin/ai-costs", () => ({
+  loadLeadAiCosts: async () =>
+    costState.available
+      ? {
+          status: "available",
+          summary: {
+            totalNanoUsd: "1000000000",
+            parsingNanoUsd: "1000000000",
+            categorizationNanoUsd: "0",
+            requestCount: 1,
+            pricedRequestCount: 1,
+            excludedRequestCount: 0,
+            lastRequestedAt: null,
+          },
+          requests: [],
+          nextCursor: null,
+        }
+      : { status: "unavailable" },
+}));
+afterEach(() => {
+  cleanup();
+  costState.available = false;
+});
 
 /** Render the real tabs returned by the server page, excluding unrelated sidebar controls. */
 function findTabs(node: ReactNode): ReactElement | undefined {
@@ -130,4 +181,41 @@ it("keeps transaction data available when opening Documents from an initial Over
   expect(
     within(dialog).queryByText(/Couldn't load transaction details/),
   ).toBeNull();
+});
+
+it("loads AI costs even when initially opening the Documents tab", async () => {
+  costState.available = true;
+  const tree = await LeadDetailPage({
+    params: Promise.resolve({ id: "lead-1" }),
+    searchParams: Promise.resolve({ tab: "documents" }),
+  });
+  render(findTabs(tree));
+  fireEvent.click(screen.getByRole("tab", { name: "Overview" }));
+  expect(await screen.findByText("Recorded AI cost (USD)")).toBeTruthy();
+  expect(screen.getAllByText("US$1.00").length).toBeGreaterThan(0);
+});
+it("contains an AI cost read failure within the card", async () => {
+  const tree = await LeadDetailPage({
+    params: Promise.resolve({ id: "lead-1" }),
+    searchParams: Promise.resolve({}),
+  });
+  render(findTabs(tree));
+  expect(screen.getByText("AI cost information unavailable")).toBeTruthy();
+  expect(screen.getByText("Contact & capture")).toBeTruthy();
+});
+
+it("shows the captured Other trade in the header, profile and capture summary with four journey steps", async () => {
+  const page = await LeadDetailPage({
+    params: Promise.resolve({ id: "lead-1" }),
+    searchParams: Promise.resolve({}),
+  });
+  render(page);
+  expect(screen.getAllByText("Stone mason")).toHaveLength(3);
+  const journey = screen.getByText("Journey").closest('[data-slot="card"]');
+  if (!journey) throw new Error("Journey card missing");
+  expect(within(journey as HTMLElement).getByText("Estimate")).toBeTruthy();
+  expect(within(journey as HTMLElement).getByText("Documents")).toBeTruthy();
+  expect(within(journey as HTMLElement).getByText("Questions")).toBeTruthy();
+  expect(within(journey as HTMLElement).getByText("Form")).toBeTruthy();
+  expect(within(journey as HTMLElement).queryByText(/AI review/i)).toBeNull();
 });

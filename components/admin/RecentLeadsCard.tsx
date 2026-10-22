@@ -3,6 +3,14 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -11,19 +19,24 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableBody, TableCell } from "@/components/ui/table";
+import { useTableSort } from "@/hooks/use-table-sort";
 import { formatCell } from "@/lib/admin/format-cell";
 import type { RecentLead } from "@/lib/admin/overview";
 
 export function RecentLeadsCard({ leads }: { leads: RecentLead[] }) {
   const router = useRouter();
+  // The shared table footer pages this loaded recent-lead inventory after sorting.
+  const sorting = useTableSort(
+    leads,
+    {
+      name: (lead) => lead.name,
+      contact: (lead) => lead.email ?? lead.mobile,
+      captured: (lead) =>
+        lead.created_at ? Date.parse(lead.created_at) : null,
+    },
+    { column: "captured", direction: "desc" },
+  );
 
   return (
     <Card>
@@ -36,16 +49,25 @@ export function RecentLeadsCard({ leads }: { leads: RecentLead[] }) {
             No leads yet.
           </p>
         ) : (
-          <Table className="min-w-[640px]">
-            <TableHeader>
+          <Table
+            columns={["name", "contact", "captured"]}
+            className="min-w-[640px]"
+          >
+            <AdminTableHeader>
               <TableRow>
-                <TableHead>Lead</TableHead>
-                <TableHead>Contact</TableHead>
-                <TableHead>Captured</TableHead>
+                <AdminTableHead {...sorting.headerProps("name")}>
+                  Lead
+                </AdminTableHead>
+                <AdminTableHead {...sorting.headerProps("contact")}>
+                  Contact
+                </AdminTableHead>
+                <AdminTableHead {...sorting.headerProps("captured")}>
+                  Captured
+                </AdminTableHead>
               </TableRow>
-            </TableHeader>
+            </AdminTableHeader>
             <TableBody>
-              {leads.slice(0, 5).map((lead) => (
+              {sorting.rows.map((lead) => (
                 <TableRow
                   key={lead.id}
                   className="cursor-pointer"

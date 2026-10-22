@@ -1,0 +1,21 @@
+{
+  "executor": "replacement",
+  "documentTypes": {
+    "inputs/original.pdf": "bank",
+    "inputs/replacement.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/replacement/activeDebitPence",
+      "operator": "eq",
+      "expected": 8000,
+      "sourcePath": "expected.json#/source_ground_truth/replacement"
+    },
+    {
+      "path": "/replacement/staleAnswerReused",
+      "operator": "eq",
+      "expected": false,
+      "sourcePath": "expected.json#/acceptable_output"
+    }
+  ]
+}

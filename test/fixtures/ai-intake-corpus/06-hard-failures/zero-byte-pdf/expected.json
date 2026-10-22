@@ -1,0 +1,23 @@
+{
+  "scenario_id": "06-hard-failures/zero-byte-pdf",
+  "title": "Invalid upload: zero-byte.pdf",
+  "source_ground_truth": {
+    "file": "zero-byte.pdf",
+    "door": "any",
+    "expected": "ACCEPTED by the door, then FAILS at parse",
+    "note": "0 is not `>` the limit, and empty is not checked. Proves the size guard is one-sided."
+  },
+  "acceptable_output": {
+    "reject_or_record_parse_failure": true
+  },
+  "pipeline_status": "upload_or_parse_failure",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Invalid document contents"
+  ],
+  "input_files": [
+    "inputs/zero-byte.pdf"
+  ],
+  "result_type": "expected",
+  "note": "The .pdf extension is intentionally deceptive for renamed-docx-as.pdf; it is not a valid PDF."
+}

@@ -50,15 +50,23 @@ export function StayAwayQuestion({
           value={chosen === null ? null : chosen ? "yes" : "no"}
           onValueChange={(next) => void choose(next === "yes")}
           disabled={saving}
-          className="flex flex-wrap gap-4"
+          className="flex flex-wrap items-center gap-x-4 gap-y-2"
         >
-          <Field orientation="horizontal">
+          <Field
+            orientation="horizontal"
+            className="w-auto"
+            data-disabled={saving || undefined}
+          >
             <RadioGroupItem value="yes" id="stays-away-yes" />
             <FieldLabel htmlFor="stays-away-yes" className="font-normal">
               Yes
             </FieldLabel>
           </Field>
-          <Field orientation="horizontal">
+          <Field
+            orientation="horizontal"
+            className="w-auto"
+            data-disabled={saving || undefined}
+          >
             <RadioGroupItem value="no" id="stays-away-no" />
             <FieldLabel htmlFor="stays-away-no" className="font-normal">
               No

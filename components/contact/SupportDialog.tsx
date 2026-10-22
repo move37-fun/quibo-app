@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,21 +10,35 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
+import { cn } from "@/lib/utils";
 import { ContactForm } from "./ContactForm";
 
-/** Shared support entry point; fixed step context helps staff identify recurring issues. */
+/** Shared support entry point; attribution stays separate from the customer's message. */
 export function SupportDialog({
-  context,
+  entryPoint,
   label = "Need help? Contact support",
+  className,
+  ownership,
+  buttonVariant = "subtle-link",
 }: {
-  context: "questions" | "paid-return";
+  entryPoint: string;
   label?: string;
+  className?: string;
+  ownership?: CaseOwnership;
+  buttonVariant?: "subtle-link" | "outline";
 }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Dialog>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger
-        render={<Button variant="subtle-link" type="button" />}
-        className="h-auto w-fit p-0 text-sm underline underline-offset-4"
+        render={<Button variant={buttonVariant} type="button" />}
+        className={cn(
+          buttonVariant === "subtle-link"
+            ? "h-auto w-fit p-0 text-sm underline underline-offset-4"
+            : "w-fit",
+          className,
+        )}
       >
         {label}
       </DialogTrigger>
@@ -38,7 +53,13 @@ export function SupportDialog({
             experience.
           </DialogDescription>
         </DialogHeader>
-        <ContactForm context={context} framed={false} />
+        <ContactForm
+          key={ownership ? JSON.stringify(ownership) : "general"}
+          entryPoint={entryPoint}
+          framed={false}
+          documentOwnership={ownership}
+          active={open}
+        />
       </DialogContent>
     </Dialog>
   );

@@ -4,7 +4,7 @@
  *
  *  - the pipeline FUNNEL counts (lib/admin/funnel.ts),
  *  - lead volume (total + last-7d vs previous-7d delta + a 14-day daily series),
- *  - per-table row counts for the records strip, and the latest leads.
+ *  - per-table row counts for the grouped activity summaries, and the latest leads.
  *
  * Every read goes through the service-role client (see lib/admin/data.ts) — the
  * only way to see the RLS-locked tables. Each metric is independently guarded so a
@@ -149,7 +149,7 @@ async function recentLeads(): Promise<RecentLead[]> {
       .select("id, name, email, mobile, created_at")
       .eq("is_test", false)
       .order("created_at", { ascending: false })
-      .limit(5);
+      .limit(100);
     if (error || !data) return [];
     return data as unknown as RecentLead[];
   } catch {

@@ -1,13 +1,23 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const consent = vi.hoisted(() => ({ recorded: true }));
+const savedFigures = vi.hoisted(() => ({
+  taxYear: "2025/26",
+  taxRegion: "rest_of_uk" as const,
+  box9: 30000,
+  box10: 0,
+  box20: 3000,
+  box25: null,
+  box24_1: null,
+  box38: 6000,
+}));
 const revisions = vi.hoisted(() => ({ enabled: false, available: true }));
 const boundOriginal = vi.hoisted(() =>
   vi.fn(async () =>
     revisions.available
       ? {
           id: "original-authorization",
-          figures: { taxYear: "2025/26" },
+          figures: savedFigures,
           artifactId: "artifact-1",
         }
       : { kind: "error", code: "purchase_unavailable" },
@@ -36,6 +46,7 @@ const state = vi.hoisted(() => ({
   cohort: "paid" as string | null,
   previousSuccess: false,
   pending: false,
+  frozenFigures: savedFigures as Record<string, unknown>,
   mandate: { id: "pay-2", status: "mandate_saved", amountPence: 9900 } as {
     id: string;
     status: string;
@@ -69,7 +80,7 @@ vi.mock("@/lib/cis-documents/store", () => ({
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({
     authorizationStatus: async () => state.authorization,
-    latestForLead: async () => ({ taxYear: "2025/26" }),
+    latestForLead: async () => state.frozenFigures,
     latestPreparedArtifactId: async () => "artifact-1",
   }),
 }));
@@ -127,6 +138,7 @@ const request = () =>
   });
 
 beforeEach(() => {
+  savedFigures.taxYear = "2025/26";
   revisions.enabled = false;
   revisions.available = true;
   boundOriginal.mockClear();
@@ -138,6 +150,7 @@ beforeEach(() => {
   state.cohort = "paid";
   state.previousSuccess = false;
   state.pending = false;
+  state.frozenFigures = savedFigures;
   state.mandate = { id: "pay-2", status: "mandate_saved", amountPence: 9900 };
   artifact.ready = true;
   charge.mockClear();
@@ -160,7 +173,9 @@ it("requires the bound original for a retry and stops before charging if unavail
 it("uses the payment's exact original authorization during a replacement retry", async () => {
   revisions.enabled = true;
   const response = await POST(request());
-  expect(response.status).toBe(200);
+  expect(response.status, JSON.stringify(await response.clone().json())).toBe(
+    200,
+  );
   expect(boundOriginal).toHaveBeenCalledWith("pay-2", "lead-1");
   expect(boundOriginal.mock.invocationCallOrder[0]).toBeLessThan(
     charge.mock.invocationCallOrder[0],
@@ -201,10 +216,39 @@ it("refuses a dashboard case outside the session", async () => {
   expect(charge).not.toHaveBeenCalled();
 });
 
-it("refuses a retry when the prepared PDF cannot be rebuilt", async () => {
+it("retries a charge without requiring the prepared PDF", async () => {
   artifact.ready = false;
-  expect((await POST(request())).status).toBe(409);
+  expect((await POST(request())).status).toBe(200);
+  expect(preflight).not.toHaveBeenCalled();
+  expect(charge).toHaveBeenCalledExactlyOnceWith({ paymentId: "pay-2" });
+});
+
+it("refuses an unsupported saved guide before charging", async () => {
+  savedFigures.taxYear = "2022/23";
+  const response = await POST(request());
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: "guide_unavailable" });
   expect(charge).not.toHaveBeenCalled();
+});
+
+it("retries a loss purchase using its frozen online guide without a PDF", async () => {
+  state.frozenFigures = {
+    taxYear: "2025/26",
+    taxRegion: "rest_of_uk",
+    box9: 10,
+    box10: 0,
+    box20: 20,
+    box25: null,
+    box24_1: null,
+    box38: 2,
+    taxDuePence: 0,
+    overpaidPence: 200,
+  };
+  artifact.ready = false;
+  const response = await POST(request());
+  expect(response.status).toBe(200);
+  expect(charge).toHaveBeenCalledExactlyOnceWith({ paymentId: "pay-2" });
+  expect(preflight).not.toHaveBeenCalled();
 });
 
 it("never charges another card after any prior successful payment", async () => {
@@ -238,23 +282,11 @@ it("refuses an unknown token or missing authorization before charging", async ()
   expect(charge).not.toHaveBeenCalled();
 });
 
-it("rebuilds an expired PDF privately from authorization before retrying", async () => {
+it("uses saved figures when a PDF artifact has expired", async () => {
   artifact.ready = false;
-  preflight.mockImplementationOnce(async (request: Request) => {
-    expect(await request.json()).toEqual({
-      ownership: { kind: "token", token: "tok_live" },
-    });
-    artifact.ready = true;
-    return new Response(
-      JSON.stringify({
-        ok: true,
-        artifactId: "artifact-1",
-        figureDigest: "figure-digest",
-      }),
-    );
-  });
   const response = await POST(request());
   expect(response.status).toBe(200);
+  expect(preflight).not.toHaveBeenCalled();
   expect(charge).toHaveBeenCalledExactlyOnceWith({ paymentId: "pay-2" });
 });
 it("requires a new mandate for an old unpaid price", async () => {

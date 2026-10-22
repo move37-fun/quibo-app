@@ -11,7 +11,7 @@
  *   - three are ON DELETE SET NULL, so the rows SURVIVE, orphaned but intact —
  *     including `whatsapp_messages`, which holds free-text message bodies;
  *   - five more carry `lead_id` with NO foreign key at all, so nothing touches
- *     them — including `parsed_statements`, the full parsed transaction set and
+ *     them — including `document_parse_attempts`, the full parsed transaction set and
  *     the most sensitive derived data we hold;
  *   - Storage objects are referenced BY PATH ONLY, so no row delete ever
  *     removes an uploaded bank statement or CIS document. The files remain.
@@ -67,6 +67,35 @@ export interface ErasureTarget {
  * against a checked-in inventory rather than trusting anyone to remember.
  */
 export const ERASURE_TARGETS: readonly ErasureTarget[] = [
+  {
+    name: "return_scope_answers",
+    kind: "table",
+    linkedBy: "lead_id and authorization_id (restrictive FKs)",
+    disposition: "explicit",
+    why: "Append-only post-payment answer evidence. Review retention and use an approved evidence-erasure procedure; deleting a lead must not silently remove its recorded history.",
+  },
+  {
+    name: "contact_enquiries",
+    kind: "table",
+    linkedBy: "lead_id (SET NULL), plus email for older enquiries",
+    disposition: "orphaned",
+    why: "Support messages and their document manifests survive lead deletion. Remove eligible enquiries by case and email, and delete their private objects separately.",
+  },
+  {
+    name: "contact-documents",
+    kind: "storage",
+    linkedBy:
+      "case object prefix {lead_id}/, or enquiry attachments matched by email",
+    disposition: "explicit",
+    why: "Supporting tax documents uploaded with a contact enquiry. No row deletion removes these private objects.",
+  },
+  {
+    name: "payment_receipts",
+    kind: "table",
+    linkedBy: "payment_id (FK to retained payments)",
+    disposition: "explicit",
+    why: "Remove or revoke durable PDF download capabilities during erasure. Retaining accounting payment rows must not preserve bearer access to an erased return.",
+  },
   {
     name: "ai_test_runs",
     kind: "table",
@@ -169,20 +198,6 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "Customer confirmation of CIS-derived tax inputs and expense claims; delete with the lead and its parsed CIS evidence.",
   },
   {
-    name: "cis_documents",
-    kind: "table",
-    linkedBy: "lead_id",
-    disposition: "cascade",
-    why: "Encrypted personal details and statement metadata. The FILES are separate. See the cis-statements bucket below.",
-  },
-  {
-    name: "bank_statement_uploads",
-    kind: "table",
-    linkedBy: "lead_id",
-    disposition: "cascade",
-    why: "Account/period metadata. The FILES are separate. See the bank-statements bucket below.",
-  },
-  {
     name: "return_declarations",
     kind: "table",
     linkedBy: "lead_id",
@@ -229,13 +244,6 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "BOTH capture paths pre-create this account: the Facebook lead-form automation at intake, and, since 2026-09-07, web capture through the calculator (app/api/leads → lib/leads/provision.ts). So it exists for effectively every lead, including the majority who never sign in or engage further. Nothing in the schema references it from `leads`, so deleting the lead row leaves the account live. Must be removed explicitly via auth.admin.deleteUser, which also revokes any session. ⚠️ KNOWN RESIDUE ON THE FACEBOOK PATH ONLY, DOCUMENTED RATHER THAN FIXED: createCustomerAccount runs BEFORE the lead insert there (lib/lead-form/intake.ts), so a save failure leaves an auth.users row with NO leads row at all. This entry matches on email, so an erasure request that starts from a lead cannot find it. There is nothing to start from. The web path deliberately runs provisioning AFTER a successful insert and so cannot produce that residue. Such a row holds only the email and the name from the form, and the erasure mechanism (still unbuilt: docs/consent-withdrawal.md) will have to sweep auth.users by email independently of `leads` rather than deriving the address from one.",
   },
   {
-    name: "parsed_statements",
-    kind: "table",
-    linkedBy: "lead_id (no FK)",
-    disposition: "explicit",
-    why: "THE FULL PARSED TRANSACTION SET: the most sensitive derived data we hold, and completely untouched by a lead delete.",
-  },
-  {
     name: "ai_review_labels",
     kind: "table",
     linkedBy: "lead_id (no FK)",
@@ -243,25 +251,11 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     why: "Verified corrections can repeat transcribed financial values and source locations; lead deletion does not reach these append-only annotations.",
   },
   {
-    name: "parsed_cis_statements",
-    kind: "table",
-    linkedBy: "lead_id (no FK)",
-    disposition: "explicit",
-    why: "EVERY FIGURE OFF THEIR CIS STATEMENTS: gross paid, materials, amount liable, rate and amount deducted, per statement. Same position as parsed_statements: lead_id carries no FK, so a lead delete leaves this table fully populated and orphaned. Note the contractor's name and PAYE reference sit here too; the prompt forbids transcribing the SUBCONTRACTOR's identity, so this table holds their figures but not their tax identifiers.",
-  },
-  {
     name: "customer_document_removals",
     kind: "table",
     linkedBy: "lead_id (no FK)",
     disposition: "explicit",
     why: "Customer document-correction history includes private Storage paths and survives deletion of the lead unless erased explicitly.",
-  },
-  {
-    name: "cis_statement_pipeline_steps",
-    kind: "table",
-    linkedBy: "lead_id (no FK)",
-    disposition: "explicit",
-    why: "Automatic CIS parse lease and terminal evidence. It contains operational file identity and must be erased with the lead's derived document records.",
   },
   {
     name: "categorize_proposals",

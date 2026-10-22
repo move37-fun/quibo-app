@@ -2,14 +2,16 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
+import { useCalculatorPageStep } from "@/components/calculator/CalculatorPageFocus";
 import { CaptureStep } from "@/components/calculator/steps/CaptureStep";
 import { InputStep } from "@/components/calculator/steps/InputStep";
 import { RegionGateStep } from "@/components/calculator/steps/RegionGateStep";
 import { ResultStep } from "@/components/calculator/steps/ResultStep";
 import { VatGateStep } from "@/components/calculator/steps/VatGateStep";
 import { JourneyRailClient } from "@/components/journey/JourneyRailClient";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   annualGrossFromMonthlyNet,
@@ -66,7 +68,6 @@ export function Calculator({
    */
   accountsEnabled?: boolean;
 }) {
-  const [showAdvanced, setShowAdvanced] = useState(false);
   // The submitted figures are the single source of truth for everything downstream:
   // the estimate is DERIVED from them (below), and they're the only thing written to
   // sessionStorage for resume. null until the first successful calculate.
@@ -99,20 +100,21 @@ export function Calculator({
   // The restore effect used to set it too, which is the dead end described above.
   const [showAcknowledgement, setShowAcknowledgement] = useState(false);
   // Set only when the capture recognised an address ALREADY ON FILE: no lead was
-  // created, no token reached the browser, and the journey link went by SMS to the
+  // created, no token reached the browser, and the journey link went by WhatsApp to the
   // number we already hold. `null` means "this was an ordinary capture"; the object's
   // own `maskedMobile` is null when the lead has no mobile, which is a different
   // fact and gets different wording.
   //
   // ⚠️ DELIBERATELY NOT PERSISTED, AND THE MASK MUST NOT BE. resume.ts's allow-list
   // carries no PII and a masked mobile is still personal data. A cold reload lands
-  // back on the capture FORM: a returning subbie already has their SMS and can simply
+  // back on the capture FORM: a returning subbie already has their WhatsApp message and can simply
   // leave, while someone who mistyped a stranger's address can correct it. Do not
   // "fix" either half by adding the mask to the allow-list or by persisting this
   // state. Every capture outcome now restores to the form, so this branch is no
   // longer the exception it once was.
   const [returning, setReturning] = useState<{
     maskedMobile: string | null;
+    returnLinkStatus: "sent" | "recent" | "failed";
   } | null>(null);
   // The 90-day upload token is never held in state: `onCaptured` uses it once, for
   // the document navigation to /upload/[token], and nothing else in the calculator
@@ -179,24 +181,22 @@ export function Calculator({
   // behind the upload token, so clampStep no longer needs `captured`, `hasLeadId`
   // or `paperPostEnabled` to decide what a restored session can show.
   const { step, setStep, restore } = useStepUrl(() => ({ outcome }));
+  const setPageStep = useCalculatorPageStep();
+  // Remove landing sections before the browser paints the result or capture.
+  // The CSS step selector also covers the server-rendered frame on a reload.
+  useLayoutEffect(() => {
+    setPageStep?.(step);
+  }, [setPageStep, step]);
 
   // Page identity for the stored state — the town variant is a different page, so a
   // town's figures must not restore onto the canonical trade page.
   const resumeSlug = town ? `${trade.slug}/${town}` : trade.slug;
 
-  // The input form lives here (not in <InputStep>) so the entered figures
-  // survive the result → "edit my numbers" round-trip, which unmounts the form.
+  // The input is collected once; the submitted snapshot drives result and capture.
   const form = useForm<InputValues>({
     resolver: zodResolver(inputSchema),
-    defaultValues: {
-      monthlyPay: "",
-      cis: "",
-      materials: "",
-      expenses: "",
-      assetPurchases: "",
-    },
+    defaultValues: { monthlyPay: "" },
   });
-
   // Capture ?ref= from the URL once on mount (no Suspense boundary needed).
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -224,14 +224,13 @@ export function Calculator({
       // Absent on any session stored before the region question shipped; those were
       // estimated against rest-of-UK, which is exactly what the default restores.
       setRegion(stored.region ?? DEFAULT_TAX_REGION);
-      setShowAdvanced(stored.showAdvanced);
       // ⛔ A COLD RELOAD RESTORES THE CAPTURE FORM, EVEN AFTER A CAPTURE. It used
       // to read `stored.captured` here and paint the acknowledgement instead, to
       // stop a refresh creating a second lead. Two things ended that:
       //
       //  1. Web capture DEDUPLICATES (15 Sep 2026). Re-submitting an address on
       //     file inserts nothing, re-enters the returning branch, and the
-      //     ten-minute throttle stops even a second SMS. There is no duplicate
+      //     ten-minute throttle stops even a second WhatsApp message. There is no duplicate
       //     left to guard against.
       //  2. The screen it chose was WRONG. `CaptureAcknowledgement` says "we will
       //     be in touch shortly with a link", which is the no-token fallback's
@@ -243,8 +242,6 @@ export function Calculator({
       // address again answers "we have sent your link to the mobile ending ...".
       // That is exactly why the returning branch stores nothing (see `returning`),
       // and this now matches it. Do not "fix" a reload by remembering the capture.
-      // So "Edit my numbers" shows what they actually typed, not empty fields.
-      form.reset(stored.figures);
     }
 
     // Built from what we just read, not from render-time state — those setters
@@ -272,9 +269,8 @@ export function Calculator({
       figures: submitted,
       taxYear,
       region,
-      showAdvanced,
     });
-  }, [resumeSlug, submitted, taxYear, region, showAdvanced]);
+  }, [resumeSlug, submitted, taxYear, region]);
 
   // Drop the returning acknowledgement on the way OUT of the capture step, so
   // re-entering capture always shows the form.
@@ -291,44 +287,28 @@ export function Calculator({
     if (step !== "capture") setReturning(null);
   }, [step]);
 
-  function onCalculate(values: InputValues) {
-    // The submitted figures drive everything downstream — the derived estimate and
-    // the persisted resume state. Capital items are among them and are recorded for
-    // the accountant, but NEVER fed to the engine: capital assets have no single tax
-    // treatment (AIA in-year / written-down carry-forward / no claim), so the
-    // estimate is identical with or without them.
-    //
-    // Spelled out field-by-field rather than `setSubmitted(values)`: InputValues is
-    // only ACCIDENTALLY the same shape as ResumeFigures today (both are six money
-    // strings), and a variable is exempt from excess-property checking — tsc would
-    // stay green if inputSchema ever grew a non-money field, silently carrying it
-    // into sessionStorage. The literal makes that a compile error instead.
-    //
-    // The literal alone only catches a field ADDED to inputSchema and threaded
-    // into the literal above; it says nothing if ResumeFigures itself falls
-    // behind. This assertion catches the other direction: it fails to compile
-    // unless ResumeFigures covers exactly the same keys as InputValues, so a new
-    // input field forces a ResumeFigures update before it can silently feed the
-    // live estimate while staying absent from a restored one.
-    type _FiguresCoverInputs =
-      Record<keyof InputValues, string> extends ResumeFigures
-        ? ResumeFigures extends Record<keyof InputValues, string>
-          ? true
-          : never
-        : never;
-    const _figuresCoverInputs: _FiguresCoverInputs = true;
+  useEffect(() => {
+    if (step === "input") return;
+    // The result layout removes the hero above the calculator. Return to the top
+    // so the retained navbar is visible after transitions and stored-step restores.
+    window.scrollTo(0, 0);
+  }, [step]);
 
-    setSubmitted({
+  function onCalculate(values: InputValues) {
+    // Keep the legacy resume snapshot shape for sessions already in progress.
+    // New submissions collect monthly pay only and always use signed-off defaults.
+    const figures: ResumeFigures = {
       monthlyPay: values.monthlyPay,
-      cis: values.cis,
-      materials: values.materials,
-      expenses: values.expenses,
-      assetPurchases: values.assetPurchases,
-    });
+      cis: "",
+      materials: "",
+      expenses: "",
+      assetPurchases: "",
+    };
+    setSubmitted(figures);
 
     // The same call the derived `outcome` memo makes on the next render. Pure and
     // deterministic, so the figures we track and the figures we render can't disagree.
-    const result = estimateFrom(values, {
+    const result = estimateFrom(figures, {
       trade: trade.id,
       expenseRate,
       region,
@@ -412,7 +392,10 @@ export function Calculator({
   }
 
   return (
-    <Card className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6">
+    <Card
+      data-calculator-step={step}
+      className="gap-0 rounded-3xl p-5 shadow-xl shadow-black/10 sm:p-6"
+    >
       {/* THE WHOLE JOURNEY, FROM THE FIRST SCREEN. Gabriel, 11 Sep 2026: a train
           station map, so a subbie can see how close they are and the job looks less
           daunting. It starts on the input step deliberately, before any engagement,
@@ -436,15 +419,7 @@ export function Calculator({
         formReachable={paperPostEnabled ?? false}
       />
 
-      {step === "input" && (
-        <InputStep
-          form={form}
-          onSubmit={onCalculate}
-          showAdvanced={showAdvanced}
-          setShowAdvanced={setShowAdvanced}
-          trade={trade}
-        />
-      )}
+      {step === "input" && <InputStep form={form} onSubmit={onCalculate} />}
 
       {step === "result" && estimate && (
         <ResultStep
@@ -453,22 +428,13 @@ export function Calculator({
           taxYear={taxYear}
           assetsEntered={assetPurchases !== undefined}
           monthlyPay={submitted?.monthlyPay ?? ""}
-          // "Edit my numbers" is now the ONLY door to the optional refinement
-          // figures — the input step stopped offering a toggle of its own, so that
-          // a subbie arriving from an ad meets one question. Opening them here is
-          // what makes the four fields reachable at all; drop the setShowAdvanced
-          // and they become dead code.
-          onEdit={() => {
-            setShowAdvanced(true);
-            setStep("input");
-          }}
           onWantExact={() => setStep("capture")}
         />
       )}
 
-      {step === "vat" && <VatGateStep onEdit={() => setStep("input")} />}
+      {step === "vat" && <VatGateStep />}
 
-      {step === "region" && <RegionGateStep onEdit={() => setStep("input")} />}
+      {step === "region" && <RegionGateStep />}
 
       {step === "capture" &&
         (returning ? (
@@ -477,7 +443,7 @@ export function Calculator({
           // persists it, so a reload deliberately returns to the capture form below
           // rather than to either acknowledgement, precisely so that a mistyped
           // address can be corrected.
-          <ReturningAcknowledgement maskedMobile={returning.maskedMobile} />
+          <ReturningAcknowledgement {...returning} />
         ) : showAcknowledgement ? (
           // Reached ONE way: the tokenless-capture fallback below, live in this
           // mount. That subbie's lead is saved but no link was minted, so there is
@@ -507,7 +473,7 @@ export function Calculator({
             onBack={() => setStep("result")}
             onCaptured={(outcome) => {
               // AN ADDRESS ALREADY ON FILE. No lead, no token, nowhere to navigate:
-              // the link went by SMS server-side, so the only thing left to do is say
+              // the link went by WhatsApp server-side, so the only thing left to do is say
               // where it went. Handled first because there is no token here by
               // construction, and the outcome union makes reading one a compile error
               // rather than an empty string.
@@ -518,15 +484,18 @@ export function Calculator({
               // SECOND LEAD, which it had to do "while /api/leads still has no
               // dedupe" (Stage 1). That dedupe shipped, so no lead is created here,
               // a re-submission of the same address re-enters this same branch, and
-              // the ten-minute throttle means not even a second SMS goes out. The
+              // the ten-minute throttle means not even a second WhatsApp message goes out. The
               // flag bought nothing and cost a great deal: persisted, the restore
               // effect turned it into the generic acknowledgement, parking a subbie
               // who mistyped a STRANGER'S address permanently in that browser, told
               // they already have a claim they never made. Recording nothing means a
               // reload returns them to the form, where a genuine returner can simply
-              // leave (they have their SMS) and a mistyper can correct the address.
+              // leave (they have their WhatsApp message) and a mistyper can correct the address.
               if (outcome.returning) {
-                setReturning({ maskedMobile: outcome.maskedMobile });
+                setReturning({
+                  maskedMobile: outcome.maskedMobile,
+                  returnLinkStatus: outcome.returnLinkStatus,
+                });
                 return;
               }
               const { leadId: id, token } = outcome;
@@ -589,49 +558,47 @@ export function Calculator({
  * already hold, so all this screen can do is tell the right person where to look.
  *
  * ⚠️ SHOW THE MASK ONCE, HERE. The capture route is unauthenticated, so anyone who
- * guesses an address on file learns these three digits; that is the spec'd shape and
+ * guesses an address on file learns these four digits; that is the spec'd shape and
  * is bounded by a per-lead throttle, but it must not be amplified. Keep it out of the
  * heading, out of any `title` attribute, out of every analytics payload and out of
  * every URL.
  */
 function ReturningAcknowledgement({
   maskedMobile,
+  returnLinkStatus,
 }: {
-  /** Server-masked, e.g. `•••123`; null when the lead has no mobile on file. */
   maskedMobile: string | null;
+  returnLinkStatus: "sent" | "recent" | "failed";
 }) {
-  // The sentence supplies its own wording ("ending"), so the server's bullets would
-  // read as part of the number. Stripping every non-digit rather than a fixed prefix
-  // keeps this correct if the mask's shape ever changes, and yields "" for a null or
-  // digitless mask, which selects the fallback below.
-  const lastDigits = maskedMobile?.replace(/\D/g, "") ?? "";
+  // The mask is shown only here, never in storage, a URL or analytics.
+  const lastDigits = maskedMobile?.replace(/\D/g, "").slice(-4) ?? "";
+  const sent = returnLinkStatus !== "failed" && lastDigits.length === 4;
   return (
     <Card className="p-6">
       <h2 className="text-xl font-semibold">You have already started</h2>
-      {/* ⛔ A NULL MASK MEANS NOTHING WAS SENT, SO DO NOT SAY IT WAS.
-          `sendReturnLink` returns `{ sent: false, maskedMobile: null }` from its
-          "nothing we can text" branch, which covers a lead with no mobile and one
-          whose stored free-text number cannot be normalised to E.164. This screen
-          used to answer that with "We have sent your link to the mobile we have on
-          file", which asserts both a send that was declined and a number we do not
-          hold, to someone who would then wait for a text that was never going to
-          arrive. The mask is already null-or-present in the response, so wording
-          the two cases differently discloses nothing new. */}
-      <p className="mt-2 text-muted-foreground">
-        {lastDigits
-          ? `We have sent your link to the mobile ending ${lastDigits}.`
-          : "We do not have a mobile number we can text, so we have not been able to send your link."}
+      <p className="mt-2 text-muted-foreground" role="status">
+        {sent
+          ? returnLinkStatus === "recent"
+            ? `We recently sent your sign-in link via WhatsApp to your phone number ending ${lastDigits}. Check your WhatsApp messages. Please wait 10 minutes before requesting another link.`
+            : `We have sent your sign-in link via WhatsApp to your phone number ending ${lastDigits}. Open the link to return to your case.`
+          : "We could not send your WhatsApp sign-in link. You can still return to your case by email."}
       </p>
-      {/* NEVER TERMINAL. Even when the text did go, it can fail after we hand it to
-          Twilio, and BASE_URL being unset sends nothing while still returning a
-          mask. This screen held no control at all, so any of those left the subbie
-          with their claim on file and no way to reach it. */}
+      <div className="mt-4 space-y-3">
+        <h3 className="font-semibold">Sign in with your email instead</h3>
+        <p className="text-sm text-muted-foreground">
+          You can also click the button below, enter the email address
+          associated with your case, and click the sign-in link sent to your
+          inbox.
+        </p>
+        {/* Full navigation removes any resident marketing pixel before /login. */}
+        <Button render={<a href="/login" />}>Sign in by email</Button>
+      </div>
       <p className="mt-3 text-sm text-muted-foreground">
-        {lastDigits ? "Not received it? " : ""}
+        Need help?{" "}
         <Link href="/contact" className="underline">
           Get in touch
-        </Link>{" "}
-        and we will get it to you.
+        </Link>
+        .
       </p>
     </Card>
   );

@@ -185,7 +185,7 @@ describe("thread header", () => {
     expect(screen.getByText(CONTACT)).toBeTruthy();
   });
 
-  it("links to the lead only when leadHref is set", () => {
+  it("links the name to the lead only when leadHref is set", () => {
     // leadHref, not leadId — leadId alone must never imply navigation (see the
     // lead-detail page's own WhatsApp card, which has a leadId but no leadHref).
     const { unmount } = render(
@@ -198,7 +198,8 @@ describe("thread header", () => {
         windowOpen={true}
       />,
     );
-    const link = screen.getByRole("link", { name: /view lead/i });
+    const link = screen.getByRole("link", { name: "Andrew Blake" });
+    expect(screen.queryByText(/view lead/i)).toBeNull();
     expect(link.getAttribute("href")).toBe(
       "/admin/leads/11111111-1111-4111-8111-111111111111",
     );
@@ -211,7 +212,7 @@ describe("thread header", () => {
         windowOpen={true}
       />,
     );
-    expect(screen.queryByRole("link", { name: /view lead/i })).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("does not link to the lead when leadId is set but leadHref is not", () => {
@@ -226,7 +227,7 @@ describe("thread header", () => {
         windowOpen={true}
       />,
     );
-    expect(screen.queryByRole("link", { name: /view lead/i })).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("renders no header at all when there is no contact", () => {
@@ -245,7 +246,7 @@ describe("thread header", () => {
     );
     expect(screen.queryByText("Andrew Blake")).toBeNull();
     expect(screen.queryByText(/24h window/)).toBeNull();
-    expect(screen.queryByRole("link", { name: /view lead/i })).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 
   it("shows a day separator once per calendar day", () => {

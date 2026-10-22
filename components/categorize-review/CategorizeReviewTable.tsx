@@ -2,6 +2,14 @@
 
 import { ChevronRight, Pencil, TriangleAlert, Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,15 +20,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableBody, TableCell } from "@/components/ui/table";
 import { expenseCategoryById } from "@/config/expense-categories";
+import { useTableSort } from "@/hooks/use-table-sort";
 import { labelFor, type StatusTone } from "@/lib/categorize-review/labels";
 import type {
   CategorizeReview,
@@ -63,10 +65,9 @@ export function CategorizeReviewTable({
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [sort, setSort] = useState<"amount" | "name">("amount");
   const [open, setOpen] = useState<Set<string>>(new Set());
 
-  const groups = useMemo(() => {
+  const filteredGroups = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const filtered = review.groups.filter((group) => {
       if (statusFilter !== "all" && group.status.kind !== statusFilter)
@@ -81,12 +82,25 @@ export function CategorizeReviewTable({
       );
     });
 
-    return [...filtered].sort((a, b) =>
-      sort === "amount"
-        ? b.totalPence - a.totalPence
-        : a.exampleDescription.localeCompare(b.exampleDescription),
-    );
-  }, [review.groups, query, statusFilter, sort]);
+    return filtered;
+  }, [review.groups, query, statusFilter]);
+  // Keep merchant groups intact: their disclosures and file indices travel with them.
+  const sorting = useTableSort(
+    filteredGroups,
+    {
+      merchant: (group) => group.exampleDescription,
+      total: (group) => group.totalPence,
+      payments: (group) => group.lines.length,
+      status: (group) => labelFor(group.status).short,
+      category: (group) =>
+        group.status.kind === "proposed"
+          ? (expenseCategoryById(group.status.category)?.label ??
+            group.status.category)
+          : null,
+    },
+    { column: "total", direction: "desc" },
+  );
+  const groups = sorting.rows;
 
   const counts = useMemo(() => {
     const byKind = new Map<string, number>();
@@ -149,44 +163,53 @@ export function CategorizeReviewTable({
             </SelectContent>
           </Select>
         </div>
-        <div>
-          <label
-            className="mb-1 block text-xs text-muted-foreground"
-            htmlFor="cr-o"
-          >
-            Sort
-          </label>
-          <Select
-            value={sort}
-            onValueChange={(v) => setSort(v === "name" ? "name" : "amount")}
-            items={SORTS}
-          >
-            <SelectTrigger id="cr-o" className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {SORTS.map((option) => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
       </div>
 
       <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
+        <Table
+          columns={[
+            "expand",
+            "merchant",
+            "total",
+            "payments",
+            "status",
+            "category",
+          ]}
+        >
+          <AdminTableHeader>
             <TableRow>
-              <TableHead className="w-8" />
-              <TableHead>Merchant</TableHead>
-              <TableHead className="w-28 text-right">Total</TableHead>
-              <TableHead className="w-24 text-right">Payments</TableHead>
-              <TableHead className="w-56">What we concluded</TableHead>
-              <TableHead className="w-44">Category</TableHead>
+              <AdminTableHead className="w-8">
+                <span className="sr-only">Expand</span>
+              </AdminTableHead>
+              <AdminTableHead {...sorting.headerProps("merchant")}>
+                Merchant
+              </AdminTableHead>
+              <AdminTableHead
+                {...sorting.headerProps("total")}
+                className="w-28 text-right"
+              >
+                Total
+              </AdminTableHead>
+              <AdminTableHead
+                {...sorting.headerProps("payments")}
+                className="w-24 text-right"
+              >
+                Payments
+              </AdminTableHead>
+              <AdminTableHead
+                {...sorting.headerProps("status")}
+                className="w-56"
+              >
+                What we concluded
+              </AdminTableHead>
+              <AdminTableHead
+                {...sorting.headerProps("category")}
+                className="w-44"
+              >
+                Category
+              </AdminTableHead>
             </TableRow>
-          </TableHeader>
+          </AdminTableHeader>
           <TableBody>
             {groups.length === 0 ? (
               <TableRow>
@@ -250,11 +273,6 @@ const STATUS_FILTERS = [
   { value: "unplaceable", label: "Couldn't tell" },
   { value: "never_allowable", label: "Never claimable" },
   { value: "not_categorised", label: "Not categorised" },
-] as const;
-
-const SORTS = [
-  { value: "amount", label: "Largest first" },
-  { value: "name", label: "Merchant A–Z" },
 ] as const;
 
 const TONE_CLASS: Record<StatusTone, string> = {

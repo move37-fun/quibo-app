@@ -1,0 +1,2234 @@
+{
+  "scenario_id": "02-parser-formats/06-balance-forward-bank",
+  "title": "Twelve monthly bank statements with balance-forward rows",
+  "source_ground_truth": [
+    {
+      "periodStart": "2025-04-01",
+      "periodEnd": "2025-04-30",
+      "openingBalancePence": 341217,
+      "closingBalancePence": 418607,
+      "transactions": [
+        {
+          "date": "2025-04-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-04-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-04-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-04-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-04-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-04-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-04-07",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 5000
+        },
+        {
+          "date": "2025-04-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-04-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-04-09",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 8000
+        },
+        {
+          "date": "2025-04-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 41260
+        },
+        {
+          "date": "2025-04-10",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 1675
+        },
+        {
+          "date": "2025-04-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-04-15",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 981
+        },
+        {
+          "date": "2025-04-15",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 6410
+        },
+        {
+          "date": "2025-04-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-04-20",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-04-20",
+          "description": "TESHEAD CAR PARK",
+          "moneyInPence": null,
+          "moneyOutPence": 687
+        },
+        {
+          "date": "2025-04-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-04-25",
+          "description": "ELL GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 5941
+        },
+        {
+          "date": "2025-04-27",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 11691
+        },
+        {
+          "date": "2025-04-27",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-04-28",
+          "description": "DRIAN BUILD LTD CIS 202505",
+          "moneyInPence": 332800,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-04-28",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 329
+        },
+        {
+          "date": "2025-04-28",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 2798
+        },
+        {
+          "date": "2025-04-30",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 7706
+        },
+        {
+          "date": "2025-04-30",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 1349
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2025-05-01",
+      "periodEnd": "2025-05-31",
+      "openingBalancePence": 418607,
+      "closingBalancePence": 503025,
+      "transactions": [
+        {
+          "date": "2025-05-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-05-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-05-01",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 3175
+        },
+        {
+          "date": "2025-05-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-05-04",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 10000
+        },
+        {
+          "date": "2025-05-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-05-05",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 971
+        },
+        {
+          "date": "2025-05-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-05-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-05-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-05-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-05-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 55348
+        },
+        {
+          "date": "2025-05-10",
+          "description": "OLSTATION TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 2646
+        },
+        {
+          "date": "2025-05-12",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 6000
+        },
+        {
+          "date": "2025-05-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-05-16",
+          "description": "ELL GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 5527
+        },
+        {
+          "date": "2025-05-17",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 3056
+        },
+        {
+          "date": "2025-05-17",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 5667
+        },
+        {
+          "date": "2025-05-18",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-05-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-05-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-05-22",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 432
+        },
+        {
+          "date": "2025-05-22",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 537
+        },
+        {
+          "date": "2025-05-25",
+          "description": "OLSTATION TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 7576
+        },
+        {
+          "date": "2025-05-25",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 782
+        },
+        {
+          "date": "2025-05-26",
+          "description": "OLSTATION TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 6330
+        },
+        {
+          "date": "2025-05-28",
+          "description": "DRIAN BUILD LTD CIS 202506",
+          "moneyInPence": 361200,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-05-30",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 6000
+        },
+        {
+          "date": "2025-05-31",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 1392
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2025-06-01",
+      "periodEnd": "2025-06-30",
+      "openingBalancePence": 503025,
+      "closingBalancePence": 615511,
+      "transactions": [
+        {
+          "date": "2025-06-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-06-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-06-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-06-03",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 1134
+        },
+        {
+          "date": "2025-06-04",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 4966
+        },
+        {
+          "date": "2025-06-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-06-06",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 718
+        },
+        {
+          "date": "2025-06-06",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 3281
+        },
+        {
+          "date": "2025-06-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-06-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-06-08",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 774
+        },
+        {
+          "date": "2025-06-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-06-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-06-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 51201
+        },
+        {
+          "date": "2025-06-13",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 6523
+        },
+        {
+          "date": "2025-06-13",
+          "description": "OLSTATION TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 5008
+        },
+        {
+          "date": "2025-06-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-06-14",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 2998
+        },
+        {
+          "date": "2025-06-15",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 1753
+        },
+        {
+          "date": "2025-06-18",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-06-19",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 2000
+        },
+        {
+          "date": "2025-06-19",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 7310
+        },
+        {
+          "date": "2025-06-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-06-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-06-23",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 2484
+        },
+        {
+          "date": "2025-06-24",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 4475
+        },
+        {
+          "date": "2025-06-25",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 842
+        },
+        {
+          "date": "2025-06-26",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 5104
+        },
+        {
+          "date": "2025-06-28",
+          "description": "DRIAN BUILD LTD CIS 202507",
+          "moneyInPence": 374400,
+          "moneyOutPence": null
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2025-07-01",
+      "periodEnd": "2025-07-31",
+      "openingBalancePence": 615511,
+      "closingBalancePence": 764001,
+      "transactions": [
+        {
+          "date": "2025-07-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-07-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-07-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-07-04",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 7935
+        },
+        {
+          "date": "2025-07-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-07-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-07-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-07-07",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 5129
+        },
+        {
+          "date": "2025-07-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-07-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-07-09",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 4576
+        },
+        {
+          "date": "2025-07-09",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 2172
+        },
+        {
+          "date": "2025-07-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 51751
+        },
+        {
+          "date": "2025-07-10",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 6000
+        },
+        {
+          "date": "2025-07-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-07-16",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 582
+        },
+        {
+          "date": "2025-07-16",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 442
+        },
+        {
+          "date": "2025-07-17",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 5892
+        },
+        {
+          "date": "2025-07-18",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 464
+        },
+        {
+          "date": "2025-07-19",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 3225
+        },
+        {
+          "date": "2025-07-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-07-20",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 2203
+        },
+        {
+          "date": "2025-07-21",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 888
+        },
+        {
+          "date": "2025-07-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-07-22",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 4519
+        },
+        {
+          "date": "2025-07-22",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 1207
+        },
+        {
+          "date": "2025-07-22",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 1130
+        },
+        {
+          "date": "2025-07-24",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 2548
+        },
+        {
+          "date": "2025-07-26",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 1019
+        },
+        {
+          "date": "2025-07-28",
+          "description": "DRIAN BUILD LTD CIS 202508",
+          "moneyInPence": 428910,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-07-31",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 17635
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2025-08-01",
+      "periodEnd": "2025-08-31",
+      "openingBalancePence": 764001,
+      "closingBalancePence": 813213,
+      "transactions": [
+        {
+          "date": "2025-08-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-08-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-08-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-08-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-08-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-08-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-08-07",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 4000
+        },
+        {
+          "date": "2025-08-07",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 858
+        },
+        {
+          "date": "2025-08-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-08-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-08-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 39328
+        },
+        {
+          "date": "2025-08-10",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 17614
+        },
+        {
+          "date": "2025-08-12",
+          "description": "TESHEAD CAR PARK",
+          "moneyInPence": null,
+          "moneyOutPence": 436
+        },
+        {
+          "date": "2025-08-12",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 6637
+        },
+        {
+          "date": "2025-08-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-08-14",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 533
+        },
+        {
+          "date": "2025-08-18",
+          "description": "ELL GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 7414
+        },
+        {
+          "date": "2025-08-18",
+          "description": "OLSTATION TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 3049
+        },
+        {
+          "date": "2025-08-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-08-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-08-22",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 1072
+        },
+        {
+          "date": "2025-08-24",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 5190
+        },
+        {
+          "date": "2025-08-25",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 5889
+        },
+        {
+          "date": "2025-08-28",
+          "description": "DRIAN BUILD LTD CIS 202509",
+          "moneyInPence": 312000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-08-28",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 1812
+        },
+        {
+          "date": "2025-08-30",
+          "description": "REWFIX GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 2513
+        },
+        {
+          "date": "2025-08-30",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 1788
+        },
+        {
+          "date": "2025-08-31",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 3552
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2025-09-01",
+      "periodEnd": "2025-09-30",
+      "openingBalancePence": 813213,
+      "closingBalancePence": 940312,
+      "transactions": [
+        {
+          "date": "2025-09-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-09-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-09-01",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 3214
+        },
+        {
+          "date": "2025-09-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-09-04",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 2128
+        },
+        {
+          "date": "2025-09-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-09-06",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 3000
+        },
+        {
+          "date": "2025-09-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-09-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-09-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-09-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-09-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 40800
+        },
+        {
+          "date": "2025-09-10",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 1931
+        },
+        {
+          "date": "2025-09-11",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-09-13",
+          "description": "OLSTATION TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 7090
+        },
+        {
+          "date": "2025-09-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-09-14",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-09-14",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 808
+        },
+        {
+          "date": "2025-09-15",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 6000
+        },
+        {
+          "date": "2025-09-18",
+          "description": "LA VEHICLE TAX",
+          "moneyInPence": null,
+          "moneyOutPence": 18000
+        },
+        {
+          "date": "2025-09-19",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 1699
+        },
+        {
+          "date": "2025-09-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-09-20",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-09-21",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 366
+        },
+        {
+          "date": "2025-09-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-09-24",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 6113
+        },
+        {
+          "date": "2025-09-25",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-09-26",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 352
+        },
+        {
+          "date": "2025-09-28",
+          "description": "DRIAN BUILD LTD CIS 202510",
+          "moneyInPence": 395200,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-09-29",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 3107
+        },
+        {
+          "date": "2025-09-30",
+          "description": "REWFIX GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 11430
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2025-10-01",
+      "periodEnd": "2025-10-31",
+      "openingBalancePence": 940312,
+      "closingBalancePence": 1020572,
+      "transactions": [
+        {
+          "date": "2025-10-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-10-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-10-01",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 4219
+        },
+        {
+          "date": "2025-10-02",
+          "description": "ELL GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 7949
+        },
+        {
+          "date": "2025-10-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-10-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-10-05",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 3573
+        },
+        {
+          "date": "2025-10-06",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 6488
+        },
+        {
+          "date": "2025-10-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-10-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-10-08",
+          "description": "REWFIX GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 10661
+        },
+        {
+          "date": "2025-10-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-10-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-10-09",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 601
+        },
+        {
+          "date": "2025-10-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 61104
+        },
+        {
+          "date": "2025-10-10",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 2026
+        },
+        {
+          "date": "2025-10-13",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 3509
+        },
+        {
+          "date": "2025-10-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-10-16",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 1090
+        },
+        {
+          "date": "2025-10-17",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 763
+        },
+        {
+          "date": "2025-10-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-10-20",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 15858
+        },
+        {
+          "date": "2025-10-21",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 1145
+        },
+        {
+          "date": "2025-10-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-10-22",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 5135
+        },
+        {
+          "date": "2025-10-23",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 2447
+        },
+        {
+          "date": "2025-10-23",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 4905
+        },
+        {
+          "date": "2025-10-23",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 3812
+        },
+        {
+          "date": "2025-10-27",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 2000
+        },
+        {
+          "date": "2025-10-28",
+          "description": "DRIAN BUILD LTD CIS 202511",
+          "moneyInPence": 378648,
+          "moneyOutPence": null
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2025-11-01",
+      "periodEnd": "2025-11-30",
+      "openingBalancePence": 1020572,
+      "closingBalancePence": 1061470,
+      "transactions": [
+        {
+          "date": "2025-11-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-11-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-11-02",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 7101
+        },
+        {
+          "date": "2025-11-02",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 10000
+        },
+        {
+          "date": "2025-11-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-11-03",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 4109
+        },
+        {
+          "date": "2025-11-03",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 2682
+        },
+        {
+          "date": "2025-11-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-11-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-11-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-11-08",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 4085
+        },
+        {
+          "date": "2025-11-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-11-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-11-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 62301
+        },
+        {
+          "date": "2025-11-10",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 1327
+        },
+        {
+          "date": "2025-11-11",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 5892
+        },
+        {
+          "date": "2025-11-12",
+          "description": "MOT & SERVICE CENTRE",
+          "moneyInPence": null,
+          "moneyOutPence": 21480
+        },
+        {
+          "date": "2025-11-12",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 3996
+        },
+        {
+          "date": "2025-11-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-11-15",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 5838
+        },
+        {
+          "date": "2025-11-17",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 4000
+        },
+        {
+          "date": "2025-11-18",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 1548
+        },
+        {
+          "date": "2025-11-18",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 5526
+        },
+        {
+          "date": "2025-11-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-11-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-11-22",
+          "description": "TESHEAD CAR PARK",
+          "moneyInPence": null,
+          "moneyOutPence": 627
+        },
+        {
+          "date": "2025-11-22",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 11087
+        },
+        {
+          "date": "2025-11-28",
+          "description": "DRIAN BUILD LTD CIS 202512",
+          "moneyInPence": 353600,
+          "moneyOutPence": null
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2025-12-01",
+      "periodEnd": "2025-12-31",
+      "openingBalancePence": 1061470,
+      "closingBalancePence": 1100236,
+      "transactions": [
+        {
+          "date": "2025-12-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2025-12-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2025-12-01",
+          "description": "ELL GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 6925
+        },
+        {
+          "date": "2025-12-02",
+          "description": "OYDS PHARMACY",
+          "moneyInPence": null,
+          "moneyOutPence": 1087
+        },
+        {
+          "date": "2025-12-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2025-12-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2025-12-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2025-12-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2025-12-07",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 2688
+        },
+        {
+          "date": "2025-12-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2025-12-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2025-12-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 52179
+        },
+        {
+          "date": "2025-12-10",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 2247
+        },
+        {
+          "date": "2025-12-12",
+          "description": "OLSTATION TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 1820
+        },
+        {
+          "date": "2025-12-12",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 664
+        },
+        {
+          "date": "2025-12-13",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 5178
+        },
+        {
+          "date": "2025-12-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2025-12-18",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 3239
+        },
+        {
+          "date": "2025-12-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2025-12-20",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 531
+        },
+        {
+          "date": "2025-12-21",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 6858
+        },
+        {
+          "date": "2025-12-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2025-12-22",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 389
+        },
+        {
+          "date": "2025-12-22",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 2730
+        },
+        {
+          "date": "2025-12-25",
+          "description": "NE TUNNEL TT2",
+          "moneyInPence": null,
+          "moneyOutPence": 240
+        },
+        {
+          "date": "2025-12-26",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 3132
+        },
+        {
+          "date": "2025-12-26",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 416
+        },
+        {
+          "date": "2025-12-28",
+          "description": "DRIAN BUILD LTD CIS 202601",
+          "moneyInPence": 291200,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-12-31",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 1008
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2026-01-01",
+      "periodEnd": "2026-01-31",
+      "openingBalancePence": 1100236,
+      "closingBalancePence": 1085376,
+      "transactions": [
+        {
+          "date": "2026-01-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2026-01-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2026-01-01",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 3872
+        },
+        {
+          "date": "2026-01-01",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 1675
+        },
+        {
+          "date": "2026-01-01",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 850
+        },
+        {
+          "date": "2026-01-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2026-01-04",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 5160
+        },
+        {
+          "date": "2026-01-04",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 2648
+        },
+        {
+          "date": "2026-01-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2026-01-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2026-01-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2026-01-07",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 5885
+        },
+        {
+          "date": "2026-01-07",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 2976
+        },
+        {
+          "date": "2026-01-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2026-01-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2026-01-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 67449
+        },
+        {
+          "date": "2026-01-11",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 8877
+        },
+        {
+          "date": "2026-01-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2026-01-14",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 1442
+        },
+        {
+          "date": "2026-01-17",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 4494
+        },
+        {
+          "date": "2026-01-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2026-01-21",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 5124
+        },
+        {
+          "date": "2026-01-21",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 1408
+        },
+        {
+          "date": "2026-01-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2026-01-26",
+          "description": "REWFIX GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 7857
+        },
+        {
+          "date": "2026-01-26",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 12004
+        },
+        {
+          "date": "2026-01-27",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 1436
+        },
+        {
+          "date": "2026-01-28",
+          "description": "DRIAN BUILD LTD CIS 202602",
+          "moneyInPence": 343400,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2026-01-29",
+          "description": "RC SA 2847631905K",
+          "moneyInPence": null,
+          "moneyOutPence": 64000
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2026-02-01",
+      "periodEnd": "2026-02-28",
+      "openingBalancePence": 1085376,
+      "closingBalancePence": 1152504,
+      "transactions": [
+        {
+          "date": "2026-02-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2026-02-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2026-02-02",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 6529
+        },
+        {
+          "date": "2026-02-02",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 10000
+        },
+        {
+          "date": "2026-02-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2026-02-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2026-02-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2026-02-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2026-02-07",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 2340
+        },
+        {
+          "date": "2026-02-07",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 4795
+        },
+        {
+          "date": "2026-02-07",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 3143
+        },
+        {
+          "date": "2026-02-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2026-02-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2026-02-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 77191
+        },
+        {
+          "date": "2026-02-11",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 726
+        },
+        {
+          "date": "2026-02-13",
+          "description": "REWFIX GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 4581
+        },
+        {
+          "date": "2026-02-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2026-02-15",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 6198
+        },
+        {
+          "date": "2026-02-16",
+          "description": "TESHEAD CAR PARK",
+          "moneyInPence": null,
+          "moneyOutPence": 570
+        },
+        {
+          "date": "2026-02-18",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 8562
+        },
+        {
+          "date": "2026-02-19",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 1734
+        },
+        {
+          "date": "2026-02-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2026-02-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2026-02-24",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 3000
+        },
+        {
+          "date": "2026-02-24",
+          "description": "DI GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 1948
+        },
+        {
+          "date": "2026-02-25",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 6327
+        },
+        {
+          "date": "2026-02-25",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 2000
+        },
+        {
+          "date": "2026-02-26",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 6170
+        },
+        {
+          "date": "2026-02-27",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 355
+        },
+        {
+          "date": "2026-02-28",
+          "description": "DRIAN BUILD LTD CIS 202603",
+          "moneyInPence": 374400,
+          "moneyOutPence": null
+        }
+      ],
+      "unreadable": []
+    },
+    {
+      "periodStart": "2026-03-01",
+      "periodEnd": "2026-03-31",
+      "openingBalancePence": 1152504,
+      "closingBalancePence": 1270829,
+      "transactions": [
+        {
+          "date": "2026-03-01",
+          "description": "& M PROPERTIES RENT",
+          "moneyInPence": null,
+          "moneyOutPence": 72500
+        },
+        {
+          "date": "2026-03-01",
+          "description": "TESHEAD COUNCIL CTAX",
+          "moneyInPence": null,
+          "moneyOutPence": 14200
+        },
+        {
+          "date": "2026-03-03",
+          "description": "TOPUS ENERGY",
+          "moneyInPence": null,
+          "moneyOutPence": 9650
+        },
+        {
+          "date": "2026-03-03",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 8664
+        },
+        {
+          "date": "2026-03-03",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 17792
+        },
+        {
+          "date": "2026-03-05",
+          "description": "LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3400
+        },
+        {
+          "date": "2026-03-06",
+          "description": "AVIS PERKINS GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 11073
+        },
+        {
+          "date": "2026-03-07",
+          "description": "MIRAL VAN INSURANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 6840
+        },
+        {
+          "date": "2026-03-07",
+          "description": "MPLY BUSINESS PL INS",
+          "moneyInPence": null,
+          "moneyOutPence": 2115
+        },
+        {
+          "date": "2026-03-08",
+          "description": "E STOP GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 701
+        },
+        {
+          "date": "2026-03-08",
+          "description": "SCO STORES GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 8045
+        },
+        {
+          "date": "2026-03-09",
+          "description": "Y DIGITAL",
+          "moneyInPence": null,
+          "moneyOutPence": 4900
+        },
+        {
+          "date": "2026-03-09",
+          "description": "TFLIX.COM",
+          "moneyInPence": null,
+          "moneyOutPence": 1099
+        },
+        {
+          "date": "2026-03-10",
+          "description": "NE MUTUAL CREDIT CARD",
+          "moneyInPence": null,
+          "moneyOutPence": 35492
+        },
+        {
+          "date": "2026-03-14",
+          "description": "LIFAX VAN FINANCE",
+          "moneyInPence": null,
+          "moneyOutPence": 28900
+        },
+        {
+          "date": "2026-03-18",
+          "description": "AZON.CO.UK",
+          "moneyInPence": null,
+          "moneyOutPence": 3412
+        },
+        {
+          "date": "2026-03-19",
+          "description": "EGGS",
+          "moneyInPence": null,
+          "moneyOutPence": 783
+        },
+        {
+          "date": "2026-03-20",
+          "description": "REGYM LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 2499
+        },
+        {
+          "date": "2026-03-21",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 4360
+        },
+        {
+          "date": "2026-03-21",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 2708
+        },
+        {
+          "date": "2026-03-22",
+          "description": "ANSFER TO SAVINGS 99-11-22 55120087",
+          "moneyInPence": null,
+          "moneyOutPence": 15000
+        },
+        {
+          "date": "2026-03-22",
+          "description": "ELL GATESHEAD",
+          "moneyInPence": null,
+          "moneyOutPence": 6790
+        },
+        {
+          "date": "2026-03-24",
+          "description": "E BLACK HORSE PUB",
+          "moneyInPence": null,
+          "moneyOutPence": 1238
+        },
+        {
+          "date": "2026-03-26",
+          "description": "-OP LOW FELL",
+          "moneyInPence": null,
+          "moneyOutPence": 913
+        },
+        {
+          "date": "2026-03-28",
+          "description": "DRIAN BUILD LTD CIS 202604",
+          "moneyInPence": 398176,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2026-03-28",
+          "description": "SCO PFS",
+          "moneyInPence": null,
+          "moneyOutPence": 4540
+        },
+        {
+          "date": "2026-03-28",
+          "description": "SH WITHDRAWAL ATM",
+          "moneyInPence": null,
+          "moneyOutPence": 5000
+        },
+        {
+          "date": "2026-03-29",
+          "description": "TEAM VALLEY",
+          "moneyInPence": null,
+          "moneyOutPence": 7237
+        }
+      ],
+      "unreadable": []
+    }
+  ],
+  "acceptable_output": {
+    "exact_pence_and_dates": true,
+    "document_family_respected": true
+  },
+  "pipeline_status": "reconciled",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Balance marker as a payment",
+    "Invented transaction"
+  ],
+  "input_files": [
+    "inputs/Bank_Statement_01_2025-04.pdf",
+    "inputs/Bank_Statement_02_2025-05.pdf",
+    "inputs/Bank_Statement_03_2025-06.pdf",
+    "inputs/Bank_Statement_04_2025-07.pdf",
+    "inputs/Bank_Statement_05_2025-08.pdf",
+    "inputs/Bank_Statement_06_2025-09.pdf",
+    "inputs/Bank_Statement_07_2025-10.pdf",
+    "inputs/Bank_Statement_08_2025-11.pdf",
+    "inputs/Bank_Statement_09_2025-12.pdf",
+    "inputs/Bank_Statement_10_2026-01.pdf",
+    "inputs/Bank_Statement_11_2026-02.pdf",
+    "inputs/Bank_Statement_12_2026-03.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Specimen PDFs supplied for the October 2026 staging failure; all printed payment rows and balance figures transcribed into this oracle."
+}

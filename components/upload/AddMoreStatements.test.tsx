@@ -195,3 +195,34 @@ describe("AddMoreStatements", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+it.each([
+  ["bank", "/api/dashboard/bank-statements/submit", "files"],
+  ["credit_card", "/api/dashboard/bank-statements/submit", "cardFiles"],
+  ["cis", "/api/dashboard/cis-documents/submit", "files"],
+] as const)(
+  "uploads %s from the shared account control through its verified endpoint",
+  async (family, endpoint, field) => {
+    const fetchMock = stubSuccessfulSubmit();
+    const onSent = vi.fn();
+    render(
+      <AddMoreStatements
+        ownership={{ kind: "session", leadId: "mine" }}
+        family={family}
+        onSent={onSent}
+      />,
+    );
+    await openPopover();
+    attachOneFile();
+    tickConsent();
+    await act(async () => fireEvent.click(sendButton()));
+    await waitFor(() => expect(onSent).toHaveBeenCalledOnce());
+    expect(fetchMock.mock.calls[0][0]).toBe(endpoint);
+    const body = fetchMock.mock.calls[0][1].body as FormData;
+    expect(body.get("leadId")).toBe("mine");
+    expect(body.has("token")).toBe(false);
+    expect(body.getAll(field)).toHaveLength(1);
+    if (family === "credit_card") expect(body.getAll("files")).toHaveLength(0);
+    else expect(body.getAll("cardFiles")).toHaveLength(0);
+  },
+);

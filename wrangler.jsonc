@@ -82,6 +82,22 @@
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
         "BASE_URL": "https://quibo.co.uk",
+        // Direct Meta account, production phone and dedicated system-user token
+        // were verified on 22 Oct 2026. The production phone callback is configured
+        // after this Worker deploy; the staging phone override stays untouched.
+        "WHATSAPP_PROVIDER": "meta",
+        "META_WHATSAPP_PHONE_NUMBER_ID": "1283969978125193",
+        "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "1140247398511626",
+        "META_WHATSAPP_FROM": "+447728327316",
+        "META_WHATSAPP_GRAPH_VERSION": "v25.0",
+        "META_WHATSAPP_SESSION_INTAKE": "false",
+        "META_WHATSAPP_INTAKE_TEMPLATE": "meta:lead_form_intake_text_formatted_v1:en_GB",
+        // Approved 19 Oct 2026: calculated refund range, £99 fee and preparation guidance.
+        "META_WHATSAPP_ESTIMATE_TEMPLATE": "meta:lead_form_intake_refund_formatted_v1:en_GB",
+        // Calculator-only wording. Transport sends only after Meta approves as Utility.
+        "META_WHATSAPP_RETURN_TEMPLATE": "meta:returning_case_link_v1:en_GB",
+        "META_WHATSAPP_CALCULATOR_TEMPLATE": "meta:calculator_intake_link_v1:en_GB",
+        "META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE": "meta:calculator_intake_refund_v1:en_GB",
         // Admin dashboard ON for production. Requires (out-of-band): the admin_profiles
         // migration applied to quibo-live + admins seeded (npm run seed:admins) + the
         // quibo.co.uk/auth/callback redirect allow-listed in the quibo-live Auth settings.
@@ -90,6 +106,9 @@
         // return" step. Aaron sign-off 24 Jul 2026. Non-secret gate (config/paper-post.ts);
         // staging (env.preview) already carries it.
         "PAPER_POST_FLOW_ENABLED": "true",
+        // The complete private-link journey, including the return and live-card
+        // close, passed a staging in-app test on 22 Oct 2026.
+        "TOKEN_JOURNEY_STEPPED": "true",
         // Customer dashboard ON for production — the second half of go-live.
         //
         // WHAT IT LIGHTS: /signup (which gates on this flag alone), /dashboard,
@@ -435,6 +454,25 @@
         // TEST Supabase project (quibo-test).
         "SUPABASE_URL": "https://jrfyfzmvrepjnlefimwm.supabase.co",
         "BASE_URL": "https://staging.quibo.co.uk",
+        // Real staging sender; only the allowlisted handset can be contacted.
+        // Direct Meta staging is restricted to Gabriel's approved test recipient.
+        // Production remains disabled until this sender's delivery is proven.
+        "WHATSAPP_PROVIDER": "meta",
+        "META_WHATSAPP_PHONE_NUMBER_ID": "1156673040873524",
+        "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "1140247398511626",
+        "META_WHATSAPP_FROM": "+447414145403",
+        "META_WHATSAPP_GRAPH_VERSION": "v25.0",
+        "META_WHATSAPP_TEST_RECIPIENTS": "+33695409569",
+        "META_WHATSAPP_SESSION_INTAKE": "false",
+        // Text-only formatted intake; the previous media template remains available in Meta.
+        "META_WHATSAPP_INTAKE_TEMPLATE": "meta:lead_form_intake_text_formatted_v1:en_GB",
+        // Approved 19 Oct 2026: name, engine refund range, private estimate link.
+        "META_WHATSAPP_ESTIMATE_TEMPLATE": "meta:lead_form_intake_refund_formatted_v1:en_GB",
+        // Calculator-only wording. Transport sends only after Meta approves as Utility.
+        "META_WHATSAPP_RETURN_TEMPLATE": "meta:returning_case_link_v1:en_GB",
+        "META_WHATSAPP_CALCULATOR_TEMPLATE": "meta:calculator_intake_link_v1:en_GB",
+        "META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE": "meta:calculator_intake_refund_v1:en_GB",
+        "AI_CORPUS_TARGET": "staging",
         // Admin dashboard ON for staging (quibo-test already has admins seeded).
         "ADMIN_DASHBOARD_ENABLED": "true",
         // Admin-dashboard login — TEST (quibo-test) non-secret publishable key.

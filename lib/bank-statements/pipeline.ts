@@ -131,6 +131,7 @@ export type ParseFileInput = {
     };
     getSignedUrl: (path: string) => Promise<string | null>;
     onRequestPrepared: (snapshot: RequestSnapshot) => Promise<boolean>;
+    onModelResponse?: (rawResponse: string) => Promise<boolean>;
   };
 } & AuditActor;
 
@@ -420,10 +421,14 @@ export async function runParseFile(
   }
 
   const store = getBankStatementStore();
-  const batch = await store.getBatch(batchId);
-  if (!batch) {
+  const batchRead = await store.readBatch(batchId);
+  if (batchRead.kind === "unreadable") {
+    return { kind: "refused", code: "read_failed", status: 503 };
+  }
+  if (batchRead.kind === "absent") {
     return { kind: "refused", code: "not_found", status: 404 };
   }
+  const batch = batchRead.batch;
 
   // A NEGATIVE OR FRACTIONAL INDEX CANNOT SELECT A FILE, and has to refuse rather
   // than reach `batch.files[index]` below — which yields `undefined` and throws a
@@ -612,6 +617,14 @@ export async function runParseFile(
   // shape.
   const family = PARSE_FAMILY[sourceType];
   const sent = await family.send({
+    costContext: batch.leadId
+      ? {
+          leadId: batch.leadId,
+          batchId,
+          documentId: file.id,
+          testRunId: testRun?.id,
+        }
+      : undefined,
     bytes,
     mime: file.type,
     apiKey,
@@ -645,6 +658,14 @@ export async function runParseFile(
     });
     return { kind: "ok", report: await fail("transport_failed", sent.error) };
   }
+  if (testRun?.onModelResponse && !(await testRun.onModelResponse(sent.text)))
+    return {
+      kind: "ok",
+      report: await fail(
+        "evidence_failed",
+        "Test response evidence could not be saved",
+      ),
+    };
 
   // `family.parse`/`family.reconcile` are NOT shared across families (each
   // family's statement type differs), so — unlike `family.send` above — reading
@@ -736,7 +757,8 @@ export type CategorizeRefusalCode =
   | "prompt_unavailable"
   | "audit_unavailable"
   | "transport_failed"
-  | "invalid_response";
+  | "invalid_response"
+  | "evidence_failed";
 
 /**
  * `& AuditActor` for the same reason as `ParseFileInput` above — see its doc comment
@@ -753,6 +775,7 @@ export type CategorizeInput = {
     id: string;
     expectedDocumentIds: string[];
     onRequestPrepared: (snapshot: RequestSnapshot) => Promise<boolean>;
+    onModelResponse?: (rawResponse: string) => Promise<boolean>;
   };
 } & AuditActor;
 
@@ -1099,6 +1122,7 @@ export async function runCategorize(
   }
 
   const sent = await sendGroupsForCategorize({
+    costContext: { leadId: batch.leadId, batchId, testRunId: testRun?.id },
     groups,
     apiKey,
     promptVersion,
@@ -1125,6 +1149,8 @@ export async function runCategorize(
     // read the Worker's own request logs, not this response.
     return { kind: "refused", code: "transport_failed", status: 502 };
   }
+  if (testRun?.onModelResponse && !(await testRun.onModelResponse(sent.text)))
+    return { kind: "refused", code: "evidence_failed", status: 503 };
 
   // Step 11: validate the model's response against the groups it was asked
   // about. A structural failure here means the model was not answering the

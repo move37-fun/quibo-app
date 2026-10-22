@@ -118,9 +118,9 @@ it("uses shadcn accordion buttons, starts with every calculation closed, and ope
   expect(expenses.getAttribute("aria-expanded")).toBe("true");
   const reason = screen.getByText("Box 9 holds business takings.");
   const callout = reason.closest('[data-slot="alert"]');
-  if (!callout) throw new Error("PDF field explanation callout is missing");
+  if (!callout) throw new Error("Filing guide explanation callout is missing");
   expect(callout.getAttribute("role")).toBe("note");
-  expect(callout.textContent).toContain("Why this PDF field");
+  expect(callout.textContent).toContain("Why this figure appears in the guide");
   const calculation = screen.getByText("Gross receipts rounded down");
   expect(calculation.compareDocumentPosition(callout)).toBe(
     Node.DOCUMENT_POSITION_FOLLOWING,

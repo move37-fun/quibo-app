@@ -1,6 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,15 +29,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableBody, TableCell } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
+import { useTableSort } from "@/hooks/use-table-sort";
 import type { ReviewableField } from "@/lib/ai/review-labels";
 
 interface SavedLabel {
@@ -72,11 +74,15 @@ export function ParseFieldReview({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<SavedLabel[]>([...labels]);
-  const shown = fields
-    .filter((field) =>
+  const sorting = useTableSort(
+    fields.filter((field) =>
       field.path.toLowerCase().includes(query.trim().toLowerCase()),
-    )
-    .slice(0, 100);
+    ),
+    {
+      field: (field) => field.path,
+    },
+  );
+  const shown = sorting.rows;
   const reviewed = new Map<string, SavedLabel>();
   for (const label of saved)
     if (!reviewed.has(label.field_path)) reviewed.set(label.field_path, label);
@@ -170,19 +176,25 @@ export function ParseFieldReview({
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          Showing {shown.length} of {fields.length} fields. Amount values are
-          stored in pence.
+          {shown.length} matching fields. Amount values are stored in pence.
         </p>
-        <div className="max-h-[36rem] overflow-auto rounded-lg border">
-          <Table>
-            <TableHeader>
+        <div
+          data-slot="admin-table-frame"
+          className="max-h-[36rem] overflow-auto rounded-lg border"
+        >
+          <Table columns={["field", "ai", "verified", "actions"]}>
+            <AdminTableHeader>
               <TableRow>
-                <TableHead>Field</TableHead>
-                <TableHead>AI value</TableHead>
-                <TableHead>Verified value</TableHead>
-                <TableHead />
+                <AdminTableHead {...sorting.headerProps("field")}>
+                  Field
+                </AdminTableHead>
+                <AdminTableHead>AI value</AdminTableHead>
+                <AdminTableHead>Verified value</AdminTableHead>
+                <AdminTableHead>
+                  <span className="sr-only">Actions</span>
+                </AdminTableHead>
               </TableRow>
-            </TableHeader>
+            </AdminTableHeader>
             <TableBody>
               {shown.map((field) => (
                 <TableRow key={field.path}>

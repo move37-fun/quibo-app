@@ -1,0 +1,191 @@
+[
+  {
+    "file": "public/hmrc/online-filing/about-you.png",
+    "source": "https://www.youtube.com/watch?v=N4b0ZENXY18&t=455s",
+    "title": "Starting your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 455,
+    "sha256": "d6aceb09d23b17b36278652efe9c49e1a1b6248b328abd579b80920990db1fef"
+  },
+  {
+    "file": "public/hmrc/online-filing/tailor-return.png",
+    "source": "https://www.youtube.com/watch?v=N4b0ZENXY18&t=665s",
+    "title": "Starting your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 665,
+    "sha256": "22ca5fed382d893ed3243b2b797800a477b65ddf5dd9d45137edb94840467a77"
+  },
+  {
+    "file": "public/hmrc/online-filing/business-scope.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=180s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 180,
+    "sha256": "58809d416f266d846f4d1c8f24f5b56079a9d55700ce06df159097c89a1bda27"
+  },
+  {
+    "file": "public/hmrc/online-filing/business-details.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=400s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 400,
+    "sha256": "0299e473025da37f618d05759c4dce871b12f19df98bbb7b9187a12764edeb85"
+  },
+  {
+    "file": "public/hmrc/online-filing/accounting-details.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=450s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 450,
+    "sha256": "fc05c0f9bf75925f0c128668863d36eacd5f22dc14a6ae03d4fb0f4c6d585c39"
+  },
+  {
+    "file": "public/hmrc/online-filing/turnover.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=578s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 578,
+    "sha256": "0bab1f60f7de51510c0b21a6456aa32e162168ace001e7c671a4a7f10b0c14e4"
+  },
+  {
+    "file": "public/hmrc/online-filing/other-income.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=602s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 602,
+    "sha256": "d92eb8d9e57990f294bca1a44f43e1902b61e4f31614b8bcdc501387600ef505"
+  },
+  {
+    "file": "public/hmrc/online-filing/total-expenses.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=1325s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1325,
+    "sha256": "a5c825bef7fc413cfba9e6e9e3242172e65a509e247558d0d28c57ae6a673e1e"
+  },
+  {
+    "file": "public/hmrc/online-filing/capital-allowances.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=1400s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1400,
+    "sha256": "29bc4190da2144d9a56977b113e4c29b41f81b62eb1c12725b323dab7aee669f"
+  },
+  {
+    "file": "public/hmrc/online-filing/profit-adjustments.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=1535s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1535,
+    "sha256": "4e455077c7f42025c01081f90c21dd8a46440f22215ebcf47707d509aad735b7"
+  },
+  {
+    "file": "public/hmrc/online-filing/cis-deductions.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=1655s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1655,
+    "sha256": "bf0c29bb4ab051410f1ff834fa4b8545dcfba96b3f0fb424c3b0caa35fb1e522"
+  },
+  {
+    "file": "public/hmrc/online-filing/class4.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=1695s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1695,
+    "sha256": "a011fd8bc4e4900a185ccbcc02dfd65b60209a6e1c46408850a288ed6bf85df3"
+  },
+  {
+    "file": "public/hmrc/online-filing/class2.png",
+    "source": "https://www.youtube.com/watch?v=x_-KhA14U2U&t=1870s",
+    "title": "The self-employment section of your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260710",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1870,
+    "sha256": "309f05084d1388a1772dff3387c025f8af162fb0ce28efc1fbb80f1030585a62"
+  },
+  {
+    "file": "public/hmrc/online-filing/repayment.png",
+    "source": "https://www.youtube.com/watch?v=cRvG3ih4Op8&t=640s",
+    "title": "Finishing your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260721",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 640,
+    "sourceCaptureSha256": "3fe7092ec6479f185bc441a1f3aafbbe43f2d7ff9b580dafb737e68e00f27401",
+    "adjustment": "Removed the video's gray spotlight from the repayment page so every input field is visible.",
+    "sha256": "8555f6153f59fcb31bb16e45bb3e851bdc7da563124df4fb48ee1de4835b36df"
+  },
+  {
+    "file": "public/hmrc/online-filing/check-return.png",
+    "source": "https://www.youtube.com/watch?v=cRvG3ih4Op8&t=1145s",
+    "title": "Finishing your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260721",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1145,
+    "sha256": "a97ccf05436c353099fb41a90210f851d57d7aae2676a9ca57ae217c72e1d97f"
+  },
+  {
+    "file": "public/hmrc/online-filing/save-return.png",
+    "source": "https://www.youtube.com/watch?v=cRvG3ih4Op8&t=1210s",
+    "title": "Finishing your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260721",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1210,
+    "sha256": "e5ba1c212fcf25f8f0ee601491c821e34c54b631981d0dd72f57c1d6a3b20298"
+  },
+  {
+    "file": "public/hmrc/online-filing/submit-return.png",
+    "source": "https://www.youtube.com/watch?v=cRvG3ih4Op8&t=1335s",
+    "title": "Finishing your online tax return",
+    "publisher": "HMRCgovuk",
+    "published": "20260721",
+    "taxYear": "2025/26",
+    "captured": "2026-10-20",
+    "timestampSeconds": 1335,
+    "sha256": "e877835185624ac3138be848ce7270ad2e5ab92a9fa6fb7a503cb7d6c9b7391a"
+  }
+]

@@ -1,0 +1,27 @@
+{
+  "scenario_id": "03-reconciliation/bank-missing-opening",
+  "title": "Missing bank opening balance",
+  "source_ground_truth": {
+    "file": "bank-missing-opening.pdf",
+    "door": "bank step",
+    "expected": "unreconciled: no opening balance is printed",
+    "note": "DELIBERATELY a different code from a mismatch: \"cannot reconcile\", not \"failed\" \u2014 a photo of a middle page is a user-side problem with a different remedy."
+  },
+  "acceptable_output": {
+    "accepted_codes": [
+      "missing_balances",
+      "declared_unreadable"
+    ],
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "failed_missing_opening_balance",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/bank-missing-opening.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

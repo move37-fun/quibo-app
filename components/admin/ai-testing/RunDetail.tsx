@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type {
@@ -176,14 +177,15 @@ export function RunDetail({ runId }: { runId: string }) {
                 Open source PDF
               </Button>
               {file.parsed !== null && (
-                <details>
-                  <summary className="cursor-pointer font-medium">
-                    Validated extraction
-                  </summary>
-                  <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-all">
+                <CollapsibleSection
+                  title="Validated extraction"
+                  defaultOpen={false}
+                  keepMounted
+                >
+                  <pre className="mt-2 max-h-64 overflow-auto rounded-md border p-3 text-xs whitespace-pre-wrap break-all">
                     {JSON.stringify(file.parsed, null, 2)}
                   </pre>
-                </details>
+                </CollapsibleSection>
               )}
               <p className="break-all text-muted-foreground">
                 Prompt {file.promptSha256 ?? "unavailable"}
@@ -244,14 +246,16 @@ export function RunDetail({ runId }: { runId: string }) {
             </p>
           ) : (
             result.run.requestSnapshots.map((snapshot, index) => (
-              <details key={JSON.stringify(snapshot)}>
-                <summary className="cursor-pointer text-sm font-medium">
-                  Request {index + 1} · {String(snapshot.kind ?? "unknown")}
-                </summary>
-                <pre className="mt-2 max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs whitespace-pre-wrap break-all">
+              <CollapsibleSection
+                key={JSON.stringify(snapshot)}
+                title={`Request ${index + 1} · ${String(snapshot.kind ?? "unknown")}`}
+                defaultOpen={false}
+                keepMounted
+              >
+                <pre className="mt-2 max-h-96 overflow-auto rounded-md border p-3 text-xs whitespace-pre-wrap break-all">
                   {JSON.stringify(snapshot, null, 2)}
                 </pre>
-              </details>
+              </CollapsibleSection>
             ))
           )}
         </CardContent>

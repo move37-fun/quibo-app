@@ -560,7 +560,7 @@ export function accountingDateFor(
  * Prepare a SA100 + SA103S return from real figures and the taxpayer's details.
  *
  * Box values come entirely from `computeSa103sBoxes` (the SSOT arithmetic: box 9 = turnover,
- * box 20 = total allowable expenses, box 21 = box 9 − box 20, box 38 = CIS), and the box
+ * box 20 = total allowable expenses, profit/loss in boxes 21/22 and 28/32, box 38 = CIS), and the box
  * numbers/labels/order from `SA103S_BOX_MAP`. Pure and deterministic.
  */
 export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
@@ -568,11 +568,14 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
 
   // Map each SSOT box key to its computed value. Keyed by Sa103sBoxKey so a new box in the
   // map without a value here is a compile error rather than a silent gap. A `null` means the
-  // box is meant to stay EMPTY (boxes 28/31 when the net profit isn't positive), not zero.
+  // box is meant to stay EMPTY (profit and loss boxes when inapplicable), not zero.
   const valueByKey: Record<Sa103sBoxKey, number | null> = {
     turnover: boxes.box9,
     totalAllowableExpenses: boxes.box20,
-    netProfit: boxes.box21,
+    // HMRC prints profit and loss in different boxes. The signed PDF layout
+    // still refuses loss boxes until their coordinates are approved.
+    netProfit: boxes.box21 > 0 ? boxes.box21 : null,
+    netLoss: boxes.box22,
     // Box 25 — null when there is no vehicle claim, so the box drops out of the return
     // entirely rather than printing a 0 the subbie never asserted.
     capitalAllowances: boxes.box25,
@@ -580,6 +583,7 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
     otherBusinessIncome: boxes.box10,
     netBusinessProfit: boxes.box28,
     totalTaxableProfits: boxes.box31,
+    netBusinessLoss: boxes.box32,
     cisDeducted: boxes.box38,
   };
 
@@ -599,9 +603,9 @@ export function prepareSa103sReturn(input: Sa103sReturnInput): PreparedReturn {
   // still-forbidden capital-allowance box to the map would tick "traditional accounting" or
   // populate a box Aaron requires empty, on a return the subbie signs, while every figure
   // still reconciles and every existing test stays green. It also protects the REAL box 28/31
-  // formula in `computeSa103sBoxes` (box 28 = box 21 + box 26 + box 27 − boxes 22 to 25.2, box
-  // 31 = box 28 + box 30 − box 29), which needs boxes 22–24, 25.1, 25.2, 26, 27, 29 and 30 to
-  // stay at zero. Box 25 is the one deliberate exception: a car claimed on actual costs cannot
+  // formula in `computeSa103sBoxes` (profit in boxes 28/31, loss in box 32), which needs
+  // boxes 23, 24, 25.1, 25.2, 26, 27, 29 and 30 to stay empty. Box 22 is populated on a
+  // loss, and box 25 is a deliberate exception: a car claimed on actual costs cannot
   // be expensed under the cash basis, so its relief is a capital allowance there instead, and
   // `computeSa103sBoxes` subtracts it as a real term rather than assuming it's empty. See
   // SA103S_CASH_BASIS_EMPTY_BOXES for Aaron's wording and box 8's inverted polarity.

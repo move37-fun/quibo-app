@@ -1,9 +1,8 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { getDeclarationStore } from "@/lib/declarations/store";
-import { loadRevisionCandidate, revisionArtifactDigest } from "./candidate";
+import { loadRevisionCandidate } from "./candidate";
 import type { OwnedRevisionCase } from "./ownership";
-import { stageRevisionPdf } from "./pdf";
 import { resolvePaidPurchase } from "./purchase";
 import { getRevisionStore, type RevisionStore } from "./store";
 import type {
@@ -89,16 +88,6 @@ export interface PublishDependencies {
     draftId: string,
     digest: string,
   ): Promise<{ id: string; leadId: string } | null | "unavailable">;
-  stage(
-    candidate: import("./types").RevisionCandidate,
-    context: import("./filing-guidance").RevisionPdfContext,
-    digest: string,
-    leadId: string,
-    recovery?: {
-      originalArtifactId: string;
-      profile: import("@/lib/pdf-rendering/profiles").RenderingProfileId;
-    },
-  ): Promise<string | null>;
 }
 export async function publishReturnRevision(
   owner: OwnedRevisionCase,
@@ -156,37 +145,16 @@ export async function publishReturnRevision(
   const published = await deps.store.listPublished(purchase.id);
   if (!published || published === "unavailable")
     return { kind: "error", code: "unavailable" };
-  const context = {
-    version: (published.at(-1)?.version ?? 0) + 1,
-    filingStatus: draft.filingStatus,
-  };
-  const artifactDigest = await revisionArtifactDigest(
-    candidate.digest,
-    context,
-  );
-  let artifactId: string | null;
-  try {
-    artifactId = await deps.stage(
-      candidate,
-      context,
-      artifactDigest,
-      owner.leadId,
-    );
-  } catch {
-    artifactId = null;
-  }
-  if (!artifactId) return { kind: "error", code: "pdf_unavailable" };
   return deps.store.publish({
     ...input,
     leadId: owner.leadId,
     candidate,
-    artifactId,
-    artifactDigest,
-    expectedVersion: context.version,
+    artifactId: null,
+    expectedVersion: (published.at(-1)?.version ?? 0) + 1,
   });
 }
 export function publicationDependencies(
-  request?: Request,
+  _request?: Request,
 ): PublishDependencies {
   return {
     store: getRevisionStore(),
@@ -194,14 +162,5 @@ export function publicationDependencies(
     candidate: loadRevisionCandidate,
     declaration: (id, digest) =>
       getDeclarationStore().currentForRevision(id, digest),
-    stage: (candidate, context, digest, leadId, recovery) =>
-      stageRevisionPdf(
-        leadId,
-        candidate.snapshot,
-        context,
-        digest,
-        request,
-        recovery,
-      ),
   };
 }

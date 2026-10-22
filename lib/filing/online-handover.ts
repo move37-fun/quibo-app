@@ -6,7 +6,8 @@
  *
  * IT READS `prepareSa103sReturn`'S OUTPUT AND COMPUTES NOTHING. That is the whole point —
  * Rich's scope reminder was "the figures presented must be the same ones the paper pack would
- * carry, from the same computation — not a second implementation that can drift". There is no
+ * carry, from the same computation — not a second implementation that can drift". Losses use
+ * this online route because their paper box coordinates are not signed off. There is no
  * arithmetic here to drift: box values arrive already computed, and the rows themselves (number,
  * label, hint, order) are read from `SA103S_BOX_MAP` / `SA103S_DETAIL_BOX_MAP` rather than
  * restated — so the online surface cannot fall behind the printed one when a box is added.
@@ -57,8 +58,7 @@ export interface OnlineHandover {
   /** Boxes 1, 2, 5Q, (5), 6Q, (6), 7, 8 — empty on the handwritten route (see below). */
   business: readonly HandoverRow[];
   /**
-   * Every money box in `SA103S_BOX_MAP`, in the map's own reading order (9, 20, 21, 25, 28,
-   * 31, 38 today). DERIVED from the map rather than listed here, so a box added there appears
+   * Every money box in `SA103S_BOX_MAP`, in the map's own reading order. DERIVED from the map rather than listed here, so a box added there appears
    * in the online handover as well as on the printed form.
    */
   figures: readonly HandoverRow[];
@@ -87,10 +87,8 @@ export function onlineHandoverFrom(prepared: PreparedReturn): OnlineHandover {
   // return quietly missing a box the paper subbie gets. Box 25 (a car claimed on actual costs)
   // is exactly that case, and it needed no change here — it arrived through the map.
   //
-  // The HINT is carried because boxes 21, 28 and
-  // 31 are the SAME figure on this route, and the hint ("the same figure as box 21…") is the
-  // only thing on screen saying so. Without it a subbie reads three identical amounts under
-  // three bare form labels and can add them up into a wrong return.
+  // Carry the hints so the subbie can distinguish the intermediate profit or loss
+  // from the after-allowances result. These are comparisons, not extra income.
   //
   // A box the form wants only when positive is ABSENT from `sa103s`, and that absence becomes
   // the "leave it blank" instruction rather than a zero.

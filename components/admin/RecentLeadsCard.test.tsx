@@ -22,11 +22,11 @@ const leads: RecentLead[] = Array.from({ length: 6 }, (_, index) => ({
 afterEach(cleanup);
 
 describe("RecentLeadsCard", () => {
-  it("shows five useful lead rows and a route to the full table", () => {
+  it("shows available recent leads with a row-limit footer and a route to the full table", () => {
     render(<RecentLeadsCard leads={leads} />);
 
     expect(screen.getByRole("table")).toBeTruthy();
-    expect(screen.getByRole("table")?.querySelectorAll("tr")).toHaveLength(6);
+    expect(screen.getByRole("table")?.querySelectorAll("tr")).toHaveLength(7);
     const leadRow = screen.getByRole("link", { name: /Lead 0/ });
     fireEvent.click(screen.getByText("lead0@example.com"));
     expect(push).toHaveBeenLastCalledWith("/admin/leads/lead-0");
@@ -34,7 +34,10 @@ describe("RecentLeadsCard", () => {
     expect(push).toHaveBeenCalledTimes(2);
     expect(screen.getByText("lead0@example.com")).toBeTruthy();
     expect(screen.getByText("07700 900000")).toBeTruthy();
-    expect(screen.queryByText("Lead 5")).toBeNull();
+    expect(screen.getByText("Lead 5")).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Rows per page" }),
+    ).toBeTruthy();
     expect(
       screen.getByRole("link", { name: "View all leads" }).getAttribute("href"),
     ).toBe("/admin/leads");

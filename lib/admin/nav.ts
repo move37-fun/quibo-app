@@ -1,5 +1,5 @@
 /**
- * Admin sidebar navigation. Top-level links (Overview, Leads, Messaging, Admins)
+ * Admin sidebar navigation. Top-level links (Overview, Leads, Messaging, Users)
  * plus one collapsible "Records" group for the read-only data tables. Icons are
  * lucide components. Drives components/admin/AppSidebar.tsx.
  */
@@ -14,11 +14,12 @@ import {
   type LucideIcon,
   Mail,
   MessageCircle,
+  PlayCircle,
   ScanText,
   ScrollText,
-  ShieldCheck,
   UserRound,
   Users,
+  UsersRound,
 } from "lucide-react";
 
 export interface NavLink {
@@ -46,6 +47,7 @@ export const ADMIN_NAV_MAIN: NavLink[] = [
   { label: "Leads", href: "/admin/leads", icon: Users },
   { label: "AI testing", href: "/admin/ai-testing", icon: FlaskConical },
   { label: "Messaging", href: WHATSAPP_NAV_HREF, icon: MessageCircle },
+  { label: "Journey video", href: "/admin/journey-video", icon: PlayCircle },
 ];
 
 /** Collapsible group of read-only record tables. */
@@ -72,7 +74,7 @@ export const ADMIN_NAV_RECORDS: NavGroup = {
 
 /** Links shown after the Records group. */
 export const ADMIN_NAV_SECONDARY: NavLink[] = [
-  { label: "Admins", href: "/admin/admins", icon: ShieldCheck },
+  { label: "Users", href: "/admin/admins", icon: UsersRound },
 ];
 
 /**
