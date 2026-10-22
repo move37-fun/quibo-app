@@ -78,6 +78,19 @@ describe("pipeline caps", () => {
     ).toEqual({ kind: "exceeded", cap: "steps_today" });
   });
 
+  it("admits campaign traffic beyond the former 300-step ceiling", () => {
+    expect(isWithinPipelineCaps({ ...within, stepsToday: 300 })).toEqual({
+      kind: "within",
+    });
+    expect(isWithinPipelineCaps({ ...within, stepsToday: 899 })).toEqual({
+      kind: "within",
+    });
+    expect(isWithinPipelineCaps({ ...within, stepsToday: 900 })).toEqual({
+      kind: "exceeded",
+      cap: "steps_today",
+    });
+  });
+
   it("reports the per-batch cap first when several are exceeded", () => {
     // Deterministic precedence so an alert names one cause, not "some cap".
     expect(
