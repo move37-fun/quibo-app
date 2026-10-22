@@ -38,6 +38,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
  * the column from a NEW migration, since an applied one will not run again.
  */
 export type AuditAction =
+  | "statement_processing_hold_resolved"
   | "file_opened"
   | "message_sent"
   | "admin_invited"
@@ -269,5 +270,32 @@ export async function logAdminAction(entry: AuditEntry): Promise<boolean> {
     // (network, malformed metadata) must still come back as a plain false.
     console.error("[audit] unexpected failure", entry.action, err);
     return false;
+  }
+}
+
+/** Resolution RPC verifies this exact row before issuing a one-use send permit. */
+export async function logAdminActionWithId(
+  entry: AuditEntry,
+): Promise<string | null> {
+  try {
+    const svc = getServiceSupabase();
+    if (!svc) return null;
+    const { data, error } = await svc
+      .from("admin_audit_log")
+      .insert({
+        actor_id: entry.actor?.id ?? null,
+        actor_email: entry.actor?.email ?? null,
+        action: entry.action,
+        subject_type: entry.subjectType ?? null,
+        subject_id: entry.subjectId ?? null,
+        lead_id: entry.leadId ?? null,
+        outcome: entry.outcome ?? "success",
+        metadata: entry.metadata ?? null,
+      })
+      .select("id")
+      .single();
+    return error || !data ? null : data.id;
+  } catch {
+    return null;
   }
 }

@@ -23,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   aiParseEnabled: true,
   categoriseEnabled: true,
+  runtimeCategoriseEnabled: false,
   taxonomySignedOff: true,
   apiKey: "sk-ant-test" as string | undefined,
 }));
@@ -31,12 +32,14 @@ vi.mock("@/config/ai-parse", () => ({
   get AI_PARSE_ENABLED() {
     return state.aiParseEnabled;
   },
+  isAiParseEnabled: () => state.aiParseEnabled,
 }));
 
 vi.mock("@/config/expense-categorize", () => ({
   get EXPENSE_CATEGORIZE_ENABLED() {
     return state.categoriseEnabled;
   },
+  isExpenseCategorizeEnabled: () => state.runtimeCategoriseEnabled,
 }));
 
 /**
@@ -382,6 +385,7 @@ beforeEach(() => {
   }));
   state.aiParseEnabled = true;
   state.categoriseEnabled = true;
+  state.runtimeCategoriseEnabled = false;
   state.taxonomySignedOff = true;
   state.apiKey = "sk-ant-test";
 
@@ -1348,6 +1352,13 @@ describe("runCategorize", () => {
     ).resolves.toEqual({ kind: "refused", code: "disabled", status: 404 });
     expect(getBatch).not.toHaveBeenCalled();
     expect(sendGroupsForCategorize).not.toHaveBeenCalled();
+  });
+
+  it("uses the current Queue invocation's categorization gate after a cold module import", async () => {
+    state.categoriseEnabled = false;
+    state.runtimeCategoriseEnabled = true;
+    await runCategorize({ batchId: BATCH, force: false, actor: null });
+    expect(getBatch).toHaveBeenCalled();
   });
 
   it("refuses `disabled` while EXPENSE_TAXONOMY_SIGNED_OFF is off", async () => {

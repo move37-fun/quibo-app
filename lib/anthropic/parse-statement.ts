@@ -84,6 +84,7 @@ interface SendInput {
   apiKey: string;
   /** Server-resolved attribution; never read from a customer body. */
   costContext?: AiCostContext;
+  signal?: AbortSignal;
   /** Server-resolved and batch-pinned. Never read a version id from a customer body. */
   promptVersion?: ResolvedPromptVersion;
   document?: RequestDocumentMetadata;
@@ -106,10 +107,20 @@ function defaultClient(
   apiKey: string,
   context: AiCostContext | undefined,
   stage: AiStage,
+  sha256: string | null,
+  signal?: AbortSignal,
 ): MessageCreator {
   return async (params) => {
     if (!context) throw new Error("AI cost attribution unavailable");
-    return createTrackedMessage({ apiKey, context, stage, params });
+    return createTrackedMessage({
+      apiKey,
+      context,
+      stage,
+      params,
+      parseSha256: sha256,
+      maxRetries: 0,
+      signal,
+    });
   };
 }
 
@@ -164,7 +175,14 @@ async function sendForParse(input: ParseRequest): Promise<TransportResult> {
   }
 
   const create =
-    input.client ?? defaultClient(input.apiKey, input.costContext, input.kind);
+    input.client ??
+    defaultClient(
+      input.apiKey,
+      input.costContext,
+      input.kind,
+      input.document?.sha256 ?? null,
+      input.signal,
+    );
 
   let message: FinalMessage;
   try {

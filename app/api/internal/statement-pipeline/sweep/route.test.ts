@@ -1,15 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/config/auto-pipeline", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/config/auto-pipeline")>()),
-  AUTO_PIPELINE_ENABLED: true,
-}));
 vi.mock("@/lib/env", () => ({ readEnv: vi.fn() }));
 vi.mock("@/lib/bank-statements/pipeline-lease", () => ({
   listStalledPipelineBatches: vi.fn(),
 }));
 vi.mock("@/lib/bank-statements/pipeline-resume", () => ({
   resumeBatch: vi.fn(),
+}));
+const queue = vi.hoisted(() => ({ enabled: false, recover: vi.fn() }));
+vi.mock("@/lib/pipeline/recovery", () => ({
+  recoverExpiredStatementWork: queue.recover,
+}));
+vi.mock("@/config/auto-pipeline", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/auto-pipeline")>()),
+  AUTO_PIPELINE_ENABLED: true,
+  isDurableStatementQueueEnabled: () => queue.enabled,
 }));
 
 import { MAX_PIPELINE_RESUMES_PER_SWEEP } from "@/config/auto-pipeline";
@@ -34,6 +39,8 @@ const post = (auth = `Bearer ${TOKEN}`) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  queue.enabled = false;
+  queue.recover.mockResolvedValue({ held: 2, enqueued: 3 });
   mockEnv.mockImplementation((key) =>
     key === "PIPELINE_TOKEN" ? TOKEN : undefined,
   );
@@ -42,6 +49,18 @@ beforeEach(() => {
 });
 
 describe("POST /api/internal/statement-pipeline/sweep", () => {
+  it("reconciles uncertain work and queues both document families", async () => {
+    queue.enabled = true;
+    const res = await post();
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      ok: true,
+      held: 2,
+      enqueued: 3,
+    });
+    expect(queue.recover).toHaveBeenCalledOnce();
+    expect(mockList).not.toHaveBeenCalled();
+  });
   it("refuses a request with no bearer token", async () => {
     const res = await post("");
     expect(res.status).toBe(401);

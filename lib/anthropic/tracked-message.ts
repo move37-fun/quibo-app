@@ -10,6 +10,7 @@ import type {
   AiStage,
   FinishAiRequest,
 } from "@/lib/ai-costs/types";
+import { beginGuardedStatementRequest } from "@/lib/pipeline/ai-transmission-guard";
 
 /** Capture cost even when the response will subsequently be refused, truncated or rejected by a parser. */
 export async function createTrackedMessage(
@@ -18,6 +19,10 @@ export async function createTrackedMessage(
     context: AiCostContext;
     stage: AiStage;
     params: Anthropic.MessageStreamParams;
+    /** Live statement parses use one SDK attempt and an atomic guarded ledger begin. */
+    parseSha256?: string | null;
+    maxRetries?: number;
+    signal?: AbortSignal;
   },
   dependencies: { ledger?: AiRequestLedger; fetch?: typeof fetch } = {},
 ): Promise<Anthropic.Message> {
@@ -69,7 +74,7 @@ export async function createTrackedMessage(
     const id = crypto.randomUUID();
     // A plain local Error is non-retryable middleware failure; no provider call has happened.
     try {
-      await ledger.begin({
+      const beginInput = {
         id,
         operationId,
         attemptNumber: Number(
@@ -79,7 +84,16 @@ export async function createTrackedMessage(
         stage: input.stage,
         requestedModel: input.params.model,
         startedAt: new Date().toISOString(),
-      });
+      };
+      if (input.parseSha256 !== undefined && !input.context.testRunId) {
+        const result = await beginGuardedStatementRequest({
+          ...beginInput,
+          sha256: input.parseSha256,
+        });
+        if (result !== "begun") throw new Error("Statement needs staff review");
+      } else {
+        await ledger.begin(beginInput);
+      }
     } catch {
       throw new Error("AI cost tracking unavailable");
     }
@@ -111,11 +125,14 @@ export async function createTrackedMessage(
     apiKey: input.apiKey,
     middleware: [middleware],
     logLevel: "off",
+    maxRetries: input.maxRetries,
     ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
   });
   let message: Anthropic.Message;
   try {
-    message = await client.messages.stream(input.params).finalMessage();
+    message = await client.messages
+      .stream(input.params, { signal: input.signal })
+      .finalMessage();
   } catch (error) {
     if (activeId && !finished.has(activeId))
       await failed(activeId, "stream_interrupted");

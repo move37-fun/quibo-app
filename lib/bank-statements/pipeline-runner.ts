@@ -48,12 +48,15 @@ import { retirePipelineBatch } from "./pipeline-queue";
 
 import {
   AUTO_PIPELINE_ENABLED,
+  isAutoPipelineEnabled,
   MAX_CHAIN_DEPTH,
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { runStatementAiStep } from "@/lib/pipeline/ai-step-deadline";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
+import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
 import { summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { runCategorize, runParseFile } from "./pipeline";
@@ -184,14 +187,27 @@ export async function dispatchNextHop(input: {
  * every dispatch. It is NOT read from a caller's body by the route — see the route's
  * validation — so it can only ever be this function's own successor.
  */
-export async function advancePipeline(input: {
+type PipelineInput = {
   batchId: string;
   hop: number;
   /** Position in this chain. Absent ⇒ 0, for a caller that predates the bound. */
   chainDepth?: number;
-}): Promise<void> {
+};
+type QueueOutcome = "done" | "next" | "review" | "retry";
+export function advancePipeline(
+  input: PipelineInput & { queueMode: true },
+): Promise<QueueOutcome>;
+export function advancePipeline(
+  input: PipelineInput & { queueMode?: false },
+): Promise<undefined>;
+export async function advancePipeline(
+  input: PipelineInput & { queueMode?: boolean },
+): Promise<QueueOutcome | undefined> {
   const { batchId, hop } = input;
-  const origin = await getPipelineBaseUrl();
+  const queueMode = input.queueMode === true;
+  const outcome = (value: "done" | "next" | "review" | "retry") =>
+    queueMode ? value : undefined;
+  const origin = queueMode ? undefined : await getPipelineBaseUrl();
   const chainDepth = input.chainDepth ?? 0;
 
   // Held so the catch below can release a lease this function claimed, and alert
@@ -205,7 +221,8 @@ export async function advancePipeline(input: {
     // Read here as well as in the route, for the same reason runParseFile reads
     // AI_PARSE_ENABLED itself: any non-HTTP caller inherits the gate rather than
     // having to remember it. Both reads are of one const, so they cannot disagree.
-    if (!AUTO_PIPELINE_ENABLED) return;
+    if (!(queueMode ? isAutoPipelineEnabled() : AUTO_PIPELINE_ENABLED))
+      return outcome("retry");
 
     if (hop >= MAX_PIPELINE_STEPS_PER_BATCH) {
       // Checked BEFORE any read, so a runaway chain costs nothing per hop. The cap it
@@ -214,7 +231,7 @@ export async function advancePipeline(input: {
         batchId,
         hop,
       });
-      return;
+      return outcome("done");
     }
 
     // `readBatch`, NOT `getBatch`: the two outcomes below need different
@@ -234,10 +251,10 @@ export async function advancePipeline(input: {
         hop,
         error: read.error,
       });
-      return;
+      return outcome("retry");
     }
     if (read.kind === "absent") {
-      return;
+      return outcome("done");
     }
     const batch = read.batch;
     leadId = batch.leadId;
@@ -257,7 +274,7 @@ export async function advancePipeline(input: {
       // function: with the operator click removed, a customer stalled here has
       // nobody told unless this fires.
       console.error("[pipeline] batch state unreadable; stopping", { batchId });
-      return;
+      return outcome("retry");
     }
 
     const statuses = summarizeParsedFiles(
@@ -270,7 +287,7 @@ export async function advancePipeline(input: {
     // Reused categories cover only unchanged groups. Rebuild grouping for those
     // replacements so a partial cache cannot retire a batch prematurely.
     const processing = await readCustomerProcessing(batchId);
-    if (!processing) return;
+    if (!processing) return outcome("retry");
     const decision = nextStep(
       statusesWithRequestedRetries(statuses, processing.retries),
       {
@@ -280,7 +297,7 @@ export async function advancePipeline(input: {
 
     if (decision.kind === "done") {
       await retirePipelineBatch(batchId);
-      return;
+      return outcome("done");
     }
     if (decision.kind === "stop") {
       await retirePipelineBatch(batchId);
@@ -291,7 +308,7 @@ export async function advancePipeline(input: {
       // Nothing wakes a human, so a subbie stopped one step short of paying waits
       // until someone opens /admin. This is the single biggest consequence of that
       // removal; see the PR that made it.
-      return;
+      return outcome("done");
     }
 
     const step = decision.step;
@@ -310,7 +327,7 @@ export async function advancePipeline(input: {
       // admin click, because the admin routes take no lease. "unavailable" has already
       // been logged by the lease. Neither is a stall to wake someone for, and neither
       // holds a lease to release.
-      return;
+      return outcome(claim.kind === "unavailable" ? "retry" : "done");
     }
     claimId = claim.id;
 
@@ -331,24 +348,53 @@ export async function advancePipeline(input: {
     // not be resolved" (a bare `actor: null` on its own). Without it this row
     // would be indistinguishable on /admin/audit from a broken lookup. See
     // AuditEntry.systemActor (lib/admin/audit.ts) for the full reasoning.
-    const result =
-      step.kind === "parse"
-        ? await runParseFile({
+    let result:
+      | Awaited<ReturnType<typeof runParseFile>>
+      | Awaited<ReturnType<typeof runCategorize>>;
+    if (step.kind === "parse") {
+      const file = batch.files[step.fileIndex];
+      if (!file?.id || !leadId) {
+        await finishPipelineStep(
+          claimId,
+          "failed",
+          "file_identity_unavailable",
+        );
+        claimId = null;
+        return outcome("retry");
+      }
+      const execution = await runStatementAiStep({
+        documentId: file.id,
+        leadId,
+        family: file.sourceType ?? "bank",
+        sha256: file.sha256 ?? null,
+        claimId,
+        // The database assessment checks for a parsed payload saved after the
+        // most recent AI request; a caller's in-memory report is not that proof.
+        hasSavedResult: async () => false,
+        work: (signal) =>
+          runParseFile({
             batchId,
             index: step.fileIndex,
-            // NEVER force. nextStep only ever selects an unparsed file, and forcing
-            // would re-send a statement that already reconciled — a fresh,
-            // irreversible disclosure with nothing to gain.
             force: false,
             actor: null,
             systemActor: true,
-          })
-        : await runCategorize({
-            batchId,
-            force: false,
-            actor: null,
-            systemActor: true,
-          });
+            signal,
+          }),
+      });
+      if (execution.kind === "needs_review") {
+        await finishPipelineStep(claimId, "held", "uncertain_ai");
+        claimId = null;
+        return outcome("review");
+      }
+      result = execution.value;
+    } else {
+      result = await runCategorize({
+        batchId,
+        force: false,
+        actor: null,
+        systemActor: true,
+      });
+    }
 
     // TWO KINDS OF STOP, and the second one is the subtle one.
     //
@@ -368,9 +414,8 @@ export async function advancePipeline(input: {
     //
     // So the lease is released `failed` with a `persist_failed` detail and ops is
     // alerted — the admin fallback (which takes no lease) is how it gets picked up.
-    const ok = result.kind === "ok";
     let stopReason: string | null = null;
-    if (!ok) {
+    if (result.kind === "refused") {
       stopReason = result.code;
     } else if (!result.report.stored) {
       stopReason = "persist_failed";
@@ -386,7 +431,7 @@ export async function advancePipeline(input: {
     claimId = null;
 
     if (stopReason) {
-      return;
+      return outcome("done");
     }
 
     // ⚠️ THE CASE GOES QUIET HERE. The categorise insert is the first point at which
@@ -405,7 +450,7 @@ export async function advancePipeline(input: {
     // read that alerted ops. Stopping here leaves the batch with no live claim, which
     // is precisely what the cron sweep looks for, so the next leg starts within a
     // minute. NOT ALERTED: this is the normal end of a leg, not a fault.
-    if (chainDepth >= MAX_CHAIN_DEPTH) {
+    if (!queueMode && chainDepth >= MAX_CHAIN_DEPTH) {
       console.log(
         "[pipeline] chain depth reached; leaving the rest to the sweep",
         {
@@ -414,7 +459,17 @@ export async function advancePipeline(input: {
           chainDepth,
         },
       );
-      return;
+      return outcome("done");
+    }
+
+    if (queueMode) {
+      const queued = await enqueueStatementWork({
+        version: 1,
+        kind: "bank_card_batch",
+        batchId,
+        hop: hop + 1,
+      });
+      return outcome(queued ? "next" : "retry");
     }
 
     await dispatchNextHop({
@@ -424,6 +479,7 @@ export async function advancePipeline(input: {
       leadId,
       origin,
     });
+    return;
   } catch (err) {
     // Nothing above is documented to throw, so reaching here is a bug — but it runs
     // inside waitUntil, where a rejection is an unattributable background crash AND
@@ -434,5 +490,13 @@ export async function advancePipeline(input: {
       error: err instanceof Error ? err.message : String(err),
     });
     if (claimId) await finishPipelineStep(claimId, "failed", "runner_threw");
+    return outcome("retry");
   }
+}
+
+export async function advanceBankCardQueueStep(input: {
+  batchId: string;
+  hop: number;
+}): Promise<"done" | "next" | "review" | "retry"> {
+  return advancePipeline({ ...input, queueMode: true });
 }

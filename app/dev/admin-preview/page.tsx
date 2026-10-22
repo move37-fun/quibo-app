@@ -121,6 +121,12 @@ export default function AdminPreviewPage() {
       files: [
         {
           name: "October bank statement.pdf",
+          documentId: "11111111-1111-4111-8111-111111111111",
+          processingHold: {
+            id: "44444444-4444-4444-8444-444444444444",
+            reason: "uncertain_ai",
+            detectedAt: "2026-10-22T12:00:00Z",
+          },
           path: "fixture/bank.pdf",
           type: "application/pdf",
           size: 520000,

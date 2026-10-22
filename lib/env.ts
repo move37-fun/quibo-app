@@ -9,6 +9,7 @@
  */
 
 import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { currentQueueEnv } from "@/lib/pipeline/queue-context";
 
 export interface AppEnv {
   /** Direct WhatsApp integration, bound to each environment's real sender. Unset keeps Twilio. */
@@ -313,6 +314,8 @@ export interface AppEnv {
    * automation must not kill the human fallback that rescues a stalled batch.
    */
   AUTO_PIPELINE_ENABLED?: string;
+  /** Default-off switch for the durable Cloudflare Queue transport. */
+  DURABLE_STATEMENT_QUEUE_ENABLED?: string;
 
   /**
    * Bearer secret for POST /api/internal/statement-pipeline/step, the trampoline the
@@ -344,6 +347,8 @@ export interface AppEnv {
 
 /** Read a single env value, preferring the Cloudflare context, then process.env. */
 export function readEnv(key: keyof AppEnv): string | undefined {
+  const fromQueue = currentQueueEnv()?.[key];
+  if (typeof fromQueue === "string" && fromQueue.length > 0) return fromQueue;
   try {
     const cf = getCloudflareContext();
     const fromCf = (

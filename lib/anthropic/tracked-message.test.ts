@@ -77,13 +77,37 @@ it("records a failed SDK retry separately without changing the payload", async (
         )
       : sse();
   }) as typeof globalThis.fetch;
-  await createTrackedMessage(input, { ledger: f.ledger, fetch });
+  await createTrackedMessage(
+    { ...input, stage: "merchant_category" },
+    { ledger: f.ledger, fetch },
+  );
   expect(f.starts.map((x) => x.attemptNumber)).toEqual([0, 1]);
   expect(new Set(f.starts.map((x) => x.operationId)).size).toBe(1);
   expect(f.finishes.map((x) => x.quote.status)).toEqual([
     "unavailable",
     "priced",
   ]);
+});
+it("does not retry a statement parse request after the provider returns an error", async () => {
+  const f = fixture();
+  const fetch = vi.fn(
+    async () =>
+      new Response(
+        JSON.stringify({
+          type: "error",
+          error: { type: "api_error", message: "fixture" },
+        }),
+        { status: 500, headers: { "retry-after": "0" } },
+      ),
+  ) as typeof globalThis.fetch;
+  await expect(
+    createTrackedMessage(
+      { ...input, maxRetries: 0 },
+      { ledger: f.ledger, fetch },
+    ),
+  ).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(f.starts).toHaveLength(1);
 });
 it("never dispatches when the pending ledger insert fails", async () => {
   const f = fixture();
@@ -119,13 +143,16 @@ it("keeps interrupted streams unknown and does not resend", async () => {
     quote: { status: "unavailable" },
   });
 });
-it("retains default network retry count and unknown cost", async () => {
+it("retains default network retry count for categorization and unknown cost", async () => {
   const f = fixture();
   const fetch = vi.fn(async () => {
     throw new Error("network unavailable");
   });
   await expect(
-    createTrackedMessage(input, { ledger: f.ledger, fetch }),
+    createTrackedMessage(
+      { ...input, stage: "merchant_category" },
+      { ledger: f.ledger, fetch },
+    ),
   ).rejects.toThrow();
   expect(fetch).toHaveBeenCalledTimes(3);
   expect(f.finishes).toHaveLength(3);

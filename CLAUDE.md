@@ -280,6 +280,7 @@ The payment and filing-guide close share `ReturnCloseBody.tsx` on `/dashboard/re
 | --- | --- | --- |
 | Statement parsing | `AI_PARSE_ENABLED` | **SET in both** |
 | Automatic run, no operator click | `AUTO_PIPELINE_ENABLED` + `PIPELINE_TOKEN` secret | **LIVE in both** — ⚠️ the flag alone is never evidence; without the secret it stays silently manual. Prove it via `POST /api/internal/statement-pipeline/step` with a deliberately invalid body: **400** means flag+secret both on, **401** means wrong or empty |
+| Durable Queue transport for bank/card/CIS | `DURABLE_STATEMENT_QUEUE_ENABLED` + `STATEMENT_QUEUE` binding | **Staging ON, production OFF** after additive schema and Queue/DLQ provisioning. Production stays on legacy HTTP until a separate release decision. Queue messages carry opaque IDs only; an uncertain AI ledger request becomes a staff-review hold, never an automatic second send. See [rollout runbook](docs/durable-statement-processing-rollout.md). |
 | Categorisation | `EXPENSE_CATEGORIZE_ENABLED` **and** `EXPENSE_TAXONOMY_SIGNED_OFF` | **SET in both** |
 | Live questions | `EXPENSE_TAXONOMY_SIGNED_OFF` (false ⇒ 404) | built, wired |
 | Recompute | — | built, pure |

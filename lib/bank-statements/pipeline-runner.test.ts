@@ -63,6 +63,8 @@ const h = vi.hoisted(() => ({
   nextStep: vi.fn(),
   runParseFile: vi.fn(),
   runCategorize: vi.fn(),
+  runStatementAiStep: vi.fn(),
+  enqueue: vi.fn(),
   notifyOpsPipelineStalled: vi.fn(),
   sendParseReadyText: vi.fn(),
   /** Call order across the mocked modules, for the "expire before claim" assertion. */
@@ -128,12 +130,22 @@ vi.mock("./pipeline", () => ({
   runParseFile: (input: unknown) => h.runParseFile(input),
   runCategorize: (input: unknown) => h.runCategorize(input),
 }));
+vi.mock("@/lib/pipeline/ai-step-deadline", () => ({
+  runStatementAiStep: (input: unknown) => h.runStatementAiStep(input),
+}));
+vi.mock("@/lib/pipeline/queue-dispatch", () => ({
+  enqueueStatementWork: (message: unknown) => h.enqueue(message),
+}));
 
 import { BATCH_WIDE_FILE_INDEX } from "./pipeline-lease";
 
 afterEach(() => vi.unstubAllEnvs());
 
-import { advancePipeline, dispatchNextHop } from "./pipeline-runner";
+import {
+  advanceBankCardQueueStep,
+  advancePipeline,
+  dispatchNextHop,
+} from "./pipeline-runner";
 
 const BATCH = "11111111-2222-3333-4444-555555555555";
 const LEAD = "lead-1";
@@ -162,10 +174,19 @@ beforeEach(() => {
     h.nextStep,
     h.runParseFile,
     h.runCategorize,
+    h.runStatementAiStep,
+    h.enqueue,
     h.notifyOpsPipelineStalled,
     h.sendParseReadyText,
   ])
     fn.mockReset();
+  h.runStatementAiStep.mockImplementation(
+    async (input: { work: (signal: AbortSignal) => Promise<unknown> }) => ({
+      kind: "completed",
+      value: await input.work(new AbortController().signal),
+    }),
+  );
+  h.enqueue.mockResolvedValue(true);
 
   // The happy path: a one-file batch with nothing parsed yet, so nextStep selects
   // file 0 and the claim succeeds.
@@ -186,6 +207,9 @@ beforeEach(() => {
       leadId: LEAD,
       files: [
         {
+          id: "11111111-1111-4111-8111-111111111111",
+          sha256: "a".repeat(64),
+          sourceType: "bank",
           name: "jan.pdf",
           type: "application/pdf",
           size: 10,
@@ -390,6 +414,20 @@ describe("advancePipeline — what it refuses to do", () => {
 });
 
 describe("advancePipeline — the lease and the hop", () => {
+  it("queues exactly one successor after one saved step, without an HTTP self-hop", async () => {
+    h.env.AUTO_PIPELINE_ENABLED = "true";
+    await expect(
+      advanceBankCardQueueStep({ batchId: BATCH, hop: 2 }),
+    ).resolves.toBe("next");
+    expect(h.enqueue).toHaveBeenCalledWith({
+      version: 1,
+      kind: "bank_card_batch",
+      batchId: BATCH,
+      hop: 3,
+    });
+    expect(h.fetch).not.toHaveBeenCalled();
+    expect(h.runParseFile).toHaveBeenCalledOnce();
+  });
   it("expires stale claims BEFORE attempting its own", async () => {
     // A crashed runner would otherwise hold the step against the admin fallback that
     // exists to rescue it, for the whole TTL.
@@ -532,6 +570,21 @@ describe("advancePipeline — the lease and the hop", () => {
       kind: "run",
       step: { kind: "parse", fileIndex: 4 },
     });
+    h.readBatch.mockResolvedValueOnce({
+      kind: "found",
+      batch: {
+        id: BATCH,
+        leadId: LEAD,
+        files: Array.from({ length: 5 }, (_, fileIndex) => ({
+          id: `11111111-1111-4111-8111-11111111111${fileIndex}`,
+          sha256: "a".repeat(64),
+          sourceType: "bank",
+          name: `file-${fileIndex}.pdf`,
+          type: "application/pdf",
+          path: `l/1/file-${fileIndex}.pdf`,
+        })),
+      },
+    });
 
     await advancePipeline({ batchId: BATCH, hop: 6 });
 
@@ -551,7 +604,19 @@ describe("advancePipeline — the lease and the hop", () => {
       force: false,
       actor: null,
       systemActor: true,
+      signal: expect.any(AbortSignal),
     });
+  });
+
+  it("holds an uncertain model outcome and does not dispatch a successor", async () => {
+    h.runStatementAiStep.mockResolvedValue({ kind: "needs_review" });
+    await advancePipeline({ batchId: BATCH, hop: 0 });
+    expect(h.finishPipelineStep).toHaveBeenCalledWith(
+      "claim-1",
+      "held",
+      "uncertain_ai",
+    );
+    expect(h.fetch).not.toHaveBeenCalled();
   });
 
   it("claims categorise batch-wide and runs it against the named system actor", async () => {

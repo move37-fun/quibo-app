@@ -164,6 +164,35 @@ describe("the CIS half of the read count", () => {
 });
 
 describe("buildParseProgress", () => {
+  it("shows a durable hold before a live claim or automatic retry", () => {
+    const result = buildMergedParseProgress([
+      {
+        files: [
+          {
+            name: "bank.pdf",
+            needsReview: true,
+            reading: true,
+            retryRequested: true,
+          },
+        ],
+        statuses: [{ kind: "unparsed" }],
+      },
+    ]);
+    expect(result.files[0].state).toBe("needs_review");
+    expect(result.read).toBe(0);
+  });
+  it("distinguishes a live claim from a queued file", () => {
+    const result = buildMergedParseProgress([
+      {
+        files: [{ name: "live.pdf", reading: true }, { name: "queued.pdf" }],
+        statuses: [{ kind: "unparsed" }, { kind: "unparsed" }],
+      },
+    ]);
+    expect(result.files.map((file) => file.state)).toEqual([
+      "reading",
+      "waiting",
+    ]);
+  });
   it("maps each parse status to its own customer state", () => {
     const statuses = [
       { kind: "unparsed" },
