@@ -114,6 +114,38 @@ async function checkSourceArithmetic(
     )
       errors.push(`Card statement ${index + 1} does not chain`);
   }
+
+  const balanceForward = JSON.parse(
+    await readFile(
+      join(root, "02-parser-formats/06-balance-forward-bank/expected.json"),
+      "utf8",
+    ),
+  ) as { source_ground_truth: BankTruth[] };
+  if (balanceForward.source_ground_truth.length !== 12)
+    errors.push("Balance-forward corpus must have 12 bank statements");
+  if (
+    balanceForward.source_ground_truth.reduce(
+      (sum, statement) => sum + statement.transactions.length,
+      0,
+    ) !== 349
+  )
+    errors.push("Balance-forward corpus must contain 349 payments");
+  for (const [
+    index,
+    statement,
+  ] of balanceForward.source_ground_truth.entries()) {
+    checkBankArithmetic(
+      statement,
+      `Balance-forward bank statement ${index + 1}`,
+      errors,
+    );
+    if (
+      index &&
+      balanceForward.source_ground_truth[index - 1]?.closingBalancePence !==
+        statement.openingBalancePence
+    )
+      errors.push(`Balance-forward bank statement ${index + 1} does not chain`);
+  }
 }
 
 async function checkCardSettlementSources(

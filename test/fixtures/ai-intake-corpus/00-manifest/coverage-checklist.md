@@ -8,6 +8,7 @@ An included fixture is not a passing live-AI result.
 - [x] Synthetic skewed phone photo (`02-parser-formats/03-phone-photo`)
 - [x] Wrapped years and Sept month spelling (`02-parser-formats/04-sept-and-year-wrap`)
 - [x] Bank purchase and refund in separate columns (`02-parser-formats/05-refund-credit`)
+- [x] Twelve monthly bank PDFs with balance-forward rows (`02-parser-formats/06-balance-forward-bank`)
 - [x] Three consecutive bank statements (`03-reconciliation/01-valid-chain`)
 - [x] Missing month (`03-reconciliation/gap-set`)
 - [x] Overlapping duplicate period (`03-reconciliation/overlap-set`)
