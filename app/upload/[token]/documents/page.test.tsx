@@ -5,10 +5,8 @@
  *
  * This is the new route Task 5 adds, so the cases that matter are the ones
  * that distinguish it from a plain 404 or from the flag-off index page: it
- * must stay dark while `TOKEN_JOURNEY_STEPPED` is off (the route exists in the
- * tree, so only the flag decides whether it answers), and once on, it must
- * offer the skip control the index page never did and point both the skip and
- * the onward button at the bank step.
+ * must hand off to the flag-off Documents page when `TOKEN_JOURNEY_STEPPED` is
+ * off, and render the consolidated Documents station when it is on.
  */
 import { cleanup, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -138,10 +136,18 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token]/documents", () => {
-  it("404s while the stepped journey is off", async () => {
+  it("redirects to the flag-off documents page when the stepped journey is off", async () => {
     state.stepped = false;
-    await expect(renderPage("tok")).rejects.toThrow("NEXT_NOT_FOUND");
-    expect(notFound).toHaveBeenCalled();
+    await expect(renderPage("tok")).rejects.toThrow(
+      "NEXT_REDIRECT:/upload/tok",
+    );
+    expect(notFound).not.toHaveBeenCalled();
+  });
+
+  it("still refuses an unknown token before the flag-off redirect", async () => {
+    state.status = "not_found";
+    await expect(renderPage("unknown")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(redirectMock).not.toHaveBeenCalled();
   });
 
   it("renders the consolidated upload card while the stepped journey is on", async () => {

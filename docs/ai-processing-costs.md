@@ -35,9 +35,10 @@ show `< US$0.01`. Request details show up to six fractional digits.
 ## Capture and failure behaviour
 
 `lib/anthropic/tracked-message.ts` observes each physical HTTP attempt through
-the SDK's per-attempt middleware. It preserves the existing streaming request,
-retry policy and timeout behaviour. Its callers provide server-resolved lead,
-canonical document, batch and test-run IDs. The ledger stores usage and safe
+the SDK's per-attempt middleware. Controlled bank/card live requests keep the
+streaming request but use one physical attempt and a twelve-minute deadline.
+Its callers provide server-resolved lead, canonical document, batch and test-run
+IDs. The ledger stores usage and safe
 accounting metadata only, never documents, prompts, responses or credentials.
 
 The pending row must persist **before** a new request is sent. An unavailable
@@ -50,7 +51,34 @@ cost money. A disconnected stream has unknown final usage. When finalisation
 fails after a model call, its pending row remains visible as unknown; the model
 result is preserved and is never re-sent to repair accounting. An operator can
 use the request ID and timestamp when investigating Anthropic's report. There
-is no automatic repair job or new human alert channel.
+is no automatic repair job. Budget and provider holds send a database-throttled
+staff SMS at most once per reason per rolling day; unknown SMS outcomes are not
+resent automatically.
+
+## Bank and card admission
+
+The bank/card admission gate uses PostgreSQL as the authority for four concurrent
+AI request slots and a reviewed US$100 rolling 24-hour ceiling. Before each live
+model send it reserves a conservative maximum: US$11.60 for a statement parse or
+US$10.40 for merchant categorisation. The bound uses the pinned Opus 5 model,
+one million input tokens priced at the one-hour cache-write rate, and the
+configured maximum output tokens. A changed model, token ceiling, premium speed,
+or server tool request fails closed until the bound is reviewed.
+
+The ledger finalisation replaces each reserve with a priced actual cost. A
+pending, failed or unpriced request retains its maximum for the rolling window.
+The activation timestamp in `statement_ai_budget_policy` excludes earlier
+unreserved requests from the new ceiling; they remain in the ledger and visible
+as unknown costs. Unreserved live requests after activation, including CIS
+while its own gate is still off, count toward the bank/card ceiling.
+
+Capacity waits have a durable queue due time and use no model request or
+pipeline claim. A budget hold rechecks every five minutes, and a provider hold
+rechecks after its cool-down. Staff see those reasons beside recorded costs;
+customers see a saved-document waiting state. A category request with an
+earlier send requires a staff reason in the append-only audit log. The database
+binds that approval to one new physical request. An uncertain parse still uses
+the existing document hold and one-use audited retry permit.
 
 ## Schema and rollout
 

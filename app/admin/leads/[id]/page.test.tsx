@@ -146,6 +146,9 @@ vi.mock("@/lib/admin/ai-costs", () => ({
         }
       : { status: "unavailable" },
 }));
+vi.mock("@/lib/admin/ai-admission-status", () => ({
+  loadLeadAiAdmissionStatus: async () => [],
+}));
 afterEach(() => {
   cleanup();
   costState.available = false;

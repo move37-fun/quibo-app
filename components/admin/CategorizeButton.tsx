@@ -97,7 +97,9 @@ function messageFor(code: string | undefined, status: number): string {
     case "prompt_unavailable":
       return "The AI prompt is unavailable. Retry or ask an administrator";
     case "transport_failed":
-      return "Could not reach Anthropic. Retry";
+      return "Processing stopped. Check the AI request record and review hold before retrying";
+    case "invalid_review_evidence":
+      return "Record at least 10 characters of review evidence";
     case "invalid_response":
       return "Anthropic's response didn't validate. Retry";
     case "forbidden":
@@ -113,12 +115,16 @@ export function CategorizeButton({
   batchId,
   disabledReason,
   alreadyCategorized,
+  controlled = false,
+  reviewNeeded = false,
   appearance = "default",
 }: {
   batchId: string;
   /** Why the button can't be used yet, or `null` when the route should accept it. */
   disabledReason: string | null;
   alreadyCategorized: boolean;
+  controlled?: boolean;
+  reviewNeeded?: boolean;
   /** Document modal action layout with the batch-wide effect explained beside the button. */
   appearance?: "default" | "document";
 }) {
@@ -126,7 +132,7 @@ export function CategorizeButton({
   const [state, setState] = React.useState<RunState>({ kind: "idle" });
 
   /** POST the batch. `force` is only ever true once the caller has confirmed. */
-  async function run(force: boolean) {
+  async function run(force: boolean, reviewEvidence?: string) {
     setState({ kind: "running" });
     try {
       const res = await fetch(
@@ -134,7 +140,7 @@ export function CategorizeButton({
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify(force ? { force: true } : {}),
+          body: JSON.stringify(force ? { force: true, reviewEvidence } : {}),
         },
       );
       const data = (await res.json().catch(() => null)) as
@@ -157,7 +163,7 @@ export function CategorizeButton({
   }
 
   function onClick() {
-    if (alreadyCategorized) {
+    if (alreadyCategorized || reviewNeeded) {
       // Names the cost, per the brief — the route's guard is the actual enforcement;
       // this is only so a human isn't surprised.
       if (
@@ -167,7 +173,15 @@ export function CategorizeButton({
       ) {
         return;
       }
-      void run(true);
+      const reviewEvidence = controlled
+        ? window
+            .prompt(
+              "Record why a second model send is approved after checking the previous request and result (at least 10 characters).",
+            )
+            ?.trim()
+        : undefined;
+      if (controlled && (!reviewEvidence || reviewEvidence.length < 10)) return;
+      void run(true, reviewEvidence);
       return;
     }
     void run(false);
@@ -192,9 +206,11 @@ export function CategorizeButton({
           }
         >
           {appearance === "document"
-            ? alreadyCategorized
-              ? "Rerun AI categorisation for all documents in this upload. You'll confirm before merchant details are sent again."
-              : "Ask AI to assign expense categories to merchants across all documents in this upload."
+            ? reviewNeeded
+              ? "Review the previous AI request before approving another send."
+              : alreadyCategorized
+                ? "Rerun AI categorisation for all documents in this upload. You'll confirm before merchant details are sent again."
+                : "Ask AI to assign expense categories to merchants across all documents in this upload."
             : "AI categorise"}
         </span>
         <Button
@@ -208,9 +224,11 @@ export function CategorizeButton({
           <Sparkles />
           {running
             ? "Categorising…"
-            : alreadyCategorized
-              ? "Re-categorise"
-              : "Categorise"}
+            : reviewNeeded
+              ? "Review and retry"
+              : alreadyCategorized
+                ? "Re-categorise"
+                : "Categorise"}
         </Button>
       </div>
       {disabledReason !== null ? (

@@ -359,7 +359,7 @@ export async function POST(request: Request) {
         files: upload.files.map(markPause),
       })),
       processingPauses: visiblePauses?.length
-        ? visiblePauses.map(({ retryAt }) => ({ retryAt }))
+        ? visiblePauses.map(({ retryAt, reason }) => ({ retryAt, reason }))
         : undefined,
       // TRUE WHEN ANY BATCH ACTUALLY DISPATCHED A HOP. The screen says "we've
       // picked it back up", so anything weaker would be a claim we cannot back: a

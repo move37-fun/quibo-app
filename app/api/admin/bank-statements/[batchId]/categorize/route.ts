@@ -20,10 +20,15 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
+import { isBankCardAiAdmissionEnabled } from "@/config/auto-pipeline";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
 import { requireAdminApi } from "@/lib/admin/api-guard";
+import { logAdminActionWithId } from "@/lib/admin/audit";
+import { isUuid } from "@/lib/admin/audit-fields";
+import { getAdminSupabase } from "@/lib/admin/data";
 import { runCategorize } from "@/lib/bank-statements/pipeline";
+import { retirePipelineBatch } from "@/lib/bank-statements/pipeline-queue";
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +96,46 @@ export async function POST(
   const { force } = parsedForce;
 
   const { batchId } = await context.params;
-  const result = await runCategorize({ batchId, force, actor: profile });
+  let categoryReviewAuditId: string | undefined;
+  if (isBankCardAiAdmissionEnabled() && force) {
+    if (!isUuid(batchId))
+      return NextResponse.json({ error: "invalid_batch" }, { status: 400 });
+    const evidence =
+      typeof (body as { reviewEvidence?: unknown })?.reviewEvidence === "string"
+        ? (body as { reviewEvidence: string }).reviewEvidence.trim()
+        : "";
+    if (evidence.length < 10 || evidence.length > 2000)
+      return NextResponse.json(
+        { error: "invalid_review_evidence" },
+        { status: 400 },
+      );
+    const db = getAdminSupabase();
+    const { data: batch, error } = await db
+      .from("document_batches")
+      .select("lead_id")
+      .eq("id", batchId)
+      .eq("intake_kind", "statement")
+      .maybeSingle();
+    if (error || !batch?.lead_id)
+      return NextResponse.json({ error: "batch_unavailable" }, { status: 409 });
+    categoryReviewAuditId =
+      (await logAdminActionWithId({
+        action: "ai_category_retry_approved",
+        actor: profile,
+        subjectType: "lead",
+        subjectId: batchId,
+        leadId: batch.lead_id,
+        metadata: { evidence },
+      })) ?? undefined;
+    if (!categoryReviewAuditId)
+      return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });
+  }
+  const result = await runCategorize({
+    batchId,
+    force,
+    actor: profile,
+    categoryReviewAuditId,
+  });
 
   if (result.kind === "refused") {
     // The gate above normally answers first, so this branch is belt-and-braces — but
@@ -109,5 +153,7 @@ export async function POST(
     );
   }
 
+  if (result.report.stored && isBankCardAiAdmissionEnabled())
+    await retirePipelineBatch(batchId);
   return NextResponse.json(result.report);
 }

@@ -94,6 +94,11 @@ import type {
  * UI's `messageFor` branches on these, and prose gets reworded.
  */
 export type ParseRefusalCode =
+  | "waiting_capacity"
+  | "budget_hold"
+  | "provider_hold"
+  | "needs_review"
+  | "admission_unavailable"
   | "disabled"
   | "not_configured"
   | "not_found"
@@ -115,6 +120,7 @@ export type ParseRefusalCode =
  */
 export type ParseFileInput = {
   batchId: string;
+  admissionId?: string;
   signal?: AbortSignal;
   /**
    * Which file of the batch to transcribe. A NON-NEGATIVE INTEGER — checked rather
@@ -628,6 +634,7 @@ export async function runParseFile(
           batchId,
           documentId: file.id,
           testRunId: testRun?.id,
+          admissionId: input.admissionId,
         }
       : undefined,
     bytes,
@@ -644,6 +651,15 @@ export async function runParseFile(
     },
   });
   if (!sent.ok) {
+    if (sent.admissionOutcome)
+      return {
+        kind: "refused",
+        code:
+          sent.admissionOutcome === "unavailable"
+            ? "admission_unavailable"
+            : sent.admissionOutcome,
+        status: sent.admissionOutcome === "needs_review" ? 409 : 503,
+      };
     await logAdminAction({
       action: "statements_parsed",
       ...who,
@@ -774,6 +790,8 @@ export type CategorizeRefusalCode =
  */
 export type CategorizeInput = {
   batchId: string;
+  admissionId?: string;
+  categoryReviewAuditId?: string;
   /** Re-send a batch that was already categorised. Never inferred. */
   force: boolean;
   testRun?: {
@@ -1127,13 +1145,25 @@ export async function runCategorize(
   }
 
   const sent = await sendGroupsForCategorize({
-    costContext: { leadId: batch.leadId, batchId, testRunId: testRun?.id },
+    costContext: {
+      leadId: batch.leadId,
+      batchId,
+      testRunId: testRun?.id,
+      admissionId: input.admissionId,
+      categoryReviewAuditId: input.categoryReviewAuditId,
+    },
     groups,
     apiKey,
     promptVersion,
     onRequestPrepared: testRun?.onRequestPrepared,
   });
   if (!sent.ok) {
+    if (sent.admissionOutcome)
+      return {
+        kind: "refused",
+        code: "transport_failed",
+        status: sent.admissionOutcome === "needs_review" ? 409 : 503,
+      };
     // The transmission already happened (or was attempted) by the time this
     // branch runs, so the audit row above stands; this second row records that
     // the attempt failed, mirroring the parse path's failed-transport logging.

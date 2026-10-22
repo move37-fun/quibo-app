@@ -1,6 +1,10 @@
 /** Observe each SDK attempt without reading financial content or changing provider retry semantics. */
 import "server-only";
 import Anthropic, { type Middleware } from "@anthropic-ai/sdk";
+import {
+  AI_STEP_DEADLINE_MS,
+  isBankCardAiAdmissionEnabled,
+} from "@/config/auto-pipeline";
 import { isUuid } from "@/lib/admin/audit-fields";
 import { normalizeAiUsage, quoteAiUsage } from "@/lib/ai-costs/pricing";
 import { type AiRequestLedger, getAiRequestLedger } from "@/lib/ai-costs/store";
@@ -10,7 +14,13 @@ import type {
   AiStage,
   FinishAiRequest,
 } from "@/lib/ai-costs/types";
-import { beginGuardedStatementRequest } from "@/lib/pipeline/ai-transmission-guard";
+import {
+  AiAdmissionError,
+  beginControlledAiRequest,
+  beginGuardedStatementRequest,
+  cancelUnusedAiAdmission,
+  prepareAiAdmission,
+} from "@/lib/pipeline/ai-transmission-guard";
 
 /** Capture cost even when the response will subsequently be refused, truncated or rejected by a parser. */
 export async function createTrackedMessage(
@@ -37,6 +47,28 @@ export async function createTrackedMessage(
   )
     throw new Error("AI cost attribution unavailable");
   const ledger = dependencies.ledger ?? getAiRequestLedger();
+  const controlled =
+    isBankCardAiAdmissionEnabled() &&
+    !input.context.testRunId &&
+    input.stage !== "cis_parse";
+  if (controlled) {
+    const settings = input.params as unknown as Record<string, unknown>;
+    if (
+      (settings.speed && settings.speed !== "standard") ||
+      settings.tools ||
+      settings.service_tier ||
+      settings.inference_geo
+    )
+      throw new AiAdmissionError("unavailable");
+  }
+  const requestSignal = controlled
+    ? input.signal
+      ? AbortSignal.any([
+          input.signal,
+          AbortSignal.timeout(AI_STEP_DEADLINE_MS),
+        ])
+      : AbortSignal.timeout(AI_STEP_DEADLINE_MS)
+    : input.signal;
   const operationId = crypto.randomUUID();
   let activeId: string | null = null;
   const finished = new Set<string>();
@@ -71,7 +103,10 @@ export async function createTrackedMessage(
       quote: { status: "unavailable", reason: "usage_unknown" },
     });
   const middleware: Middleware = async (request, next) => {
-    const id = crypto.randomUUID();
+    const id =
+      controlled && input.context.admissionId
+        ? input.context.admissionId
+        : crypto.randomUUID();
     // A plain local Error is non-retryable middleware failure; no provider call has happened.
     try {
       const beginInput = {
@@ -85,7 +120,17 @@ export async function createTrackedMessage(
         requestedModel: input.params.model,
         startedAt: new Date().toISOString(),
       };
-      if (input.parseSha256 !== undefined && !input.context.testRunId) {
+      if (controlled) {
+        if (!input.context.admissionId)
+          await prepareAiAdmission({
+            ...beginInput,
+            maxTokens: input.params.max_tokens,
+          });
+        await beginControlledAiRequest({
+          ...beginInput,
+          sha256: input.parseSha256 ?? null,
+        });
+      } else if (input.parseSha256 !== undefined && !input.context.testRunId) {
         const result = await beginGuardedStatementRequest({
           ...beginInput,
           sha256: input.parseSha256,
@@ -94,7 +139,9 @@ export async function createTrackedMessage(
       } else {
         await ledger.begin(beginInput);
       }
-    } catch {
+    } catch (error) {
+      if (controlled) await cancelUnusedAiAdmission(id);
+      if (error instanceof AiAdmissionError) throw error;
       throw new Error("AI cost tracking unavailable");
     }
     activeId = id;
@@ -125,17 +172,19 @@ export async function createTrackedMessage(
     apiKey: input.apiKey,
     middleware: [middleware],
     logLevel: "off",
-    maxRetries: input.maxRetries,
+    maxRetries: controlled ? 0 : input.maxRetries,
     ...(dependencies.fetch ? { fetch: dependencies.fetch } : {}),
   });
   let message: Anthropic.Message;
   try {
     message = await client.messages
-      .stream(input.params, { signal: input.signal })
+      .stream(input.params, { signal: requestSignal })
       .finalMessage();
   } catch (error) {
     if (activeId && !finished.has(activeId))
       await failed(activeId, "stream_interrupted");
+    if (error instanceof Error && error.cause instanceof AiAdmissionError)
+      throw error.cause;
     throw error;
   }
   if (activeId) {

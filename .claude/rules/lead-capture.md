@@ -209,9 +209,12 @@ same store; there are no answer columns on `leads`.
 
 The latest `capture.monthly_pay_net_cis` value drives the estimate. Both `/api/leads` and
 `/api/leads/from-lead-form` accept it as `monthlyPay`; the capture path writes it with
-the lead atomically. `runLeadFormIntake` uses its presence to choose the WhatsApp link:
-`/estimate/<token>` with a figure, `/upload/<token>` without. The estimate page reads
-only this scalar through `current_capture_monthly_pay`.
+the lead atomically. `runLeadFormIntake` sends ordinary Facebook leads directly to
+`/upload/<token>/documents`, including leads without a declared figure. VAT,
+unsupported-region and no-refund outcomes still open `/estimate/<token>` so the gate
+can be explained. The estimate page reads only this scalar through
+`current_capture_monthly_pay`. If the stepped journey flag is off, the Documents URL
+redirects to `/upload/<token>`, which renders the same station.
 
 Historical test leads were intentionally left without reconstructed answers when the
 clean-slate schema replaced the old answer tables; their Answers tab is empty. The Meta
@@ -283,8 +286,9 @@ twice (~25% too big) and an annual one is multiplied by 12 again (~15× too big)
 plausible on screen and neither reporting an error. `POST /api/leads/from-lead-form`
 takes it as `monthlyPay` (and, unlike `mobile`, **accepts a JSON number** — a numeric money
 cell has lost nothing, whereas a numeric phone cell has already lost its leading `+` to
-Sheets' formula parsing), and `runLeadFormIntake` uses its presence to pick **which page the
-WhatsApp link opens**: `/estimate/<token>` with a figure, `/upload/<token>` without.
+Sheets' formula parsing). `runLeadFormIntake` sends ordinary outcomes to
+`/upload/<token>/documents` and out-of-scope or no-refund outcomes to the
+explanatory `/estimate/<token>` gate.
 
 ⚠️ **A MONEY FIGURE CANNOT GO IN A URL, and `/estimate/[token]` exists because of it.** The
 Meta Pixel reads the full document URL on page load and [/cookie-policy](app/cookie-policy/page.tsx)

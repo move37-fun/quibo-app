@@ -1,5 +1,7 @@
+import { AiAdmissionStatusCard } from "@/components/admin/AiAdmissionStatusCard";
 import { AiProcessingCostCard } from "@/components/admin/AiProcessingCostCard";
 import { LeadConsentEvidence } from "@/components/admin/LeadConsentEvidence";
+import { loadLeadAiAdmissionStatus } from "@/lib/admin/ai-admission-status";
 import { loadLeadAiCosts } from "@/lib/admin/ai-costs";
 import { displayTradeFor } from "@/lib/admin/capture-answers";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
@@ -136,6 +138,7 @@ export default async function LeadDetailPage({
   const scopeHistory =
     (await getReturnScopeStore()?.history(id)) ?? "unavailable";
   const aiCosts = await loadLeadAiCosts(id);
+  const aiAdmission = await loadLeadAiAdmissionStatus(id);
   const verifiedProfileId = detail.lead.verified_profile_id;
   const leadAnswers = await loadAdminLeadAnswers({
     leadId: id,
@@ -194,6 +197,7 @@ export default async function LeadDetailPage({
   try {
     documentBatches = await loadDocumentBatches(
       await loadAllAdminDocumentsForLead(String(lead.id)),
+      aiAdmission ?? [],
     );
   } catch {
     documentsUnavailable = true;
@@ -266,6 +270,7 @@ export default async function LeadDetailPage({
             />
 
             <AiProcessingCostCard leadId={id} initialData={aiCosts} />
+            <AiAdmissionStatusCard rows={aiAdmission} />
 
             {/* Contact & capture — full width, the primary summary. */}
             <Card>

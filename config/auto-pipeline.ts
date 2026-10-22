@@ -41,6 +41,11 @@ export function isDurableStatementQueueEnabled(): boolean {
   return readEnv("DURABLE_STATEMENT_QUEUE_ENABLED") === "true";
 }
 
+/** Enables the new bank/card admission RPC only after its migration is applied. */
+export function isBankCardAiAdmissionEnabled(): boolean {
+  return readEnv("BANK_CARD_AI_ADMISSION_ENABLED") === "true";
+}
+
 /**
  * The internal endpoint each pipeline hop POSTs to.
  *

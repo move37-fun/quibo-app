@@ -275,7 +275,10 @@ export interface ParseProgress {
   /** Authoritative completion across every active upload, including CIS. */
   reviewComplete?: boolean;
   /** Durable bank/card pauses, scoped to this claim. No internal IDs or budget counts. */
-  processingPauses?: readonly { retryAt: string | null }[];
+  processingPauses?: readonly {
+    retryAt: string | null;
+    reason?: string | null;
+  }[];
   files: readonly CustomerFileView[];
   /** Per-upload grouping, present when the route has batch receipt timestamps. */
   uploads?: readonly CustomerUploadBatchView[];
