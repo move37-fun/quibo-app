@@ -47,6 +47,7 @@ export async function preparePipelineDispatch(
         ...(data.state === "paused"
           ? {
               state: "pending",
+              reason: null,
               give_up_at: new Date(Date.now() + 30 * 60_000).toISOString(),
             }
           : {}),
