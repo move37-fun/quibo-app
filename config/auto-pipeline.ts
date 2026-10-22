@@ -132,11 +132,11 @@ export const MAX_PIPELINE_STEPS_PER_BATCH =
 export const MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY = 87;
 
 /**
- * Global steps per rolling 24 hours: roughly 20 full batches. Far above expected
- * launch volume (28 leads arrived in six weeks) and low enough that a runaway loop
- * stops on its own rather than being noticed on an invoice.
+ * Temporary campaign ceiling: roughly 31 full batches per rolling 24 hours.
+ * The per-lead and per-batch guards remain in force until a concurrency and
+ * provider-spend design replaces this global stop.
  */
-export const MAX_PIPELINE_STEPS_PER_DAY = 300;
+export const MAX_PIPELINE_STEPS_PER_DAY = 900;
 
 /**
  * How long a claimed step may be held before another runner may take it over.
@@ -202,7 +202,7 @@ export const PIPELINE_RESUME_GIVE_UP_AFTER_MS = 30 * 60_000;
  *
  * Ten is generous against real volume: 28 leads arrived in six weeks before launch,
  * and MAX_PIPELINE_STEPS_PER_LEAD_PER_DAY is 87. It is also small against
- * MAX_PIPELINE_STEPS_PER_DAY (300), so a frequent sweep cannot spend the day's step
+ * MAX_PIPELINE_STEPS_PER_DAY (900), so a frequent sweep cannot spend the day's step
  * budget on retries and starve a genuine upload — the ceiling a resume must never
  * compete with, because a customer waiting on a fresh batch outranks one waiting on
  * a retry.

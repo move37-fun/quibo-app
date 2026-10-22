@@ -425,8 +425,8 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
     // admin fallback owns the batch: a sweep reaching back indefinitely would keep
     // poking week-old batches until each burned its way to the hop ceiling.
     //
-    // `.limit(400)` is a TRIPWIRE, not a real constraint — MAX_PIPELINE_STEPS_PER_DAY
-    // is 300, so 400 is headroom over every row the caps permit in the window. The
+    // `.limit(1000)` is a TRIPWIRE, not a real constraint — MAX_PIPELINE_STEPS_PER_DAY
+    // is 900, so 1000 is headroom over every row the caps permit in the window. The
     // console.error below turns a silent truncation into a visible one, and
     // truncation here would only ever HIDE a stalled batch (fail safe, not fail
     // open), because a hidden candidate is one that does not get resumed.
@@ -435,7 +435,7 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
       .select("batch_id, created_at, finished_at, outcome")
       .in("step", ["bank_parse", "bank_categorise"])
       .gte("created_at", since)
-      .limit(400);
+      .limit(1000);
 
     if (error) {
       console.error("[pipeline] stalled batch scan failed", {
@@ -450,7 +450,7 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
       finished_at: string | null;
       outcome: string;
     }>;
-    if (rows.length >= 400) {
+    if (rows.length >= 1000) {
       console.error(
         "[pipeline] stalled batch scan hit the read limit; some batches may be hidden",
         { rows: rows.length },
