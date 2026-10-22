@@ -6,6 +6,7 @@ import { anthropicSse } from "@/test/helpers/anthropic-sse";
 const state = vi.hoisted(() => ({
   prepare: vi.fn(),
   begin: vi.fn(),
+  guardedBegin: vi.fn(),
   cancel: vi.fn(),
 }));
 vi.mock("@/config/auto-pipeline", () => ({
@@ -21,6 +22,7 @@ vi.mock("@/lib/pipeline/ai-transmission-guard", async (importOriginal) => {
     ...original,
     prepareAiAdmission: state.prepare,
     beginControlledAiRequest: state.begin,
+    beginGuardedStatementRequest: state.guardedBegin,
     cancelUnusedAiAdmission: state.cancel,
   };
 });
@@ -47,6 +49,7 @@ const ledger: AiRequestLedger = {
 beforeEach(() => {
   state.prepare.mockReset().mockResolvedValue(undefined);
   state.begin.mockReset().mockResolvedValue(undefined);
+  state.guardedBegin.mockReset().mockResolvedValue("begun");
   state.cancel.mockReset().mockResolvedValue(undefined);
   vi.mocked(ledger.begin).mockClear();
 });
@@ -130,5 +133,26 @@ it("does not retry a controlled category request after a provider error", async 
       { ledger, fetch },
     ),
   ).rejects.toThrow();
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("leaves CIS on its existing guarded send path while bank/card admission is enabled", async () => {
+  const fetch = vi.fn(async () => anthropicSse());
+  await createTrackedMessage(
+    {
+      apiKey: "synthetic",
+      context,
+      stage: "cis_parse",
+      params,
+      parseSha256: "b".repeat(64),
+      maxRetries: 0,
+    },
+    { ledger, fetch },
+  );
+  expect(state.prepare).not.toHaveBeenCalled();
+  expect(state.begin).not.toHaveBeenCalled();
+  expect(state.guardedBegin).toHaveBeenCalledWith(
+    expect.objectContaining({ stage: "cis_parse", sha256: "b".repeat(64) }),
+  );
   expect(fetch).toHaveBeenCalledTimes(1);
 });
