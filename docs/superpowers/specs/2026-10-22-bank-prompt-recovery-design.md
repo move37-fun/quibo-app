@@ -34,3 +34,34 @@ Run the existing whole-batch chain check and categorize the complete manifest th
 Verify staging in Edge at desktop and mobile widths with customer data redacted from review screenshots. Run relevant repository checks before any runtime deployment. If the corrected prompt or a retried PDF still fails, stop and diagnose; do not declare the case fixed. No production prompt publication is authorized by this design.
 
 Gabriel explicitly authorized retransmission of the nine failed staging PDFs to Anthropic. That authorization does not cover retransmitting the four already reconciled PDFs or other cases.
+
+## Staging execution, 22 October 2026
+
+Published bank prompt v9 (`5f8e66ab-e0ff-4133-b362-d8c732eee491`, SHA-256
+`2351e0284d0d9ce83aef53c1a75cfcc2301861096c603db9350020f0c1a6f56e`)
+after all twelve synthetic balance-forward PDFs reconciled and the required
+paired comparison was acknowledged. A guarded, audited transaction repinned
+only the target batch. All nine failed PDFs then saved reconciled results under
+v9; the other four retained their earlier reconciled results. The whole-batch
+chain check returned `reconciled` with no unparsed files. Customer Documents
+shows all thirteen bank files read and checked. Payment categorization remains
+pending, so Questions is still disabled.
+
+An independently deployed guarded-send migration created `uncertain_ai` holds
+between the repin and retry. Each held file's earlier provider request had
+completed HTTP 200 with `end_turn` and a saved invalid response under v8. The
+normal admin hold route could not schedule a retry while the durable Queue flag
+was off. The operator used the existing audited hold-resolution database
+function to issue one single-use permit per exact file, then ran the existing
+admin one-file parser. Every permit was consumed and every new parse persisted.
+This differs from the planned direct admin retry, but preserved the guarded
+send and append-only audit evidence.
+
+A separately reported staging upload has one bank PDF with ten pending model
+request records, no saved parse, and an active `uncertain_ai` hold. Its automatic
+queue row was blocked to prevent further sends. The repeated ten-minute claim
+expiries and unfinished HTTP-200 requests are consistent with a long-running
+transport stall; publishing the prompt alone cannot fix it. The later staging
+Worker deployment contains the durable Queue binding and enabled gate. A
+reviewed single retry and its result must be verified before that case can be
+called recovered.

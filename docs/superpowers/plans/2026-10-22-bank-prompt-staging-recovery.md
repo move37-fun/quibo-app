@@ -18,6 +18,8 @@
 - Preserve the existing publication comparison gate, parse audit-before-send check, provider ledger, reconciliation gate, and tax-year/Questions gates.
 - Stop after the first unexpected parse, chain, or categorization result; do not start an automatic resend loop.
 - Confirm the SQL connection host is the staging Supabase project `jrfyfzmvrepjnlefimwm` before executing.
+- Treat categorization as a separate Anthropic disclosure. The automatic approval
+  review stopped it; proceed only after explicit approval for that payload.
 
 ## Review Focus
 
@@ -40,10 +42,10 @@
 - Consumes: `buildBankStatementPrompt(): string` and the existing admin AI Testing draft/run/compare/acknowledge/publish workflow.
 - Produces: reviewed staging `bank_parse` `{ id: string; content_sha256: string }`, with SHA-256 matching the draft; record the twelve-PDF oracle result and the smaller paired comparison receipt.
 
-- [ ] **Step 1: Establish the failing baseline.** Read staging's active `bank_parse` ID/hash and this batch's pin; assert they equal the old published version, while `buildBankStatementPrompt()` has hash `2351e0284d0d9ce83aef53c1a75cfcc2301861096c603db9350020f0c1a6f56e`.
-- [ ] **Step 2: Exercise the draft.** Save the code-built text as a bank prompt draft in staging. Run all twelve checked-in synthetic balance-forward PDFs, compare every payment and balance to `expected.json`, and require twelve reconciled with no oracle differences. If this fails, revise the draft and repeat this step.
-- [ ] **Step 3: Use the publication gate.** On a separate small synthetic case that reconciles under both old and draft prompts, save baseline and draft runs, review/acknowledge the comparison, and publish through the existing admin workflow. The SQL gate must pass without modification.
-- [ ] **Step 4: Verify publication.** Read the active staging bank prompt again and confirm its ID/hash are the reviewed draft's; save the IDs and hashes for Task 2. Confirm this batch still pins the old ID, as expected.
+- [x] **Step 1: Establish the failing baseline.** Read staging's active `bank_parse` ID/hash and this batch's pin; assert they equal the old published version, while `buildBankStatementPrompt()` has hash `2351e0284d0d9ce83aef53c1a75cfcc2301861096c603db9350020f0c1a6f56e`.
+- [x] **Step 2: Exercise the draft.** Save the code-built text as a bank prompt draft in staging. Run all twelve checked-in synthetic balance-forward PDFs, compare every payment and balance to `expected.json`, and require twelve reconciled with no oracle differences. If this fails, revise the draft and repeat this step.
+- [x] **Step 3: Use the publication gate.** On a separate small synthetic case that reconciles under both old and draft prompts, save baseline and draft runs, review/acknowledge the comparison, and publish through the existing admin workflow. The SQL gate must pass without modification.
+- [x] **Step 4: Verify publication.** Read the active staging bank prompt again and confirm its ID/hash are the reviewed draft's; save the IDs and hashes for Task 2. Confirm this batch still pins the old ID, as expected.
 
 ### Task 2: Guard and audit the one-batch repin
 
@@ -57,11 +59,11 @@
 - Consumes: batch ID; exact old and new prompt IDs/hashes; thirteen stable document IDs plus SHA-256 fingerprints; nine failed document IDs; authenticated operator identity, all obtained in read-only preflight.
 - Produces: unchanged batch except `prompt_version_ids.bank_parse = newPromptId`, plus one append-only `admin_audit_log` success row carrying IDs, hashes, and reason. Abort atomically on any mismatch.
 
-- [ ] **Step 1: Write the rejection checks first.** In the SQL transaction, lock the target batch and thirteen documents; assert an active nonsuperseded/unpaid statement batch, exact manifest/fingerprints, four latest reconciled and nine latest failed, no holds/removals or unexpired live parse claims, old pin equals supplied ID, and new prompt is the exact active published ID/hash. Raise an exception before any update on failure.
-- [ ] **Step 2: Prove a check fails.** Run inside `BEGIN ... ROLLBACK` with a deliberately wrong expected manifest hash and confirm the transaction aborts with no changed pin or audit row. Repeat with a wrong new prompt hash and a simulated already-reconciled target. These are the Review Focus regression checks for changed input, stale publication, and repeat execution.
-- [ ] **Step 3: Add the minimal mutation.** Update only the `bank_parse` JSON key, with an equality guard on the old pin. In the same transaction, insert an `admin_audit_log` row with action `bank_prompt_staging_repin`, subject type `lead`, batch/lead/operator IDs, old/new version IDs and hashes, nine stable document IDs, and reason. Add the action to `AuditAction` and a new migration re-commenting the column vocabulary. No PDF contents or financial values. Require exactly one updated batch and one audit row.
-- [ ] **Step 4: Dry-run and execute once.** Re-read the staging manifest and latest attempts; run the valid transaction with rollback and inspect the expected row/audit output. Then execute the same reviewed transaction with commit. Read back the new pin, unchanged other prompt keys, unchanged thirteen attempts, and audit row. A second execution must reject the old-pin check.
-- [ ] **Step 5: Commit the reviewed operator script.** Stage the operator SQL, vocabulary migration, and audit type; run the repository checks required by `CLAUDE.md`, then commit as `ops: guard staging bank prompt repin`.
+- [x] **Step 1: Write the rejection checks first.** In the SQL transaction, lock the target batch and thirteen documents; assert an active nonsuperseded/unpaid statement batch, exact manifest/fingerprints, four latest reconciled and nine latest failed, no holds/removals or unexpired live parse claims, old pin equals supplied ID, and new prompt is the exact active published ID/hash. Raise an exception before any update on failure.
+- [x] **Step 2: Prove a check fails.** Run inside `BEGIN ... ROLLBACK` with a deliberately wrong expected manifest hash and confirm the transaction aborts with no changed pin or audit row. Repeat with a wrong new prompt hash and a simulated already-reconciled target. These are the Review Focus regression checks for changed input, stale publication, and repeat execution.
+- [x] **Step 3: Add the minimal mutation.** Update only the `bank_parse` JSON key, with an equality guard on the old pin. In the same transaction, insert an `admin_audit_log` row with action `bank_prompt_staging_repin`, subject type `lead`, batch/lead/operator IDs, old/new version IDs and hashes, nine stable document IDs, and reason. Add the action to `AuditAction` and a new migration re-commenting the column vocabulary. No PDF contents or financial values. Require exactly one updated batch and one audit row.
+- [x] **Step 4: Dry-run and execute once.** Re-read the staging manifest and latest attempts; run the valid transaction with rollback and inspect the expected row/audit output. Then execute the same reviewed transaction with commit. Read back the new pin, unchanged other prompt keys, unchanged thirteen attempts, and audit row. A second execution must reject the old-pin check.
+- [x] **Step 5: Commit the reviewed operator script.** Stage the operator SQL, vocabulary migration, and audit type; run the repository checks required by `CLAUDE.md`, then commit as `ops: guard staging bank prompt repin`.
 
 ### Task 3: Retry only the failed files and finish the journey
 
@@ -74,8 +76,14 @@
 - Consumes: nine stable document IDs mapped to current file indices; existing admin `POST /parse` with `{ index }`, `POST /chain`, and `POST /categorize`.
 - Produces: thirteen current reconciled documents, a ready whole-batch chain, a complete current proposal set, and an enabled customer Questions step when other gates pass.
 
-- [ ] **Step 1: First-file gate.** Resolve the first failed document ID to its current index. Submit one existing admin parse request. Check response, persisted attempt's prompt hash and transaction count, and independent reconciliation. Continue only if it used the new published hash and reconciled correctly.
-- [ ] **Step 2: Finish the other eight serially.** Before each request re-read that stable document's latest attempt and index; send only if latest is still failed. After each response require a durable reconciled attempt with the new hash. On any failure, stop and keep its diagnostic for review. Confirm the four original reconciled documents have no new attempts.
+- [x] **Step 1: First-file gate.** Resolve the first failed document ID to its current index. Submit one existing admin parse request. Check response, persisted attempt's prompt hash and transaction count, and independent reconciliation. Continue only if it used the new published hash and reconciled correctly.
+- [x] **Execution deviation: resolve new safety holds.** A newer staging
+  guarded-send migration held the nine old failures. For each exact file,
+  verify the old provider request completed and the old invalid result was
+  saved, then create an audited single-use permit through the hold-resolution
+  database function before the existing admin parse request. The admin hold
+  route could not schedule work before the durable Queue flag was enabled.
+- [x] **Step 2: Finish the other eight serially.** Before each request re-read that stable document's latest attempt and index; send only if latest is still failed. After each response require a durable reconciled attempt with the new hash. On any failure, stop and keep its diagnostic for review. Confirm the four original reconciled documents have no new attempts.
 - [ ] **Step 3: Rebuild downstream results.** Run the existing whole-batch chain check. Categorize only once the chain is ready; use the current admin force path only if a prior categorization attempt blocks a necessary rerun. Check the newest current proposal coverage has no missing merchant keys or duplicate current groups, and that old proposals remain historical evidence.
 - [ ] **Step 4: Verify the customer path.** In Edge, check Documents progress and Questions navigation at desktop and mobile widths. Capture redacted screenshots in a visible review folder, with no token or customer details. Check the admin audit trail and provider ledger correspond to exactly nine additional PDF transmissions.
 
@@ -91,3 +99,19 @@
 
 - [ ] **Step 1: Document verified facts.** Add the publication ID/hash, one-batch repair outcome, parse counts, chain/categorization/Questions result, and any remaining limitation; do not write a success claim for a gate that failed.
 - [ ] **Step 2: Verify and commit.** Run `npm test -- --maxWorkers=1`, `npm run lint`, `npm run typecheck`, and `npm run build`; run `npm run preview` if runtime code changed. Commit the documentation and any remaining reviewed changes only after the required checks pass.
+
+### Follow-up: separately reported one-file staging stall
+
+The second reported upload has ten HTTP-200-started provider requests with no
+saved result and an active `uncertain_ai` hold. Its legacy automatic queue row
+was blocked to stop repeated sends. The newly deployed staging Worker has the
+durable Queue gate and binding enabled; the reviewed hold-resolution RPC now
+rearms a blocked batch atomically with a single-use permit.
+
+- [ ] Confirm the ten pending requests remain without saved results and the
+  safety hold and queue state match the exact document fingerprint.
+- [ ] After explicit approval for one additional PDF transmission, use the
+  existing audited admin hold-resolution route with `retry: true`. Confirm it
+  returns `scheduled: true` and the queue processes at most one provider send.
+- [ ] Check for a saved parse or a new review hold. Stop on a new hold; do not
+  release it or retry again automatically. Verify customer Documents status.
