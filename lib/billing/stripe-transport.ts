@@ -86,16 +86,9 @@ export async function createSetupIntentForCustomer(
   const setupIntent = await stripe.setupIntents.create({
     customer: input.customerId,
     usage: "off_session",
-    // allow_redirects: "never" is load-bearing, not a default worth tidying.
-    // Stripe's default is "always", which offers redirect-based methods (Klarna,
-    // Bancontact, Revolut Pay…). Two things then break: confirming requires a
-    // `return_url` that CardMandateForm does not pass, so the mandate fails
-    // outright; and a subbie could save a method that cannot be charged
-    // off-session later, which is the whole premise of this flow. "never" keeps
-    // cards and the card-backed wallets (Link, Apple Pay, Google Pay), all of
-    // which a later off-session PaymentIntent can charge. Found by
-    // scripts/stripe-test-probe.mts.
-    automatic_payment_methods: { enabled: true, allow_redirects: "never" },
+    // Endive accepts an allow-list instead of automatic methods. Keep this flow
+    // card-only regardless of other products' shared Stripe account settings.
+    allowed_payment_method_types: ["card"],
     metadata: {
       leadId: input.leadId ?? "",
       profileId: input.profileId ?? "",

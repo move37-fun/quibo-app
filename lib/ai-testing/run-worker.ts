@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { logAdminAction } from "@/lib/admin/audit";
 import type { Profile } from "@/lib/admin/session";
+import { saveCorpusModelResponse } from "@/lib/ai-corpus/store";
 import {
   PARSE_MODEL,
   sendCisStatementForParse,
@@ -38,6 +39,23 @@ type StepResult = {
   outcome: "reconciled" | "proposed" | "skipped" | "failed" | "completed";
   code?: string;
 };
+
+async function recordCorpusResponse(
+  client: SupabaseClient,
+  input: {
+    runId: string;
+    documentId?: string;
+    stage: "bank_parse" | "card_parse" | "cis_parse" | "merchant_category";
+    rawResponse: string;
+  },
+): Promise<boolean> {
+  try {
+    await saveCorpusModelResponse(client, input);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function manifestIsValid(run: TestRunRecord): boolean {
   const seen = new Set<string>();
@@ -212,6 +230,12 @@ async function parseCisTestDocument(
   });
   if (!audited) return { ...base, code: "audit_unavailable" };
   const sent = await sendCisStatementForParse({
+    costContext: {
+      leadId: run.testLeadId,
+      documentId: file.documentId,
+      batchId: file.batchId,
+      testRunId: run.id,
+    },
     bytes,
     mime,
     apiKey,
@@ -233,6 +257,15 @@ async function parseCisTestDocument(
       ),
   });
   if (!sent.ok) return failedAttempt("transport_failed");
+  if (
+    !(await recordCorpusResponse(client, {
+      runId: run.id,
+      documentId: file.documentId,
+      stage: "cis_parse",
+      rawResponse: sent.text,
+    }))
+  )
+    return failedAttempt("evidence_failed", sent.usage);
   const parsed = parseCisStatementResponse(sent.text);
   if (!parsed.ok) return failedAttempt("invalid_response", sent.usage);
   const reconciled = reconcileCisStatement(parsed.value);
@@ -368,6 +401,16 @@ export async function advanceTestRun(
               { documentId: file.documentId, batchId: file.batchId },
               snapshot,
             ),
+          onModelResponse: (rawResponse) =>
+            recordCorpusResponse(client, {
+              runId: run.id,
+              documentId: file.documentId,
+              stage:
+                file.documentType === "credit_card"
+                  ? "card_parse"
+                  : "bank_parse",
+              rawResponse,
+            }),
         },
       });
       if (result.kind === "refused")
@@ -427,6 +470,12 @@ export async function advanceTestRun(
           expectedDocumentIds,
           onRequestPrepared: (snapshot) =>
             appendSnapshot(client, run.id, token, { batchId }, snapshot),
+          onModelResponse: (rawResponse) =>
+            recordCorpusResponse(client, {
+              runId: run.id,
+              stage: "merchant_category",
+              rawResponse,
+            }),
         },
       });
       if (result.kind === "ok")

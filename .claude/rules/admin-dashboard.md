@@ -19,6 +19,45 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
+## AI processing cost
+
+The lead Overview reads `ai_api_requests` through the guarded `loadLeadAiCosts`
+reader and `read_lead_ai_costs` RPC. Totals cover every recorded request, never
+just the visible page or active documents. Display USD estimates and historical
+coverage; missing usage is unknown, not zero. Anthropic's external cost link is
+a workspace report, not a lead-specific breakdown. Runbook:
+[AI processing costs](../../docs/ai-processing-costs.md).
+
+## Lead trade and journey
+
+The lead profile and header resolve the customer's trade from the current
+`capture.selfDescribedTrade` answer, falling back to `lead.product` for older leads.
+Reuse `lib/admin/capture-answers.ts` so capture clears and replacements agree with Answers.
+
+Customer rails, lead journey cards and the journey funnel share
+`VISIBLE_JOURNEY_STATIONS` from `lib/journey/stations.ts`. AI processing remains an
+internal state within Documents; normalise historical visits with `visibleJourneyStation`.
+Keep staff's opened/completed distinction and unknown-read handling.
+
+## Shared data-table headers and sorting
+
+AI testing uses a full-width Cases table with creation in a shadcn dialog.
+Case rows open `/admin/ai-testing/cases/[id]`, where the shared Workbench loads
+the guarded case API and retains document uploads, saved runs and prompt tools.
+Keep the list separate from case details and preserve the Back to cases link.
+
+Use `AdminTableHeader` and `AdminTableHead` from `components/admin/AdminTableHeader.tsx` for admin tables. They share the Leads table's neutral surface, uppercase labels, sort indicators, keyboard controls and `aria-sort`. Keep permanent panel and header backgrounds on the shared admin canvas; only the sidebar has a separate surface. Tab bars and active tabs, filled actions and status badges retain their theme colours.
+
+Wrap data tables in `AdminTable` from `components/admin/AdminTable.tsx`, with stable column IDs in source order, and use `AdminTableRow` for their header/body rows. It reorders whole cells together, preserves full-width spanning rows, and supplies the shared drag grips and pointer/keyboard resize edges. Keep cells as direct row children (arrays and conditional cells are supported); do not hide cells inside fragments or opaque components. Nested tables need their own `AdminTable`. TanStack record lists pass their controlled layout and explicit header `columnId` instead of using `AdminTableRow`, since TanStack already orders their cells. Do not add another drag/resize implementation. Record preferences must finish restoring before being persisted, including under Strict Mode.
+
+Tables fill their parent container, including after columns are resized or restored from saved preferences. Keep the shared sized table's minimum width at `100%`; wider column layouts scroll inside their table container rather than widening the page.
+
+Card padding is not part of the table viewport: admin tables reach the horizontal edges of their enclosing card, disclosure panel or dialog, while headings, filters and pagination remain inset. The shared `admin-table` slot and admin-only inset variables own this layout. Avoid a second horizontal scroller around it; a necessary clipping frame uses `admin-table-frame` so the inset is removed once. A `w-full` table inside padded `CardContent` alone does not meet this rule.
+
+Every admin data table has a row-limit footer, defaulting to 10 with 10/25/50/100 options (`config/admin-tables.ts`). `AdminTable` pages complete loaded row collections after their owner sorts them. Remote and grouped inventories use `paginate={false}` and the shared `AdminTablePagination` footer: Cases/Corpus fetch the selected limit, and Documents pages file rows without unmounting or renumbering complete batch manifests. Row-limit changes reset to page one. Keep one footer per table, and do not apply another client slice to a server page. Cases default to the newest ten via the server's `created_at` descending order. Existing record layout preferences survive the page-size migration, while new page-size choices are remembered.
+
+Use `useTableSort` for complete loaded collections: it preserves source records, keeps missing values last and restores the incoming order when sorting is cleared. Sort before applying display limits. Keep action/editing columns static. Paginated lists must sort before pagination on the server, with allowlisted columns and a stable tie-breaker; never silently sort only the current page. Document lists retain their existing batch grouping and authoritative source indices.
+
 - **Statement review is view-only.** Keep merchant expansion, source-file access, category decisions and reasoning; do not restore the Correct it column, category overrides or merchant-confirmation writes. Historical proposals and audit records remain readable.
 
 - **Using a shadcn Input with `type="date"` for date filters** — the calendar stays browser-native and does not follow the design system. Use the shared shadcn `DatePicker` (Button + Popover + Calendar) for From/To dates and other date selection; use shadcn components consistently for admin controls.

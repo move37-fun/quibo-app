@@ -172,6 +172,123 @@
   --sidebar-ring: #f7b135;
 }
 
+/* Shadcn Studio surface rhythm using Quibo colours: one canvas and a distinct sidebar.
+   :has() shares the palette with body-portalled dialogs, menus and popovers only
+   while the admin shell is mounted. Customer routes retain the brand palette.
+   Mirror these colours in ADMIN_SURFACE (config/theme.ts). */
+.admin-theme,
+body:has(.admin-theme) {
+  --background: #fff8f3;
+  --foreground: #201b13;
+  --card: #fff8f3;
+  --card-foreground: #201b13;
+  --popover: #fff8f3;
+  --popover-foreground: #201b13;
+  --secondary: #f1e7d7;
+  --secondary-foreground: #201b13;
+  --muted: #f3eadd;
+  --muted-foreground: #6c757d;
+  --accent: #f1e7d7;
+  --accent-foreground: #201b13;
+  --border: #e8dccb;
+  --input: #e8dccb;
+  --ring: #b17307;
+  --destructive: #c0322f;
+  --sidebar: #fffdf9;
+  --sidebar-foreground: #201b13;
+  --sidebar-accent: #f3eadd;
+  --sidebar-accent-foreground: #201b13;
+  --sidebar-border: #e8dccb;
+  --sidebar-ring: #b17307;
+  --chart-2: #6c757d;
+  --chart-3: #201b13;
+  --chart-4: #e8dccb;
+  --chart-5: #5b6470;
+}
+
+.admin-theme.dark,
+body:has(.admin-theme.dark) {
+  --background: #1a160f;
+  --foreground: #f5ede1;
+  --card: #1a160f;
+  --card-foreground: #f5ede1;
+  --popover: #1a160f;
+  --popover-foreground: #f5ede1;
+  --secondary: #2e281d;
+  --secondary-foreground: #f5ede1;
+  --muted: #2e281d;
+  --muted-foreground: #b7ad9b;
+  --accent: #2e281d;
+  --accent-foreground: #f5ede1;
+  --border: #38301f;
+  --input: #38301f;
+  --ring: #f7b135;
+  --destructive: #e5645f;
+  --sidebar: #221d15;
+  --sidebar-foreground: #f5ede1;
+  --sidebar-accent: #2e281d;
+  --sidebar-accent-foreground: #f5ede1;
+  --sidebar-border: #38301f;
+  --sidebar-ring: #f7b135;
+  --chart-2: #b7ad9b;
+  --chart-3: #f5ede1;
+  --chart-4: #38301f;
+  --chart-5: #8a8170;
+}
+
+/* Shared shadcn primitives keep their customer defaults. Within admin, content
+   surfaces and fields use the same canvas, including portalled dialog footers.
+   Deliberately leave tabs, buttons, badges, selection controls and hover feedback alone. */
+body:has(.admin-theme) :is(
+  [data-slot="card-footer"],
+  [data-slot="dialog-footer"],
+  [data-slot="input"],
+  [data-slot="textarea"],
+  [data-slot="select-trigger"],
+  [data-slot="avatar-fallback"],
+  [data-slot="empty-icon"],
+  [data-slot="journey-video-player"],
+  [data-slot="journey-video-loading"],
+  [data-slot="file-dropzone"]:not(:hover):not([data-dragging]),
+  [data-slot="file-dropzone"] [aria-hidden] > span
+) {
+  background-color: var(--background);
+}
+
+/* Table viewports meet their enclosing card/panel edges. Keep the surrounding
+   copy and controls inset, and give table-owned pagination that same inset.
+   The shared table owns horizontal scrolling; clipping wrappers must opt into
+   admin-table-frame so they expand once rather than clipping the table bleed. */
+body:has(.admin-theme) [data-slot="card-content"] {
+  --admin-table-inset: var(--card-spacing);
+  --admin-table-footer-inset: var(--card-spacing);
+}
+
+body:has(.admin-theme) :is([data-slot="dialog-content"], [data-slot="admin-table-panel"]) {
+  --admin-table-inset: 1rem;
+  --admin-table-footer-inset: 1rem;
+}
+
+body:has(.admin-theme) [data-slot="table-cell"] {
+  --admin-table-inset: 0px;
+  --admin-table-footer-inset: 0px;
+}
+
+body:has(.admin-theme) [data-slot="admin-table"] {
+  width: calc(100% + 2 * var(--admin-table-inset, 0px));
+  margin-inline: calc(-1 * var(--admin-table-inset, 0px));
+}
+
+body:has(.admin-theme) [data-slot="admin-table"] > nav {
+  padding-inline: var(--admin-table-footer-inset, 0px);
+}
+
+body:has(.admin-theme) [data-slot="admin-table-frame"] {
+  --admin-table-inset: 0px;
+  width: calc(100% + 2 * var(--admin-table-footer-inset, 0px));
+  margin-inline: calc(-1 * var(--admin-table-footer-inset, 0px));
+}
+
 @layer base {
   /* Monetary number inputs use pence-sized steps; native arrows are too small
      to be useful. Keep the numeric keyboard and validation semantics. */
@@ -220,4 +337,17 @@
       transparent 72%
     );
   }
+}
+
+/* Keep landing content hidden during step restoration, before the client page
+   focus unmounts it. The rendered step remains the source of truth. */
+main:has(#calculator [data-calculator-step="result"], #calculator [data-calculator-step="capture"])
+  > :not(header):not(#calculator):not(footer) {
+  display: none;
+}
+
+/* Keep the card visually separate from the retained footer on both steps. */
+main:has(#calculator [data-calculator-step="result"], #calculator [data-calculator-step="capture"])
+  > footer {
+  @apply mt-10 sm:mt-16;
 }

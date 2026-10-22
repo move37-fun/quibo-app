@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({ enabled: true, taxonomy: true }));
@@ -34,32 +34,27 @@ vi.mock("@/lib/case-status/store", () => ({
 vi.mock("@/lib/recompute/authorization-store", () => ({
   getAuthorizationStore: () => ({ latestForLead: authorization }),
 }));
-vi.mock("@/components/dashboard/CaseDocuments", () => ({
-  CaseDocuments: ({
-    leadId,
-    allowRemoval,
-  }: {
-    leadId: string;
-    allowRemoval: boolean;
-  }) => (
-    <p>
-      Documents for {leadId}; removal {allowRemoval ? "enabled" : "disabled"}
-    </p>
-  ),
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({
+    taxYearFor: async () => "2025/26",
+    nameFor: async () => "Jane Smith",
+  }),
 }));
-vi.mock("@/components/upload/DocumentUploadCard", () => ({
-  DocumentUploadCard: ({
+vi.mock("@/components/site/Navbar", () => ({ Navbar: () => null }));
+vi.mock("@/components/upload/ParseProgressList", () => ({
+  ParseProgressList: ({
     ownership,
-    onSubmitted,
+    showAddMore,
+    nextHref,
   }: {
     ownership: { leadId: string };
-    onSubmitted: () => void;
+    showAddMore: boolean;
+    nextHref: string;
   }) => (
     <div>
-      Upload for {ownership.leadId}
-      <button type="button" onClick={onSubmitted}>
-        Simulate upload
-      </button>
+      Documents for {ownership.leadId}; edits{" "}
+      {showAddMore ? "enabled" : "disabled"}
+      <a href={nextHref}>Continue to Questions</a>
     </div>
   ),
 }));
@@ -103,15 +98,10 @@ describe("dashboard Documents step", () => {
       await DocumentsPage({ searchParams: Promise.resolve({ case: "mine" }) }),
     );
     expect(cases).toHaveBeenCalledWith("owned@example.com");
-    expect(loadDocuments).toHaveBeenCalledWith("mine");
+    expect(loadDocuments).not.toHaveBeenCalled();
     expect(loadArtifacts).toHaveBeenCalledWith("mine");
     expect(screen.getByRole("region", { name: "Your progress" })).toBeTruthy();
-    expect(
-      screen.getByText("Documents for mine; removal enabled"),
-    ).toBeTruthy();
-    expect(screen.getByText("Upload for mine")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Simulate upload" }));
-    expect(refresh).toHaveBeenCalledOnce();
+    expect(screen.getByText("Documents for mine; edits enabled")).toBeTruthy();
     expect(
       screen.getByRole("link", { name: /questions/i }).getAttribute("href"),
     ).toBe("/dashboard/questions?case=mine");
@@ -122,10 +112,7 @@ describe("dashboard Documents step", () => {
     render(
       await DocumentsPage({ searchParams: Promise.resolve({ case: "mine" }) }),
     );
-    expect(
-      screen.getByText("Documents for mine; removal disabled"),
-    ).toBeTruthy();
-    expect(screen.queryByText("Upload for mine")).toBeNull();
+    expect(screen.getByText("Documents for mine; edits disabled")).toBeTruthy();
   });
 
   it("rejects a case that is not in the session's adoptable cases", async () => {

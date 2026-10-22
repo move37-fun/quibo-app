@@ -3,7 +3,7 @@
 /**
  * Client-side data table for the admin read-only views. Each table loads all its
  * rows once (server passes them in) and TanStack handles everything in-browser:
- * sorting, global filter, column show/hide, resize (double-click a column edge to
+ * sorting, global filter and column show/hide. Shared AdminTable controls resize (double-click an edge to
  * fit its content), drag-to-reorder columns, a "reset width" control, page-size
  * choice (10/25/50/100) with numbered pagination, and clickable rows that open the
  * related lead detail when there is one. Column order / visibility / widths and the
@@ -14,24 +14,6 @@
  * own, deliberately different serialisation in lib/admin/csv.ts.
  */
 
-import {
-  closestCenter,
-  DndContext,
-  type DragEndEvent,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-} from "@dnd-kit/core";
-import { restrictToHorizontalAxis } from "@dnd-kit/modifiers";
-import {
-  arrayMove,
-  horizontalListSortingStrategy,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import {
   type ColumnFiltersState,
   type ColumnOrderState,
@@ -53,7 +35,6 @@ import {
   getPaginationRowModel,
   getSortedRowModel,
   type LegacyColumnDef,
-  type LegacyHeader,
   type LegacyRow,
   useLegacyTable,
 } from "@tanstack/react-table/legacy";
@@ -61,17 +42,23 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronsUpDown,
-  ChevronUp,
   Columns3,
   Download,
-  GripVertical,
   Inbox,
   RotateCcw,
   Search,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
+import {
+  ADMIN_TABLE_DEFAULT_WIDTH,
+  ADMIN_TABLE_MIN_WIDTH,
+  AdminTable,
+} from "@/components/admin/AdminTable";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -92,14 +79,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { TableBody, TableCell, TableRow } from "@/components/ui/table";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  ADMIN_ROW_LIMITS,
+  adminRowLimit,
+  DEFAULT_ADMIN_ROW_LIMIT,
+} from "@/config/admin-tables";
 import { usePagination } from "@/hooks/use-pagination";
 import { csvFilename, toCsv } from "@/lib/admin/csv";
 import { formatCell, plainCellText } from "@/lib/admin/format-cell";
@@ -119,9 +104,8 @@ export interface ClientTableView {
   rowHrefBase?: string;
 }
 
-const PAGE_SIZES = [10, 25, 50, 100];
-const DEFAULT_PAGE_SIZE = 25;
-const DEFAULT_COL_SIZE = 170;
+const PAGE_SIZES = ADMIN_ROW_LIMITS;
+const DEFAULT_PAGE_SIZE = DEFAULT_ADMIN_ROW_LIMIT;
 
 export interface ServerTablePage {
   total: number;
@@ -151,6 +135,7 @@ interface PersistedPrefs {
   columnVisibility?: ColumnVisibilityState;
   columnSizing?: ColumnSizingState;
   pageSize?: number;
+  pageSizeVersion?: 1;
 }
 
 function prefsKey(table: string): string {
@@ -180,6 +165,7 @@ export function DataTableClient({
   serverPage?: ServerTablePage;
 }) {
   const router = useRouter();
+  const rowLimitId = React.useId();
 
   function navigate(overrides: Record<string, string>) {
     if (!serverPage) return;
@@ -215,8 +201,8 @@ export function DataTableClient({
         enableHiding: true,
         enableSorting: !serverPage || serverPage.sortKeys.includes(col.key),
         enableResizing: true,
-        size: DEFAULT_COL_SIZE,
-        minSize: 60,
+        size: ADMIN_TABLE_DEFAULT_WIDTH,
+        minSize: ADMIN_TABLE_MIN_WIDTH,
       })),
     [view, serverPage],
   );
@@ -236,6 +222,9 @@ export function DataTableClient({
   const [columnOrder, setColumnOrder] =
     React.useState<ColumnOrderState>(defaultOrder);
   const [columnSizing, setColumnSizing] = React.useState<ColumnSizingState>({});
+  const [loadedPrefsTable, setLoadedPrefsTable] = React.useState<string | null>(
+    null,
+  );
   const [pagination, setPagination] = React.useState<PaginationState>({
     pageIndex: 0,
     pageSize: DEFAULT_PAGE_SIZE,
@@ -274,21 +263,32 @@ export function DataTableClient({
       }
       if (p.columnVisibility) setColumnVisibility(p.columnVisibility);
       if (p.columnSizing) setColumnSizing(p.columnSizing);
-      if (p.pageSize)
-        setPagination((prev) => ({ ...prev, pageSize: p.pageSize as number }));
+      // Old preferences persisted the former default (25) even when no size was
+      // chosen. Migrate that default to 10 without discarding the saved layout.
+      if (p.pageSizeVersion === 1 && p.pageSize)
+        setPagination((prev) => ({
+          ...prev,
+          pageSize: adminRowLimit(p.pageSize),
+        }));
     } catch {
       // Corrupt/blocked storage — fall back to defaults.
+    } finally {
+      setLoadedPrefsTable(view.table);
     }
   }, [view.table]);
 
   // Persist layout whenever it changes.
   React.useEffect(() => {
+    // Strict Mode replays mount effects. Never overwrite stored preferences with
+    // defaults before their restoration has reached a committed render.
+    if (loadedPrefsTable !== view.table) return;
     try {
       const payload: PersistedPrefs = {
         columnOrder,
         columnVisibility,
         columnSizing,
         pageSize: pagination.pageSize,
+        pageSizeVersion: 1,
       };
       window.localStorage.setItem(
         prefsKey(view.table),
@@ -303,6 +303,7 @@ export function DataTableClient({
     columnVisibility,
     columnSizing,
     pagination.pageSize,
+    loadedPrefsTable,
   ]);
 
   const table = useLegacyTable({
@@ -364,24 +365,6 @@ export function DataTableClient({
     getPaginationRowModel: getPaginationRowModel(),
   });
 
-  const sensors = useSensors(
-    useSensor(PointerSensor),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
-
-  function handleDragEnd(event: DragEndEvent) {
-    const { active, over } = event;
-    if (!over || active.id === over.id) return;
-    setColumnOrder((prev) => {
-      const from = prev.indexOf(String(active.id));
-      const to = prev.indexOf(String(over.id));
-      if (from < 0 || to < 0) return prev;
-      return arrayMove(prev, from, to);
-    });
-  }
-
   // Fit a column to its content: measure the header label + every filtered cell.
   function autoSizeColumn(columnId: string) {
     const col = view.columns.find((c) => c.key === columnId);
@@ -393,7 +376,7 @@ export function DataTableClient({
       if (w > max) max = w;
     }
     const width = Math.min(480, Math.max(90, Math.ceil(max) + 32));
-    setColumnSizing((prev) => ({ ...prev, [columnId]: width }));
+    return width;
   }
 
   /**
@@ -619,107 +602,108 @@ export function DataTableClient({
 
       {/* Table */}
       <div className="overflow-x-auto rounded-lg border border-border">
-        <DndContext
-          // Stable id: dnd-kit's accessibility ids come from a process-global
-          // counter (not React useId), so without an explicit id the server and
-          // client disagree → hydration mismatch on the draggable grip buttons.
-          id={`admin-table-${view.table}`}
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={[restrictToHorizontalAxis]}
-          onDragEnd={handleDragEnd}
+        <AdminTable
+          paginate={false}
+          columns={table.getVisibleLeafColumns().map((column) => column.id)}
+          layout={{
+            order: columnOrder,
+            widths: columnSizing,
+            onOrderChange: setColumnOrder,
+            onWidthsChange: setColumnSizing,
+          }}
+          fitColumn={autoSizeColumn}
+          className="min-w-full"
         >
-          {/* Full-width by default: the Table primitive is already w-full; we only
-              pin explicit column widths for columns the user resized/auto-fit
-              (see columnSizing below), so untouched columns distribute to fill. */}
-          <Table className="min-w-full">
-            <TableHeader className="bg-muted/50">
-              {table.getHeaderGroups().map((hg) => (
-                <TableRow key={hg.id} className="hover:bg-transparent">
-                  <SortableContext
-                    items={columnOrder}
-                    strategy={horizontalListSortingStrategy}
+          <AdminTableHeader>
+            {table.getHeaderGroups().map((hg) => (
+              <TableRow key={hg.id} className="hover:bg-transparent">
+                {hg.headers.map((header) => (
+                  <AdminTableHead
+                    key={header.id}
+                    columnId={header.column.id}
+                    direction={header.column.getIsSorted()}
+                    onSort={
+                      header.column.getCanSort()
+                        ? header.column.getToggleSortingHandler()
+                        : undefined
+                    }
                   >
-                    {hg.headers.map((header) => (
-                      <DraggableHeader
-                        key={header.id}
-                        header={header}
-                        sized={columnSizing[header.column.id] != null}
-                        onAutoSize={autoSizeColumn}
-                      />
+                    {flexRender(
+                      header.column.columnDef.header,
+                      header.getContext(),
+                    )}
+                  </AdminTableHead>
+                ))}
+              </TableRow>
+            ))}
+          </AdminTableHeader>
+          <TableBody>
+            {table.getRowModel().rows.length === 0 ? (
+              <TableRow className="hover:bg-transparent">
+                <TableCell
+                  colSpan={table.getVisibleLeafColumns().length}
+                  className="h-40"
+                >
+                  <div className="flex flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                    <span className="flex size-10 items-center justify-center rounded-full border">
+                      <Inbox className="size-5" />
+                    </span>
+                    <p className="text-sm font-medium text-foreground">
+                      {globalFilter ? "No matches" : "Nothing here yet"}
+                    </p>
+                    <p className="text-xs">
+                      {globalFilter
+                        ? "Try a different search."
+                        : "Rows will appear as they come in."}
+                    </p>
+                  </div>
+                </TableCell>
+              </TableRow>
+            ) : (
+              table.getRowModel().rows.map((row) => {
+                const href = rowHref(row);
+                return (
+                  <TableRow
+                    key={row.id}
+                    className={cn(
+                      "transition-colors hover:bg-muted/50",
+                      href && "cursor-pointer",
+                    )}
+                    {...(href
+                      ? {
+                          role: "link",
+                          tabIndex: 0,
+                          onClick: () => router.push(href),
+                          onKeyDown: (e: React.KeyboardEvent) => {
+                            if (e.key === "Enter") router.push(href);
+                          },
+                        }
+                      : {})}
+                  >
+                    {row.getVisibleCells().map((cell) => (
+                      <TableCell
+                        key={cell.id}
+                        // Only pin width for user-sized columns; others fill.
+                        style={{
+                          width:
+                            columnSizing[cell.column.id] != null
+                              ? cell.column.getSize()
+                              : undefined,
+                        }}
+                        className="truncate align-top"
+                      >
+                        {flexRender(
+                          cell.column.columnDef.cell,
+                          cell.getContext(),
+                        )}
+                      </TableCell>
                     ))}
-                  </SortableContext>
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {table.getRowModel().rows.length === 0 ? (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell
-                    colSpan={table.getVisibleLeafColumns().length}
-                    className="h-40"
-                  >
-                    <div className="flex flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-                      <span className="flex size-10 items-center justify-center rounded-full bg-muted">
-                        <Inbox className="size-5" />
-                      </span>
-                      <p className="text-sm font-medium text-foreground">
-                        {globalFilter ? "No matches" : "Nothing here yet"}
-                      </p>
-                      <p className="text-xs">
-                        {globalFilter
-                          ? "Try a different search."
-                          : "Rows will appear as they come in."}
-                      </p>
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ) : (
-                table.getRowModel().rows.map((row) => {
-                  const href = rowHref(row);
-                  return (
-                    <TableRow
-                      key={row.id}
-                      className={cn(
-                        "transition-colors hover:bg-muted/50",
-                        href && "cursor-pointer",
-                      )}
-                      {...(href
-                        ? {
-                            role: "link",
-                            tabIndex: 0,
-                            onClick: () => router.push(href),
-                            onKeyDown: (e: React.KeyboardEvent) => {
-                              if (e.key === "Enter") router.push(href);
-                            },
-                          }
-                        : {})}
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <TableCell
-                          key={cell.id}
-                          // Only pin width for user-sized columns; others fill.
-                          style={{
-                            width:
-                              columnSizing[cell.column.id] != null
-                                ? cell.column.getSize()
-                                : undefined,
-                          }}
-                          className="truncate align-top"
-                        >
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext(),
-                          )}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  );
-                })
-              )}
-            </TableBody>
-          </Table>
-        </DndContext>
+                  </TableRow>
+                );
+              })
+            )}
+          </TableBody>
+        </AdminTable>
       </div>
 
       {/* Footer: counts + page size + pagination */}
@@ -731,12 +715,14 @@ export function DataTableClient({
               : `${firstRow}–${lastRow} of ${totalRows}`}
           </span>
           <span className="flex items-center gap-1.5">
-            <span className="text-xs">Rows per page</span>
+            <label htmlFor={rowLimitId} className="text-xs">
+              Rows per page
+            </label>
             <Select
               value={String(pageSize)}
               onValueChange={(v) => table.setPageSize(Number(v))}
             >
-              <SelectTrigger size="sm" className="w-16">
+              <SelectTrigger id={rowLimitId} size="sm" className="w-16">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -791,89 +777,5 @@ export function DataTableClient({
         </div>
       </div>
     </div>
-  );
-}
-
-/** A sortable, resizable header cell. Drag by the grip; click the label to sort;
- *  drag the right edge to resize (double-click it to fit the content). */
-function DraggableHeader({
-  header,
-  sized,
-  onAutoSize,
-}: {
-  header: LegacyHeader<AdminRow, unknown>;
-  /** Whether the user has explicitly resized/auto-fit this column. */
-  sized: boolean;
-  onAutoSize: (columnId: string) => void;
-}) {
-  const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useSortable({ id: header.column.id });
-  const sorted = header.column.getIsSorted();
-  const canSort = header.column.getCanSort();
-
-  const style: React.CSSProperties = {
-    // Only pin width for user-sized columns; others fill the table width.
-    width: sized ? header.getSize() : undefined,
-    transform: CSS.Translate.toString(transform),
-    opacity: isDragging ? 0.7 : 1,
-    zIndex: isDragging ? 1 : 0,
-  };
-
-  return (
-    <TableHead
-      ref={setNodeRef}
-      style={style}
-      aria-sort={
-        sorted === "asc"
-          ? "ascending"
-          : sorted === "desc"
-            ? "descending"
-            : undefined
-      }
-      className="relative whitespace-nowrap text-xs font-medium tracking-wide text-muted-foreground uppercase"
-    >
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          className="-ml-1 cursor-grab touch-none rounded p-0.5 text-muted-foreground/60 hover:text-foreground"
-          aria-label="Drag to reorder column"
-          {...attributes}
-          {...listeners}
-        >
-          <GripVertical className="size-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={
-            canSort ? header.column.getToggleSortingHandler() : undefined
-          }
-          className={cn(
-            "flex items-center gap-1 uppercase",
-            canSort && "cursor-pointer hover:text-foreground",
-          )}
-        >
-          {flexRender(header.column.columnDef.header, header.getContext())}
-          {canSort ? (
-            sorted === "asc" ? (
-              <ChevronUp className="size-3.5" />
-            ) : sorted === "desc" ? (
-              <ChevronDown className="size-3.5" />
-            ) : (
-              <ChevronsUpDown className="size-3.5 opacity-40" />
-            )
-          ) : null}
-        </button>
-      </div>
-      {header.column.getCanResize() ? (
-        // biome-ignore lint/a11y/noStaticElementInteractions: resize affordance, keyboard resize not supported
-        <div
-          onDoubleClick={() => onAutoSize(header.column.id)}
-          onMouseDown={header.getResizeHandler()}
-          onTouchStart={header.getResizeHandler()}
-          className="absolute top-0 right-0 h-full w-1.5 cursor-col-resize touch-none select-none hover:bg-border"
-          title="Drag to resize · double-click to fit"
-        />
-      ) : null}
-    </TableHead>
   );
 }

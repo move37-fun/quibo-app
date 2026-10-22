@@ -26,6 +26,55 @@ paths:
 
 # Document Intake
 
+## Documents recovery
+
+All three document families get one automatic remove-and-reupload attempt while
+an editable Documents manager is open, including collapsed families. The first
+failure stays in `Retrying…`; an exhausted attempt offers a picker for that exact
+file. A manual replacement gets a fresh allowance. The allowance is stored on the
+canonical document, so page reloads and racing tabs cannot grant another parse.
+Replacement copies/stores bytes before one atomic manifest swap, retains sibling
+IDs and account metadata, and waits for live pipeline claims before moving them.
+Opaque reupload references use the lead scope and path, so sibling batch swaps do
+not invalidate concurrent recovery requests. The row's Refresh action still
+checks every file and nudges stalled bank/card processing; it does not itself
+replace a file. Apply `20261020130000_automatic_document_reupload.sql` first.
+
+## Restoring a removed statement
+
+`commit_canonical_document_upload` follows byte hashes and removal/re-upload
+successors to move surviving document IDs into the new batch. This restores one
+continuous processing manifest while retaining immutable parse evidence and held
+file decisions. Categorisation runs again for the complete manifest; never reuse
+an old partial batch verdict. Unrelated accounts remain separate. Apply
+`20261019140000_restore_statement_batch.sql` before relying on this behaviour.
+
+## Shared case journey
+
+`CaseDocumentsPage`, `CaseQuestionsPage` and `CaseReturnPage` own the post-capture
+experience for both `/upload/[token]` and `/dashboard`. Entry routes verify token
+validity or session/email membership and pass a server-only `CaseJourneyContext`.
+The account case picker remains outside the shared flow; choosing a case resumes
+from the same artefact/processing decision as the private-link entry. The account
+rail omits the public estimate.
+
+Default to changing both flows together. Authentication, MFA, expiry, feature
+gates and lead-versus-profile artefact ownership are explicit boundary differences,
+not reasons to fork page logic. `prepareCaseArtefacts` promotes verified adoption
+before live profile-owned vehicle/method reads; a failed promotion refuses the
+screen. Frozen authorised/paid returns do not recompute figures or promote mutable rosters.
+Questions redirects authorised cases to Form before offering edits.
+
+`resolveCaseRequest` rechecks either proof for document progress, CIS confirmation,
+retry and hold actions. A bare lead id remains insufficient. Opaque open/remove
+references use the verified viewer's scope; CIS storage prefixes stay server-only.
+Both bank/card upload routes parse `UploadAccountSelection` and persist account
+identity through the same canonical writer.
+
+The historical detail below describes earlier implementations; verify current
+imports before relying on an old screen/mounter claim.
+
+
 - **Putting `overflow-hidden` on the Questions loading shell** creates a scrolling ancestor that prevents the summary rail from sticking to page scroll. Keep the shell overflow visible. Let the rail show its full height when it fits, and scroll internally when it exceeds the available viewport; verify both behaviours in a browser. Incident: [corrections log](../../docs/corrections-log.md).
 
 **Local pipeline routing:** `lib/pipeline/base-url.ts` uses the incoming request’s
@@ -57,10 +106,8 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
     — the session's own verified email, re-checked server-side against the request body's
     `leadId` before anything is stored, exactly as `POST /api/dashboard/answers` does. It is
     the **strongest** of the three proofs (a verified, signed-in identity, not a bearer token
-    or an anonymous session id), gated behind `CUSTOMER_DASHBOARD_ENABLED`. ⚠️ **This is the
-    one bank-only door** — its route reads no `cardFiles`, so everything it writes falls back
-    to `sourceType: "bank"`.
-  - All three write a batch to `bank_statement_uploads` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL marks either the token or the dashboard door**, not missing data; never add NOT NULL (see [20260812140000](../../supabase/migrations/20260812140000_bank_statement_uploads_token_door.sql)).
+    or an anonymous session id), gated behind `CUSTOMER_DASHBOARD_ENABLED`. It accepts both `files` and `cardFiles`, retaining explicit bank/card types through the shared canonical writer.
+  - All three write canonical `document_batches` and typed `documents` through the **same private `writeBatch`** in [lib/bank-statements/store.ts](../../lib/bank-statements/store.ts) — the proof differs, what gets written must not. Bucket: `bank-statements`. **`session_id` NULL marks either the token or the dashboard door**, not missing data; never add NOT NULL. Legacy tables and mirror/backfill functions are retired by the gated release C migration; immutable canonical attempts and historical processing evidence remain.
   - **Why the token door exists — reach, not strength.** On live, 28 of 31 leads are Meta/cohort imports with no `session_id`, so the session door rejected ~90% of the real customer base **in the store**, not merely in the UI, and the table held **zero rows**. It reuses the CIS flow's existing link rather than minting a parallel one because 46 of 47 minted links expired unused: a second web journey for this cohort would multiply the drop-off rather than fix the gap.
 - **CIS-document upload** — **TWO doors now**, corrected from "a standalone tokenised page", which was the whole story until the in-flow step shipped:
   - **In-calculator door (files only)** — the `"cis"` step in
@@ -124,6 +171,13 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
   ⛔ **AND THE ROUTE'S CONTRACT CHANGED WITH IT.** `POST /api/return-declaration` used to read `leadId` straight off the body with **no session and no token** and write "I confirm this return is accurate and I am personally responsible" against it. It now parses the shared `CaseOwnership` discriminant, **refuses 400 without one**, resolves the lead itself (session via `findAdoptableCases`, token via `findLeadForUnexpiredToken`, both 404 on a case the caller cannot prove), and **never reads `body.leadId` anywhere**. Ownership is checked BEFORE the confirmations loop, so a 400-vs-404 split cannot tell a prober whether their token was real. `DeclarationGate`'s `ownership` prop is **required**, deliberately: an optional proof would let a future mounter fall back silently to the hole this closed — which is exactly what `CisUploadForm` was doing, mounting the gate with no lead id at all and writing an attestation attached to no case.
 
 ## Statement parsing — wired behind AI_PARSE_ENABLED
+
+**API cost evidence:** both Anthropic transports use `createTrackedMessage` with
+server-resolved lead/document/batch attribution. Each physical SDK attempt has
+one `ai_api_requests` row; capture usage before response validation. A missing
+ledger withholds dispatch, while failed post-send finalisation leaves pending
+unknown usage and must never cause a resend. Proposal usage is duplicated per
+merchant and is not a billing source. See [the runbook](../../docs/ai-processing-costs.md).
 
 [lib/statement-parse/](../../lib/statement-parse/) turns a statement into structured data and then independently proves the transcription is arithmetically complete. The library itself stays **pure** — no network, no secrets, no `server-only`. The transport lives outside it in [lib/anthropic/](../../lib/anthropic/), reached through **two** admin routes — `POST /api/admin/bank-statements/[batchId]/parse` for bank statements **and credit-card statements** (see below) and `POST /api/admin/cis-documents/[documentId]/parse` for CIS statements — both gated by the same `AI_PARSE_ENABLED` ([config/ai-parse.ts](../../config/ai-parse.ts)), which is unset (off) by default but is now set in both staging and production. Both routes are admin-triggered only, with no automatic trigger on upload — that is separate, unbuilt work (see the design spec's §3/§7). Parsed output lands in `parsed_statements` for bank **and** credit-card statements (one table, `parsed_statements.source_type` and `.parsed`'s widened union tell them apart — see below) and `parsed_cis_statements` for CIS statements. A parsed figure now reaches exactly ONE customer surface: `/dashboard/questions` renders each transaction's amount and narrative alongside its category question ([components/dashboard/QuestionRunner.tsx](../../components/dashboard/QuestionRunner.tsx), [components/dashboard/GroupLines.tsx](../../components/dashboard/GroupLines.tsx)) — deliberately, since Aaron's sign-off on per-merchant-group confirmation (below) is conditional on the subbie being able to see the individual payments behind a group before answering for it. That is showing the subbie their own transcribed data to check, not stating a return figure — the distinction the `Proposal`/`Confirmed` brand exists to hold open.
 
@@ -515,5 +569,5 @@ reuse records no additional AI token usage. The source-row pointer preserves pro
 grouping, then reuses the latest valid category only for an unchanged payment
 multiset. Changed groups alone are categorised. Copied proposals do not count as a
 fresh categorisation attempt: the runner and resume path require complete valid
-coverage before retiring a replacement. Fresh attempts keep the existing refusal
-to retry automatically. A gap created by removal still blocks the affected chain.
+coverage before retiring a replacement. Document recovery uses the one-attempt replacement allowance above; the legacy
+technical retry RPC refuses documents that have consumed it. A gap created by removal still blocks the affected chain.

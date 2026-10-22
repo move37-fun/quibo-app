@@ -83,6 +83,10 @@ live traps.
   exact state that produces it and confirm it's true and actionable in all of them; for a
   load-bearing test assertion, construct the plausible wrong implementation in your head and
   confirm the test would fail against it. Full incidents → [docs/corrections-log.md](docs/corrections-log.md).
+- **Sharing screenshots from a hidden folder with only image previews or labelled links** —
+  Gabriel cannot readily find the files in Finder. **Do instead:** verify the files exist,
+  copy review images to a visible folder, and show each full absolute path as text and a
+  clickable link. Handoff details → [docs/browser-testing.md#screenshot-handoff](docs/browser-testing.md#screenshot-handoff).
 
 ## Project Overview
 
@@ -90,7 +94,7 @@ live traps.
 
 ⚠️ **Both halves of that figure bite.** `annualGrossFromMonthlyNet` applies **× 12 ÷ `MONTHLY_GROSS_UP_FACTOR`** (= 1/(1−`DEFAULT_CIS_RATE`)) **once**, in `estimateFrom` — never in the engine. An **annual** figure is ×12'd again (~15× too big, trips the £90k VAT gate, **no lead captured**); a **gross** monthly figure is grossed up twice (~25% too big, plausible, errors nowhere). The saved `capture.monthly_pay_net_cis` answer has the same meaning — one reading, two surfaces.
 
-⚠️ **The calculator asks nothing else.** The tax-year selector and the region question were both removed (Rich/Gabriel, Sep 2026: *"just assume it's this year"*), and the **four optional figures** — CIS deducted, materials, yearly expenses, assets bought — render only behind `showAdvanced`, which **nothing sets except ResultStep's "Edit my numbers"**. Leaving expenses blank sets `expensesWereDefaulted`, but the calculator's own filing branch is gone (Stage 1, 14 Sep 2026 removed its `declaration`/`prepare_return` steps entirely). The gate that matters now sits downstream: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
+⚠️ **The calculator asks nothing else.** The tax-year selector and region question are removed, and optional figures and the result's editing flow were removed on 20 Oct 2026. New submissions use the signed-off expense and CIS defaults; legacy submitted snapshots remain readable. A stored estimate cannot reopen the input through Back or an old URL. On `?step=result` and `?step=capture`, only the header, calculator and footer remain; both steps scroll normally. The downstream real-figure gate remains: `POST /api/dashboard/authorise` refuses with a 409 until the figures are real, and `/dashboard/return` refuses without a `latestForLead` authorisation.
 
 **Product shape:** marketing landing + calculator + lead capture, plus **document-intake** steps (bank-statement and CIS upload behind the tokenised `/upload/[token]` link, or a signed-in customer's dashboard) and — **live in production** — **paper-post filing**, producing the real SA100 + SA103S to print, sign and post. ⚠️ **On staging it now runs off the token link ALL THE WAY THROUGH THE MONEY** (behind `TOKEN_JOURNEY_STEPPED`): `/upload/[token]/return` shows the calculated refund and £99 fee, saves a card, authorizes, charges and downloads the return with personal fields left blank — with **no sign-in**. No automated bank feeds and nothing filed to HMRC electronically; the calculator stays a **single-pass** estimate.
 
@@ -109,6 +113,19 @@ npm run deploy:staging / deploy:production · npm run cf-typegen
 ```
 
 Everything else is in `package.json`'s `scripts`. **Before a PR:** `npm test`, `npm run typecheck`, `npm run build` — plus `npm run preview` if you touched anything the Cloudflare runtime sees. **Node baseline:** [.nvmrc](.nvmrc) (≥22).
+
+**Browser QA in Microsoft Edge:** [docs/browser-testing.md](docs/browser-testing.md) covers
+DevTools MCP, `browser:edge` / `browser:admin`, private admin sessions, Edge smoke tests and mobile screenshots.
+
+**Visual evidence before completion:** For every feature or change affecting visible UI,
+verify the finished result in the dedicated Edge testing profile and capture screenshots
+at desktop and mobile widths where relevant. Include focused screenshots directly in the
+final response, with each verified full absolute path shown visibly and linked, so Gabriel can
+find and open the original files quickly. Prefer a visible folder for review images.
+Use synthetic data; never share credentials or customer information. If capture is blocked,
+state the blocker and which visual checks remain unverified. Screenshots accompany functional
+verification, never replace it. Backend-only and documentation-only changes use relevant
+validation evidence instead. Handoff details → [docs/browser-testing.md#screenshot-handoff](docs/browser-testing.md#screenshot-handoff).
 
 ⚠️ **Three ops scripts carry contracts you cannot infer from their names:**
 - `probe:stripe` / `probe:plaid` / `probe:truelayer` prove a rail against its **SANDBOX** only. `probe:stripe` **REFUSES to run on a live key** and never touches `BILLING_ENABLED`.
@@ -183,9 +200,9 @@ All analytics go through one abstraction: [lib/analytics/track.ts](lib/analytics
 
 Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supabase when configured, in-memory stub otherwise). **Every lead requires `consent` AND a `taxYear`** — `leads.tax_year` is NOT NULL with **no default**, validated at `/api/leads` (400, not a failed insert). ⚠️ **`leads.consent_method` is server-determined and NEVER read from a request body** (UK GDPR Art. 7(1)), and trusted lead-form consent evidence is stored per lead. Future one-time imports use n8n; the retired cohort import command is unavailable.
 
-⚠️ **Web capture creates the account, mints the upload token AND WhatsApps the link.** `POST /api/leads` calls `provisionCapturedLead` **after** a successful insert, then `sendIntakeLink` ([lib/whatsapp/intake-send.ts](lib/whatsapp/intake-send.ts)) — the **same** sender the Facebook lead-form path uses, so the three consent gates (a template exists, the wording named the channel, they have not withdrawn) cannot drift between the two doors. Link is `/estimate/<token>` with a declared figure, `/upload/<token>` without. **Still no session and STILL NO MAIL at capture** — the sign-in link is minted on demand via `/api/upload/sign-in-link` (auth email is capped at 30/hour project-wide, shared with `/login`). ⚠️ **The returning branch sends NOTHING over WhatsApp** — it returns earlier and is re-texted by SMS (`return-link.ts`), a deliberate channel choice.
+⚠️ **Web capture creates the account, mints the upload token AND WhatsApps the link.** `POST /api/leads` calls `provisionCapturedLead` **after** a successful insert, then `sendIntakeLink` ([lib/whatsapp/intake-send.ts](lib/whatsapp/intake-send.ts)) — the **same** sender the Facebook lead-form path uses, so the three consent gates (a template exists, the wording named the channel, they have not withdrawn) cannot drift between the two doors. Link is `/estimate/<token>` with a declared figure, `/upload/<token>` without. **Still no session and STILL NO MAIL at capture** — the sign-in link is minted on demand via `/api/upload/sign-in-link` (auth email is capped at 30/hour project-wide, shared with `/login`). **Returning customers receive their existing case link through the shared WhatsApp sender** (`return-link.ts`), using the dedicated approved return template and its own ten-minute throttle. The acknowledgement reports sent/recent/failed and offers email sign-in in every state.
 
-⚠️ **ONE LEAD PER EMAIL — web capture DEDUPLICATES.** `POST /api/leads` calls `LeadStore.findLeadByEmail` **after validation and before the insert**: an address already on file inserts **nothing**, provisions nothing, texts the existing journey link to the mobile **already on the lead**, and answers **200** `{ ok: true, returning: true, maskedMobile }` with no `id`/`token`. An unknown address is unchanged: **201**. Three parts bite if changed:
+⚠️ **ONE LEAD PER EMAIL — web capture DEDUPLICATES.** `POST /api/leads` calls `LeadStore.findLeadByEmail` **after validation and before the insert**: an address already on file inserts **nothing**, provisions nothing, WhatsApps the existing journey link to the mobile **already on the lead**, and answers **200** `{ ok: true, returning: true, maskedMobile, returnLinkStatus }` with no `id`/`token`. An unknown address is unchanged: **201**. Three parts bite if changed:
 - The match is `ilike` + shared `escapeForIlike` (also used by [lib/live-questions/adopt.ts](lib/live-questions/adopt.ts), which **drops** `*` rather than escaping it, since PostgREST rewrites `*` to `%` before Postgres ever sees the pattern); newest `created_at` wins, and a **query error returns null so capture falls through to the insert** — a duplicate lead is repairable by hand, a refused capture is lost.
 - The send is [lib/leads/return-link.ts](lib/leads/return-link.ts), throttled ten minutes on **its own** column `leads.last_return_link_sent_at`.
 - ⛔ **The mobile comes from the found lead, NEVER from the request body.**
@@ -195,9 +212,8 @@ Persistence is behind [lib/leads/store.ts](lib/leads/store.ts) `LeadStore` (Supa
 ⚠️ **`capture.monthly_pay_net_cis` in `question_submissions` drives the customer-facing estimate** — pay as received, net of CIS, for ONE month; `annualGrossFromMonthlyNet` does **× 12 ÷ 0.8**. All capture, tax, expense, transaction and vehicle choices are timestamped in append-only JSON submissions. `vehicles` holds only stable ids and ownership; person identity, contact and consent stay in dedicated fields. UTR and NI numbers are not collected or stored as app properties.
 
 ⚠️ **THE SMS NOTIFICATIONS WERE REMOVED IN Sep 2026, BUT THE RETURN LINK SURVIVED.** Three
-automatic SMS notifications went (ops alerts, the parse-ready text, the charge receipt). Three
-SMS paths deliberately stayed, because none is a notification: `lib/leads/return-link.ts` (the
-returning subbie's ONLY way back into their journey), `POST /api/upload/authorize-code` (an
+automatic SMS notifications went (ops alerts, the parse-ready text, the charge receipt). Two
+SMS paths remain: `POST /api/upload/authorize-code` (an
 auth factor, and `AUTHORIZE_CODE_REQUIRED` is off everywhere so it sends nothing today) and
 the admin composer's manual SMS channel (staff's only contact route outside WhatsApp's 24-hour
 window). ⛔ **A charged customer now gets NO notification from us at all** — we send no receipt
@@ -235,13 +251,20 @@ The token close does not establish a dashboard session and does not use TOTP. It
 
 ## Document Intake
 
+**Shared case journey (Gabriel, 15 Oct 2026):** the calculator's post-capture
+private-link flow and signed-in existing cases use the same Documents, Questions
+and Return controllers in `components/case-journey/`. Changes apply to both by
+default. Keep ownership checks, feature gates and account selection in thin route
+wrappers; introduce a flow-specific exception only with an explicit reason.
+
+
 Three upload doors hand documents over as **files + metadata only**: the tokenised journey's in-flow `"cis"` form (files-only CIS statements, token NOT spent), its bank-statement form on `/upload/[token]/bank`, and a signed-in customer's verified match via `POST /api/dashboard/bank-statements/submit`. ⚠️ **The CIS form's route depends on `TOKEN_JOURNEY_STEPPED`**, default-closed, staging-only: off, it lives at `/upload/[token]` itself; on, `/upload/[token]` becomes a redirector to whichever step the subbie's artefacts imply, and the CIS form moves to `/upload/[token]/cis`. Never quote either path without saying which world you mean.
 
 ⚠️ **Count doors from routes, not mounted forms** — `POST /api/cis-documents/submit` (identity-bearing, claims the token) is fully functional; only its UI (`CisUploadForm`) has no production mounter. Files land in **private** Supabase Storage; tables have RLS on with **no policies** (service-role only).
 
 ⚠️ **CIS document arrival uses `statements_received_at` on every upload door.** The internal `identity_claimed` boolean preserves single-use identity uploads independently of that receipt date. Files-only uploads remain repeatable. UTR/NI, legacy `submitted_at`, and manually entered statement periods are removed in a separate contract release after compatible readers deploy.
 
-The payment and download close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes prepare an exact private PDF before taking payment and unlock it after the charge. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
+The payment and filing-guide close share `ReturnCloseBody.tsx` on `/dashboard/return?case=…` (session) and `/upload/[token]/return` (private link). `POST /api/return-declaration` **refuses without an ownership proof** (`{kind:"session",leadId}` | `{kind:"token",token}`). Both routes validate the frozen online guide before charging. Generated-return PDF and preflight requests return 410. The older `PreparedReturnFlow` component remains in the tree but has no route mounter.
 
 ⚠️ **THE QUESTIONS STEP HAS TWO DOORS, AND THE SECOND NEEDS NO SIGN-IN.** `/dashboard/questions` (session) and `/upload/[token]/questions` (token). Both render the SAME `ExpenseFormPage` from the SAME `deriveReviewSurface` call, so they cannot drift about what a subbie is asked. `POST /api/dashboard/answers` resolves the lead **server-side** on the token branch. ⛔ **The token page rides `EXPENSE_TAXONOMY_SIGNED_OFF` ALONE, never `CUSTOMER_DASHBOARD_ENABLED`.** Per-token artefacts belong to the **lead** and are promoted onto the profile on first verified adoption.
 
@@ -272,9 +295,17 @@ Admin routes **remain as the fallback** wherever the auto pipeline is off. `ANTH
 
 **Two invariants hold the pipeline together.** An unreconciled statement **cannot** reach categorisation — the `Reconciled<T>` brand makes it a compile error. Categorisation emits `Proposal` values and **never** a claim: only live-questions produces `Confirmed`.
 
-## Paper-post filing (SA100 + SA103S) — LIVE in production
+## Online filing handoff and retained paper-form code
 
-`components/upload/ReturnCloseBody.tsx` offers the refund, £99 fee and paid download with no tax or identity questionnaire; `POST /api/prepared-return?format=pdf` returns the financial figures on the **official** forms (**11 pages**) for the subbie to check, **sign and post themselves**. Software-not-agent. Case-owned flows stage a private 30-day prepared PDF, leave personal fields blank for completion after download, and require successful payment. The independent anonymous printed-form path remains stateless and fully validated.
+**Customer delivery (21 October 2026):** the paid return shows a 13-step online filing guide with saved figures beside the relevant HMRC steps and genuine 2025/26 teaching screenshots. The separate filing table was removed. Both shared case routes use the same saved-purchase box handover; published revisions and durable receipt links do too. Generated-return PDF and preflight APIs are retired (410). Historical artifacts remain for audit and rollback, with no generated PDF delivery. The guide-specific WhatsApp receipt template must be approved and configured before enabling new receipts. See [.claude/rules/filing.md](.claude/rules/filing.md) for the current delivery contract.
+
+Apply `20261021190000_online_guide_revision_publication.sql` before deploying artifact-free revision publication; the migration keeps legacy workers compatible during rollout.
+
+### Retained SA100 + SA103S implementation
+
+The following describes historical paper-form generation. Its PDF endpoints are retired; the customer deliverable is the online guide.
+
+`components/upload/ReturnCloseBody.tsx` offers the refund, fee and paid online guide with no tax or identity questionnaire. `POST /api/prepared-return?format=boxes` serves the frozen figures after successful payment. Anonymous HTML preparation remains separately validated; generated PDF formats return 410.
 
 ⚠️ **TWO ROUTES, ONE FORM BODY**: `/dashboard/return` (session) and `/upload/[token]/return` (private link) both mount `ReturnCloseBody.tsx`. Every case route re-verifies its ownership proof. The token branch of `/api/prepared-return` also requires `TOKEN_JOURNEY_STEPPED`; the signed-in branch does not.
 
@@ -296,7 +327,7 @@ A **one-off fee** taken via a saved-card mandate. Live keys are wired on product
 
 ⚠️ **PAYMENT NO LONGER REQUIRES A SIGN-IN.** `ReturnCloseBody.tsx` mounts the card and payment flow on both Form routes; `/dashboard/questions` stops before payment. `POST /api/billing/setup-intent` and `POST /api/dashboard/authorize` both take the shared ownership discriminant. When `AUTHORIZE_CODE_REQUIRED` is set, the token branch requires a one-time code sent to the mobile on file before authorising or charging.
 
-⚠️ **THE CHARGE FIRES ON THE FINAL PRICED CONFIRMATION.** On both Form routes, the return PDF is prepared and stored before payment is offered, then unlocked only after a successful charge. Saving a card takes no payment. Keep the exact stored fee visible on every charge-capable button, including phone-code and second-check confirmations, and keep the mandate, Terms and intake copy aligned with that trigger.
+⚠️ **THE CHARGE FIRES ON THE FINAL PRICED CONFIRMATION.** On both Form routes, the frozen figures are checked for online-guide readiness before charging; successful payment unlocks the guide. Saving a card takes no payment. Keep the exact stored fee visible on every charge-capable button, including phone-code and second-check confirmations, and keep the mandate, Terms and intake copy aligned with that trigger.
 
 ⚠️ **`chargeFilingFee` bills the STORED `payments.amount_pence`**, so the fee-band fix does **not** retro-correct any mandate already saved at the wrong band — a live `payments` re-count is owed on quibo-live for any row priced before the fix.
 

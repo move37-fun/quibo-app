@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CardMandateForm } from "@/components/billing/CardMandateForm";
 import { SupportDialog } from "@/components/contact/SupportDialog";
 import { AuthorizationFlow } from "@/components/dashboard/AuthorizationFlow";
@@ -9,6 +9,8 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { AdditionalPagesQuestion } from "@/components/upload/AdditionalPagesQuestion";
+import { PaidFilingGuide } from "@/components/upload/PaidFilingGuide";
 import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
 import { ReturnOfferDetails } from "@/components/upload/ReturnOfferDetails";
 import type { TaxRegion } from "@/config/tax-rates";
@@ -19,6 +21,7 @@ import { rememberPaidCase } from "@/lib/journey/paid-navigation";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
 import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
+import { useReturnScopeAnswer } from "@/lib/return-scope/use-return-scope-answer";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 type PaymentState =
@@ -27,10 +30,11 @@ type PaymentState =
   | "payment_failed"
   | "payment_pending";
 
-/** Shared final Form: declarations, payment controls and a paid download. */
+/** Shared final Form: declarations, payment controls and a paid filing guide. */
 export function ReturnCloseBody({
   token,
   revisionId,
+  filed = false,
   ownership,
   reviewHref,
   result,
@@ -46,6 +50,7 @@ export function ReturnCloseBody({
 }: {
   token?: string;
   revisionId?: string;
+  filed?: boolean;
   ownership?: CaseOwnership;
   reviewHref?: string;
   result?: RecomputeResult;
@@ -79,19 +84,17 @@ export function ReturnCloseBody({
   // including replacement cards. Historical evidence never preselects the boxes.
   const [declared, setDeclared] = useState(false);
   const [paymentState, setPaymentState] = useState(initialPaymentState);
-  const [replacementSaved, setReplacementSaved] = useState(false);
+  const [cardAttempt, setCardAttempt] = useState(0);
   const [replacementPaymentId, setReplacementPaymentId] = useState<
     string | null
   >(null);
   const [retrying, setRetrying] = useState(false);
   const retryInFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
-  const [downloading, setDownloading] = useState(false);
-  const downloadInFlight = useRef(false);
-  const [downloadError, setDownloadError] = useState<string | null>(null);
-  const [downloaded, setDownloaded] = useState(false);
-  const [automaticDownload, setAutomaticDownload] = useState(false);
+  const [guideLoaded, setGuideLoaded] = useState(false);
   const paid = paymentState === "ready";
+  const scopeAnswer = useReturnScopeAnswer(proof, paid);
+  const additionalPages = scopeAnswer.value;
   useEffect(() => {
     // Protection lasts for this browser document, even after navigating away from
     // Form. A reload discards client caches and uses the server ownership guards.
@@ -99,52 +102,7 @@ export function ReturnCloseBody({
   }, [paid, proof]);
   const calculatedRefundPence = refundPence ?? result?.overpaidPence ?? 0;
 
-  const download = useCallback(async () => {
-    if (downloadInFlight.current) return;
-    downloadInFlight.current = true;
-    setDownloading(true);
-    setDownloadError(null);
-    let url: string | null = null;
-    try {
-      // Bytes are requested only after a successful payment; the API independently
-      // checks ownership, entitlement and the immutable artifact binding.
-      const response = await fetch("/api/prepared-return?format=pdf", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          ownership: proof,
-          ...(revisionId ? { revisionId } : {}),
-        }),
-      });
-      if (!response.ok) throw new Error("download_unavailable");
-      const blob = await response.blob();
-      url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = "prepared-tax-return.pdf";
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setDownloaded(true);
-    } catch {
-      setDownloadError(
-        "Your payment is saved. We couldn't download your PDF just now. Please try again.",
-      );
-    } finally {
-      if (url) URL.revokeObjectURL(url);
-      downloadInFlight.current = false;
-      setDownloading(false);
-    }
-  }, [proof, revisionId]);
-
-  useEffect(() => {
-    if (paid && automaticDownload) {
-      setAutomaticDownload(false);
-      void download();
-    }
-  }, [paid, automaticDownload, download]);
-
-  async function retryPayment() {
+  async function retryPayment(paymentId = replacementPaymentId) {
     if (retryInFlight.current) return;
     retryInFlight.current = true;
     setRetrying(true);
@@ -155,7 +113,7 @@ export function ReturnCloseBody({
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           ownership: proof,
-          ...(replacementPaymentId ? { paymentId: replacementPaymentId } : {}),
+          ...(paymentId ? { paymentId } : {}),
         }),
       });
       const body = (await response.json().catch(() => null)) as {
@@ -169,19 +127,19 @@ export function ReturnCloseBody({
       if (!response.ok) {
         setError(
           body?.error === "pdf_unavailable"
-            ? "We couldn't prepare your PDF. No payment was taken. Please try again."
+            ? "We couldn't prepare your filing guide. No payment was taken. Please try again."
             : "Payment was not taken. Please refresh the page and try again.",
         );
         return;
       }
       if (body?.charge === "succeeded") {
         setPaymentState("ready");
-        setAutomaticDownload(true);
       } else {
         setPaymentState(
           body?.charge === "failed" ? "payment_failed" : "payment_pending",
         );
-        setReplacementSaved(false);
+        // A declined card needs a fresh setup, so replacement details are confirmed again.
+        if (body?.charge === "failed") setCardAttempt((attempt) => attempt + 1);
       }
     } catch {
       setError("Payment was not taken. Please try again.");
@@ -201,11 +159,13 @@ export function ReturnCloseBody({
           {paid ? "Payment complete" : "Your 2025/26 return"}
         </Badge>
         <ReturnOfferDetails refundPence={calculatedRefundPence} paid={paid} />
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Your PDF includes your financial figures. After downloading, fill in
-          your personal details and the remaining blank fields, check the
-          return, then sign and file it with HMRC yourself.
-        </p>
+        {!paid && (
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {filed
+              ? "Use the revised figures to correct your existing return. Follow HMRC’s amendment guidance for how you originally filed. Updating Quibo does not amend your return with HMRC."
+              : "Your filing guide shows the figures beside the matching HMRC steps. Enter them on HMRC’s website and complete your personal details there. Paying Quibo does not submit your return."}
+          </p>
+        )}
         {!paid && (
           <a
             href={questionsHref}
@@ -215,40 +175,48 @@ export function ReturnCloseBody({
           </a>
         )}
         {paid ? (
-          <div className="space-y-3">
-            <Button
-              className="w-full sm:w-auto"
-              disabled={downloading}
-              onClick={() => void download()}
-            >
-              {downloading ? "Downloading…" : "Download my PDF"}
-            </Button>
-            <p className="text-sm text-muted-foreground">
-              If you need to change your generated form after payment, contact
-              support.
-            </p>
-            <SupportDialog context="paid-return" label="Contact support" />
-            {downloaded && (
-              <p role="status" className="text-sm text-muted-foreground">
-                Your PDF download has started. Complete the blank fields before
-                filing.
+          <div
+            className="border-t border-border pt-6"
+            data-slot="paid-filing-guide"
+          >
+            <AdditionalPagesQuestion
+              value={additionalPages}
+              onChange={scopeAnswer.change}
+              ownership={proof}
+              disabled={scopeAnswer.disabled}
+              loading={scopeAnswer.loading}
+              saving={scopeAnswer.saving}
+              error={scopeAnswer.error}
+              onRetry={scopeAnswer.retry}
+            />
+            {scopeAnswer.keepTableMounted ? (
+              <div
+                className={!scopeAnswer.canOpenTable ? "invisible" : undefined}
+                inert={!scopeAnswer.canOpenTable}
+              >
+                <PaidFilingGuide
+                  key={JSON.stringify([proof, revisionId ?? "original"])}
+                  ownership={proof}
+                  revisionId={revisionId}
+                  filed={filed}
+                  onLoaded={setGuideLoaded}
+                />
+              </div>
+            ) : additionalPages === null ? (
+              <p className="text-sm text-muted-foreground">
+                Answer the question above to open your filing guide.
               </p>
-            )}
-            {downloadError && (
-              <p role="alert" className="text-sm text-destructive">
-                {downloadError}
-              </p>
-            )}
+            ) : null}
           </div>
         ) : !billingAvailable ? (
           <p role="status" className="text-sm text-muted-foreground">
             Payments are currently unavailable. Please come back shortly to pay
-            and download your PDF.
+            and open your filing guide.
           </p>
         ) : authorized && paymentState === "payment_pending" && !needsCard ? (
           <p role="status" className="text-sm text-muted-foreground">
-            Your bank is confirming payment. Your PDF will be available once it
-            succeeds.
+            Your bank is confirming payment. Your filing guide will be available
+            once it succeeds.
           </p>
         ) : !declared ? (
           <DeclarationGate
@@ -285,7 +253,6 @@ export function ReturnCloseBody({
                     ? "payment_failed"
                     : "payment_pending",
               );
-              if (charge === "succeeded") setAutomaticDownload(true);
             }}
           />
         ) : (
@@ -294,38 +261,32 @@ export function ReturnCloseBody({
               <Alert variant="destructive">
                 <AlertTitle>Payment was not taken</AlertTitle>
                 <AlertDescription>
-                  Save a replacement card, then confirm the £99 fee to download
-                  your PDF.
+                  Enter a replacement card, then pay £99 to open your filing
+                  table.
                 </AlertDescription>
               </Alert>
             )}
             {paymentState === "payment_pending" && !needsCard ? (
               <p role="status" className="text-sm text-muted-foreground">
-                Your bank is confirming payment. Your PDF will be available once
-                it succeeds.
+                Your bank is confirming payment. Your filing guide will be
+                available once it succeeds.
               </p>
-            ) : !replacementSaved ? (
+            ) : (
               <CardMandateForm
+                key={cardAttempt}
                 ownership={proof}
                 claimPence={calculatedRefundPence}
-                onSaved={(paymentId, amountPence) => {
+                onPay={async (paymentId, amountPence) => {
                   setReplacementPaymentId(paymentId);
                   if (amountPence !== 9900) {
-                    setError("Please refresh to confirm the £99 download fee.");
+                    setError("Please refresh to confirm the £99 fee.");
                     return;
                   }
-                  setReplacementSaved(true);
                   setError(null);
+                  // Charge the exact card just confirmed without another payment click.
+                  await retryPayment(paymentId);
                 }}
               />
-            ) : (
-              <Button
-                className="w-full"
-                disabled={retrying}
-                onClick={() => void retryPayment()}
-              >
-                {retrying ? "Checking payment…" : "Pay £99 and download my PDF"}
-              </Button>
             )}
             {error && (
               <p role="alert" className="text-sm text-destructive">
@@ -344,8 +305,31 @@ export function ReturnCloseBody({
             </Button>
           </div>
         )}
+        {paid && additionalPages !== "yes" && !scopeAnswer.canOpenTable && (
+          <SupportDialog
+            ownership={proof}
+            entryPoint="paid-return"
+            label="Need a correction? Contact support"
+          />
+        )}
       </Card>
       <ReturnCalculationExplanation rows={calculationRows} />
+      {paid && scopeAnswer.canOpenTable && guideLoaded && (
+        <Card className="rounded-3xl border border-border bg-card p-6 ring-0 sm:p-8">
+          <h2 className="text-xl font-semibold">Thank you for using Quibo</h2>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            After you submit your {filed ? "amendment" : "return"}, HMRC will
+            decide whether a refund is due. If approved, you should usually
+            receive it within 1 to 2 weeks, but it may take 4 weeks or longer.
+          </p>
+          <SupportDialog
+            entryPoint="filing-guide"
+            label="Any issues? Contact support"
+            buttonVariant="outline"
+            ownership={proof}
+          />
+        </Card>
+      )}
     </div>
   );
 }

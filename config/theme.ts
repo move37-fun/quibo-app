@@ -39,6 +39,8 @@ export const SURFACE = {
   inkSoft: "#F1E7D7",
   /** White card surface. */
   paper: "#FFFFFF",
+  /** Admin sidebar surface, matching --sidebar in the light theme. */
+  sidebar: "#FFFDF9",
   /** Dim card surface for inset rows + input borders. */
   paperDim: "#F3EADD",
   /** Muted body text on cards (Material core `neutral`). */
@@ -53,3 +55,30 @@ export const SURFACE = {
 
 /** The single colour used for the browser theme bar / PWA chrome. */
 export const THEME_COLOR = SURFACE.canvas;
+
+/** Admin-only surfaces using the existing Quibo palette, mirrored in app/globals.css.
+ * Cards and overlays share the canvas; only the sidebar has a separate surface.
+ * Muted remains available for tabs, hover states, charts and semantic badges/buttons.
+ */
+export const ADMIN_SURFACE = {
+  light: {
+    canvas: SURFACE.canvas,
+    ink: SURFACE.ink,
+    muted: SURFACE.paperDim,
+    mutedInk: SURFACE.slate,
+    border: SURFACE.border,
+    sidebar: SURFACE.sidebar,
+    ring: "#B17307",
+    error: SURFACE.error,
+  },
+  dark: {
+    canvas: "#1A160F",
+    ink: "#F5EDE1",
+    muted: "#2E281D",
+    mutedInk: "#B7AD9B",
+    border: "#38301F",
+    sidebar: "#221D15",
+    ring: "#F7B135",
+    error: "#E5645F",
+  },
+} as const;

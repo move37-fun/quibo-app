@@ -1,6 +1,19 @@
+"use client";
+
 import { ClipboardList } from "lucide-react";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { TableBody, TableCell } from "@/components/ui/table";
 import { expenseCategoryById } from "@/config/expense-categories";
+import { useTableSort } from "@/hooks/use-table-sort";
+import { latestCaptureAnswers } from "@/lib/admin/capture-answers";
 import type {
   AdminExpenseGroup,
   AdminExpenseMerchant,
@@ -10,15 +23,13 @@ import type {
 import { describeSubmissionEntry } from "@/lib/admin/submission-entry";
 import { describeAnswer } from "@/lib/live-questions/describe-answer";
 import type { Answer } from "@/lib/live-questions/types";
-import type {
-  QuestionSubmission,
-  SubmissionEntry,
-} from "@/lib/question-submissions/store";
+import type { QuestionSubmission } from "@/lib/question-submissions/store";
 import { formatPence } from "@/lib/statement-parse/money";
 
 const dateTime = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium",
   timeStyle: "short",
+  timeZone: "Europe/London",
 });
 
 function humanize(value: string): string {
@@ -109,68 +120,98 @@ function TransactionTable({
 }: {
   transactions: readonly AdminExpenseTransaction[];
 }) {
+  const sorting = useTableSort(transactions, {
+    date: (row) => row.date,
+    payment: (row) => row.description,
+    amount: (row) => row.amountPence,
+    category: (row) =>
+      row.category
+        ? (expenseCategoryById(row.category)?.label ?? row.category)
+        : "Not for the business",
+    work: (row) => row.workUsePercent,
+    decision: (row) => decisionLabel(row.decision),
+  });
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[720px] text-left text-sm">
-        <thead className="text-xs text-muted-foreground">
-          <tr className="border-b">
-            <th scope="col" className="py-2 pr-4 font-medium">
-              Date
-            </th>
-            <th scope="col" className="py-2 pr-4 font-medium">
-              Payment
-            </th>
-            <th scope="col" className="py-2 pr-4 text-right font-medium">
-              Amount
-            </th>
-            <th scope="col" className="py-2 pr-4 font-medium">
-              Effective category
-            </th>
-            <th scope="col" className="py-2 pr-4 font-medium">
-              Work use
-            </th>
-            <th scope="col" className="py-2 font-medium">
-              Decision
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {transactions.map((transaction) => (
-            <tr key={transaction.id} className="border-b last:border-0">
-              <td className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
-                {transaction.date || "–"}
-              </td>
-              <td className="max-w-72 break-words py-2 pr-4">
-                {transaction.description}
-              </td>
-              <td className="whitespace-nowrap py-2 pr-4 text-right tabular-nums">
-                {formatPence(transaction.amountPence)}
-              </td>
-              <td className="py-2 pr-4">
-                {transaction.category
-                  ? (expenseCategoryById(transaction.category)?.label ??
-                    transaction.category)
-                  : "Not for the business"}
-              </td>
-              <td className="whitespace-nowrap py-2 pr-4">
-                {transaction.workUsePercent === null
-                  ? "Not recorded"
-                  : `${transaction.workUsePercent}% work use`}
-              </td>
-              <td className="py-2">
-                <DecisionBadge decision={transaction.decision} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <Table
+      columns={["date", "payment", "amount", "category", "work", "decision"]}
+      className="min-w-[720px]"
+    >
+      <AdminTableHeader>
+        <TableRow className="border-b">
+          <AdminTableHead
+            {...sorting.headerProps("date")}
+            className="py-2 pr-4 font-medium"
+          >
+            Date
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("payment")}
+            className="py-2 pr-4 font-medium"
+          >
+            Payment
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("amount")}
+            className="py-2 pr-4 text-right font-medium"
+          >
+            Amount
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("category")}
+            className="py-2 pr-4 font-medium"
+          >
+            Effective category
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("work")}
+            className="py-2 pr-4 font-medium"
+          >
+            Work use
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("decision")}
+            className="py-2 font-medium"
+          >
+            Decision
+          </AdminTableHead>
+        </TableRow>
+      </AdminTableHeader>
+      <TableBody>
+        {sorting.rows.map((transaction) => (
+          <TableRow key={transaction.id} className="border-b last:border-0">
+            <TableCell className="whitespace-nowrap py-2 pr-4 text-muted-foreground">
+              {transaction.date || "–"}
+            </TableCell>
+            <TableCell className="max-w-72 break-words py-2 pr-4">
+              {transaction.description}
+            </TableCell>
+            <TableCell className="whitespace-nowrap py-2 pr-4 text-right tabular-nums">
+              {formatPence(transaction.amountPence)}
+            </TableCell>
+            <TableCell className="py-2 pr-4">
+              {transaction.category
+                ? (expenseCategoryById(transaction.category)?.label ??
+                  transaction.category)
+                : "Not for the business"}
+            </TableCell>
+            <TableCell className="whitespace-nowrap py-2 pr-4">
+              {transaction.workUsePercent === null
+                ? "Not recorded"
+                : `${transaction.workUsePercent}% work use`}
+            </TableCell>
+            <TableCell className="py-2">
+              <DecisionBadge decision={transaction.decision} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
 function MerchantDisclosure({ merchant }: { merchant: AdminExpenseMerchant }) {
   return (
-    <details className="rounded-lg border px-4">
+    <details data-slot="admin-table-panel" className="rounded-lg border px-4">
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1 font-medium">{merchant.name}</span>
         <span className="text-sm text-muted-foreground">
@@ -242,32 +283,6 @@ function ExpenseGroups({
   );
 }
 
-function latestCaptureAnswers(submissions: readonly QuestionSubmission[]): {
-  entry: Extract<SubmissionEntry, { type: "capture" }>;
-  submittedAt: string;
-}[] {
-  const latest = new Map<
-    string,
-    {
-      entry: Extract<SubmissionEntry, { type: "capture" }>;
-      submittedAt: string;
-    }
-  >();
-  for (const submission of submissions) {
-    for (const entry of submission.entries) {
-      if (entry.type === "clear" && entry.target === "capture") {
-        latest.delete(entry.questionId);
-      } else if (entry.type === "capture") {
-        latest.set(entry.questionId, {
-          entry,
-          submittedAt: submission.submittedAt,
-        });
-      }
-    }
-  }
-  return [...latest.values()];
-}
-
 export function LeadAnswers({
   data,
   submissions,
@@ -282,7 +297,7 @@ export function LeadAnswers({
       {data.answerStatus === "unavailable" ? (
         <p
           role="status"
-          className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm"
+          className="rounded-lg border border-amber-500/30 p-3 text-sm"
         >
           Current answers could not be loaded. The timestamped submission
           history is available in the Activity tab.

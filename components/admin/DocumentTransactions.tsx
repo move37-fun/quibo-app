@@ -1,11 +1,16 @@
+"use client";
+
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
+import { TableBody, TableCell } from "@/components/ui/table";
+import { useTableSort } from "@/hooks/use-table-sort";
 import type { DocumentTransactionReview } from "@/lib/admin/document-transactions";
 
 /** The selected document's rows, with explicit processing and read-failure states. */
@@ -18,6 +23,16 @@ export function DocumentTransactions({
   fileIndex: number;
   cis: boolean;
 }) {
+  const sorting = useTableSort(
+    review?.kind === "ready"
+      ? review.rows.filter((line) => line.sourceFileIndex === fileIndex)
+      : [],
+    {
+      name: (line) => line.name,
+      merchant: (line) => line.merchant,
+      category: (line) => line.category,
+    },
+  );
   if (cis)
     return (
       <p className="text-sm text-muted-foreground">
@@ -44,26 +59,38 @@ export function DocumentTransactions({
       </p>
     );
   // Use the authoritative parse index, not the table's display order or merchant grouping.
-  const rows = review.rows.filter((line) => line.sourceFileIndex === fileIndex);
+  const rows = sorting.rows;
   return (
     <Table
+      columns={["name", "merchant", "category", "reasoning"]}
       aria-label="Review every transaction"
       className="table-fixed min-w-[640px]"
     >
-      <TableHeader>
+      <AdminTableHeader>
         <TableRow>
-          <TableHead className="w-1/4 whitespace-normal">
+          <AdminTableHead
+            {...sorting.headerProps("name")}
+            className="w-1/4 whitespace-normal"
+          >
             Transaction name
-          </TableHead>
-          <TableHead className="w-1/6 whitespace-normal">Merchant</TableHead>
-          <TableHead className="w-1/5 whitespace-normal">
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("merchant")}
+            className="w-1/6 whitespace-normal"
+          >
+            Merchant
+          </AdminTableHead>
+          <AdminTableHead
+            {...sorting.headerProps("category")}
+            className="w-1/5 whitespace-normal"
+          >
             Category assigned by AI
-          </TableHead>
-          <TableHead className="whitespace-normal">
+          </AdminTableHead>
+          <AdminTableHead className="whitespace-normal">
             AI reasoning for the assigned category
-          </TableHead>
+          </AdminTableHead>
         </TableRow>
-      </TableHeader>
+      </AdminTableHeader>
       <TableBody>
         {rows.length ? (
           rows.map((line, index) => (

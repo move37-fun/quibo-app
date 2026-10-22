@@ -1,13 +1,8 @@
 /**
- * Prepare the official SA100/SA103S pack. Verified case owners preflight a
- * private handwritten pack without identity or declaration questions; document
- * output requires successful payment and the immutable authorization binding.
- * Both session/MFA and unexpired token proofs retain the year, region, turnover
- * and loss gates. Preflight returns identifiers only, never PDF bytes or a URL.
- *
- * The independent anonymous printed-form mode accepts only caller-supplied
- * figures and keeps its full identity, trading and declaration validation.
- * No private case state is exposed through that path. Never log personal data.
+ * Serve the paid online filing guide from immutable purchased figures.
+ * Session/MFA, token and receipt proofs retain their ownership and payment gates.
+ * Generated-return PDF and preflight formats are retired at the route boundary.
+ * The independent anonymous HTML aid keeps its existing validation.
  */
 
 import { NextResponse } from "next/server";
@@ -23,22 +18,16 @@ import {
 import {
   SA_PDF_TEMPLATE_VERSION,
   SA100_TR2_QUESTIONS,
-  SA103S_PDF_LAYOUT_SIGNED_OFF,
 } from "@/config/hmrc-pdf-layout";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
-import { newPreparationProfile } from "@/config/pdf-rendering";
 import { isSupportedTaxRegion, isTaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { resolvePaymentReceiptPurchase } from "@/lib/billing/payment-receipt-store";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
-import { loadFilingTemplates } from "@/lib/filing/load-templates";
 import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import { preparePaidReturn } from "@/lib/filing/paid-return";
-import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
-import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
-import { incompleteReturnReason } from "@/lib/filing/return-readiness";
-import { fillPreparedReturnPdf } from "@/lib/filing/sa103s-pdf";
 import {
   type FilingBankDetails,
   type FilingFigures,
@@ -48,30 +37,15 @@ import {
   prepareSa103sReturn,
   renderPreparedReturnHtml,
 } from "@/lib/filing/sa103s-return";
-import { snapshotFromCaseFigure } from "@/lib/filing/snapshot-from-case-figure";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
-import { getRenderingProfileStore } from "@/lib/pdf-rendering/profile-store";
-import {
-  profileFromLookup,
-  RenderFailure,
-  type RenderingProfileId,
-} from "@/lib/pdf-rendering/profiles";
-import { renderPreparedPack } from "@/lib/pdf-rendering/render-pack";
 import {
   type AuthorizedFigures,
   getAuthorizationStore,
 } from "@/lib/recompute/authorization-store";
-import {
-  type CaseFigureSubject,
-  loadCaseFigure,
-} from "@/lib/recompute/load-case-figure";
-import {
-  downloadDependencies,
-  downloadRevision,
-} from "@/lib/return-revisions/download";
 import { readOriginalPaidReturn } from "@/lib/return-revisions/original";
 import { resolveRevisionOwnership } from "@/lib/return-revisions/ownership";
 import { revisionErrorResponse } from "@/lib/return-revisions/service";
+import { loadRevisionView } from "@/lib/return-revisions/view";
 import {
   type CaseOwnership,
   parseCaseOwnership,
@@ -180,6 +154,19 @@ export async function POST(request: Request) {
     );
   }
 
+  const requestedFormat = new URL(request.url).searchParams.get("format");
+  if (requestedFormat === "pdf" || requestedFormat === "preflight") {
+    return NextResponse.json({ error: "format_retired" }, { status: 410 });
+  }
+  if (
+    requestedFormat !== null &&
+    requestedFormat !== "" &&
+    requestedFormat !== "boxes" &&
+    requestedFormat !== "html"
+  ) {
+    return NextResponse.json({ error: "invalid_format" }, { status: 400 });
+  }
+
   let body: Record<string, unknown>;
   try {
     body = (await request.json()) as Record<string, unknown>;
@@ -190,6 +177,32 @@ export async function POST(request: Request) {
     );
   }
   const format = new URL(request.url).searchParams.get("format");
+  // A receipt is a read-only purchase capability, never another case ownership proof.
+  // Reject mixed claims and other formats before resolving it, so it cannot reach
+  // preparation, revision publishing, or the anonymous body-supplied figure branch.
+  let receiptPurchase: Awaited<
+    ReturnType<typeof resolvePaymentReceiptPurchase>
+  > = null;
+  if (body.downloadToken !== undefined) {
+    if (
+      format !== "boxes" ||
+      body.ownership !== undefined ||
+      body.authorizedCase !== undefined ||
+      body.authorisedCase !== undefined ||
+      body.revisionId !== undefined
+    )
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+    try {
+      receiptPurchase = await resolvePaymentReceiptPurchase(body.downloadToken);
+    } catch {
+      return NextResponse.json(
+        { error: "download_unavailable" },
+        { status: 503 },
+      );
+    }
+    if (!receiptPurchase)
+      return NextResponse.json({ error: "not_found" }, { status: 404 });
+  }
 
   // WHERE THE MONEY COMES FROM. Two mutually exclusive sources, and the
   // difference is the whole point of this branch:
@@ -237,6 +250,10 @@ export async function POST(request: Request) {
     parseCaseOwnership(body.ownership) ??
     (legacyLeadId ? { kind: "session", leadId: legacyLeadId } : null);
 
+  if (!ownership && !receiptPurchase && format === "boxes") {
+    return NextResponse.json({ error: "ownership_required" }, { status: 403 });
+  }
+
   // Explicit but malformed proof must never become an anonymous request.
   if (
     (body.ownership !== undefined && !parseCaseOwnership(body.ownership)) ||
@@ -255,124 +272,118 @@ export async function POST(request: Request) {
     if (!owner)
       return NextResponse.json({ error: "not_found" }, { status: 404 });
     if (
-      format !== "pdf" ||
+      format !== "boxes" ||
       typeof body.revisionId !== "string" ||
       !body.revisionId
     )
       return NextResponse.json({ error: "invalid_request" }, { status: 400 });
-    const result = await downloadRevision(
-      owner,
-      body.revisionId,
-      downloadDependencies(request),
-    );
-    if ("kind" in result) return revisionErrorResponse(result);
-    return new Response(new Uint8Array(result.bytes), {
-      headers: {
-        "content-type": "application/pdf",
-        "cache-control": "private, no-store",
-        "content-disposition": 'attachment; filename="revised-tax-return.pdf"',
+    // View resolves the selected publication against its paid purchase and owner.
+    // Drafts never fall back to original or live figures.
+    const view = await loadRevisionView(owner, body.revisionId);
+    if (view.kind === "error") return revisionErrorResponse(view);
+    if (view.selected?.status !== "published")
+      return NextResponse.json({ error: "revision_required" }, { status: 409 });
+    return NextResponse.json(
+      {
+        ok: true,
+        handover: onlineHandoverFrom(
+          preparePaidReturn(view.selected.snapshot, {
+            retained: true,
+            delivery: "online",
+          }),
+        ),
       },
-    });
+      { headers: { "cache-control": "private, no-store" } },
+    );
   }
 
   /** The lead a verified proof resolved to, or null in the anonymous mode. */
   let authorizedLeadId: string | null = null;
   let authorized: AuthorizedFigures | null = null;
-  let hadAuthorizationBeforePreflight = false;
-  let preflightSubject: CaseFigureSubject | null = null;
-  if (ownership) {
+  if (ownership || receiptPurchase) {
     /** Narrowed to a real lead by every branch of the exhaustive switch below. */
-    let resolvedLeadId: string;
-    switch (ownership.kind) {
-      case "session": {
-        // The lead id is client-controlled, so it is checked against THIS
-        // session's own lookup rather than trusted — the same discipline as
-        // /dashboard's `?case=` re-check. findAdoptableCases has no session of
-        // its own and trusts its caller to have verified the address, which
-        // the customer API gate has. 404 on a case they don't own,
-        // so the response does not confirm that the lead exists.
-        const gate = await requireCustomerApiSession();
-        if (gate.status === "mfa-required") return gate.response;
-        const profile = gate.status === "ok" ? gate.profile : null;
-        const cases = profile?.email
-          ? await findAdoptableCases(profile.email)
-          : [];
-        const matched = cases.find((c) => c.leadId === ownership.leadId);
-        if (!matched || !profile) {
-          return NextResponse.json(
-            { ok: false, error: "Not found." },
-            { status: 404 },
-          );
+    let resolvedLeadId: string = receiptPurchase?.leadId ?? "";
+    if (ownership)
+      switch (ownership.kind) {
+        case "session": {
+          // The lead id is client-controlled, so it is checked against THIS
+          // session's own lookup rather than trusted — the same discipline as
+          // /dashboard's `?case=` re-check. findAdoptableCases has no session of
+          // its own and trusts its caller to have verified the address, which
+          // the customer API gate has. 404 on a case they don't own,
+          // so the response does not confirm that the lead exists.
+          const gate = await requireCustomerApiSession();
+          if (gate.status === "mfa-required") return gate.response;
+          const profile = gate.status === "ok" ? gate.profile : null;
+          const cases = profile?.email
+            ? await findAdoptableCases(profile.email)
+            : [];
+          const matched = cases.find((c) => c.leadId === ownership.leadId);
+          if (!matched || !profile) {
+            return NextResponse.json(
+              { ok: false, error: "Not found." },
+              { status: 404 },
+            );
+          }
+          resolvedLeadId = ownership.leadId;
+          break;
         }
-        resolvedLeadId = ownership.leadId;
-        preflightSubject = {
-          kind: "profile",
-          leadId: ownership.leadId,
-          profileId: profile.id,
-          taxYear: matched.taxYear,
-          taxRegion: matched.taxRegion,
-        };
-        break;
-      }
-      case "token": {
-        // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
-        // 2026). The route's own `PAPER_POST_FLOW_ENABLED` guard at the top is
-        // shared with the dashboard and with the anonymous mode, and it is TRUE
-        // in production. The only screen that offers a token holder this route is
-        // `/upload/<token>/return`, which also needs `TOKEN_JOURNEY_STEPPED` —
-        // deliberately absent from production's `wrangler.jsonc`. So without this
-        // check the page was dark in production while this branch stayed live,
-        // and a holder of ANY production upload link could take the clean,
-        // unstamped 11-page pack with no page and no sign-in. Before Stage 4
-        // there was no token branch, so the reachability was new.
-        //
-        // ⛔ BEFORE THE TOKEN IS READ, and answering EXACTLY as an unknown token
-        // does, so the gate cannot become an oracle for which tokens are real.
-        //
-        // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
-        // dashboard must keep working in production exactly as it does today.
-        // The paid PDF is an existing entitlement even when new token purchases are off.
-        if (!TOKEN_JOURNEY_STEPPED && format !== "pdf") {
-          return NextResponse.json(
-            { ok: false, error: "Not found." },
-            { status: 404 },
-          );
-        }
+        case "token": {
+          // ⛔ THE JOURNEY FLAG GATES THIS BRANCH, AND ONLY THIS BRANCH (16 Sep
+          // 2026). The route's own `PAPER_POST_FLOW_ENABLED` guard at the top is
+          // shared with the dashboard and with the anonymous mode, and it is TRUE
+          // in production. The only screen that offers a token holder this route is
+          // `/upload/<token>/return`, which also needs `TOKEN_JOURNEY_STEPPED` —
+          // deliberately absent from production's `wrangler.jsonc`. So without this
+          // check the page was dark in production while this branch stayed live,
+          // and a holder of ANY production upload link could take the clean,
+          // unstamped 11-page pack with no page and no sign-in. Before Stage 4
+          // there was no token branch, so the reachability was new.
+          //
+          // Existing paid guides remain available when new token purchases are disabled.
+          if (!TOKEN_JOURNEY_STEPPED && format !== "boxes") {
+            return NextResponse.json(
+              { ok: false, error: "Not found." },
+              { status: 404 },
+            );
+          }
 
-        // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
-        // `TokenCaseOwnership` carries no lead id by construction, so there is
-        // nothing here for a caller to assert — the same rule the authorise,
-        // preview and declaration routes state on their own token branches.
-        const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
-          ownership.token,
-        );
-        if (
-          !TOKEN_JOURNEY_STEPPED &&
-          resolved &&
-          (await returnEntitlement(resolved)).kind !== "ready"
-        )
-          return NextResponse.json(
-            { ok: false, error: "Not found." },
-            { status: 404 },
-          );
-        if (!resolved) {
-          // Unknown, expired and revoked all land here, indistinguishable, and
-          // on the SAME refusal a session caller gets for a case they do not
-          // own: `findLeadForUnexpiredToken` already collapses the three into
-          // one null and this keeps that property.
-          return NextResponse.json(
-            { ok: false, error: "Not found." },
-            { status: 404 },
-          );
+          // ⛔ THE LEAD COMES FROM THE TOKEN AND FROM NOWHERE ELSE.
+          // `TokenCaseOwnership` carries no lead id by construction, so there is
+          // nothing here for a caller to assert — the same rule the authorise,
+          // preview and declaration routes state on their own token branches.
+          const resolved =
+            await getCisDocumentStore().findLeadForUnexpiredToken(
+              ownership.token,
+            );
+          if (
+            !TOKEN_JOURNEY_STEPPED &&
+            resolved &&
+            (await returnEntitlement(resolved)).kind !== "ready"
+          )
+            return NextResponse.json(
+              { ok: false, error: "Not found." },
+              { status: 404 },
+            );
+          if (!resolved) {
+            // Unknown, expired and revoked all land here, indistinguishable, and
+            // on the SAME refusal a session caller gets for a case they do not
+            // own: `findLeadForUnexpiredToken` already collapses the three into
+            // one null and this keeps that property.
+            return NextResponse.json(
+              { ok: false, error: "Not found." },
+              { status: 404 },
+            );
+          }
+          resolvedLeadId = resolved;
+          break;
         }
-        resolvedLeadId = resolved;
-        preflightSubject = { kind: "lead", leadId: resolved };
-        break;
       }
-    }
     authorizedLeadId = resolvedLeadId;
 
-    const original = await readOriginalPaidReturn(authorizedLeadId);
+    const original =
+      receiptPurchase?.original ??
+      (await readOriginalPaidReturn(authorizedLeadId));
     if (original === "unavailable")
       return NextResponse.json(
         { ok: false, error: "Please try again shortly." },
@@ -386,64 +397,9 @@ export async function POST(request: Request) {
     // REFUSE rather than fall back to the body. A missing snapshot is also what
     // a store outage looks like, and quietly preparing the return from
     // whatever the browser sent would defeat the guarantee in one line.
-    if (original) {
-      authorized = original.figures;
-      hadAuthorizationBeforePreflight = true;
-    } else if (format === "preflight") {
-      // Both close routes ask for all filing details before taking a fee. The
-      // figure is computed from the live case before authorisation, or from
-      // the immutable authorisation on a paid/failed-payment retry.
-      const authorizationStatus =
-        await getAuthorizationStore().authorizationStatus(authorizedLeadId);
-      if (authorizationStatus === "unavailable") {
-        return NextResponse.json(
-          { ok: false, error: "Please try again shortly." },
-          { status: 503 },
-        );
-      }
-      authorized =
-        authorizationStatus === "present"
-          ? await getAuthorizationStore().latestForLead(authorizedLeadId)
-          : null;
-      if (authorizationStatus === "present" && !authorized) {
-        return NextResponse.json(
-          { ok: false, error: "Please try again shortly." },
-          { status: 503 },
-        );
-      }
-      hadAuthorizationBeforePreflight = authorizationStatus === "present";
-      if (authorizationStatus === "absent") {
-        if (!preflightSubject)
-          throw new Error("Missing verified preflight subject");
-        const loaded = await loadCaseFigure(preflightSubject);
-        if (loaded.kind !== "figure" || loaded.figure.kind !== "ready") {
-          return NextResponse.json(
-            {
-              ok: false,
-              error:
-                "Complete your questions and document review before continuing.",
-            },
-            { status: 409 },
-          );
-        }
-        const omitted = incompleteReturnReason(loaded.figure.result);
-        if (omitted) {
-          return NextResponse.json(
-            {
-              ok: false,
-              error:
-                "Some claim details are unresolved. Please review your answers before payment.",
-              code: omitted,
-            },
-            { status: 409 },
-          );
-        }
-        authorized = snapshotFromCaseFigure(loaded);
-      }
-    } else {
-      authorized =
-        await getAuthorizationStore().latestForLead(authorizedLeadId);
-    }
+    authorized = original
+      ? original.figures
+      : await getAuthorizationStore().latestForLead(authorizedLeadId);
     if (!authorized) {
       return NextResponse.json(
         {
@@ -454,56 +410,24 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
-    const entitlement =
-      format === "preflight"
-        ? { kind: "ready" }
-        : await returnEntitlement(authorizedLeadId);
+    const entitlement = await returnEntitlement(authorizedLeadId);
     if (entitlement.kind !== "ready") {
       return NextResponse.json(
         {
           ok: false,
           error:
-            "Payment must be confirmed before your completed return is available.",
+            "Payment must be confirmed before your filing guide is available.",
           code: entitlement.kind,
         },
         { status: 409 },
       );
     }
-    // Keep historical paid artifacts intact. New packs contain financials only;
-    // all personal and unanswered fields are deliberately left for handwriting.
-    const digest = await preparedArtifactDigest(authorized);
-    const artifactId = original
-      ? original.artifactId
-      : await getAuthorizationStore().latestPreparedArtifactId(
-          authorizedLeadId,
-        );
-    if (artifactId === "unavailable") {
-      return NextResponse.json(
-        { ok: false, error: "Please try again shortly." },
-        { status: 503 },
-      );
-    }
-    const store = getPreparedArtifactStore();
-    // An intact purchased original remains available during registry/renderer outages.
-    const existing =
-      format === "pdf" && artifactId
-        ? await store.readyById(artifactId, authorizedLeadId, digest)
-        : null;
-    const pdfResponse = (bytes: Uint8Array) =>
-      new Response(new Uint8Array(bytes), {
-        status: 200,
-        headers: {
-          "content-type": "application/pdf",
-          "cache-control": "private, no-store",
-          "content-disposition":
-            'attachment; filename="prepared-tax-return.pdf"',
-        },
-      });
-    if (existing) return pdfResponse(existing.bytes);
-
     let prepared: ReturnType<typeof preparePaidReturn>;
     try {
-      prepared = preparePaidReturn(authorized, { retained: true });
+      prepared = preparePaidReturn(authorized, {
+        retained: true,
+        delivery: "online",
+      });
     } catch (error) {
       const code =
         error instanceof Error ? error.message : "return_unavailable";
@@ -512,82 +436,16 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
-    if (format === "preflight" || format === "pdf") {
-      try {
-        let profile: RenderingProfileId;
-        if (artifactId) {
-          profile = profileFromLookup(
-            await getRenderingProfileStore().lookup(
-              artifactId,
-              authorizedLeadId,
-              digest,
-            ),
-          );
-        } else {
-          profile =
-            hadAuthorizationBeforePreflight || format === "pdf"
-              ? "legacy-v1"
-              : newPreparationProfile();
-        }
-        if (format === "pdf") {
-          const replacement = await store.latestReady(
-            authorizedLeadId,
-            digest,
-            artifactId ?? undefined,
-            profile,
-          );
-          if (replacement) return pdfResponse(replacement.bytes);
-        }
-        const bytes = await renderPreparedPack({
-          snapshot: authorized,
-          request,
-          profile,
-        });
-        const stagedId = await store.stage({
-          leadId: authorizedLeadId,
-          figureDigest: digest,
-          bytes,
-          renderingProfile: profile,
-          ...(artifactId ? { replacesArtifactId: artifactId } : {}),
-        });
-        if (!stagedId) throw new Error("PDF staging failed");
-        // A replacement belongs to the same immutable authorization, and is
-        // readable only through its digest/previous-artifact binding after payment.
-        if (
-          (hadAuthorizationBeforePreflight || format === "pdf") &&
-          !(await store.markReady(stagedId, authorizedLeadId, digest))
-        ) {
-          throw new Error("PDF readiness failed");
-        }
-        return format === "pdf"
-          ? pdfResponse(bytes)
-          : NextResponse.json({
-              ok: true,
-              artifactId: stagedId,
-              figureDigest: digest,
-            });
-      } catch (error) {
-        console.error("[filing] PDF preparation failed", {
-          outcome:
-            error instanceof RenderFailure ? error.code : "conversion_failed",
-        });
-        return NextResponse.json(
-          {
-            ok: false,
-            error:
-              "We couldn't prepare your PDF. Please try again before paying.",
-          },
-          { status: 503 },
-        );
-      }
-    }
     // Existing paid API consumers may still request an HTML/box handover.
     // Every format has passed the same successful-payment guard above.
     if (format === "boxes")
-      return NextResponse.json({
-        ok: true,
-        handover: onlineHandoverFrom(prepared),
-      });
+      return NextResponse.json(
+        {
+          ok: true,
+          handover: onlineHandoverFrom(prepared),
+        },
+        { headers: { "cache-control": "private, no-store" } },
+      );
     return NextResponse.json({
       ok: true,
       html: renderPreparedReturnHtml(prepared),
@@ -934,7 +792,7 @@ export async function POST(request: Request) {
   // Declaration gate — the subbie must confirm every fixed statement before we prepare the
   // return (Aaron's requirement). This route is the AUTHORITATIVE gate, exactly like the
   // UTR/NI/figures checks above: it re-validates the confirmations carried in this request
-  // and refuses to prepare anything (pdf OR html) unless they all pass. The confirmation is
+  // and refuses to prepare the HTML aid or guide unless they all pass. The confirmation is
   // NOT persisted here; DeclarationGate records its own evidence
   // via /api/return-declaration. Mirrors the loop in app/api/return-declaration/route.ts.
   const rawDeclaration = body.declaration;
@@ -1020,45 +878,11 @@ export async function POST(request: Request) {
     otherBusinessIncome: 0,
   };
 
-  // The generator is pure. Case-owned preflight persists the finished PDF;
-  // other formats continue to discard the personal details after the request.
+  // The anonymous generator is pure and discards personal details after the request.
   const prepared = prepareSa103sReturn({ personal, figures });
 
-  // `?format=pdf` returns the filled OFFICIAL HMRC SA100 + SA103S to print & post; `?format=boxes`
-  // (below) returns the online handover; anything else keeps the existing HTML preparation aid
-  // (back-compatible).
-  if (format === "pdf") {
-    let pdf: Uint8Array<ArrayBuffer>;
-    try {
-      const templates = await loadFilingTemplates(request);
-      // Coordinate overlays follow the sign-off gate, so the customer never receives
-      // unverified box placement: while it's closed they get the official forms with only
-      // HMRC's own named fields filled, and complete the rest from the on-screen box guide.
-      pdf = await fillPreparedReturnPdf(prepared, templates, {
-        overlayCoordinates: SA103S_PDF_LAYOUT_SIGNED_OFF,
-      });
-    } catch {
-      // Never leak internals (or PII); a generic 500 is enough for the client to retry.
-      return NextResponse.json(
-        { ok: false, error: "We couldn't prepare your PDF. Please try again." },
-        { status: 500 },
-      );
-    }
-    // Wrap the bytes in a Blob — a properly-typed BodyInit (a bare Uint8Array trips the
-    // Response body types). Valid on the Workers runtime.
-    return new NextResponse(new Blob([pdf], { type: "application/pdf" }), {
-      status: 200,
-      headers: {
-        "content-type": "application/pdf",
-        // The tax year is "2025/26", and a "/" in a filename is a path separator — it leaves
-        // the browser to sanitise or mangle the download name. Use the hyphenated form.
-        "content-disposition": `attachment; filename="prepared-tax-return-${normalizeTaxYear(prepared.sa100.taxYear)}.pdf"`,
-      },
-    });
-  }
-
-  // `?format=boxes` — the ONLINE handover: the same `prepared` object the PDF branch just
-  // used, reshaped for someone typing into their own HMRC account. It sits AFTER every check
+  // `?format=boxes` — the ONLINE handover, reshaped for someone typing into their
+  // own HMRC account. It sits AFTER every check
   // above deliberately, so the tax-year, turnover, loss and declaration refusals are
   // shared with the paper route rather than reimplemented for this one.
   //

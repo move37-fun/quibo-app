@@ -9,17 +9,29 @@
  *   shoot.mts                 every shot
  *   shoot.mts --only admin    only shots whose name or section matches "admin"
  */
-import { mkdirSync, readdirSync, unlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { type BrowserContext, chromium } from "@playwright/test";
-import { loadEnv, OUTPUT_DIR } from "./env.mjs";
+import {
+  ADMIN_EMAIL,
+  loadTestingTarget,
+  PRIVATE_DIR,
+} from "../browser-testing/config.mjs";
+import { OUTPUT_DIR } from "./env.mjs";
 import { dismissCookieBanner } from "./journey.mjs";
 import { readManifest } from "./manifest.mjs";
 import { ensureUser, signInAs } from "./session.mjs";
 import { type SessionKind, SHOTS } from "./shots.mjs";
 
-const env = loadEnv();
+const env = loadTestingTarget();
 const manifest = readManifest();
+const mobile = process.argv.includes("--mobile");
+// Mobile images never overwrite the desktop images used by the case study.
+const outputDir = mobile ? join(OUTPUT_DIR, "mobile") : OUTPUT_DIR;
+const failureDir = join(PRIVATE_DIR, "capture-failures");
+// Traces retain authenticated requests; keep them apart from shareable portfolio images.
+mkdirSync(failureDir, { recursive: true, mode: 0o700 });
+chmodSync(failureDir, 0o700);
 
 const onlyIndex = process.argv.indexOf("--only");
 const only = onlyIndex === -1 ? null : process.argv[onlyIndex + 1];
@@ -31,24 +43,26 @@ if (!selected.length) {
   throw new Error(`no shots match "${only}"`);
 }
 
-mkdirSync(OUTPUT_DIR, { recursive: true });
+mkdirSync(outputDir, { recursive: true });
 
 // On a full run, drop PNGs that no longer correspond to a shot. Renaming a shot otherwise
 // leaves the old file behind, and a stale screenshot of a screen that no longer exists is
 // worse than a missing one: it still looks like current evidence.
 if (!only) {
   const expected = new Set(SHOTS.map((s) => `${s.name}.png`));
-  for (const file of readdirSync(OUTPUT_DIR)) {
+  for (const file of readdirSync(outputDir)) {
     if (file.endsWith(".png") && !expected.has(file)) {
-      unlinkSync(join(OUTPUT_DIR, file));
+      unlinkSync(join(outputDir, file));
       console.log(`  pruned stale ${file}`);
     }
   }
 }
 
-console.log(`${selected.length} shot(s) -> ${OUTPUT_DIR}`);
+console.log(`${selected.length} shot(s) -> ${outputDir}`);
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  ...(process.env.BROWSER_CHANNEL === "msedge" ? { channel: "msedge" } : {}),
+});
 
 /**
  * One context per session kind, created on demand.
@@ -62,13 +76,15 @@ async function contextFor(kind: SessionKind): Promise<BrowserContext> {
   if (existing) return existing;
 
   const ctx = await browser.newContext({
-    viewport: { width: 1440, height: 900 },
+    viewport: mobile
+      ? { width: 390, height: 844 }
+      : { width: 1440, height: 900 },
     deviceScaleFactor: 2, // portfolio images have to survive a retina display
     colorScheme: "light",
     reducedMotion: "reduce", // no half-played animations in a still
   });
 
-  if (kind === "admin") await signInAs(ctx, manifest.adminEmail, env);
+  if (kind === "admin") await signInAs(ctx, ADMIN_EMAIL, env);
   if (kind === "customer") {
     await ensureUser(manifest.heroEmail, env);
     await signInAs(ctx, manifest.heroEmail, env);
@@ -82,11 +98,19 @@ let failures = 0;
 for (const shot of selected) {
   const ctx = await contextFor(shot.session);
   const page = await ctx.newPage();
+  // Record after authentication; traces contain private test-page data and stay local.
+  await ctx.tracing.start({ screenshots: true, snapshots: true });
   try {
-    await page.goto(`${env.baseUrl}${shot.url(manifest)}`, {
+    const destination = new URL(shot.url(manifest), env.baseUrl);
+    const response = await page.goto(destination.href, {
       waitUntil: "networkidle",
       timeout: 60_000,
     });
+    if (
+      !response?.ok() ||
+      new URL(page.url()).pathname !== destination.pathname
+    )
+      throw new Error("Screenshot destination is unavailable or redirected.");
     await dismissCookieBanner(page);
     if (shot.prepare) await shot.prepare(page, manifest);
 
@@ -101,15 +125,16 @@ for (const shot of selected) {
 
     // Let webfonts land before capturing: a shot taken mid-swap shows fallback metrics.
     await page.evaluate(() => document.fonts.ready);
-    await page.waitForTimeout(500);
 
-    const path = join(OUTPUT_DIR, `${shot.name}.png`);
-    if (shot.clipTo) {
+    const path = join(outputDir, `${shot.name}.png`);
+    const anchor = shot.clipTo
+      ? page.getByText(shot.clipTo, { exact: false }).first()
+      : null;
+    // Mobile changes framing only: the expected content must still exist.
+    if (anchor) await anchor.waitFor({ state: "visible", timeout: 15_000 });
+    if (anchor && !mobile) {
       // Element screenshots scroll the target into view themselves and capture only its
       // box, so a region above the fold still yields a distinct, tightly framed image.
-      const anchor = page.getByText(shot.clipTo, { exact: false }).first();
-      await anchor.waitFor({ state: "visible", timeout: 15_000 });
-
       // Walk up from the anchor to the first ancestor big enough to be the region, rather
       // than assuming a particular wrapper exists. Anchoring on [data-slot="card"] alone
       // captured a bare heading on pages that do not use a Card there.
@@ -124,15 +149,29 @@ for (const shot of selected) {
         return node;
       });
       const element = region.asElement();
-      await (element ?? anchor).screenshot({ path });
+      await (element ?? anchor).screenshot({ path, animations: "disabled" });
     } else {
-      await page.screenshot({ path, fullPage: shot.fullPage ?? false });
+      await page.screenshot({
+        path,
+        fullPage: mobile || (shot.fullPage ?? false),
+        animations: "disabled",
+      });
     }
+    await ctx.tracing.stop();
     console.log(`  ok   ${shot.name}`);
-  } catch (err) {
+  } catch {
     failures += 1;
+    await page
+      .screenshot({
+        path: join(failureDir, `${shot.name}.failed.png`),
+        fullPage: true,
+      })
+      .catch(() => {});
+    const tracePath = join(failureDir, `${shot.name}.trace.zip`);
+    await ctx.tracing.stop({ path: tracePath });
+    chmodSync(tracePath, 0o600);
     console.log(
-      `  FAIL ${shot.name}: ${(err as Error).message.split("\n")[0]}`,
+      `  FAIL ${shot.name}: inspect private evidence in ${failureDir}`,
     );
   } finally {
     await page.close();

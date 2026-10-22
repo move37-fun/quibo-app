@@ -1,0 +1,147 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/statement.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/statement"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 100000,
+      "sourcePath": "expected.json#/source_ground_truth/statement"
+    },
+    {
+      "path": "/documents/0/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 147396,
+      "sourcePath": "expected.json#/source_ground_truth/statement"
+    },
+    {
+      "path": "/documents/0/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-10-06",
+          "description": "FICTIONAL CONTRACTOR PAYMENT",
+          "moneyInPence": 75000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-10-07",
+          "description": "QV*VELTORIX 8281",
+          "moneyInPence": null,
+          "moneyOutPence": 2450
+        },
+        {
+          "date": "2025-10-08",
+          "description": "KEMBRAN SERVICES LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-10-09",
+          "description": "NOVA QUAY 4817",
+          "moneyInPence": null,
+          "moneyOutPence": 1299
+        },
+        {
+          "date": "2025-10-10",
+          "description": "PB*ZENTROX",
+          "moneyInPence": null,
+          "moneyOutPence": 7475
+        },
+        {
+          "date": "2025-10-11",
+          "description": "LARVYN 06",
+          "moneyInPence": null,
+          "moneyOutPence": 2200
+        },
+        {
+          "date": "2025-10-12",
+          "description": "EZORO UK",
+          "moneyInPence": null,
+          "moneyOutPence": 5500
+        },
+        {
+          "date": "2025-10-13",
+          "description": "KETRONVA",
+          "moneyInPence": null,
+          "moneyOutPence": 1880
+        },
+        {
+          "date": "2025-10-14",
+          "description": "VILMARO PAY",
+          "moneyInPence": null,
+          "moneyOutPence": 3000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/statement"
+    },
+    {
+      "path": "/documents/0/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-10-06",
+      "sourcePath": "expected.json#/source_ground_truth/statement"
+    },
+    {
+      "path": "/documents/0/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-11-05",
+      "sourcePath": "expected.json#/source_ground_truth/statement"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/QV*VELTORIX 8281/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/QV*VELTORIX 8281"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/KEMBRAN SERVICES LTD/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/KEMBRAN SERVICES LTD"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/NOVA QUAY 4817/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/NOVA QUAY 4817"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/PB*ZENTROX/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/PB*ZENTROX"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/LARVYN 06/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/LARVYN 06"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/EZORO UK/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/EZORO UK"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/KETRONVA/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/KETRONVA"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/VILMARO PAY/outcome",
+      "operator": "eq",
+      "expected": "unplaceable",
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/VILMARO PAY"
+    }
+  ]
+}

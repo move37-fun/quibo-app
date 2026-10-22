@@ -11,7 +11,14 @@
  * card form. The station guard cannot catch it, because `form` is the LAST
  * station and nothing is ever ahead of it. Only the figure can.
  */
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { webcrypto } from "node:crypto";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LAUNCH_COHORT, PAID_COHORT } from "@/config/billing";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
@@ -37,10 +44,12 @@ const RESULT: RecomputeResult = {
     box10: null,
     box20: 5_000,
     box21: 25_000,
+    box22: null,
     box25: null,
     box24_1: null,
     box28: 25_000,
     box31: 25_000,
+    box32: null,
     box38: 6_000,
   },
   taxDuePence: 323_180,
@@ -231,6 +240,8 @@ async function renderPage(token = "tok") {
 const fetchMock = vi.fn();
 
 beforeEach(() => {
+  sessionStorage.clear();
+  vi.stubGlobal("crypto", webcrypto);
   state.stepped = true;
   state.paid = false;
   state.paperPost = true;
@@ -245,25 +256,46 @@ beforeEach(() => {
   resolveCohortForLead.mockClear();
   resolveCohortForLead.mockResolvedValue(null);
 
-  // `ReturnCloseBody` fetches the preview PDF on mount. jsdom has no
-  // `createObjectURL`, so both ends of that are stubbed.
   fetchMock.mockReset();
-  fetchMock.mockImplementation(async (url: string) =>
-    url === "/api/filing-draft"
-      ? new Response(JSON.stringify({ ok: true, draft: null }), {
-          headers: { "content-type": "application/json" },
-        })
-      : ({
-          ok: true,
-          blob: async () => new Blob(["%PDF-1.4"], { type: "application/pdf" }),
-        } as unknown as Response),
-  );
-  vi.stubGlobal("fetch", fetchMock);
-  vi.stubGlobal("URL", {
-    ...URL,
-    createObjectURL: vi.fn(() => "blob:preview"),
-    revokeObjectURL: vi.fn(),
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url === "/api/return-scope-answer") {
+      const body = JSON.parse(String(init?.body));
+      return Response.json({
+        ok: true,
+        latest:
+          body.action === "read"
+            ? null
+            : {
+                id: body.id,
+                seq: 1,
+                answer: body.answer,
+                submittedAt: "2026-10-21T12:00:00Z",
+              },
+        acknowledgedId: body.id,
+      });
+    }
+    if (url === "/api/filing-draft")
+      return new Response(JSON.stringify({ ok: true, draft: null }));
+    if (url !== "/api/prepared-return?format=boxes")
+      throw new Error(`Unexpected request ${url}`);
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        handover: {
+          taxYear: "2025/26",
+          business: [],
+          figures: [
+            {
+              box: "9",
+              label: "Turnover",
+              action: { kind: "copy", display: "£30,000", copyValue: "30000" },
+            },
+          ],
+        },
+      }),
+    );
   });
+  vi.stubGlobal("fetch", fetchMock);
 
   notFound.mockClear();
   redirectMock.mockClear();
@@ -433,7 +465,9 @@ describe("/upload/[token]/return — what the close renders", () => {
     await consentToPayment(ui);
     expect(within(ui).getByTestId("card-form")).toBeTruthy();
     expect(
-      within(ui).queryByRole("button", { name: "Pay £99 and download my PDF" }),
+      within(ui).queryByRole("button", {
+        name: "Pay £99 and open my filing guide",
+      }),
     ).toBeNull();
   });
   it("does not offer payment or download when pricing is unavailable", async () => {
@@ -444,10 +478,10 @@ describe("/upload/[token]/return — what the close renders", () => {
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     expect(
-      within(ui).queryByRole("button", { name: "Download my PDF" }),
+      within(ui).queryByRole("table", { name: "Figures to enter on HMRC" }),
     ).toBeNull();
   });
-  it("keeps an already paid return downloadable without declaration or a second charge", async () => {
+  it("keeps an already paid filing guide accessible without declaration or a second charge", async () => {
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     state.mandate = { amountPence: 4900 };
     state.authorization = {
@@ -463,14 +497,24 @@ describe("/upload/[token]/return — what the close renders", () => {
       taxDuePence: 150000,
     };
     const ui = await renderPage("tok");
+    await waitFor(() =>
+      expect(
+        within(ui)
+          .getByRole("radio", { name: "No" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      within(ui).getByRole("button", { name: "Download my PDF" }),
+      await within(ui).findByRole("heading", {
+        name: "File your return online, step by step",
+      }),
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
   });
 
-  it("keeps a paid private download available when the stepped journey is disabled", async () => {
+  it("keeps a paid private filing guide available when the stepped journey is disabled", async () => {
     state.stepped = false;
     state.paid = true;
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
@@ -488,8 +532,18 @@ describe("/upload/[token]/return — what the close renders", () => {
       taxDuePence: 150000,
     };
     const ui = await renderPage("tok");
+    await waitFor(() =>
+      expect(
+        within(ui)
+          .getByRole("radio", { name: "No" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      within(ui).getByRole("button", { name: "Download my PDF" }),
+      await within(ui).findByRole("heading", {
+        name: "File your return online, step by step",
+      }),
     ).toBeTruthy();
     expect(within(ui).queryByTestId("card-form")).toBeNull();
     expect(within(ui).queryByText(/confirm your declaration/i)).toBeNull();
@@ -558,7 +612,7 @@ describe("/upload/[token]/return — the states with no figure", () => {
 });
 
 it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
-  "keeps purchased figures and download despite changed live case %s",
+  "keeps purchased figures and table despite changed live case %s",
   async (live) => {
     state.authorization = {
       taxYear: "2025/26",
@@ -576,8 +630,18 @@ it.each([OUTSTANDING, { kind: "awaiting_processing" }, READY])(
     resolveCohortForLead.mockResolvedValue(PAID_COHORT);
     const ui = await renderPage("tok");
     expect(within(ui).getByText("£4,500.00")).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        within(ui)
+          .getByRole("radio", { name: "No" })
+          .getAttribute("aria-disabled"),
+      ).not.toBe("true"),
+    );
+    fireEvent.click(within(ui).getByRole("radio", { name: "No" }));
     expect(
-      within(ui).getByRole("button", { name: "Download my PDF" }),
+      await within(ui).findByRole("heading", {
+        name: "File your return online, step by step",
+      }),
     ).toBeTruthy();
     expect(redirectMock).not.toHaveBeenCalled();
   },

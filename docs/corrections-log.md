@@ -372,3 +372,61 @@ Published downloads now use a retained, signed-off template registry independent
 ## 9 October 2026: prototype PDF backgrounds omitted during integration
 
 Gabriel noticed that the integrated Gotenberg PDF lost the prototype’s tinted sections. The client already enabled `printBackground` and the template retained print color adjustment, but the production CSS omitted the prototype’s background declarations. Restored the existing warm neutral fill on notices, calculation working blocks and table headings. A raster check failed against the unfilled PDF before the fix and now checks actual cover/appendix pixels, alongside the existing pagination, full-text and official-form comparisons.
+
+
+## 13 Oct 2026: Document contraction failed in the CLI pipeline
+
+Staging deployment `38434168551` passed verification but failed applying the document contraction with `LOCK TABLE can only be used in transaction blocks`. The prior isolated fixture explicitly began a transaction, hiding the runner difference. This matches the [upstream CLI pipeline regression](https://github.com/supabase/cli/issues/6347). Target inspection confirmed the additive canonical revision triggers applied, while the contraction remained unrecorded and all legacy tables remained intact.
+
+The unapplied contraction now executes its unchanged gates, archive and DDL as one atomic `DO` statement. A separate database cloned from the guarded local fixture schema executes the full migration without a caller `BEGIN`: it reproduced the deployment error before the wrapper and passes afterward. Its database is dropped afterward without disconnecting sessions on the original fixture. Previously applied migrations are unchanged. The scoped trap is in `.claude/rules/migrations.md`.
+
+
+## 14 Oct 2026: AI testing disclosures used native controls
+
+Gabriel requested the app’s shadcn controls for the AI testing instruction preview. Five native disclosures remained across prompts and run details. Replaced them with the shared Base UI `CollapsibleSection`, retaining closed defaults and mounted evidence while using the existing chevron, keyboard behavior and focus styling. Real Chromium checks covered all five at 320, 768, 1024 and 1440 pixels, including Enter/Space toggling, zero page errors and no horizontal overflow. The scoped trap is in `.claude/rules/design-system.md`.
+
+
+## 20 October 2026: Returning calculator customers need WhatsApp and honest delivery copy
+
+Gabriel reported that submitting an email with an existing case claimed a message
+had been sent, but no message arrived. The branch still called the legacy Twilio
+SMS sender; Twilio's suspension was documented in the WhatsApp migration notes.
+The HTTP handler also discarded `sent`, while the acknowledgement inferred success
+from a non-null phone mask. The earlier non-enumeration rule explicitly accepted
+that false claim; Gabriel approved replacing it with an accurate send outcome.
+
+The approved change routes return links through the shared WhatsApp template sender,
+retains stored-recipient selection and the independent throttle, masks four digits,
+and gives email sign-in instructions in every outcome. The refund-range variable
+uses an ASCII hyphen. Seven direct Meta template bodies were inspected and contained
+no long dashes. Template creation was blocked by automatic tool approval review,
+so external approval, activation and handset delivery remain unverified.
+
+The UI copy points directly to its email sign-in button. Gabriel corrected the
+initial navbar instructions because a button already sits immediately below the
+sentence; copy should name the action available in that same component.
+
+## 20 October 2026: Stripe payment focus outlines were clipped
+
+Gabriel noticed that the newly themed Stripe inputs had partly hidden active edges. The custom accordion padding was set to zero. Switched the card-only Payment Element to its tabs layout, which removes the redundant Card icon and heading while keeping room for focus rings. Edge checks at desktop and mobile widths verify that the three-pixel ring fits within the iframe and clipping ancestors for card number, expiry, security code and country. The three payment disclosures now appear in one app-owned paragraph, with Stripe’s duplicate card terms disabled through its documented option; card-saving consent, the one-off amount, no-subscription statement and bank descriptor remain visible.
+
+## 20 October 2026: Paid PDF confirmation repeated information
+
+Gabriel requested removing the remaining PDF-download-started message entirely rather than shortening it again. Removed that message and its state. The correction support link now follows the complete online filing section at the bottom of the paid card. Downloads retain their loading and error feedback.
+
+
+### 21 October 2026: the dashboard reference defines surfaces, not a replacement palette
+
+While applying the AdminCN/Shadcn Studio reference to the admin dashboard, an initial pass introduced cool grey/zinc surface tokens. Gabriel clarified that admin must use Quibo’s existing app theme, then confirmed that tab buttons must retain their theme colours too. The corrected design shares the existing warm canvas across content panels while preserving the distinct sidebar, muted tab bars and active tabs, filled action buttons, status badges, charts and interaction feedback. The reference is for surface hierarchy rather than colour selection. The live rule is in `.claude/rules/design-system.md`.
+
+### 21 October 2026: full-width tables must also remove the card-content inset
+
+Gabriel identified that the Cases table still stopped inside `CardContent`'s `px-(--card-spacing)`, then clarified that the correction applies to all admin data tables. A table at 100% of a padded content box still misses the card edges. The shared admin table now extends through the enclosing card/panel/dialog inset, keeping table-owned footers padded. Redundant clipping wrappers were removed from AI cost and answer tables; the field-review scroller declares its frame so the expansion is applied once. Browser checks compare the table viewport's actual left and right bounds with its enclosing surface. The live rule is in `.claude/rules/admin-dashboard.md`.
+
+### 21 October 2026: screenshot links need visible full paths
+
+The filing-guide handoff embedded two local screenshots from `.superpowers/browser-testing/` and linked them with descriptive labels, but Gabriel could not readily find the files. That directory is hidden in Finder, and the handoff did not print the literal paths. The screenshot rule now requires a verified full absolute path both as visible text and as a clickable link, with review copies in a visible folder. The project handoff details are in `docs/browser-testing.md`; the shared agent rule applies to other projects too.
+
+### 21 October 2026: payment must not prepare a PDF
+
+Gabriel clarified that the generated PDF is no longer needed and asked to remove generated-return PDF access. A staging preflight for an eligible synthetic case took 12.64 seconds because payment synchronously rendered and stored the PDF before charging. Authorization and retry now check the immutable online guide without rendering or artifact storage. Generated-return PDF and preflight formats, including receipt, revision, sample and development routes, return no PDF bytes. Historical storage remains for audit and rollback; uploaded bank and CIS source documents are outside this correction. The live contract is in `.claude/rules/filing.md` and `.claude/rules/billing.md`.

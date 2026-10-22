@@ -442,3 +442,43 @@ describe("sendCardStatementForParse", () => {
     expect(seen).toHaveLength(0);
   });
 });
+
+const costSend = vi.hoisted(() => vi.fn());
+vi.mock("./tracked-message", () => ({ createTrackedMessage: costSend }));
+vi.mock("@anthropic-ai/sdk", () => ({
+  default: class {
+    messages = {
+      stream: () => {
+        throw new Error("Untracked request");
+      },
+    };
+  },
+}));
+it("tracks each production parse door with its canonical billing context", async () => {
+  const costContext = {
+    leadId: "10000000-0000-4000-8000-000000000001",
+    documentId: "20000000-0000-4000-8000-000000000001",
+  };
+  costSend.mockResolvedValue(okMessage);
+  for (const [send, kind] of [
+    [sendBankRaw, "bank_parse"],
+    [sendCardRaw, "card_parse"],
+    [sendCisRaw, "cis_parse"],
+  ] as const) {
+    expect(
+      (
+        await send({
+          bytes,
+          mime: "application/pdf",
+          apiKey: "fixture",
+          promptVersion: version(kind),
+          costContext,
+        })
+      ).ok,
+    ).toBe(true);
+    expect(costSend).toHaveBeenLastCalledWith(
+      expect.objectContaining({ context: costContext, stage: kind }),
+    );
+  }
+  expect(costSend).toHaveBeenCalledTimes(3);
+});

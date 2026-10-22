@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@/test/dom-stubs";
 import {
   cleanup,
   fireEvent,
@@ -120,4 +121,30 @@ it("opens the filename in a tab through canonical audited access", async () => {
     ),
   );
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("uses column-header navigation to sort the full global inventory and retains its filters", () => {
+  render(
+    <DocumentsTable
+      batches={[batch]}
+      parsingEnabled={false}
+      showLead
+      filterHrefBase="/admin/documents"
+      initialSearch="bank"
+      initialType="bank"
+      initialSort="uploaded_at:desc"
+    />,
+  );
+  const name = screen.getByRole("link", { name: "Document name" });
+  const url = new URL(name.getAttribute("href") ?? "", "http://localhost");
+  expect(url.searchParams.get("sort")).toBe("name:asc");
+  expect(url.searchParams.get("q")).toBe("bank");
+  expect(url.searchParams.get("type")).toBe("bank");
+  expect(url.searchParams.has("page")).toBe(false);
+  expect(
+    screen
+      .getByRole("columnheader", { name: "Upload date" })
+      .getAttribute("aria-sort"),
+  ).toBe("descending");
+  expect(screen.queryByRole("button", { name: "Actions" })).toBeNull();
 });

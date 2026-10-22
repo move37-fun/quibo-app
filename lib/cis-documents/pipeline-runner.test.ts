@@ -68,7 +68,7 @@ vi.mock("./pipeline-lease", async (importOriginal) => ({
 }));
 vi.mock("@/lib/anthropic/parse-statement", () => ({
   PARSE_MODEL: "synthetic-model",
-  sendCisStatementForParse: async () => ({
+  sendCisStatementForParse: vi.fn(async () => ({
     ok: true,
     text: JSON.stringify({
       contractorName: "Synthetic Contractor",
@@ -82,7 +82,7 @@ vi.mock("@/lib/anthropic/parse-statement", () => ({
       unreadable: [],
     }),
     usage: { inputTokens: 1, outputTokens: 1 },
-  }),
+  })),
 }));
 
 import { advanceCisPipeline } from "./pipeline-runner";
@@ -115,6 +115,19 @@ describe("CIS pipeline chain continuation", () => {
       chainDepth: 9,
     });
 
+    expect(
+      vi.mocked(
+        (await import("@/lib/anthropic/parse-statement"))
+          .sendCisStatementForParse,
+      ),
+    ).toHaveBeenCalledWith(
+      expect.objectContaining({
+        costContext: expect.objectContaining({
+          leadId: "synthetic-lead",
+          batchId: "synthetic-batch",
+        }),
+      }),
+    );
     expect(mocks.record).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "reconciled" }),
     );

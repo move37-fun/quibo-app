@@ -7,6 +7,7 @@ import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FormErrorSummary } from "@/components/forms/FormErrorSummary";
 import { TextField } from "@/components/forms/TextField";
+import { TradeQuestion } from "@/components/forms/TradeQuestion";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -23,15 +24,7 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { CAPTURE_TRADE_OPTIONS } from "@/config/capture-trades";
 import { CONSENT } from "@/config/consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import type { TaxRegion } from "@/config/tax-rates";
@@ -124,12 +117,13 @@ export interface CapturedOutcome {
 
 /**
  * The address was already on file: NO lead was created and the journey link went
- * by SMS to the number we already hold (app/api/leads' returning branch).
+ * by WhatsApp to the number we already hold (app/api/leads' returning branch).
  */
 export interface ReturningOutcome {
   returning: true;
+  returnLinkStatus: "sent" | "recent" | "failed";
   /**
-   * Where the link went, masked server-side to `•••123` at most — enough for the
+   * Where the link went, masked server-side to `•••0123` at most — enough for the
    * right person to recognise their own phone, and `null` when the lead has no
    * mobile on file.
    *
@@ -208,11 +202,15 @@ function CaptureStep({
   // Cookie-consent for analytics/ads — gates the Meta Pixel Lead event below.
   // Distinct from the form's marketing-consent checkbox (`values.consent`).
   const { analyticsGranted } = useConsent();
-  // Gate the submit button on the consent checkbox (UK GDPR — no pre-ticking,
-  // and the consent action must be deliberate). zod also re-validates consent on
-  // submit, so bypassing the disabled state still can't post without consent.
+  // Require deliberate consent and a valid trade before offering the next step.
+  // Reuse submit validation so blank Other answers cannot enable the button.
   const consentGiven = form.watch("consent");
   const selectedTrade = form.watch("tradeSelection");
+  const selfDescribedTrade = form.watch("selfDescribedTrade");
+  const tradeIsValid = captureTradeSchema.safeParse({
+    tradeSelection: selectedTrade,
+    selfDescribedTrade,
+  }).success;
 
   async function onSubmit(values: CaptureValues) {
     setServerError(null);
@@ -239,6 +237,7 @@ function CaptureStep({
        * neither an id nor a token because it created no lead.
        */
       returning?: boolean;
+      returnLinkStatus?: "sent" | "recent" | "failed";
       /** Where the link was sent, masked server-side; null when none is on file. */
       maskedMobile?: string | null;
     };
@@ -303,11 +302,12 @@ function CaptureStep({
     //
     // `maskedMobile` is coalesced to null rather than left undefined so the screen
     // has two states and not three: a destination we can name, or the honest
-    // fallback wording. The journey link itself went by SMS server-side; there is
+    // fallback wording. The journey link itself is sent by WhatsApp server-side; there is
     // no token in this response and nothing for the container to navigate to.
     if (result.returning) {
       onCaptured({
         returning: true,
+        returnLinkStatus: result.returnLinkStatus ?? "failed",
         maskedMobile: result.maskedMobile ?? null,
       });
       return;
@@ -378,8 +378,7 @@ function CaptureStep({
         <h2 className="text-2xl font-bold">Want your exact figure?</h2>
         <p className="text-muted-foreground mt-1 text-sm">
           Leave your details and we&apos;ll work it out on your real numbers.
-          Checking stays free: the fixed fee, from £49, applies only if you go
-          ahead.
+          Checking stays free: the flat £99 fee applies only if you go ahead.
         </p>
 
         {/* Placeholders are FORMAT EXAMPLES, never the field's name — the rule
@@ -413,45 +412,7 @@ function CaptureStep({
             inputMode="email"
             autoComplete="email"
           />
-          <FormField
-            control={form.control}
-            name="tradeSelection"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>What's your trade?</FormLabel>
-                <Select
-                  value={field.value}
-                  items={CAPTURE_TRADE_OPTIONS}
-                  onValueChange={field.onChange}
-                >
-                  <FormControl>
-                    <SelectTrigger className="w-full" aria-required>
-                      <SelectValue placeholder="Select your trade" />
-                    </SelectTrigger>
-                  </FormControl>
-                  <SelectContent>
-                    {CAPTURE_TRADE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          {selectedTrade === "other" && (
-            <TextField
-              control={form.control}
-              name="selfDescribedTrade"
-              label="Tell us your trade"
-              placeholder="e.g. stone mason"
-              autoComplete="off"
-              maxLength={80}
-              required
-            />
-          )}
+          <TradeQuestion />
         </FieldGroup>
 
         <FormField
@@ -500,7 +461,9 @@ function CaptureStep({
 
         <Button
           type="submit"
-          disabled={form.formState.isSubmitting || !consentGiven}
+          disabled={
+            form.formState.isSubmitting || !consentGiven || !tradeIsValid
+          }
           className="w-full mt-5"
         >
           {form.formState.isSubmitting ? (

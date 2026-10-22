@@ -1,0 +1,23 @@
+{
+  "name": "refund-credit-bank",
+  "title": "Specimen Bank: purchase and refund",
+  "kind": "bank",
+  "opening": 100000,
+  "lines": [
+    [
+      "2025-07-10",
+      "TRAVIS PERKINS MATERIALS",
+      0,
+      10000
+    ],
+    [
+      "2025-07-15",
+      "TRAVIS PERKINS REFUND",
+      2500,
+      0
+    ]
+  ],
+  "totalInPence": 2500,
+  "totalOutPence": 10000,
+  "closingPence": 92500
+}

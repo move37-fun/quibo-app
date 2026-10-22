@@ -557,76 +557,61 @@ it.each(["token", "session"])(
   },
 );
 
-it("refuses a real fingerprint mismatch caused only by changed explanation", async () => {
-  digestPolicy.real = true;
+it("authorizes using the exact saved explanation without a PDF", async () => {
   const { loadCaseFigure } = await import("@/lib/recompute/load-case-figure");
   const { snapshotFromCaseFigure } = await import(
     "@/lib/filing/snapshot-from-case-figure"
   );
-  const { preparedArtifactDigest } = await vi.importActual<
-    typeof import("@/lib/filing/prepared-artifact-digest")
-  >("@/lib/filing/prepared-artifact-digest");
   const snapshot = snapshotFromCaseFigure(
     await loadCaseFigure({ kind: "lead", leadId: "lead-from-token" }),
   );
-  if (!snapshot?.calculationBreakdown)
-    throw new Error("Missing preflight detail");
-  snapshot.calculationBreakdown.rows[0].formula =
-    "Changed explanation, same money";
-  const differentDigest = await preparedArtifactDigest(snapshot);
-  preflight.mockImplementationOnce(
-    async () =>
-      new Response(
-        JSON.stringify({
-          ok: true,
-          artifactId: "artifact-1",
-          figureDigest: differentDigest,
-        }),
-      ),
-  );
-  const response = await POST(
-    post({ ownership: { kind: "token", token: "valid-token" } }),
-  );
-  expect(response.status).toBe(409);
-  expect(await response.json()).toMatchObject({ error: "figure_changed" });
-  expect(saveAuthorization).not.toHaveBeenCalled();
-  expect(chargeFilingFee).not.toHaveBeenCalled();
-});
-
-it("authorizes when the real preflight includes the identical saved explanation", async () => {
-  digestPolicy.real = true;
-  const { loadCaseFigure } = await import("@/lib/recompute/load-case-figure");
-  const { snapshotFromCaseFigure } = await import(
-    "@/lib/filing/snapshot-from-case-figure"
-  );
-  const { preparedArtifactDigest } = await vi.importActual<
-    typeof import("@/lib/filing/prepared-artifact-digest")
-  >("@/lib/filing/prepared-artifact-digest");
-  const snapshot = snapshotFromCaseFigure(
-    await loadCaseFigure({ kind: "lead", leadId: "lead-from-token" }),
-  );
-  if (!snapshot) throw new Error("Missing preflight figure");
-  const digest = await preparedArtifactDigest(snapshot);
-  preflight.mockImplementationOnce(
-    async () =>
-      new Response(
-        JSON.stringify({
-          ok: true,
-          artifactId: "artifact-1",
-          figureDigest: digest,
-        }),
-      ),
-  );
+  if (!snapshot) throw new Error("Missing authorization figure");
   const response = await POST(
     post({ ownership: { kind: "token", token: "valid-token" } }),
   );
   expect(response.status).toBe(201);
+  expect(preflight).not.toHaveBeenCalled();
   const saved = saveAuthorization.mock
     .calls[0]?.[0] as import("@/lib/recompute/authorization-store").SaveAuthorizationInput;
   expect(saved.calculationBreakdown).toEqual(snapshot.calculationBreakdown);
 });
 
-it("prepares a PDF without client filing details for a signed-in case before authorisation", async () => {
+it("charges a trading-loss return after validating its online guide", async () => {
+  state.answers = [
+    ...DEFAULT_ANSWERS.map((answer) =>
+      (answer as { kind?: string }).kind === "turnover_declared"
+        ? { ...(answer as object), turnoverPence: 1000, cisDeductedPence: 200 }
+        : answer,
+    ),
+    {
+      questionId: "additional_expenses",
+      kind: "additional_expenses",
+      items: [
+        {
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          label: "Synthetic materials",
+          group: "materials",
+          category: "materials",
+          month: "2025-05",
+          workPence: 2000,
+        },
+      ],
+    },
+  ];
+  state.mandate = { id: "payment-1", amountPence: 9900 };
+  billing.enabled = true;
+  const response = await POST(
+    post({ ownership: { kind: "token", token: "valid-token" } }),
+  );
+  expect(response.status, JSON.stringify(await response.clone().json())).toBe(
+    201,
+  );
+  expect(saveAuthorization).toHaveBeenCalledOnce();
+  expect(preflight).not.toHaveBeenCalled();
+  expect(chargeFilingFee).toHaveBeenCalledOnce();
+});
+
+it("authorizes a signed-in case without preparing a PDF", async () => {
   const missing = await POST(
     new Request("http://localhost/api/dashboard/authorize", {
       method: "POST",
@@ -637,10 +622,7 @@ it("prepares a PDF without client filing details for a signed-in case before aut
     }),
   );
   expect(missing.status).toBe(201);
-  expect(preflight).toHaveBeenCalled();
-  const call = preflight.mock.calls[0] as unknown as [Request];
-  const sent = await call[0].json();
-  expect(sent).toEqual({ ownership: { kind: "session", leadId: "lead-1" } });
+  expect(preflight).not.toHaveBeenCalled();
   expect(saveAuthorization).toHaveBeenCalled();
 });
 
@@ -1176,7 +1158,7 @@ describe("POST /api/dashboard/authorize — answers a later upload has outgrown"
 describe("POST /api/dashboard/authorize — token ownership", () => {
   const TOKEN = { kind: "token", token: "tok_live" } as const;
 
-  it("refuses failed PDF preparation before authorization or charge", async () => {
+  it("authorizes without consulting unavailable PDF preparation", async () => {
     preflight.mockImplementationOnce(
       async () =>
         new Response(
@@ -1185,38 +1167,20 @@ describe("POST /api/dashboard/authorize — token ownership", () => {
         ),
     );
     const response = await POST(post({ ownership: TOKEN }));
-    expect(response.status).toBe(409);
-    expect((await response.json()).error).toBe("pdf_unavailable");
-    expect(saveAuthorization).not.toHaveBeenCalled();
-    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(preflight).not.toHaveBeenCalled();
+    expect(saveAuthorization).toHaveBeenCalled();
   });
 
-  it("refuses a prepared PDF for stale figures before authorization or charge", async () => {
-    preflight.mockImplementationOnce(
-      async () =>
-        new Response(
-          JSON.stringify({
-            ok: true,
-            artifactId: "artifact-1",
-            figureDigest: "stale-figure",
-          }),
-          { status: 200 },
-        ),
-    );
-    const response = await POST(post({ ownership: TOKEN }));
-    expect(response.status).toBe(409);
-    expect((await response.json()).error).toBe("figure_changed");
-    expect(saveAuthorization).not.toHaveBeenCalled();
-    expect(chargeFilingFee).not.toHaveBeenCalled();
-  });
-
-  it("refuses to charge when the prepared PDF cannot be retrieved", async () => {
+  it("does not require PDF storage to charge the saved mandate", async () => {
+    state.mandate = { id: "pay-1", amountPence: 9900 };
     artifactStore.readyById.mockResolvedValueOnce(null);
     const response = await POST(post({ ownership: TOKEN }));
-    expect(response.status).toBe(503);
-    expect((await response.json()).error).toBe("pdf_unavailable");
-    expect(saveAuthorization).not.toHaveBeenCalled();
-    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(artifactStore.readyById).not.toHaveBeenCalled();
+    expect(chargeFilingFee).toHaveBeenCalledExactlyOnceWith({
+      paymentId: "pay-1",
+    });
   });
 
   // The two "armed" tests below re-import the route under a `vi.doMock`
@@ -1964,7 +1928,7 @@ it("refuses a setup record belonging to another lead before authorization or cha
 });
 
 it.each(["session", "token"])(
-  "profile_persistence_failure_blocks_authorization for %s",
+  "PDF renderer failure does not block guide authorization for %s",
   async (kind) => {
     profileValid.mockResolvedValue(false);
     const response = await POST(
@@ -1975,71 +1939,9 @@ it.each(["session", "token"])(
             : { kind, leadId: "lead-1" },
       }),
     );
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ error: "pdf_unavailable" });
-    expect(saveAuthorization).not.toHaveBeenCalled();
-    expect(chargeFilingFee).not.toHaveBeenCalled();
+    expect(response.status).toBe(201);
+    expect(profileValid).not.toHaveBeenCalled();
+    expect(saveAuthorization).toHaveBeenCalled();
     expect(artifactStore.markReady).not.toHaveBeenCalled();
-  },
-);
-it.each(["session", "token"] as const)(
-  "flag_toggle_keeps_preflight_binding for %s",
-  async (kind) => {
-    const actual = await vi.importActual<
-      typeof import("@/lib/pdf-rendering/profile-store")
-    >("@/lib/pdf-rendering/profile-store");
-    profileValid.mockImplementation(actual.assertPreparedArtifactProfile);
-    const { newPreparationProfile } = await import("@/config/pdf-rendering");
-    const artifactId = crypto.randomUUID();
-    const leadId = kind === "session" ? "lead-1" : "lead-from-token";
-    const lookup = vi.spyOn(actual.memoryRenderingProfiles, "lookup");
-    vi.stubEnv("GOTENBERG_PDF_PAGES_ENABLED", "true");
-    expect(newPreparationProfile()).toBe("gotenberg-v1");
-    preflight.mockImplementationOnce(async () => {
-      actual.memoryRenderingProfiles.record({
-        artifactId,
-        leadId,
-        figureDigest: "figure-digest",
-        profile: newPreparationProfile(),
-      });
-      // Roll back new preparations after staging but before the payment boundary.
-      vi.stubEnv("GOTENBERG_PDF_PAGES_ENABLED", "false");
-      return new Response(
-        JSON.stringify({
-          ok: true,
-          artifactId,
-          figureDigest: "figure-digest",
-        }),
-      );
-    });
-    artifactStore.readyById.mockResolvedValueOnce({ id: artifactId });
-    try {
-      const response = await POST(
-        post({
-          ownership:
-            kind === "session"
-              ? { kind, leadId }
-              : { kind, token: "valid-token" },
-        }),
-      );
-      expect(response.status).toBe(201);
-      expect(newPreparationProfile()).toBe("legacy-v1");
-      expect(lookup).toHaveBeenCalledWith(artifactId, leadId, "figure-digest");
-      expect(await lookup.mock.results[0].value).toMatchObject({
-        kind: "bound",
-        binding: { artifactId, profile: "gotenberg-v1" },
-      });
-      expect(artifactStore.markReady).toHaveBeenCalledWith(
-        artifactId,
-        leadId,
-        "figure-digest",
-      );
-      expect(saveAuthorization).toHaveBeenCalledWith(
-        expect.objectContaining({ preparedArtifactId: artifactId }),
-      );
-    } finally {
-      lookup.mockRestore();
-      vi.unstubAllEnvs();
-    }
   },
 );

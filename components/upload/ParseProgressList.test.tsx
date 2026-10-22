@@ -10,6 +10,16 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../test/dom-stubs";
+
+// These upload integration cases exercise the walkthrough after restoration.
+vi.mock("@/config/journey-video", () => ({
+  CUSTOMER_JOURNEY_VIDEO_ENABLED: true,
+}));
+
+import {
+  JourneyVideoProvider,
+  JourneyVideoTrigger,
+} from "@/components/journey/JourneyVideo";
 import { pdf, pick } from "../../test/stubs/file-picker";
 import { ParseProgressList } from "./ParseProgressList";
 
@@ -107,14 +117,20 @@ describe("ParseProgressList", () => {
     );
 
     await waitFor(() =>
-      expect(screen.getByText("Document reading complete")).toBeTruthy(),
+      expect(screen.getByText("Documents processed")).toBeTruthy(),
     );
     expect(
       screen.getByRole("heading", {
         level: 2,
-        name: "Document reading complete",
+        name: "Documents processed",
       }),
     ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your statements have been read and checked, and your payments categorized.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("Payments categorized.")).toBeNull();
     expect(screen.queryByRole("heading", { name: "Sorting" })).toBeNull();
     expect(
       screen.getByText(/12 payments · Apr 2025 to May 2025/i),
@@ -128,8 +144,15 @@ describe("ParseProgressList", () => {
     ).toBeNull();
     expect(screen.queryByText(/opening balance \+ money in/i)).toBeNull();
     expect(screen.queryByText(/previous balance \+ purchases/i)).toBeNull();
-    expect(screen.getByText("Materials 11")).toBeTruthy();
-    expect(screen.getByText("Need your help 5")).toBeTruthy();
+    const sortingRows = within(
+      screen.getByRole("list", { name: "Sorting totals" }),
+    ).getAllByRole("listitem");
+    expect(sortingRows).toHaveLength(2);
+    // Keep each category associated with its count when the list uses separate columns.
+    expect(within(sortingRows[0]).getByText("Materials")).toBeTruthy();
+    expect(within(sortingRows[0]).getByText("11")).toBeTruthy();
+    expect(within(sortingRows[1]).getByText("Need your help")).toBeTruthy();
+    expect(within(sortingRows[1]).getByText("5")).toBeTruthy();
     expect(
       screen.getByText(
         // No statement count in this sentence any more: `read` now includes CIS
@@ -598,15 +621,170 @@ describe("ParseProgressList", () => {
               : "Our AI is parsing your documents",
         })
         .closest('[role="status"]');
-      expect(statusCard?.querySelector("svg")).toBeNull();
+      const statusRow = statusCard?.closest('[data-slot="item"]');
+      expect(
+        statusRow?.querySelector('[data-slot="item-media"] svg'),
+      ).toBeTruthy();
       const coverage = screen.getByRole("region", {
         name: "Statement coverage for 2025/26",
       });
       const reviewCard = bar.closest('[data-slot="ai-review-progress"]');
-      if (read === 36) expect(reviewCard?.lastElementChild).toBe(bar);
-      else expect(bar.nextElementSibling?.textContent).toContain("Check again");
+      expect(
+        within(bar).getByText(`${read} of 36 documents parsed`),
+      ).toBeTruthy();
+      if (read !== 36) {
+        const checkAgain = within(reviewCard as HTMLElement).getByRole(
+          "button",
+          { name: "Check again" },
+        );
+        expect(checkAgain.closest('[data-slot="item-actions"]')).toBeTruthy();
+        expect(
+          checkAgain.compareDocumentPosition(bar) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+      }
       expect(reviewCard?.nextElementSibling).toBe(coverage);
       expect(reviewCard?.parentElement?.firstElementChild).toBe(reviewCard);
+    },
+  );
+
+  it.each([
+    ["pending", "waiting"],
+    ["running", "read"],
+    ["queued", "read"],
+    ["paused", "read"],
+    ["blocked", "read"],
+    ["done", "read"],
+    ["pending", "unreadable"],
+  ])(
+    "keeps the orbital animation hidden for %s with a %s file",
+    async (categorised, state) => {
+      answer(
+        progress({
+          files: [{ name: "example.pdf", family: "bank", state }],
+          read: state === "read" ? 1 : 0,
+          categorised,
+        }),
+      );
+      const { container } = render(
+        <ParseProgressList token="tok" presentation="documents" />,
+      );
+      await screen.findByRole("progressbar", {
+        name: "Document parsing progress",
+      });
+      expect(
+        container.querySelector('[data-slot="orbital-loader"]'),
+      ).toBeNull();
+    },
+  );
+
+  it.each(["running", "queued", "paused"])(
+    "keeps parsing distinct from the %s categorization stage",
+    async (categorised) => {
+      answer(
+        progress({
+          files: [{ name: "example.pdf", family: "bank", state: "read" }],
+          read: 1,
+          categorised,
+        }),
+      );
+      const { container } = render(
+        <ParseProgressList
+          token="tok"
+          presentation="documents"
+          nextHref="/upload/tok/questions"
+        />,
+      );
+      await screen.findByRole("heading", {
+        name:
+          categorised === "running"
+            ? "Categorizing your payments"
+            : categorised === "queued"
+              ? "Preparing to categorize payments"
+              : "Payment sorting is paused",
+      });
+      const bar = screen.getByRole("progressbar", {
+        name: "Document parsing progress",
+      });
+      expect(bar.getAttribute("aria-valuenow")).toBe("100");
+      expect(within(bar).getByText("1 of 1 documents parsed")).toBeTruthy();
+      expect(
+        container.querySelector(
+          '[data-slot="item-media"] [data-slot="spinner"]',
+        ) !== null,
+      ).toBe(categorised !== "paused");
+      const next = screen.getByRole("button", {
+        name: "Continue to Questions",
+      });
+      expect(next.getAttribute("aria-disabled")).toBe("true");
+      expect(next.closest('[data-slot="processing-actions"]')).toBeTruthy();
+      expect(container.querySelector("canvas")).toBeNull();
+    },
+  );
+
+  it("does not claim every document was processed when categorization finishes with an unreadable file", async () => {
+    answer(
+      progress({
+        files: [{ name: "example.pdf", family: "bank", state: "unreadable" }],
+        read: 0,
+        categorised: "done",
+      }),
+    );
+    render(<ParseProgressList token="tok" presentation="documents" />);
+    await screen.findByRole("status", {
+      name: "Some documents need attention",
+    });
+    expect(
+      screen.queryByRole("heading", { name: "Documents processed" }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(
+        "Your statements have been read and checked, and your payments categorized.",
+      ),
+    ).toBeNull();
+    expect(screen.queryByText("Payments categorized.")).toBeNull();
+  });
+
+  it.each([
+    ["blocked", "Some documents need attention"],
+    ["unchained", "Statements do not join up"],
+    ["unknown", "Document status unavailable"],
+  ])(
+    "uses a destructive issue alert for %s without a completion heading",
+    async (categorised, title) => {
+      answer(
+        progress({
+          files: [{ name: "example.pdf", family: "bank", state: "read" }],
+          read: 1,
+          categorised,
+        }),
+      );
+      render(
+        <ParseProgressList
+          token="tok"
+          presentation="documents"
+          nextHref="/upload/tok/questions"
+        />,
+      );
+      const issue = await screen.findByRole("status", { name: title });
+      expect(issue.classList.contains("text-destructive")).toBe(true);
+      expect(within(issue).getByText(title)).toBeTruthy();
+      expect(
+        screen.queryByRole("heading", { name: "Document reading complete" }),
+      ).toBeNull();
+      expect(
+        screen.getByRole("progressbar", { name: "Document parsing progress" }),
+      ).toBeTruthy();
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue to Questions" }),
+      );
+      expect(
+        screen
+          .getByRole("status", {
+            name: "Requirements to continue to Questions",
+          })
+          .classList.contains("text-destructive"),
+      ).toBe(true);
     },
   );
 
@@ -629,12 +807,12 @@ describe("ParseProgressList", () => {
       expect(document.getElementById("ai-review")).toBeNull();
       expect(screen.queryByRole("progressbar")).toBeNull();
       expect(
-        screen.getByRole("button", { name: "Add a bank account" }),
-      ).toBeTruthy();
+        screen.queryByRole("button", { name: "Add a bank account" }),
+      ).toBeNull();
     },
   );
 
-  it("shows the AI review card and coverage above the Documents upload manager", async () => {
+  it("shows the Documents upload manager directly above coverage", async () => {
     answer(progress({ read: 32, total: 36 }));
 
     render(
@@ -654,6 +832,12 @@ describe("ParseProgressList", () => {
     const card = document.getElementById("ai-review");
     expect(card?.getAttribute("data-slot")).toBe("ai-review-progress");
     expect(card?.parentElement?.firstElementChild).toBe(card);
+    const documents = screen
+      .getByRole("heading", { name: "Your documents" })
+      .closest('[data-slot="parse-destination"]');
+    expect(documents?.nextElementSibling).toBe(
+      screen.getByRole("region", { name: "Statement coverage for 2025/26" }),
+    );
     expect(
       screen.queryByRole("link", { name: "Continue to AI review" }),
     ).toBeNull();
@@ -1536,7 +1720,7 @@ describe("the Next gate (nextHref)", () => {
     const next = await screen.findByRole("button", {
       name: "Continue to Questions",
     });
-    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(next.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.queryByRole("link", { name: "Continue to Questions" }),
     ).toBeNull();
@@ -1562,7 +1746,7 @@ describe("the Next gate (nextHref)", () => {
       name: "Document parsing progress",
     });
     expect(reviewCard?.contains(bar)).toBe(true);
-    expect(bar.nextElementSibling?.contains(next)).toBe(true);
+    expect(next.closest('[data-slot="processing-actions"]')).toBeTruthy();
     expect(
       bar.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -1588,7 +1772,7 @@ describe("the Next gate (nextHref)", () => {
     const next = await screen.findByRole("button", {
       name: "Continue to Questions",
     });
-    expect((next as HTMLButtonElement).disabled).toBe(true);
+    expect(next.getAttribute("aria-disabled")).toBe("true");
     expect(
       screen.queryByRole("link", { name: "Continue to Questions" }),
     ).toBeNull();
@@ -2179,78 +2363,119 @@ it("waits for CIS completion despite finished sorting, then refreshes the steppe
   const disabled = await screen.findByRole("button", {
     name: "Continue to Questions",
   });
-  expect((disabled as HTMLButtonElement).disabled).toBe(true);
+  expect(disabled.getAttribute("aria-disabled")).toBe("true");
   expect(
     screen.queryByRole("link", { name: "Continue to Questions" }),
   ).toBeNull();
+  fireEvent.click(disabled);
+  expect(
+    screen.getByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Check again" }));
   await screen.findByRole("link", { name: "Continue to Questions" });
+  expect(
+    screen.queryByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeNull();
   expect(navigation.refresh).toHaveBeenCalledTimes(1);
 });
 
-it("refreshes and focuses the visible AI review card after a Documents upload", async () => {
-  const scroll = vi.fn();
-  const originalScroll = HTMLElement.prototype.scrollIntoView;
-  HTMLElement.prototype.scrollIntoView = scroll;
-  try {
-    fetchMock.mockImplementation(async (url: string) => ({
-      ok: true,
-      json: async () =>
-        url === "/api/upload/parse-status"
-          ? progress()
-          : { ok: true, id: "batch-new" },
-    }));
-    render(
-      <ParseProgressList
-        familiesDefaultOpen={true}
-        token="tok"
-        presentation="documents"
-        showAddMore
-        initiallyEmpty
-        nextHref="/upload/tok/questions"
-      />,
-    );
-    const card = await waitFor(() => {
-      const element = document.getElementById("ai-review");
-      if (!element) throw new Error("AI review card is missing");
-      return element;
-    });
-    const trigger = await screen.findByRole("button", {
-      name: /add another bank account/i,
-    });
-    if (trigger.getAttribute("aria-expanded") !== "true")
-      fireEvent.click(trigger);
-    const input = await waitFor(() => {
-      const element = screen
-        .getByRole("group", { name: "Add another bank account" })
-        .querySelector('input[type="file"]');
-      expect(element).toBeTruthy();
-      return element as HTMLInputElement;
-    });
-    pick(input, [pdf("new.pdf")]);
-    const fieldset = input.closest("fieldset");
-    if (!fieldset) throw new Error("Upload fieldset is missing");
-    const upload = within(fieldset);
-    fireEvent.click(
-      upload.getByRole("checkbox", { name: /i agree to quibo/i }),
-    );
-    fireEvent.click(upload.getByRole("button", { name: /^send/i }));
-    await waitFor(() => expect(document.activeElement).toBe(card));
-    expect(scroll).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
-    expect(navigation.refresh).toHaveBeenCalled();
-    expect(
-      fetchMock.mock.calls.filter(([url]) => url === "/api/upload/parse-status")
-        .length,
-    ).toBeGreaterThan(1);
-    expect(
-      fetchMock.mock.calls.some(
-        ([url]) => url === "/api/bank-statements/submit-by-token",
-      ),
-    ).toBe(true);
-  } finally {
-    HTMLElement.prototype.scrollIntoView = originalScroll;
-  }
-});
+it.each([false, true])(
+  "refreshes the AI review after upload and opens the walkthrough when enabled (%s)",
+  async (withVideo) => {
+    localStorage.clear();
+    const scroll = vi.fn();
+    const originalScroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scroll;
+    try {
+      fetchMock.mockImplementation(async (url: string) => ({
+        ok: true,
+        json: async () =>
+          url === "/api/upload/parse-status"
+            ? progress({
+                cis: {
+                  files: [{ name: "cis.pdf", state: "waiting" }],
+                  receivedAt: null,
+                },
+              })
+            : url === "/api/journey-video"
+              ? { url: "https://youtu.be/4TYv2PhG89A" }
+              : { ok: true, id: "batch-new" },
+      }));
+      const manager = (
+        <ParseProgressList
+          familiesDefaultOpen={true}
+          token="tok"
+          presentation="documents"
+          showAddMore
+          initiallyEmpty
+          nextHref="/upload/tok/questions"
+        />
+      );
+      render(
+        withVideo ? (
+          <JourneyVideoProvider caseId="upload-case">
+            <JourneyVideoTrigger />
+            {manager}
+          </JourneyVideoProvider>
+        ) : (
+          manager
+        ),
+      );
+      const card = await waitFor(() => {
+        const element = document.getElementById("ai-review");
+        if (!element) throw new Error("AI review card is missing");
+        return element;
+      });
+      const trigger = await screen.findByRole("button", {
+        name: /add another bank account/i,
+      });
+      if (trigger.getAttribute("aria-expanded") !== "true")
+        fireEvent.click(trigger);
+      const input = await waitFor(() => {
+        const element = screen
+          .getByRole("group", { name: "Add another bank account" })
+          .querySelector('input[type="file"]');
+        expect(element).toBeTruthy();
+        return element as HTMLInputElement;
+      });
+      pick(input, [pdf("new.pdf")]);
+      const fieldset = input.closest("fieldset");
+      if (!fieldset) throw new Error("Upload fieldset is missing");
+      const upload = within(fieldset);
+      fireEvent.click(
+        upload.getByRole("checkbox", { name: /i agree to quibo/i }),
+      );
+      fireEvent.click(upload.getByRole("button", { name: /^send/i }));
+      if (withVideo) {
+        await screen.findByTitle("Quibo video walkthrough");
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      } else {
+        await waitFor(() => expect(document.activeElement).toBe(card));
+      }
+      expect(scroll).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      });
+      expect(navigation.refresh).toHaveBeenCalled();
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url]) => url === "/api/upload/parse-status",
+        ).length,
+      ).toBeGreaterThan(1);
+      expect(
+        fetchMock.mock.calls.some(
+          ([url]) => url === "/api/bank-statements/submit-by-token",
+        ),
+      ).toBe(true);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScroll;
+    }
+  },
+);
 
 it.each([false, true])(
   "keeps the AI status visible and requires CIS uploads before Questions (CIS present: %s)",
@@ -2288,12 +2513,12 @@ it.each([false, true])(
       ).toBe("/upload/tok/questions");
     } else {
       expect(
-        (
-          screen.getByRole("button", {
+        screen
+          .getByRole("button", {
             name: "Continue to Questions",
-          }) as HTMLButtonElement
-        ).disabled,
-      ).toBe(true);
+          })
+          .getAttribute("aria-disabled"),
+      ).toBe("true");
       expect(
         screen.queryByRole("link", { name: "Continue to Questions" }),
       ).toBeNull();
@@ -2325,24 +2550,23 @@ it("requires a bank statement even when credit card and CIS review is complete",
   );
   await screen.findByText("card.pdf");
   expect(
-    (
-      screen.getByRole("button", {
+    screen
+      .getByRole("button", {
         name: "Continue to Questions",
-      }) as HTMLButtonElement
-    ).disabled,
-  ).toBe(true);
+      })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
   expect(
     screen.queryByText(/send your bank and cis statements to continue/i),
   ).toBeNull();
-  const trigger = screen.getByRole("group", {
+  const next = screen.getByRole("button", { name: "Continue to Questions" });
+  await userEvent.click(next);
+  const warning = screen.getByRole("status", {
     name: "Requirements to continue to Questions",
   });
-  await userEvent.hover(trigger);
-  const tooltip = await screen.findByRole("tooltip");
-  expect(tooltip.textContent).toBe(
-    "Send your bank and CIS statements to continue. Credit card statements are optional.",
-  );
-  expect(document.getElementById("ai-review")?.contains(tooltip)).toBe(false);
+  expect(warning.textContent).toMatch(/upload at least one bank statement/i);
+  expect(warning.textContent).not.toMatch(/upload at least one CIS statement/i);
+  expect(warning.querySelector("svg")).toBeTruthy();
 });
 
 it("puts refresh before removal on bank and CIS rows and refreshes the existing status poll", async () => {
@@ -2400,3 +2624,474 @@ it("puts refresh before removal on bank and CIS rows and refreshes the existing 
     ),
   ).toBe(false);
 });
+
+it("shows all missing required documents on a blocked click and keyboard activation", async () => {
+  answer(
+    progress({
+      files: [{ name: "card.pdf", family: "credit_card", state: "read" }],
+      read: 1,
+      total: 1,
+      categorised: "done",
+      reviewComplete: false,
+      cis: null,
+    }),
+  );
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      nextHref="/upload/tok/questions"
+    />,
+  );
+  const next = await screen.findByRole("button", {
+    name: "Continue to Questions",
+  });
+  expect(
+    screen.queryByRole("status", {
+      name: "Requirements to continue to Questions",
+    }),
+  ).toBeNull();
+  next.focus();
+  await userEvent.keyboard("{Enter}");
+  const warning = screen.getByRole("status", {
+    name: "Requirements to continue to Questions",
+  });
+  expect(warning.textContent).toMatch(/upload at least one bank statement/i);
+  expect(warning.textContent).toMatch(/upload at least one CIS statement/i);
+  expect(
+    screen.queryByRole("link", { name: "Continue to Questions" }),
+  ).toBeNull();
+});
+
+it("uses account ownership for polling, opening and failed-file decisions", async () => {
+  answer(
+    progress({
+      categorised: "done",
+      files: [
+        {
+          name: "failed.pdf",
+          state: "failed",
+          family: "bank",
+          reason: "unreadable",
+          openRef: "open-ref",
+          holdRef: "hold-ref",
+        },
+      ],
+    }),
+  );
+  render(
+    <ParseProgressList
+      ownership={{ kind: "session", leadId: "mine" }}
+      presentation="documents"
+      familiesDefaultOpen
+    />,
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "failed.pdf" })).toBeTruthy(),
+  );
+  const poll = fetchMock.mock.calls.find(
+    ([url]) => url === "/api/upload/parse-status",
+  );
+  expect(JSON.parse(poll?.[1].body)).toEqual({
+    ownership: { kind: "session", leadId: "mine" },
+  });
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () => ({ ok: true, url: "https://example.com/private" }),
+  });
+  const windowOpen = vi.spyOn(window, "open").mockReturnValue({
+    opener: null,
+    location: { href: "" },
+    close: vi.fn(),
+  } as unknown as Window);
+  fireEvent.click(screen.getByRole("button", { name: "failed.pdf" }));
+  await waitFor(() =>
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/dashboard/documents/file-url",
+      expect.objectContaining({
+        body: JSON.stringify({
+          ownership: { kind: "session", leadId: "mine" },
+          fileRef: "open-ref",
+        }),
+      }),
+    ),
+  );
+  windowOpen.mockRestore();
+});
+
+it("shows empty uploaders without account buttons", async () => {
+  answer(progress({ files: [], total: 0, cis: null }));
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      showAddMore
+      initiallyEmpty
+    />,
+  );
+  await screen.findByRole("heading", { name: "Your documents" });
+  expect(
+    screen
+      .getByRole("button", { name: "Toggle Bank statements" })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
+  expect(
+    screen
+      .getByRole("button", { name: "Toggle CIS statements" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(
+    screen
+      .getByRole("button", { name: "Toggle Credit card statements" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
+  expect(
+    screen.queryByRole("button", { name: "Add a bank account" }),
+  ).toBeNull();
+  expect(screen.getByText("Upload bank statements")).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Toggle CIS statements" }),
+  );
+  expect(screen.getByText("Add more CIS statements")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Add more CIS statements" }),
+  ).toBeNull();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Toggle Credit card statements" }),
+  );
+  expect(screen.getByText("Upload credit card statements")).toBeTruthy();
+  expect(
+    screen.queryByRole("button", { name: "Add a credit card" }),
+  ).toBeNull();
+});
+
+it.each(["bank", "cis", "credit_card"])(
+  "does not auto-open the walkthrough with only %s uploaded",
+  async (family) => {
+    localStorage.clear();
+    const body = progress({
+      files:
+        family === "cis"
+          ? []
+          : [{ name: "statement.pdf", state: "waiting", family }],
+      cis:
+        family === "cis"
+          ? { files: [{ name: "cis.pdf", state: "waiting" }], receivedAt: null }
+          : null,
+    });
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => body,
+    }));
+    render(
+      <JourneyVideoProvider caseId={`single-${family}`}>
+        <ParseProgressList token="tok" presentation="documents" showAddMore />
+      </JourneyVideoProvider>,
+    );
+    await screen.findByRole("heading", { name: "Your documents" });
+    if (family !== "bank")
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `Toggle ${family === "cis" ? "CIS statements" : "Credit card statements"}`,
+        }),
+      );
+    const trigger = screen.queryByRole("button", {
+      name:
+        family === "bank"
+          ? "Add another bank account"
+          : family === "credit_card"
+            ? "Add another credit card"
+            : "Add more CIS statements",
+    });
+    if (trigger) fireEvent.click(trigger);
+    const familyTitle =
+      family === "cis"
+        ? "CIS statements"
+        : family === "bank"
+          ? "Bank statements"
+          : "Credit card statements";
+    const section = screen
+      .getByRole("button", { name: `Toggle ${familyTitle}` })
+      .closest('[data-slot="collapsible-section"]');
+    if (!section) throw new Error("Document family is missing");
+    const input = section.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    pick(input, [pdf("extra.pdf")]);
+    const fieldset = input.closest("fieldset");
+    if (!fieldset) throw new Error("Upload fieldset is missing");
+    const upload = within(fieldset);
+    fireEvent.click(
+      upload.getByRole("checkbox", { name: /i agree to quibo/i }),
+    );
+    fireEvent.click(upload.getByRole("button", { name: /^send/i }));
+    await waitFor(() => expect(navigation.refresh).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url]) => url === "/api/upload/parse-status",
+        ).length,
+      ).toBeGreaterThan(1),
+    );
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(([url]) => url === "/api/journey-video"),
+    ).toBe(false);
+  },
+);
+
+it.each(["bank", "credit_card"])(
+  "preserves a replacement draft when the last %s statement disappears",
+  async (family) => {
+    let current = progress({
+      files: [{ name: "old.pdf", state: "waiting", family }],
+    });
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => current,
+    }));
+    render(
+      <ParseProgressList
+        token="tok"
+        presentation="documents"
+        showAddMore
+        nextHref="/questions"
+      />,
+    );
+    await screen.findByRole("heading", { name: "Your documents" });
+    const title =
+      family === "bank" ? "Bank statements" : "Credit card statements";
+    const toggle = screen.getByRole("button", { name: `Toggle ${title}` });
+    if (toggle.getAttribute("aria-expanded") !== "true")
+      fireEvent.click(toggle);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name:
+          family === "bank"
+            ? "Add another bank account"
+            : "Add another credit card",
+      }),
+    );
+    const section = toggle.closest('[data-slot="collapsible-section"]');
+    if (!section) throw new Error("Missing family");
+    const input = section.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    pick(input, [pdf("replacement.pdf")]);
+    const consent = within(section as HTMLElement).getByRole("checkbox", {
+      name: /i agree to quibo/i,
+    }) as HTMLInputElement;
+    fireEvent.click(consent);
+    current = progress({ files: [], total: 0 });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to Questions" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(screen.queryByText("old.pdf")).toBeNull());
+    expect(screen.getByText("replacement.pdf")).toBeTruthy();
+    expect(consent.getAttribute("aria-checked")).toBe("true");
+  },
+);
+
+it.each(["bank", "cis"])(
+  "opens the walkthrough after %s completes the required pair",
+  async (family) => {
+    localStorage.clear();
+    let sent = false;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/journey-video")
+        return {
+          ok: true,
+          json: async () => ({ url: "https://youtu.be/4TYv2PhG89A" }),
+        };
+      if (url !== "/api/upload/parse-status") {
+        sent = true;
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
+      return {
+        ok: true,
+        json: async () =>
+          progress({
+            files:
+              family === "bank" && !sent
+                ? []
+                : [{ name: "bank.pdf", state: "waiting", family: "bank" }],
+            cis:
+              family === "cis" && !sent
+                ? null
+                : {
+                    files: [{ name: "cis.pdf", state: "waiting" }],
+                    receivedAt: null,
+                  },
+          }),
+      };
+    });
+    render(
+      <JourneyVideoProvider caseId={`pair-${family}`}>
+        <ParseProgressList token="tok" presentation="documents" showAddMore />
+      </JourneyVideoProvider>,
+    );
+    await screen.findByRole("heading", { name: "Your documents" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    const toggle = screen.getByRole("button", {
+      name: `Toggle ${family === "bank" ? "Bank statements" : "CIS statements"}`,
+    });
+    if (toggle.getAttribute("aria-expanded") !== "true")
+      fireEvent.click(toggle);
+    const section = toggle.closest('[data-slot="collapsible-section"]');
+    if (!section) throw new Error("Missing family");
+    const input = section.querySelector(
+      'input[type="file"]',
+    ) as HTMLInputElement;
+    pick(input, [pdf("new.pdf")]);
+    const upload = within(section as HTMLElement);
+    fireEvent.click(
+      upload.getByRole("checkbox", { name: /i agree to quibo/i }),
+    );
+    fireEvent.click(upload.getByRole("button", { name: /^send/i }));
+    await screen.findByTitle("Quibo video walkthrough");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  },
+);
+
+it("automatically retries every family even while collapsed, without blocking another file", async () => {
+  const body = progress({
+    files: [
+      {
+        name: "bank.pdf",
+        family: "bank",
+        state: "waiting",
+        automaticRetryRef: "bank-ref",
+        removeRef: "bank-ref",
+      },
+      {
+        name: "card.pdf",
+        family: "credit_card",
+        state: "waiting",
+        automaticRetryRef: "card-ref",
+        removeRef: "card-ref",
+      },
+    ],
+    cis: {
+      files: [
+        { name: "cis.pdf", state: "waiting", automaticRetryRef: "cis-ref" },
+      ],
+      receivedAt: null,
+      uploads: [
+        {
+          receivedAt: null,
+          files: [
+            {
+              name: "cis.pdf",
+              state: "waiting",
+              automaticRetryRef: "cis-ref",
+              removeRef: "cis-ref",
+            },
+          ],
+        },
+      ],
+    },
+  });
+  fetchMock.mockImplementation(async (url) =>
+    url === "/api/upload/parse-status"
+      ? { ok: true, json: async () => body }
+      : new Promise(() => {}),
+  );
+  render(<ParseProgressList token="tok" presentation="documents" />);
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => url === "/api/upload/document-files/reupload",
+      ),
+    ).toHaveLength(3),
+  );
+  const refs = fetchMock.mock.calls
+    .filter(([url]) => url === "/api/upload/document-files/reupload")
+    .map(([, options]) => JSON.parse(options.body).fileRef);
+  expect(new Set(refs)).toEqual(new Set(["bank-ref", "card-ref", "cis-ref"]));
+  const toggle = screen.getByRole("button", { name: "Toggle Bank statements" });
+  if (toggle.getAttribute("aria-expanded") === "false")
+    await userEvent.click(toggle);
+  expect(await screen.findByText("Retrying…")).toBeTruthy();
+  expect(screen.queryByText(/couldn’t upload/)).toBeNull();
+});
+it("shows a file-specific picker when automatic recovery cannot complete", async () => {
+  const body = progress({
+    files: [
+      {
+        name: "bank.pdf",
+        family: "bank",
+        state: "waiting",
+        automaticRetryRef: "bank-ref",
+        removeRef: "bank-ref",
+      },
+    ],
+  });
+  fetchMock.mockImplementation(async (url) =>
+    url === "/api/upload/parse-status"
+      ? { ok: true, json: async () => body }
+      : { ok: false },
+  );
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      familiesDefaultOpen={true}
+    />,
+  );
+  expect(
+    await screen.findByText(
+      "We couldn’t upload bank.pdf. Please upload it again.",
+    ),
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Upload bank.pdf again" }),
+  ).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Retry reading" })).toBeNull();
+});
+
+it("keeps a selected manual replacement when a sibling swap reorders the files", async () => {
+  const a = {
+    name: "a.pdf",
+    family: "bank",
+    state: "unreadable",
+    removeRef: "remove-a",
+    reuploadRef: "a",
+  };
+  const b = {
+    name: "b.pdf",
+    family: "bank",
+    state: "unreadable",
+    removeRef: "remove-b",
+    reuploadRef: "b",
+  };
+  let body = progress({ files: [a, b] });
+  let replacements = 0;
+  fetchMock.mockImplementation(async (url) => {
+    if (url === "/api/upload/parse-status")
+      return { ok: true, json: async () => structuredClone(body) };
+    replacements++;
+    if (replacements === 1)
+      return { ok: false, status: 409, json: async () => ({ pending: true }) };
+    body = progress({ files: [b, { ...a, state: "read" }] });
+    return { ok: true };
+  });
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      familiesDefaultOpen={true}
+    />,
+  );
+  const input = await screen.findByLabelText("Choose a replacement for a.pdf");
+  fireEvent.change(input, { target: { files: [pdf("new.pdf")] } });
+  await waitFor(() => expect(replacements).toBe(1));
+  body = progress({ files: [b, a] });
+  fireEvent.click(screen.getByRole("button", { name: "Check again: a.pdf" }));
+  await waitFor(() => expect(replacements).toBe(2), { timeout: 6000 });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Upload a.pdf again" }),
+    ).toBeNull(),
+  );
+}, 10000);

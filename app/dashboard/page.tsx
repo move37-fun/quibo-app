@@ -9,10 +9,8 @@
  */
 
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { AdoptionInterstitial } from "@/components/dashboard/AdoptionInterstitial";
-import { CaseOverview } from "@/components/dashboard/CaseOverview";
-import { MissingMerchantsNotice } from "@/components/dashboard/MissingMerchantsNotice";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -26,14 +24,11 @@ import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
 import { displayNameFor } from "@/lib/admin/display-name";
 import { requireCustomerSession } from "@/lib/auth/customer-session";
-import { getDispositionStore } from "@/lib/dispositions/store";
-import { splitByScope } from "@/lib/expense-form/answer-scope";
+import { loadCaseArtefacts } from "@/lib/case-status/store";
+import { caseStationHref, resumeStation } from "@/lib/journey/case-navigation";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
-import { buildQuestions } from "@/lib/live-questions/questions";
-import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
-import { loadAiReviewCompletion } from "@/lib/upload/ai-review-completion";
+import { redirectPaidCase } from "@/lib/upload/paid-case";
 
 export const dynamic = "force-dynamic";
 
@@ -140,145 +135,37 @@ export default async function DashboardPage({
     );
   }
 
-  // Categorise is now WIRED. proposalCount/outstanding are computed the SAME
-  // way as app/dashboard/questions/page.tsx — loadCaseProposals then
-  // buildQuestions over the same (proposals, answers, locks, vehicles) inputs — so the
-  // overview's "N questions waiting" and the runner it links to can never
-  // disagree about how many there are. `unavailable` gets its own retry card
-  // rather than a false "still reading your statements": that state means
-  // "we haven't categorised anything yet", not "we can't tell you".
-  //
-  // ⚠️ THE COST OF THAT IS DELIBERATE AND MUST NOT BE "OPTIMISED" BY GIVING THE
-  // OVERVIEW ITS OWN COUNT. The three reads below are already batched, and the
-  // awaits above them are a genuine dependency chain (email → cases → this case),
-  // so the sanctioned remedies — cache or parallelise — are spent. What remains is
-  // that `loadCaseProposals` re-reads the parsed_statements jsonb and re-runs
-  // `candidateLinesForVerdict`/`groupCandidates` here as well as on the questions
-  // page. Deriving the count any
-  // other way is exactly what would let this card say "3 questions waiting" while
-  // the runner shows a different set. At First-20 volumes (≤12 statements)
-  // the arithmetic is trivial.
-  const store = getLiveQuestionStore();
-  const [
-    loaded,
-    answers,
-    answerScopes,
-    locks,
-    knownVehicles,
-    authorization,
-    dispositions,
-  ] = await Promise.all([
-    // ⚠️ `loaded.blockedFamilies` IS DELIBERATELY UNREAD HERE, AND THAT IS
-    // CORRECT TODAY, NOT AN OMISSION. This page never mounts
-    // `BlockedDocumentsNotice`: `proposals` below feeds only
-    // `outstanding.length` (a question COUNT) and `CaseOverview` renders no
-    // Pence figure at all, so there is nothing on this screen a partial batch
-    // could misrepresent — the "N questions waiting" card just links on to
-    // `/dashboard/questions`, which DOES disclose. ⛔ IF THIS PAGE EVER GROWS A
-    // FIGURE derived from `proposals` (a spend total, a draft estimate, an
-    // "on your return" line), `BlockedDocumentsNotice` MUST be mounted
-    // alongside it in the SAME commit — see the trap on `loadCaseProposals`'s
-    // `ready` in .claude/rules/expense-pipeline.md, which this call site is an
-    // instance of.
-    loadCaseProposals(selectedCase.leadId),
-    store.listAnswers(selectedCase.leadId),
-    // ⚠️ THE SCOPES, for the SAME reason the answers themselves are read
-    // here: this count must match the questions page's, and that page drops
-    // any answer a later upload has outgrown before counting (see
-    // lib/expense-form/answer-scope.ts). Without this read the overview
-    // would say "nothing to answer" while the questions page re-asked a
-    // widened group — and this card is the ONLY route into that page.
-    store.listAnswerScopes(selectedCase.leadId),
-    // Per PERSON, not per case — HMRC's method rule follows the vehicle across
-    // tax years. Must match the questions page exactly or the two screens
-    // disagree about how many questions are waiting.
-    store.listMethodLocks({ kind: "profile", profileId: profile.id }),
-    store.listVehicles({ kind: "profile", profileId: profile.id }),
-    // The ARTEFACT that says this case has been authorised. Batched into the
-    // same round-trip as the four above, so the overview costs no extra
-    // latency for knowing where the customer actually is.
-    getAuthorizationStore().latestForLead(selectedCase.leadId),
-    // ⚠️ THE PER-LINE DECISIONS, for the same reason the scopes are read here:
-    // this count must match the questions page's. `buildQuestions` asks
-    // `vehicle_attribution` for a group only some of whose LINES are motor
-    // spend, so without this read the overview could say "nothing to answer"
-    // while the page it links to asks one — and this card is the ONLY route
-    // into that page.
-    getDispositionStore().listDispositions(selectedCase.leadId),
-  ]);
-
-  // A failed scopes read refuses the same way a failed proposals read does:
-  // `null` means "we cannot tell what these answers were about", so counting
-  // them all as current would offer a figure that may cover spend the customer
-  // has never seen. A failed dispositions read joins them: `null` is "we could
-  // not read what this customer decided per line", not "they decided nothing",
-  // and the count below would then disagree with the page it links to.
-  if (
-    loaded.kind === "unavailable" ||
-    answerScopes === null ||
-    dispositions === null
-  ) {
+  const ownership = { kind: "session" as const, leadId: selectedCase.leadId };
+  await redirectPaidCase(
+    selectedCase.leadId,
+    caseStationHref(ownership, "form"),
+  );
+  const artifacts = await loadCaseArtefacts(selectedCase.leadId);
+  if (!artifacts)
     return (
-      <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center p-6">
+      <main className="mx-auto max-w-lg p-6">
         <Card>
           <CardHeader>
-            <CardTitle>We can&apos;t load your case right now</CardTitle>
+            <CardTitle>We can’t load your case right now</CardTitle>
           </CardHeader>
-          <CardContent className="text-sm text-muted-foreground">
-            <p>
-              Something went wrong on our side. Please refresh in a minute:
-              nothing you&apos;ve already answered has been lost.
-            </p>
+          <CardContent>
+            Please refresh in a minute. Your answers are saved.
           </CardContent>
         </Card>
       </main>
     );
-  }
-
-  const proposals = loaded.kind === "ready" ? loaded.proposals : [];
-  // Neither proposed nor excluded — see MissingMerchantsNotice's doc. Shown
-  // above CaseOverview so "all done" is never the only thing this page says
-  // while spend sits unresolved behind the scenes.
-  const missingMerchantKeys =
-    loaded.kind === "ready" ? loaded.missingMerchantKeys : [];
-  const outstanding = buildQuestions(
-    proposals,
-    // Scope-filtered, exactly as the questions page counts them.
-    splitByScope(answers, proposals, answerScopes).inScope,
-    locks,
-    knownVehicles,
-    dispositions,
-  );
-
-  return (
-    <main className="mx-auto flex w-full max-w-lg flex-1 flex-col justify-center gap-4 p-6">
-      <MissingMerchantsNotice missingMerchantKeys={missingMerchantKeys} />
-      <CaseOverview
-        reviewComplete={await loadAiReviewCompletion(selectedCase.leadId)}
-        leadId={selectedCase.leadId}
-        proposalCount={proposals.length}
-        outstanding={outstanding}
-        // From the artefact, never from client state — this is what makes the
-        // prepared return survive a reload. See lib/case-status/next-step.ts.
-        authorized={authorization !== null}
-        // The flag is read HERE, server-side, exactly as the questions page
-        // does it; CaseOverview never reads one.
-        preparedReturnHref={
-          PAPER_POST_FLOW_ENABLED
-            ? `/dashboard/return?case=${encodeURIComponent(selectedCase.leadId)}`
-            : null
-        }
-      />
-      <Button
-        variant="outline"
-        render={
-          <Link
-            href={`/dashboard/documents?case=${encodeURIComponent(selectedCase.leadId)}`}
-          />
-        }
-      >
-        View and add documents
-      </Button>
-    </main>
+  const loaded = await loadCaseProposals(selectedCase.leadId).catch(() => ({
+    kind: "unavailable" as const,
+  }));
+  const position = resumeStation(artifacts, loaded.kind);
+  redirect(
+    caseStationHref(
+      ownership,
+      position === "estimate"
+        ? "documents"
+        : position === "form" && !PAPER_POST_FLOW_ENABLED
+          ? "questions"
+          : position,
+    ),
   );
 }

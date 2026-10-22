@@ -1,0 +1,24 @@
+{
+  "scenario_id": "03-reconciliation/bank-unreadable-line",
+  "title": "Obscured bank amount",
+  "source_ground_truth": {
+    "file": "bank-unreadable-line.pdf",
+    "door": "bank step",
+    "expected": "unreconciled — declared_unreadable",
+    "note": "THE ARITHMETIC IS CORRECT and it still fails: a non-empty `unreadable[]` fails the gate even when the sums close. An accurate unreadable list is CORRECT model behaviour."
+  },
+  "acceptable_output": {
+    "expected_status": "declared_unreadable",
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "declared_unreadable",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/bank-unreadable-line.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

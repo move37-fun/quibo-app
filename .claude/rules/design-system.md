@@ -10,6 +10,8 @@ paths:
 
 # Design System and Styling
 
+**Admin surfaces (21 October 2026).** Follow the [Shadcn Studio AdminCN reference](https://shadcn-nextjs-admincn-admin-template.vercel.app/apps/users/list): a single canvas using Quibo’s existing theme colours for pages, cards, tables, forms, evidence and messages, with a distinct sidebar. Keep themed tab bars and active tabs, filled actions, status badges, charts and transient interaction feedback. `.admin-theme` owns this palette, mirrored by `ADMIN_SURFACE` in `config/theme.ts`; its light and dark tokens also reach body-portalled controls through `body:has(.admin-theme)`. Keep customer surfaces on the existing brand palette. The reference guides surface hierarchy, not colour selection: do not introduce cooler grey or zinc tokens for admin. Add semantic slots to shared customer/admin elements when an admin-only surface override is needed; never strip all backgrounds or redefine `--muted` to the canvas, which would erase status and hover feedback.
+
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.
 > Paths below are relative to this file (`.claude/rules/`), i.e. `../../` is the repo root.
 
@@ -35,6 +37,9 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 - **Brand gradient and completion cue:** the logo is an amber→pink swirl, so that gradient is the one irreducibly custom flourish — `--brand-gradient` plus the `.tb-mark` (gradient brandmark chip) and `.tb-glow` (hero glow) utilities at the bottom of `globals.css`. Pink (`#D40D55`) stays in the gradient; tertiary green (`#1D9E75`) also provides a light `bg-success/20` backdrop for completed cost-group checks. Amber remains the primary action colour.
 
 ## Traps
+
+- **Nesting the final Form thank-you card inside the paid return panel, or leaving another card below it** — the closing message no longer reads as a standalone end to the guide. **Do instead:** render it as the last sibling card in `ReturnCloseBody`, after the calculation explanation, and use the sentence-case heading “Thank you for using Quibo”.
+- **Adding visible identity inputs to a case support dialog when saved details already exist** — the customer is asked for information Quibo already holds. **Do instead:** pass the verified `CaseOwnership` to the shared `ContactForm`, which loads saved details, hides those fields and submits them with the new message.
 
 - **Using a native `type="date"` input beside the shared shadcn date picker** — the filing and CIS forms then have a different calendar, locale, and focus behavior from bank-statement dates. **Do instead:** use `DatePicker` through `DateField` for react-hook-form fields, keep ISO `yyyy-MM-dd` values for validation and the PDF, pass the relevant min/max bounds, and preserve `FormControl` props on the trigger.
 
@@ -88,3 +93,9 @@ The UI is built on **shadcn/ui — the `base-nova` style on Base UI** (`@base-ui
 - **Defaulting an excluded van card to `claimed_elsewhere`** — an unticked payment table also has excluded status, so the fallback invents a restriction and disables legitimate van payments. **Do instead:** return no exclusion reason unless a real reason exists; keep the removed van-cost alert out of the payment card.
 
 - **Restoring Working from home through an old question, category, or PDF helper** — the feature was removed on 6 Oct 2026. Keep retired answers readable for history only; reject new submissions and exclude them from new calculations and filing records.
+
+- **Using native `<details>/<summary>` for admin disclosures** produces controls that differ from the shared shadcn UI. Use `CollapsibleSection` for independent disclosures, with `defaultOpen={false}` when content starts hidden. Keep existing evidence mounted when replacing a native disclosure. Incident: [corrections log](../../docs/corrections-log.md).
+
+- **Removing Stripe accordion padding to flatten a card-only form** can clip the input focus rings inside its iframe. Use the single-method `tabs` layout to omit the redundant Card heading, retain Stripe’s layout spacing, and check every focused field including the bottom country selector at desktop and mobile widths.
+
+- **Adding a success sentence after a paid PDF download** repeats the download action and crowds the card. Keep loading and error feedback; place the correction support link below online filing at the bottom of the paid return card.

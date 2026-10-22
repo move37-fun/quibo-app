@@ -1,5 +1,7 @@
 # AI testing implementation preflight
 
+> Current status: A and B are deployed to staging (PRs #695 and #696). The authenticated AI workflow and customer token/session uploads pass. Release C is implemented and verified locally; final deployment evidence is recorded on the cleanup PR. Earlier pending sections record the original preflight, not the current deployment state. Production is unchanged.
+
 13 October 2026. Worktree: `/private/tmp/quibo-ai-test-design`, branch `docs/ai-parser-test-bench-design`.
 
 ## Branch and baseline
@@ -86,3 +88,45 @@ The owner authorized all remaining rollout, verification and cleanup steps. Stag
 
 Ruling: use an isolated case on the explicitly authorized shared staging target, rather than creating a separate Supabase project. Restore the original prompt through the full comparison gate and remove only owned test fixtures. Cost if wrong: a failed test could leave a draft/test case or changed staging prompt; retained evidence and the explicit restore/deletion steps expose and recover that state.
 Ruling: deploy the reduced identity caller before destructive cleanup. Cost if wrong: dropping an RPC argument before its Worker caller changes would interrupt identity uploads during the migrate-before-deploy window.
+
+
+## Release C audit and verification
+
+- B2 merged as `dc6e59f0ed6209f89c2e31a4ada9704244815ac3`; CI `38426094592` and staging deployment `38427585677` succeeded. The seven-argument identity caller is live. Both previously blocked owned test cases delete with HTTP 200 and zero remaining objects.
+- Full authenticated staging Playwright workflow passed (1 test, 1.8 minutes), including comparison acknowledgment/publication, original prompt restoration, default/explicit Leads filtering, and confirmation/deletion.
+- Ordinary fictional customer fixture `733be162-a278-473f-8329-3b3256c865a3` passed deployed identity submission, token bank/card upload and verified-session bank/card upload (all HTTP 201). Duplicate specimen bytes correctly remain one bank, one card and one CIS document. Private CIS download returned 200. This ordinary fixture and its append-only evidence remain; no contact send or payment was performed.
+- Fresh pre-contraction target check: parity `ok: true`, zero mismatches, zero live legacy bank/CIS claims, zero future legacy queue windows, zero employer-reference/reuse provenance values; 1,190 canonical documents and 1,112 attempts at that check.
+- Staging-only durable cutover attestation `5a06d91b-6e4e-4ae8-9cea-760c3f683993` records the deployed B2 commit, target, successful deployment, parity and drained jobs. The C migration refuses targets lacking this evidence. A custom database setting was considered, but the managed postgres role cannot set arbitrary custom parameters; the existing audit log provides the durable gate without an extra schema object.
+- Contraction preserves all 923 bank and 254 CIS historical leases under namespaced deterministic IDs. Missing bank file identity remains batch/index evidence; abandoned claims become terminal expired history. Retry reservations and queue states move to canonical tables. No CASCADE is used.
+- Ten retired tables, migration-only view/mirrors/backfill/parity functions, obsolete RPCs, the eight-argument identity overload and unused `upload_links.employer_ref_encrypted` column are removed. `parsed_statements.reused_from_statement_id` disappears with its retired table only after the nonnull provenance guard passes. Historical migrations are unchanged.
+- Canonical source mutations now advance prepared-return revision tokens. Test deletion removes derived tokens after source triggers finish. The erasure inventory and scoped case-study reset use canonical stores; reset retains attempts and honors authorized/paid locks.
+- Final contraction review found no Important/Critical findings and no deferred minors; its independent five-file verification passed 26 tests. Serial database verification passed 8/8, including late uploads, bank/card/CIS parse evidence, abandoned CIS history, unverified-target refusal, private grants, removal, and paid locks. Two historical regression scanners were narrowed to CREATE definitions after their broad match mistakenly selected DROP statements; both suites passed 11/11.
+- Final full suite: 6,061 passed / 43 skipped. Lint passed with five existing warnings and three infos. Build passed. Typecheck passed after the Worker build finished (concurrent Next output regeneration invalidated its first attempt). Worker preview started on localhost:8797 and the homepage returned 200.
+
+### Retained document and AI column purposes
+
+| Store | Retained column groups and purpose |
+| --- | --- |
+| `upload_links` | IDs/lead binding/token/expiry/revocation authenticate and resolve links; created/consent/receipt/skip timestamps and identity claim enforce lifecycle; encrypted name/DOB/address/postcode/phone have identity submission/decryption readers. Employer reference has neither retained values nor a current collector and is dropped. |
+| `document_batches` | Ownership/link/session/intake identify authorized sources; account IDs/label preserve account boundaries; consent/receipt record submission evidence; supersession/removal version preserve removal and prepared-return integrity. The write-only manifest flag has no canonical reader and is dropped after replacing its obsolete removal writes. |
+| `documents` | IDs/ownership/batch/type/order drive all readers/runners; private bucket/path/name/MIME/size/hash drive upload, signed access, duplicate detection and run manifests; upload/removal timestamps retain receipt and tombstones. |
+| `document_parse_attempts` | IDs/document/type/lead and outcome/reconciliation/detail/parsed carry immutable extraction evidence; model/usage/time/prompt/schema/rule hashes and test-run linkage carry provenance, accounting and run isolation. |
+| Canonical pipeline steps/queue/retries | Claim identity, ordering/hops, lease/token/time/outcome/detail and resume scheduling fields enforce ownership, bounded retries and recovery. `historical` preserves terminal legacy evidence whose mutable bank indices cannot supply reliable file identity. |
+| `leads` AI fields | `is_test` scopes all test operations/reporting; label/tax year provide usable case identity; deletion/upload-lease state coordinates cleanup and prevents concurrent mutation. Ordinary customer identity/contact fields remain outside this document/AI retirement. |
+| `ai_prompt_versions` | Kind/version/status/active/instructions/schema and author/time/change note drive immutable draft/run/publication selection; publication evidence retains comparison IDs/hashes and content-free deletion tombstones. |
+| `ai_test_runs` and comparisons | Manifest/pinned versions/settings/schemas/request snapshots/results/errors preserve exact execution; status/lease/time/actor coordinate recovery; notes are editable staff annotations; saved pair/comparison/acknowledgment records enforce publication with stale-baseline checks. |
+
+Ruling: use the existing target-local audit trail to gate contraction instead of an unsupported database custom setting. Cost if wrong: a missing or incorrect attestation blocks deployment and requires target verification before retry.
+
+- Deployed staging paid-upload guard verified using an exception-rolled-back synthetic payment within SQL: upload refused with the support/409 guard and no payment persisted.
+
+- Authenticated admin dark-mode form checks passed at 1,440px and 390px: editable case form, no horizontal overflow and zero page errors.
+
+- Final per-column audit additionally retires write-only `document_batches.manifest_locked`. Canonical removal versions, tombstones and paid/authorization guards provide the live integrity checks. Column-absence regression failed before the drop; the replaced canonical removal function and contraction pass afterward.
+
+
+### Contraction runner recovery
+
+PR #697 merged as `fb2a96f65942767d668511a646e1457f600f9dc3`; CI `38432736912` passed all jobs. Deployment `38434168551` passed its verification job but the current CLI pipeline rejected the bare `LOCK TABLE`. Only the additive revision-source migration applied; target inspection verified all legacy tables remain and no historical archive column exists. The unrecorded contraction is therefore safe to amend without rewriting applied history.
+
+The migration now runs as a single atomic `DO` statement, holding gates/locks/archive/drop operations together independently of caller protocol. An autocommit disposable-database regression reproduced the exact lock error before this change and passes afterward. Serial PostgreSQL verification passes 9/9. Recovery deployment and final target evidence are recorded on the follow-up PR.

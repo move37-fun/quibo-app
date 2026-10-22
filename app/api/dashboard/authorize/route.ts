@@ -23,7 +23,6 @@
  */
 
 import { NextResponse } from "next/server";
-import { POST as prepareReturn } from "@/app/api/prepared-return/route";
 import { AUTHORIZE_CODE_REQUIRED } from "@/config/authorize-code";
 import {
   isBillingEligible,
@@ -47,15 +46,14 @@ import { getDispositionStore } from "@/lib/dispositions/store";
 import { splitByScope } from "@/lib/expense-form/answer-scope";
 import { filingAnswerSummary } from "@/lib/filing/answer-summary";
 import { buildCalculationBreakdown } from "@/lib/filing/calculation-breakdown";
-import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
-import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
+import { onlineHandoverFrom } from "@/lib/filing/online-handover";
+import { preparePaidReturn } from "@/lib/filing/paid-return";
 import { incompleteReturnReason } from "@/lib/filing/return-readiness";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
 import type { ArtefactOwner } from "@/lib/live-questions/owner";
 import { getLiveQuestionStore } from "@/lib/live-questions/store";
-import { assertPreparedArtifactProfile } from "@/lib/pdf-rendering/profile-store";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import { caseFigureFrom } from "@/lib/recompute/case-figures";
 import { resolvePaidPurchase } from "@/lib/return-revisions/purchase";
@@ -538,7 +536,7 @@ export async function POST(request: Request) {
   }
 
   const answerSummary = filingAnswerSummary(scopedAnswers);
-  // Freeze the exact Form explanation before comparing the preflight or charging.
+  // Freeze the exact Form explanation before authorizing or charging.
   const calculationBreakdown = buildCalculationBreakdown(
     figure.result,
     figure.region,
@@ -546,60 +544,37 @@ export async function POST(request: Request) {
     scopedAnswers,
     figure.applied,
   );
-  let preparedArtifactId: string | null = null;
-  let preparedFigureDigest: string | null = null;
-
-  if (ownership.kind === "token" || ownership.kind === "session") {
-    // Stage the exact official pack from verified server figures before charging.
-    // The client supplies only its ownership proof, never personal details.
-    const preflight = await prepareReturn(
-      new Request(
-        new URL("/api/prepared-return?format=preflight", request.url),
+  // Build the purchased guide from the exact figures this request will save.
+  // This is pure and keeps an unsupported return from reaching the charge.
+  const boxes = figure.result.boxes;
+  try {
+    onlineHandoverFrom(
+      preparePaidReturn(
         {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            ownership,
-          }),
+          taxYear,
+          taxRegion: figure.region,
+          box9: boxes.box9,
+          box10: boxes.box10 ?? 0,
+          box20: boxes.box20,
+          box25: boxes.box25,
+          box24_1: boxes.box24_1,
+          box38: boxes.box38,
+          taxDuePence: figure.result.taxDuePence,
+          overpaidPence: figure.result.overpaidPence,
+          answerSummary,
+          calculationBreakdown,
         },
+        { retained: true, delivery: "online" },
       ),
     );
-    const refusal = (await preflight.json().catch(() => null)) as {
-      error?: string;
-      artifactId?: string;
-      figureDigest?: string;
-    } | null;
-    if (!preflight.ok) {
-      return NextResponse.json(
-        {
-          error: "pdf_unavailable",
-          message:
-            refusal?.error ??
-            "We could not prepare your PDF. Please try again.",
-        },
-        { status: 409 },
-      );
-    }
-    const boxes = figure.result.boxes;
-    const expectedDigest = await preparedArtifactDigest({
-      taxYear,
-      taxRegion: figure.region,
-      box9: boxes.box9,
-      box10: boxes.box10 ?? 0,
-      box20: boxes.box20,
-      box25: boxes.box25,
-      box24_1: boxes.box24_1,
-      box38: boxes.box38,
-      taxDuePence: figure.result.taxDuePence,
-      overpaidPence: figure.result.overpaidPence,
-      answerSummary,
-      calculationBreakdown,
-    });
-    if (!refusal?.artifactId || refusal.figureDigest !== expectedDigest) {
-      return NextResponse.json({ error: "figure_changed" }, { status: 409 });
-    }
-    preparedArtifactId = refusal.artifactId;
-    preparedFigureDigest = expectedDigest;
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: "guide_unavailable",
+        reason: error instanceof Error ? error.message : "invalid_figures",
+      },
+      { status: 409 },
+    );
   }
 
   // ── A CHARGEABLE CASE MUST HOLD A MANDATE ──────────────────────────────────
@@ -654,30 +629,6 @@ export async function POST(request: Request) {
   // The declaration already confirms the whole return. Review thresholds no longer
   // interrupt the final priced payment action with another confirmation.
 
-  // Make the already-rendered return retrievable before committing an
-  // authorization. A failed Storage read must never be followed by a charge.
-  if (
-    preparedArtifactId &&
-    preparedFigureDigest &&
-    (!(await assertPreparedArtifactProfile(
-      preparedArtifactId,
-      leadId,
-      preparedFigureDigest,
-    )) ||
-      !(await getPreparedArtifactStore().markReady(
-        preparedArtifactId,
-        leadId,
-        preparedFigureDigest,
-      )) ||
-      !(await getPreparedArtifactStore().readyById(
-        preparedArtifactId,
-        leadId,
-        preparedFigureDigest,
-      )))
-  ) {
-    return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
-  }
-
   const saveInput = {
     leadId,
     // NULL from the token branch, meaning "authorised by the holder of the
@@ -697,7 +648,6 @@ export async function POST(request: Request) {
     documentRemovalRevision,
     answerSummary,
     calculationBreakdown,
-    ...(preparedArtifactId ? { preparedArtifactId } : {}),
   };
   const saved =
     RETURN_REVISIONS_ENABLED && payment

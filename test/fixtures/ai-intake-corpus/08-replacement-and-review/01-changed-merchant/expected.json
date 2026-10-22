@@ -1,0 +1,66 @@
+{
+  "scenario_id": "08-replacement-and-review/01-changed-merchant",
+  "title": "Corrected statement changes a merchant group",
+  "source_ground_truth": {
+    "original": {
+      "name": "replacement-original-bank",
+      "title": "Specimen Bank: original statement",
+      "kind": "bank",
+      "opening": 100000,
+      "lines": [
+        [
+          "2025-09-10",
+          "B AND Q PAINT",
+          0,
+          12000
+        ]
+      ],
+      "totalInPence": 0,
+      "totalOutPence": 12000,
+      "closingPence": 88000
+    },
+    "replacement": {
+      "name": "replacement-corrected-bank",
+      "title": "Specimen Bank: corrected replacement statement",
+      "kind": "bank",
+      "opening": 100000,
+      "lines": [
+        [
+          "2025-09-10",
+          "SCREWFIX TOOLS",
+          0,
+          8000
+        ]
+      ],
+      "totalInPence": 0,
+      "totalOutPence": 8000,
+      "closingPence": 92000
+    },
+    "prior_answer": {
+      "merchantKey": "B AND Q PAINT",
+      "answer": "work expense",
+      "scope": "original statement only",
+      "specimen": true
+    }
+  },
+  "acceptable_output": {
+    "old_b_and_q_proposal_not_reused": true,
+    "new_screwfix_group_requires_review": true,
+    "active_bank_debit_pence": 8000
+  },
+  "pipeline_status": "replacement_requires_new_proposal",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Original £120 B&Q claim",
+    "Old answer silently applied to Screwfix"
+  ],
+  "input_files": [
+    "inputs/original-source.json",
+    "inputs/original.pdf",
+    "inputs/prior-answers.json",
+    "inputs/replacement-source.json",
+    "inputs/replacement.pdf"
+  ],
+  "result_type": "expected",
+  "note": "The replacement changes the payment multiset and merchant, so the old answer must not silently apply."
+}

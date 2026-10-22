@@ -218,6 +218,30 @@ function twoMaterialsProposals(): readonly Proposal[] {
 // and `.toBeNull()` for a queryBy* that must find nothing — see
 // NextStepsPanel.test.tsx / OnlineHandover.test.tsx for the same convention.
 describe("ExpenseFormPage", () => {
+  it("shows Anything else as one disclosure without a nested expense card", () => {
+    const { container } = render(
+      <ExpenseFormPage
+        ownership={{ kind: "token", token: "tok" }}
+        presentation="review"
+        form={buildExpenseForm({
+          proposals: [],
+          answers: [],
+          taxYear: "2025/26",
+        })}
+      />,
+    );
+    const section = container.querySelector("#manual-costs");
+    expect(
+      section?.querySelectorAll('[data-slot="expense-card"]'),
+    ).toHaveLength(0);
+    expect(
+      within(section as HTMLElement).getByText("What was it?"),
+    ).toBeTruthy();
+    expect(
+      within(section as HTMLElement).queryAllByText("Anything else?"),
+    ).toHaveLength(1);
+  });
+
   it("intercepts the journey Form link and focuses an unfinished answer", async () => {
     const proposals = twoMaterialsProposals();
     const blocked = vi.fn();
@@ -643,15 +667,21 @@ describe("ExpenseFormPage", () => {
       within(category).getByText("Do you use a van for work?"),
     ).toBeTruthy();
     expect(
-      category.querySelector('[data-slot="vehicle-merchant-section"]'),
+      within(category).queryByRole("region", { name: "Shell vehicle costs" }),
     ).toBeNull();
     await userEvent.click(within(category).getByRole("radio", { name: "Yes" }));
     expect(
       category.querySelector('[data-slot="vehicle-merchant-section"]'),
     ).not.toBeNull();
-    await userEvent.click(within(category).getByRole("radio", { name: "No" }));
+    await userEvent.click(
+      within(
+        within(category).getByRole("radiogroup", {
+          name: "Do you use a van for work?",
+        }),
+      ).getByRole("radio", { name: "No" }),
+    );
     expect(
-      category.querySelector('[data-slot="vehicle-merchant-section"]'),
+      within(category).queryByRole("region", { name: "Shell vehicle costs" }),
     ).toBeNull();
   });
 
@@ -2782,13 +2812,15 @@ describe('ExpenseFormPage — "Some work" holds its amount box open', () => {
     const line = {
       date: "2026-01-01",
       description: "TRAVIS PERKINS",
-      moneyOutPence: 20_000,
+      moneyOutPence: 10_000,
     };
+    // Partial-work selection requires at least two transactions.
+    const lines = [line, { ...line, date: "2026-01-02" }];
     const proposal = asProposal({
       group: {
         merchantKey: "materials",
         exampleDescription: "TRAVIS PERKINS",
-        lines: [line],
+        lines,
         totalPence: 20_000,
       },
       outcome: {
@@ -2832,7 +2864,7 @@ describe('ExpenseFormPage — "Some work" holds its amount box open', () => {
       });
     }
 
-    const applied = formScopedTo(scopeDigest(lineKeys([line])));
+    const applied = formScopedTo(scopeDigest(lineKeys(lines)));
     const demoted = formScopedTo(scopeDigest(["an-earlier-transaction"]));
     // Both premises checked, or this test proves nothing: the first form really
     // applies the answers, the second really demotes them.
@@ -3864,4 +3896,90 @@ it("keeps paid review search and payment disclosures usable while inputs stay lo
   for (const checkbox of screen.getAllByRole("checkbox"))
     expect(checkbox.getAttribute("aria-disabled")).toBe("true");
   expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+});
+
+// A pending network response must not hold the already-loaded van merchants.
+describe("immediate van payments", () => {
+  it.each(["unanswered", "no"] as const)(
+    "reveals prepared payments before saving a previously %s roster",
+    async (previous) => {
+      const proposals = [
+        asProposal({
+          group: {
+            merchantKey: "shell",
+            exampleDescription: "SHELL FILLING STATION",
+            totalPence: 7350,
+            lines: [
+              {
+                date: "2025-04-12",
+                description: "SHELL FILLING STATION",
+                moneyOutPence: 7350,
+              },
+            ],
+          },
+          outcome: {
+            kind: "proposed",
+            category: "motor_and_fuel",
+            confidence: "high",
+            reason: "Fuel",
+          },
+        }),
+      ];
+      const saved = buildExpenseForm({
+        proposals,
+        answers:
+          previous === "no"
+            ? [
+                {
+                  questionId: "vehicle_roster",
+                  kind: "vehicle_roster",
+                  vehicles: [],
+                },
+              ]
+            : [],
+        knownVehicles: [],
+        taxYear: "2025/26",
+      });
+      vi.mocked(fetch).mockImplementation(() => new Promise(() => {}));
+      render(
+        <ExpenseFormPage
+          ownership={{ kind: "token", token: "tok" }}
+          form={saved}
+          presentation="review"
+          vanSetup={{
+            van: null,
+            decided: previous === "no",
+            privateUsePercent: null,
+            details: null,
+            taxYear: "2025/26",
+          }}
+        />,
+      );
+      const van = document.getElementById("review-van") as HTMLElement;
+      const trigger = van.querySelector(
+        "[data-category-trigger]",
+      ) as HTMLElement;
+      if (!trigger.hasAttribute("data-panel-open")) fireEvent.click(trigger);
+      const prepared = van.querySelector(
+        '[data-slot="vehicle-merchant-section"]',
+      );
+      if (previous === "unanswered") expect(prepared).not.toBeNull();
+      expect(
+        within(van).queryByRole("region", {
+          name: "SHELL FILLING STATION vehicle costs",
+        }),
+      ).toBeNull();
+      fireEvent.click(within(van).getByRole("radio", { name: "Yes" }));
+      if (previous === "unanswered")
+        expect(
+          van.querySelector('[data-slot="vehicle-merchant-section"]'),
+        ).toBe(prepared);
+      expect(
+        within(van).getByRole("region", {
+          name: "SHELL FILLING STATION vehicle costs",
+        }),
+      ).toBeTruthy();
+      expect(refresh).not.toHaveBeenCalled();
+    },
+  );
 });

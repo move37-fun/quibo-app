@@ -1,0 +1,16 @@
+Hi {{1}}, it's Quibo. Thanks for asking for your CIS refund check. We have estimated that you are owed a CIS refund of *{{2}}* from HMRC. We are here to help you get that money back!
+
+*What happens next*
+You send us your CIS statements and bank statements, we go through every payment and work out everything you can claim, and we prepare your tax return with the figures filled in. You see your figure, check it over, pay our fixed fee of £99, send it to HMRC, and they pay the refund straight into your bank. If HMRC pays you less than £99, you get your money back.
+
+*Before you start*
+Please set aside about *30 minutes*, and have your *CIS statements* and your *bank statements* from the previous tax year (6 April 2025 to 5 April 2026).
+
+*Your next step*
+Open your link:
+{{3}}
+
+*You can come back later*
+Your link stays live for 90 days. Whatever you submit is saved, so you can pick up where you left off.
+
+Reply *STOP* if you'd rather we didn't message you.

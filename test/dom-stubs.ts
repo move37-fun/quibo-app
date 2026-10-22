@@ -1,7 +1,7 @@
 /**
  * Browser APIs jsdom doesn't implement, stubbed for the component tests.
  *
- * Imported explicitly by the (currently one) test file that runs under
+ * Imported explicitly by the component test files that run under
  * `// @vitest-environment jsdom` — NOT registered as a global `setupFiles`, because the
  * other 550 tests run in the node environment where `window` doesn't exist and these
  * assignments would throw.
@@ -67,7 +67,8 @@ if (!window.matchMedia) {
 }
 
 /**
- * cmdk observes its list container to keep the selected item in view.
+ * cmdk observes its list container to keep the selected item in view; admin
+ * table headers observe rendered widths for accessible resize values.
  *
  * NB: the guard is a `typeof` check on the property, not `"ResizeObserver" in window` —
  * the latter narrows `window` itself to `never` (it's a declared member of Window in

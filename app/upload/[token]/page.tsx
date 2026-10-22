@@ -9,8 +9,8 @@ import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
+import { resumeStation } from "@/lib/journey/case-navigation";
 import { loadJourneyHeader } from "@/lib/journey/header";
-import { positionWhileProcessing } from "@/lib/journey/processing-position";
 import {
   furthestPosition,
   journeyStationsFrom,
@@ -101,8 +101,8 @@ export default async function UploadPage({
     const artifactPosition = positionFromArtifacts(artifacts);
     const position =
       artifactPosition === "questions" || artifactPosition === "form"
-        ? positionWhileProcessing(
-            artifactPosition,
+        ? resumeStation(
+            artifacts,
             (
               await loadCaseProposals(progressLeadId).catch(() => ({
                 kind: "unavailable" as const,
@@ -208,6 +208,7 @@ export default async function UploadPage({
           The upload manager keeps AI review visible on this page. The onward
           Questions link is enabled only after required uploads and review finish. */}
       <CisStepBody
+        caseId={progressLeadId}
         token={token}
         status={result.status}
         stations={stations}
@@ -237,7 +238,7 @@ export default async function UploadPage({
         documentUploadHref={`/upload/${encodeURIComponent(token)}#bank-statements`}
       />
 
-      <Footer />
+      <Footer ownership={{ kind: "token", token }} />
     </main>
   );
 }

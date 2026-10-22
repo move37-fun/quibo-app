@@ -41,7 +41,6 @@ function storedState(overrides: Partial<ResumeState> = {}): ResumeState {
       assetPurchases: "",
     },
     taxYear: "2025/26",
-    showAdvanced: true,
     // No `captured`: it is no longer written. It survives on the schema as an
     // optional key so payloads stored before 15 Sep 2026 still parse instead of
     // having storage cleared under a subbie mid-journey — proved by the
@@ -105,7 +104,7 @@ describe("writeResumeState / readResumeState", () => {
     const raw = window.sessionStorage.getItem(RESUME_STORAGE_KEY) as string;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     expect(Object.keys(parsed).sort()).toEqual(
-      ["figures", "region", "showAdvanced", "slug", "taxYear", "v"].sort(),
+      ["figures", "region", "slug", "taxYear", "v"].sort(),
     );
     expect(Object.keys(parsed.figures as object).sort()).toEqual(
       ["assetPurchases", "cis", "expenses", "materials", "monthlyPay"].sort(),

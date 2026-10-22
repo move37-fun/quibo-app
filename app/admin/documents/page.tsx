@@ -1,8 +1,8 @@
 import { FileText } from "lucide-react";
-import Link from "next/link";
 import { DocumentsTable } from "@/components/admin/DocumentsTable";
 import { loadDocumentBatches } from "@/components/admin/DocumentsView";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { adminRowLimit } from "@/config/admin-tables";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
 import { loadAdminDocuments } from "@/lib/admin/documents";
 import type { DocumentSort, DocumentType } from "@/lib/documents/types";
@@ -18,6 +18,7 @@ export default async function Page({
     page?: string;
     q?: string;
     sort?: string;
+    size?: string;
   }>;
 }) {
   const params = await searchParams;
@@ -41,7 +42,7 @@ export default async function Page({
   const parsedPage = Number(params.page ?? 1);
   const page =
     Number.isSafeInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1;
-  const pageSize = 50;
+  const pageSize = adminRowLimit(params.size);
   let inventory: Awaited<ReturnType<typeof loadAdminDocuments>>;
   try {
     inventory = await loadAdminDocuments({
@@ -60,15 +61,6 @@ export default async function Page({
       </div>
     );
   }
-  const pageHref = (number: number) => {
-    const query = new URLSearchParams({
-      page: String(number),
-      q: search,
-      sort: `${sort}:${ascending ? "asc" : "desc"}`,
-    });
-    if (type) query.set("type", type);
-    return `/admin/documents?${query}`;
-  };
   return (
     <div className="space-y-6 min-w-0">
       <PageHeader
@@ -85,25 +77,8 @@ export default async function Page({
         filterHrefBase="/admin/documents"
         initialSearch={search}
         initialSort={`${sort}:${ascending ? "asc" : "desc"}`}
+        serverPagination={{ page: page - 1, pageSize, total: inventory.total }}
       />
-      <nav
-        aria-label="Document pages"
-        className="flex items-center justify-between gap-4 text-sm"
-      >
-        <span>{inventory.total} documents</span>
-        <div className="flex gap-4">
-          {page > 1 ? (
-            <Link href={pageHref(page - 1)} className="underline">
-              Previous
-            </Link>
-          ) : null}
-          {page * pageSize < inventory.total ? (
-            <Link href={pageHref(page + 1)} className="underline">
-              Next
-            </Link>
-          ) : null}
-        </div>
-      </nav>
     </div>
   );
 }

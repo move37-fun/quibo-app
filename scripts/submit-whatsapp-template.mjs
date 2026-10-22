@@ -76,9 +76,9 @@ const CATEGORY = "UTILITY";
  * text-only `lead_form_intake` it replaces was the only one lacking it.
  */
 const BODY =
-  "Hi {{1}}, it's Quibo — thanks for asking for your CIS refund check. " +
+  "Hi {{1}}, it's Quibo - thanks for asking for your CIS refund check. " +
   "Here's your link to finish it: {{2}}. Please set aside about 30 minutes and do it " +
-  "sat down with your paperwork rather than on the go — it's not a five-minute job, " +
+  "sat down with your paperwork rather than on the go - it's not a five-minute job, " +
   "and you'll need your CIS and bank statements for the tax year 6 April 2025 to " +
   "5 April 2026. Your link stays live for 90 days, so whatever you send is saved and " +
   "you can pick up where you left off. " +

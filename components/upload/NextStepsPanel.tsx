@@ -10,23 +10,9 @@
  * ONE document submission — and the payment rail, which is live and sits behind
  * /dashboard, was never reached. This panel is the deliberate join between the two.
  *
- * PRICE COMES FROM CONFIG, and ⚠️ WHICH price INVERTED ON 29 AUG 2026. This paragraph
- * used to read "INTRODUCTORY_FEE_AMOUNT is £10 and is the ONLY reachable price … never
- * mention the £49/£99 bands here". Rich ended the £10 launch offer in the Gmail thread
- * "Update", so the bands are now what a new lead is assigned and the £10 is what no new
- * lead can reach — the exact reverse. Leaving it on the old constant would have quoted £10
- * to a subbie who is then charged £49 or £99. Read the bands from config (never hardcode a
- * figure).
- *
- * ⛔ THIS IS NOT THE ONLY SURFACE THAT NAMES A PRICE, AND SAYING SO HERE FOR THREE WEEKS IS
- * WHAT MADE CLAUDE.md AND .claude/rules/billing.md REPEAT IT (corrected 16 Sep 2026). Four
- * customer-facing surfaces publish the price list and all four move together: this panel,
- * app/terms/page.tsx §2, app/page.tsx's FAQ answer, and components/TrustStrip.tsx's "Fixed
- * fee from £49". ⚠️ Only this one reads config — the other three are hard-coded literals, so
- * changing a constant moves this panel and nothing else. The close
- * (app/upload/[token]/return, CardMandateForm, AuthorizationFlow) is a different kind and is
- * NOT on that list: it shows this customer's own stored payments.amount_pence via
- * feeToShowPence, which cannot re-derive a band.
+ * The published price is a flat £99, regardless of refund size. Keep this in
+ * step with the homepage FAQ, Terms, trust strip, and estimate capture copy.
+ * The payment close separately shows the amount saved on the customer's mandate.
  *
  * VALUE BEFORE PRICE, on purpose: the three steps say what the subbie gets before the fee
  * is named, and the fee is named with its trigger ("only when your return is ready") so
@@ -66,11 +52,7 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import {
-  FEE_BAND_BOUNDARY_PENCE,
-  QUIBO_FEE_AMOUNT,
-  QUIBO_FEE_LOWER_BAND_AMOUNT,
-} from "@/config/billing";
+import { QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { formatGBP } from "@/lib/format";
 
 // Local send-state machine. "sent" carries the masked address the route returned
@@ -176,23 +158,12 @@ export function NextStepsPanel({
         keep open and nothing to send twice.
       </p>
 
-      {/* Value before price: the fee is named last, with its trigger, so the
-          payment step later confirms this rather than surprising anyone. Kept
-          in step with CardMandateForm and Terms §3.
-
-          BOTH BANDS ARE NAMED, not "from £49". The panel's whole design is to
-          name the fee with its trigger so nothing is a surprise at the card
-          step, and a subbie whose refund clears the boundary would otherwise
-          meet the higher band for the first time there. The boundary is
-          inclusive — £99 applies AT £999, not above it — so the wording is
-          "or more", matching bandedFeePence rather than approximating it. */}
+      {/* Name the flat fee and payment trigger before the saved-card step. */}
       <p className="text-muted-foreground mt-5 text-sm">
-        It costs {formatGBP(QUIBO_FEE_LOWER_BAND_AMOUNT / 100)}, or{" "}
-        {formatGBP(QUIBO_FEE_AMOUNT / 100)} if your refund comes to{" "}
-        {formatGBP(FEE_BAND_BOUNDARY_PENCE / 100)} or more, and we only take it
-        when you confirm payment. We show you the exact fee before you pay.
-        After payment succeeds, you can get your completed return to file with
-        HMRC yourself.
+        It costs a flat {formatGBP(QUIBO_FEE_AMOUNT / 100)}, regardless of your
+        refund amount, and we only take it when you confirm payment. We show you
+        the exact fee before you pay. After payment succeeds, you can get your
+        completed return to file with HMRC yourself.
       </p>
 
       {!accountsEnabled ? (

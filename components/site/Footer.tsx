@@ -5,7 +5,9 @@
 
 import Link from "next/link";
 import { CookieSettingsLink } from "@/components/consent/CookieSettingsLink";
+import { SupportDialog } from "@/components/contact/SupportDialog";
 import { TRADES } from "@/config/trades";
+import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 // "Pricing" points at /terms, NOT at a "/#pricing" anchor. The home page's
 // pricing section was removed on 2026-09-07 (Rich's 4 Sep mockup has none), which
@@ -32,7 +34,8 @@ const linkClass =
   "text-muted-foreground hover:text-foreground underline-offset-4 hover:underline";
 const headingClass = "mb-4 text-sm font-semibold uppercase tracking-wide";
 
-export function Footer() {
+/** Case pages pass ownership through so footer support can reuse saved details. */
+export function Footer({ ownership }: { ownership?: CaseOwnership } = {}) {
   const year = new Date().getFullYear();
 
   return (
@@ -84,6 +87,14 @@ export function Footer() {
                   </Link>
                 </li>
               ))}
+              <li className="mb-3">
+                <SupportDialog
+                  entryPoint="footer"
+                  ownership={ownership}
+                  label="Contact support"
+                  className={`${linkClass} no-underline font-medium`}
+                />
+              </li>
             </ul>
           </div>
 
@@ -122,8 +133,8 @@ export function Footer() {
           Quibo is software that helps you prepare and file your own claim; we
           are not a tax agent and the refund is always paid to your own account.
           We charge a fixed fee, never a percentage, and you can cancel for a
-          full refund any time before you download your return. You can claim a
-          CIS refund yourself for free at gov.uk. Quibo is registered with the
+          full refund any time before you open your filing guide. You can claim
+          a CIS refund yourself for free at gov.uk. Quibo is registered with the
           ICO (data protection).
         </p>
 

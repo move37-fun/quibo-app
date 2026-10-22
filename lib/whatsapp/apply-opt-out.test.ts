@@ -22,6 +22,7 @@ interface LeadRow {
 
 const state = {
   leads: [] as LeadRow[],
+  eventError: null as { message: string } | null,
   leadsError: null as { message: string } | null,
   updateError: null as { message: string } | null,
   /** ids passed to the last `.in("id", …)` update, and the value written. */
@@ -31,6 +32,7 @@ const state = {
 };
 
 beforeEach(() => {
+  state.eventError = null;
   state.leads = [];
   state.leadsError = null;
   state.updateError = null;
@@ -68,7 +70,7 @@ function makeClient(): SupabaseClient {
       return {
         upsert: async (rows: Record<string, unknown>[]) => {
           state.events.push(...rows);
-          return { error: null };
+          return { error: state.eventError };
         },
       };
     },
@@ -237,4 +239,16 @@ describe("applyOptOutKeyword", () => {
     expect(result.writeFailed).toBe(true);
     expect(state.events).toEqual([]);
   });
+});
+
+it("reports an unmatched STOP suppression failure as retryable", async () => {
+  state.eventError = { message: "database unavailable" };
+  expect(
+    await applyOptOutKeyword(
+      makeClient(),
+      "stop",
+      "+15555550101",
+      "meta:wamid.stop",
+    ),
+  ).toMatchObject({ writeFailed: true });
 });

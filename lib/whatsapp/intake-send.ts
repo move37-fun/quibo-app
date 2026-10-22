@@ -10,7 +10,7 @@
  * one door quietly stops honouring a STOP. There is now one sender and two callers.
  *
  * THE THREE GATES, ALL OF WHICH MUST PASS:
- *   1. Is a template configured for the branch we chose?      -> intakeTemplateFor
+ *   1. Is an approved template configured, or staging session mode explicitly enabled?
  *   2. Did the wording they agreed to NAME WhatsApp at all?   -> whatsappNamedInConsent
  *   3. Has this person since withdrawn?                       -> whatsAppSendAllowed
  *
@@ -30,7 +30,13 @@
  */
 
 import "server-only";
-import { estimateTemplateSid, intakeTemplateSid } from "@/config/lead-form";
+import {
+  calculatorEstimateTemplateSid,
+  calculatorIntakeTemplateSid,
+  estimateTemplateSid,
+  intakeTemplateSid,
+  returnLinkTemplateSid,
+} from "@/config/lead-form";
 import { logAdminAction } from "@/lib/admin/audit";
 import { sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
@@ -41,8 +47,10 @@ import { whatsAppOptInFor } from "@/lib/whatsapp/opt-in-lookup";
 import {
   type SendResult,
   senderE164,
+  sendWhatsAppMessage,
   sendWhatsAppTemplate,
 } from "@/lib/whatsapp/send";
+import { metaSessionIntakeEnabled } from "./provider";
 
 /**
  * Which door captured this subbie.
@@ -51,18 +59,20 @@ import {
  * operator greps, and the audit row's `via`, which is the only record of whether a
  * message was sent by the Facebook automation or by web capture.
  */
-export type IntakeSendSource = "lead_form" | "web_capture";
+export type IntakeSendSource = "lead_form" | "web_capture" | "returning";
 
 /** Log prefixes, preserved verbatim per source so existing log searches still match. */
 const LOG_PREFIX: Record<IntakeSendSource, string> = {
   lead_form: "[lead-form]",
   web_capture: "[leads]",
+  returning: "[leads-return]",
 };
 
 /** `admin_audit_log.metadata.via`, naming the automation rather than a member of staff. */
 const AUDIT_VIA: Record<IntakeSendSource, string> = {
   lead_form: "lead_form_automation",
   web_capture: "web_capture_automation",
+  returning: "return_link_automation",
 };
 
 export interface IntakeSendInput {
@@ -88,7 +98,7 @@ export interface IntakeSendInput {
 }
 
 /**
- * Record a DELIVERED outbound template in `whatsapp_messages`, mirroring what
+ * Record an API-ACCEPTED outbound intake message in `whatsapp_messages`, mirroring what
  * POST /api/admin/whatsapp/send writes for a staff-composed message.
  *
  * WHY THIS EXISTS: without it Twilio delivers a real message to a real person and
@@ -192,7 +202,7 @@ async function recordOutboundTemplate(input: {
 /**
  * Run the three gates and, if they all pass, send.
  *
- * `messageSent` describes what TWILIO did, never what the database did. Reporting
+ * `messageSent` describes provider acceptance, never handset delivery or database persistence. Reporting
  * false after a real delivery would make an operator send the same subbie a second
  * message by hand.
  */
@@ -225,12 +235,36 @@ export async function sendIntakeLink(
   //
   // Decided BEFORE the consent gates because it is pure and cheap, so an unconfigured
   // template is reported without two Supabase reads first.
-  const template = intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
-    firstName,
-    link,
-    estimateSid: estimateTemplateSid(),
-    fallbackSid: intakeTemplateSid(),
-  });
+  // Free Meta test accounts may lack a custom template. This explicit staging mode
+  // sends only inside a verified customer-service window; sendWhatsAppMessage enforces it.
+  // This legacy Facebook-only test mode has no calculator estimate/expiry wording.
+  const sessionIntake = source === "lead_form" && metaSessionIntakeEnabled();
+  // A returning case needs its own wording, without new-signup claims or amounts.
+  const returnSid =
+    source === "returning" ? returnLinkTemplateSid() : undefined;
+  const template =
+    source === "returning"
+      ? returnSid
+        ? { contentSid: returnSid, variables: { "1": link } }
+        : null
+      : sessionIntake
+        ? {
+            contentSid: "meta:session-intake",
+            variables: { "1": firstName, "2": link },
+          }
+        : intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
+            firstName,
+            link,
+            // Share consent and transport, but never Facebook's wording for web capture.
+            estimateSid:
+              source === "web_capture"
+                ? calculatorEstimateTemplateSid()
+                : estimateTemplateSid(),
+            fallbackSid:
+              source === "web_capture"
+                ? calculatorIntakeTemplateSid()
+                : intakeTemplateSid(),
+          });
 
   if (!template) {
     console.error(`${prefix} no WhatsApp intake template is configured`, {
@@ -278,15 +312,21 @@ export async function sendIntakeLink(
   // placeholder values belong to the template that declares them, and a two-variable
   // payload sent against the three-variable template would render the link into the
   // amount.
-  const sent = await sendWhatsAppTemplate(
-    mobile,
-    template.contentSid,
-    template.variables,
-  );
+  const sent = sessionIntake
+    ? await sendWhatsAppMessage(
+        mobile,
+        `${firstName}, here is your Quibo link: ${link}`,
+      )
+    : await sendWhatsAppTemplate(
+        mobile,
+        template.contentSid,
+        template.variables,
+      );
   if (!sent.ok) {
-    console.error(`${prefix} template send failed`, {
+    console.error(`${prefix} intake send failed`, {
       lead: leadId,
-      error: sent.error,
+      // Provider errors can echo the mobile or private case link.
+      reason: "provider_refused",
     });
   }
 

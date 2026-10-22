@@ -228,7 +228,7 @@ export interface CisDocumentStore {
    *
    * Exists so the bank-statement flow can accept an upload against the same link
    * without reaching into this module's table itself — `upload_token` lives on
-   * `cis_documents`, so the rule for what a token means belongs here, next to the
+   * `upload_links`, so the rule for what a token means belongs here, next to the
    * mint and the single-use claim, rather than being re-implemented by a second
    * store that would drift about expiry.
    *

@@ -1,3 +1,4 @@
+import type { UploadAccountSelection } from "./account-selection";
 /**
  * Bank-statement upload persistence (the concierge "get real transaction data in" flow).
  *
@@ -124,12 +125,9 @@ export interface SubmitStatementsInput {
  * store, not merely in the UI. Without this they could not supply statements at all,
  * which left the expense side of the engine with no intake for almost every customer.
  */
-export interface SubmitStatementsByTokenInput {
+export interface SubmitStatementsByTokenInput extends UploadAccountSelection {
   /** Opaque upload token from the tokenised link. Proves ownership on its own. */
   token: string;
-  /** Existing account, or a retry-stable UUID for a newly created account. */
-  accountId?: string;
-  newAccountId?: string;
   /** Free-text account label, e.g. "Barclays current account". Optional. */
   accountLabel?: string;
   /** Explicit consent to store the statements. Required. */
@@ -145,7 +143,7 @@ export interface SubmitStatementsByTokenInput {
  * Carries a bare `leadId` and no secret, because the proof is the session itself —
  * see the caps warning in the module doc about who is responsible for checking it.
  */
-export interface SubmitStatementsForCaseInput {
+export interface SubmitStatementsForCaseInput extends UploadAccountSelection {
   /**
    * The lead this batch belongs to.
    *

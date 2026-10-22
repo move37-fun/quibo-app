@@ -102,9 +102,10 @@ vi.mock("@/config/paper-post", async (importOriginal) => {
 });
 
 // Keep ordinary question tests on a finished AI job; guard tests override it.
-vi.mock("@/lib/case-status/store", () => ({
-  loadCaseArtefacts: async () => state.artefacts,
-}));
+const loadCaseArtefacts = vi.hoisted(() =>
+  vi.fn(async (): Promise<JourneyArtifacts | null> => null),
+);
+vi.mock("@/lib/case-status/store", () => ({ loadCaseArtefacts }));
 
 const findLeadForUnexpiredToken = vi.hoisted(() =>
   vi.fn(async (_token: string) => null as string | null),
@@ -290,6 +291,7 @@ beforeEach(() => {
     answerCount: 0,
     declarationCount: 0,
   };
+  loadCaseArtefacts.mockReset().mockImplementation(async () => state.artefacts);
   notFound.mockClear();
   redirectMock.mockClear();
   findLeadForUnexpiredToken
@@ -313,6 +315,33 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("/upload/[token]/questions — the review surface on a token", () => {
+  it("starts independent question reads while the artefact gate is loading", async () => {
+    let release: ((value: JourneyArtifacts | null) => void) | undefined;
+    loadCaseArtefacts.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    const loading = TokenQuestionsPage({
+      params: Promise.resolve({ token: "tok-good" }),
+    });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    try {
+      await vi.waitFor(
+        () => {
+          expect(taxYearFor).toHaveBeenCalled();
+          expect(listVehicles).toHaveBeenCalled();
+          expect(loadCaseProposals).toHaveBeenCalled();
+        },
+        { timeout: 1000, interval: 10 },
+      );
+    } finally {
+      release?.(state.artefacts);
+      await loading;
+    }
+  });
+
   it("passes saved added costs and this year's van method into the shared review", async () => {
     listVehicles.mockResolvedValueOnce([
       { id: "veh-1", label: "Van", kind: "van" },
@@ -357,7 +386,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     expect(screen.queryByText(/Harwood Construction Ltd/)).toBeNull();
   });
 
-  it("renders the single-page review with the remaining interview questions", async () => {
+  it("shows only the CIS review card open when checked figures are ready", async () => {
     getCisReviewDraft.mockResolvedValue({
       status: "ready",
       grossPence: 4_200_000,
@@ -369,9 +398,21 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
     });
     await renderPage();
     expect(
-      screen.getByRole("heading", { name: "Income on CIS statements" }),
-    ).toBeTruthy();
-    expect(screen.getByText("£33,600.00")).toBeTruthy();
+      screen.queryByRole("heading", { name: "Income on CIS statements" }),
+    ).toBeNull();
+    expect(screen.queryByText("£33,600.00")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "Toggle Check your CIS figures" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(
+      screen
+        .getByRole("button", {
+          name: "Toggle A few more things about your return",
+        })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
     expect(screen.getByTestId("runner")).toBeTruthy();
     expect(screen.getByTestId("expense-form").dataset.presentation).toBe(
       "review",
@@ -844,9 +885,7 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
       screen.getByText(/some of your documents could not be used/i),
     ).toBeTruthy();
     const link = screen.getByRole("link", { name: /send them to us again/i });
-    expect(link.getAttribute("href")).toBe(
-      "/upload/tok-good/documents#bank-statements",
-    );
+    expect(link.getAttribute("href")).toBe("/upload/tok-good#bank-statements");
   });
 
   it("renders exactly one blocked-documents notice", async () => {
@@ -920,12 +959,16 @@ describe("/upload/[token]/questions — the review surface on a token", () => {
    * step."* (Gabriel, staging.) `StatementUploadForm` is not even imported
    * by this page, so the file-input check is the assertion that actually
    * matters — a page that merely lacked the mocked form component could
-   * still smuggle in a raw `<input type="file">`.
+   * still smuggle in a raw `<input type="file">`. The shared support dialog
+   * may attach documents to an enquiry, separately from statement intake.
    */
-  it("renders no file input", async () => {
+  it("keeps file uploads inside the support dialog rather than the Questions step", async () => {
     await renderPage();
 
-    expect(document.querySelector('input[type="file"]')).toBeNull();
+    const inputs = document.querySelectorAll('input[type="file"]');
+    expect(inputs.length).toBeGreaterThan(0);
+    for (const input of inputs)
+      expect(input.closest('[data-slot="dialog-content"]')).not.toBeNull();
   });
 
   it("omits statement coverage and the checked-statements card from Questions", async () => {
@@ -1104,3 +1147,144 @@ it.each([undefined, "draft-a"])(
     ).rejects.toThrow("NEXT_REDIRECT:/upload/tok-good/return");
   },
 );
+
+const accountState = vi.hoisted(() => ({ enabled: true }));
+vi.mock("@/config/customer-dashboard", () => ({
+  get CUSTOMER_DASHBOARD_ENABLED() {
+    return accountState.enabled;
+  },
+}));
+vi.mock("@/lib/auth/customer-session", () => ({
+  requireCustomerSession: async () => ({
+    id: "profile-1",
+    email: "verified@example.com",
+  }),
+}));
+vi.mock("@/lib/live-questions/adopt", () => ({
+  findAdoptableCases: async () => [
+    { leadId: "lead-from-token", taxYear: "2025/26", taxRegion: "rest_of_uk" },
+  ],
+}));
+
+import AccountQuestionsPage from "@/app/dashboard/questions/page";
+
+async function renderAccount() {
+  return render(
+    await AccountQuestionsPage({
+      searchParams: Promise.resolve({ case: "lead-from-token" }),
+    }),
+  );
+}
+describe("account and private-link Questions parity", () => {
+  it("runs the same interview using profile-owned vehicles and a session proof", async () => {
+    await renderAccount();
+    expect(screen.getByTestId("expense-form").getAttribute("data-kind")).toBe(
+      "session",
+    );
+    expect(screen.getByTestId("runner").getAttribute("data-kind")).toBe(
+      "session",
+    );
+    expect(listVehicles).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+    expect(listMethodLocks).toHaveBeenCalledWith({
+      kind: "profile",
+      profileId: "profile-1",
+    });
+    expect(screen.getByTestId("expense-form").getAttribute("data-token")).toBe(
+      "",
+    );
+  });
+  it("gives both flows the same question kinds from identical case facts", async () => {
+    await renderPage();
+    const tokenKinds = screen.getByTestId("runner").getAttribute("data-kinds");
+    cleanup();
+    await renderAccount();
+    expect(screen.getByTestId("runner").getAttribute("data-kinds")).toBe(
+      tokenKinds,
+    );
+  });
+  it("returns both flows to Documents when a later upload is still processing", async () => {
+    if (state.artefacts) state.artefacts.aiReviewComplete = false;
+    await expect(renderAccount()).rejects.toThrow(
+      "NEXT_REDIRECT:/dashboard/documents?case=lead-from-token#ai-review",
+    );
+    expect(recordStationVisit).not.toHaveBeenCalled();
+  });
+  it("uses CIS confirmation to own turnover and materials on the account path too", async () => {
+    state.cisStatus = "ready";
+    await renderAccount();
+    const kinds = screen.getByTestId("runner").getAttribute("data-kinds");
+    expect(kinds).not.toContain("turnover_declared");
+    expect(kinds).not.toContain("cis_materials_declared");
+    expect(
+      screen.getByTestId("expense-form").getAttribute("data-blocked-reason"),
+    ).toBe("Check and confirm your CIS figures above.");
+  });
+  it("refuses unreadable scopes in either flow", async () => {
+    state.scopes = null;
+    await renderAccount();
+    expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+    expect(screen.queryByTestId("expense-form")).toBeNull();
+  });
+});
+
+const adoption = vi.hoisted(() => ({
+  ok: true,
+  promote: vi.fn(async () => true),
+  authorization: null as unknown,
+}));
+vi.mock("@/lib/live-questions/promote", () => ({
+  promoteLeadArtefacts: adoption.promote,
+}));
+vi.mock("@/lib/recompute/authorization-store", () => ({
+  getAuthorizationStore: () => ({
+    latestForLead: async () => adoption.authorization,
+  }),
+}));
+afterEach(() => {
+  adoption.authorization = null;
+  adoption.promote.mockReset().mockResolvedValue(true);
+});
+it("promotes the verified case before reading profile-owned vehicles", async () => {
+  adoption.promote.mockClear();
+  listVehicles.mockClear();
+  await renderAccount();
+  expect(adoption.promote).toHaveBeenCalledWith("lead-from-token", "profile-1");
+  expect(adoption.promote.mock.invocationCallOrder[0]).toBeLessThan(
+    listVehicles.mock.invocationCallOrder[0],
+  );
+});
+it("does not substitute an empty roster if verified adoption fails", async () => {
+  adoption.promote.mockResolvedValue(false);
+  listVehicles.mockClear();
+  await renderAccount();
+  expect(screen.getByText(/can't load your questions/i)).toBeTruthy();
+  expect(listVehicles).not.toHaveBeenCalled();
+});
+it.each(["session", "token"] as const)(
+  "sends an authorised unpaid %s case to its frozen Form before offering edits",
+  async (kind) => {
+    adoption.authorization = { id: "authorised" };
+    state.stepped = true;
+    await expect(
+      kind === "session" ? renderAccount() : renderPage(),
+    ).rejects.toThrow(
+      kind === "session"
+        ? "NEXT_REDIRECT:/dashboard/return?case=lead-from-token"
+        : "NEXT_REDIRECT:/upload/tok-good/return",
+    );
+    expect(listVehicles).not.toHaveBeenCalled();
+  },
+);
+
+it("offers account continuation for a frozen unpaid token while the token close is disabled", async () => {
+  state.stepped = false;
+  accountState.enabled = true;
+  adoption.authorization = { id: "authorised" };
+  await renderPage();
+  expect(screen.getByTestId("next-steps")).toBeTruthy();
+  expect(screen.queryByTestId("expense-form")).toBeNull();
+  expect(listVehicles).not.toHaveBeenCalled();
+});

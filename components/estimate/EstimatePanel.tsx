@@ -61,9 +61,8 @@ function EstimatePanel({
   const [fieldOpen, setFieldOpen] = useState(initialMonthlyPay === "");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Open the field and put the cursor in it. Reached from the "that's not what I get
-  // paid" link and from the VAT gate's own "edit my numbers" button, so a subbie who
-  // lands on a refusal caused by a mistyped figure can fix it rather than dead-end.
+  // The private-link estimate has its own correction control, separate from the
+  // public calculator, whose edit flow has been removed.
   const revealField = () => {
     setFieldOpen(true);
     // After the state flush, so the input exists to focus.
@@ -113,7 +112,7 @@ function EstimatePanel({
               which is a figure the subbie never gave us — we grossed their monthly
               take-home up to it. An unexplained £45,000 against a remembered "£3,000"
               reads as us having got it wrong, and this page's entire job is to be
-              believed. ResultStep shows it for the same reason. */}
+              believed. */}
           <p className="text-muted-foreground mt-4 text-xs">
             We worked that out from{" "}
             {formatGBP(outcome.estimate.breakdown.totalPaidBeforeDeductions)} of
@@ -171,7 +170,7 @@ function EstimatePanel({
       {/* Reused verbatim, not re-authored: this is a regulated refusal that offers a
           human, and it must read identically wherever the threshold is crossed. It is
           reachable here — £6,000 a month grosses up to the £90k threshold. */}
-      {outcome.kind === "vat" && <VatGateStep onEdit={revealField} />}
+      {outcome.kind === "vat" && <VatGateStep />}
 
       {/* UNREACHABLE TODAY AND HANDLED ANYWAY. No region is asked on the estimate
           (campaign-3 decision 2), so `estimateFrom` always sees the rest-of-UK default

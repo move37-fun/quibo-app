@@ -30,6 +30,7 @@ const h = vi.hoisted(() => ({
   createUploadLink: vi.fn(),
   logAdminAction: vi.fn(),
   sendWhatsAppTemplate: vi.fn(),
+  sendWhatsAppMessage: vi.fn(),
   templateSid: "HX_intake" as string | undefined,
   /**
    * The three-variable template that quotes a refund range. UNDEFINED BY DEFAULT, so
@@ -71,6 +72,7 @@ vi.mock("@/lib/admin/audit", () => ({
 }));
 vi.mock("@/lib/whatsapp/send", () => ({
   sendWhatsAppTemplate: (...args: unknown[]) => h.sendWhatsAppTemplate(...args),
+  sendWhatsAppMessage: (...args: unknown[]) => h.sendWhatsAppMessage(...args),
   senderE164: () => "+447700900000",
 }));
 vi.mock("@/config/lead-form", () => ({
@@ -664,7 +666,7 @@ describe("runLeadFormIntake — which template is sent", () => {
       "HX_estimate",
       {
         "1": "Dave",
-        "2": `${formatGBP(outcome.estimate.low)} – ${formatGBP(outcome.estimate.high)}`,
+        "2": `${formatGBP(outcome.estimate.low)} - ${formatGBP(outcome.estimate.high)}`,
         "3": ESTIMATE_LINK,
       },
     );
@@ -707,5 +709,62 @@ describe("runLeadFormIntake — which template is sent", () => {
       .find((entry) => entry.action === "message_sent");
 
     expect(sent?.metadata?.templateSid).toBe("HX_estimate");
+  });
+});
+
+describe("Meta staging session intake", () => {
+  beforeEach(() => {
+    h.env = {
+      BASE_URL: "https://staging.quibo.co.uk",
+      WHATSAPP_PROVIDER: "meta",
+      META_WHATSAPP_SESSION_INTAKE: "true",
+      META_WHATSAPP_PHONE_NUMBER_ID: "1156673040873524",
+      META_WHATSAPP_FROM: "+447414145403",
+      META_WHATSAPP_BUSINESS_ACCOUNT_ID: "1140247398511626",
+      SUPABASE_URL: "https://jrfyfzmvrepjnlefimwm.supabase.co",
+    };
+    h.sendWhatsAppMessage.mockReset().mockResolvedValue({
+      ok: true,
+      sid: "meta:wamid.test",
+      status: "accepted",
+      body: "Synthetic intake link",
+    });
+  });
+  it("uses session text and records it, while leaving templates unused", async () => {
+    expect(await runLeadFormIntake(input)).toMatchObject({ messageSent: true });
+    expect(h.sendWhatsAppMessage).toHaveBeenCalledWith(
+      input.mobile,
+      `Dave, here is your Quibo link: ${LINK}`,
+    );
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+    expect(h.messageInsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        twilio_sid: "meta:wamid.test",
+        body: "Synthetic intake link",
+      }),
+    );
+  });
+  it("still refuses an intake whose consent did not name WhatsApp", async () => {
+    expect(
+      await runLeadFormIntake({ ...input, whatsappNamedInConsent: false }),
+    ).toMatchObject({ messageSent: false });
+    expect(h.sendWhatsAppMessage).not.toHaveBeenCalled();
+  });
+  it("still honours a recorded STOP", async () => {
+    h.leadRows = [
+      { id: LEAD_ID, mobile: input.mobile, whatsapp_opt_in: false },
+    ];
+    expect(await runLeadFormIntake(input)).toMatchObject({
+      messageSent: false,
+    });
+    expect(h.sendWhatsAppMessage).not.toHaveBeenCalled();
+  });
+  it("preserves the captured lead when the actual reply window is closed", async () => {
+    h.sendWhatsAppMessage.mockResolvedValue({ ok: false });
+    expect(await runLeadFormIntake(input)).toMatchObject({
+      status: "created",
+      messageSent: false,
+    });
+    expect(h.messageInsert).not.toHaveBeenCalled();
   });
 });

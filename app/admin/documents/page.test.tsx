@@ -9,18 +9,7 @@ vi.mock("@/components/admin/DocumentsView", () => ({
 
 import Page from "./page";
 
-/** Collect server-rendered links without replacing the page's paging logic. */
-function hrefs(node: ReactNode): string[] {
-  return Children.toArray(node).flatMap((child) => {
-    if (!isValidElement<{ href?: string; children?: ReactNode }>(child))
-      return [];
-    return [
-      ...(child.props.href ? [child.props.href] : []),
-      ...hrefs(child.props.children),
-    ];
-  });
-}
-it("searches and sorts across pages and retains both criteria on pagination links", async () => {
+it("loads the default ten documents and passes filters and pagination to the client footer", async () => {
   h.load.mockResolvedValue({ rows: [], total: 120 });
   const page = await Page({
     searchParams: Promise.resolve({
@@ -35,17 +24,22 @@ it("searches and sorts across pages and retains both criteria on pagination link
     type: "credit_card",
     sort: "name",
     ascending: true,
-    offset: 50,
-    limit: 50,
+    offset: 10,
+    limit: 10,
   });
-  const links = hrefs(page).filter((href) =>
-    href.startsWith("/admin/documents?"),
+  const children = Children.toArray(
+    (page as { props: { children: ReactNode } }).props.children,
   );
-  expect(links).toHaveLength(2);
-  for (const href of links) {
-    const params = new URL(href, "http://localhost").searchParams;
-    expect(params.get("q")).toBe("Fixture lead");
-    expect(params.get("sort")).toBe("name:asc");
-    expect(params.get("type")).toBe("credit_card");
-  }
+  const table = children.find(
+    (child) =>
+      isValidElement<{ serverPagination?: unknown }>(child) &&
+      child.props.serverPagination,
+  );
+  expect(isValidElement(table) && table.props).toMatchObject({
+    initialSearch: "Fixture lead",
+    initialType: "credit_card",
+    initialSort: "name:asc",
+    filterHrefBase: "/admin/documents",
+    serverPagination: { page: 1, pageSize: 10, total: 120 },
+  });
 });

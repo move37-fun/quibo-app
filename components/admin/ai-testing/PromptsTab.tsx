@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { CollapsibleSection } from "@/components/ui/collapsible-section";
 import {
   Dialog,
   DialogContent,
@@ -249,7 +250,7 @@ export function PromptsTab({
       </fieldset>
       <div className="min-w-0 space-y-4">
         {message && (
-          <p role="status" className="rounded-md border bg-muted p-2 text-sm">
+          <p role="status" className="rounded-md border p-2 text-sm">
             {message}
           </p>
         )}
@@ -303,21 +304,24 @@ export function PromptsTab({
                   code-owned schema and selected PDF; categorization adds a
                   separate dynamic merchant-group block.
                 </p>
-                <details>
-                  <summary className="cursor-pointer">
-                    Rendered instruction preview
-                  </summary>
-                  <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap">
+                <CollapsibleSection
+                  title="Rendered instruction preview"
+                  defaultOpen={false}
+                  keepMounted
+                >
+                  <pre className="mt-2 max-h-64 overflow-auto rounded-md border p-3 whitespace-pre-wrap">
                     {selected.renderedText}
                   </pre>
-                </details>
+                </CollapsibleSection>
               </div>
             )}
             {contract && (
-              <details className="text-xs">
-                <summary className="cursor-pointer font-medium">
-                  Code-owned model settings and response schema
-                </summary>
+              <CollapsibleSection
+                title="Code-owned model settings and response schema"
+                defaultOpen={false}
+                keepMounted
+                className="text-xs"
+              >
                 <p className="mt-2">
                   Model: {contract.settings[kind].model} · Max tokens:{" "}
                   {contract.settings[kind].maxTokens} · Effort:{" "}
@@ -326,24 +330,26 @@ export function PromptsTab({
                 <p className="break-all text-muted-foreground">
                   Schema SHA-256: {contract.schemaHashes[kind]}
                 </p>
-                <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap break-all">
+                <pre className="mt-2 max-h-64 overflow-auto rounded-md border p-3 whitespace-pre-wrap break-all">
                   {JSON.stringify(contract.schemas[kind], null, 2)}
                 </pre>
                 <p className="mt-2 text-muted-foreground">
                   The exact assembled request for a selected document is saved
                   with each test run.
                 </p>
-              </details>
+              </CollapsibleSection>
             )}
             {Boolean(selected?.publicationEvidence?.length) && (
-              <details className="text-xs">
-                <summary className="cursor-pointer font-medium">
-                  Publication and comparison evidence
-                </summary>
-                <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-muted p-3 whitespace-pre-wrap break-all">
+              <CollapsibleSection
+                title="Publication and comparison evidence"
+                defaultOpen={false}
+                keepMounted
+                className="text-xs"
+              >
+                <pre className="mt-2 max-h-64 overflow-auto rounded-md border p-3 whitespace-pre-wrap break-all">
                   {JSON.stringify(selected?.publicationEvidence, null, 2)}
                 </pre>
-              </details>
+              </CollapsibleSection>
             )}
             <label
               htmlFor="ai-prompt-change-note"
@@ -547,7 +553,7 @@ function FieldChanges({ fields }: { fields: ComparedField[] }) {
       <p className="text-xs text-muted-foreground">No comparable fields.</p>
     );
   return (
-    <div className="mt-1 max-h-52 overflow-auto rounded-md bg-muted p-2 text-xs">
+    <div className="mt-1 max-h-52 overflow-auto rounded-md border p-2 text-xs">
       {fields.map((field) => (
         <div
           key={field.path}

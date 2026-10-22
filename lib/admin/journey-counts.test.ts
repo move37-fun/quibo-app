@@ -92,11 +92,12 @@ describe("getJourneyCounts", () => {
 
   it("counts a visited-but-not-completed lead in the union too", async () => {
     queuePreCaptureReads();
-    // Legacy CIS and bank visits plus a new Documents visit for one lead must
-    // collapse into one reached lead, not three.
+    // Repeated document visits collapse for one lead. A historical AI review
+    // visit reaches Documents for a second lead.
     queue.push({
       data: [
         { lead_id: "lead-2", payload: { station: "cis_documents" } },
+        { lead_id: "lead-3", payload: { station: "ai_review" } },
         { lead_id: "lead-2", payload: { station: "bank_documents" } },
         { lead_id: "lead-2", payload: { station: "documents" } },
       ],
@@ -110,7 +111,7 @@ describe("getJourneyCounts", () => {
     queue.push({ data: [], error: null });
     const result = await getJourneyCounts(30);
 
-    expect(result.stations.reached.documents).toBe(1);
+    expect(result.stations.reached.documents).toBe(2);
     expect(result.stations.completed.documents).toBe(0);
   });
 

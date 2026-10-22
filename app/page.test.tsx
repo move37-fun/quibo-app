@@ -80,20 +80,24 @@ function hrefs(node: ReactNode): string[] {
 }
 
 /**
- * Where a section sits among the page's top-level children — see the same helper
- * in TradeCalculatorPage.test.tsx. Throws on a miss so that "comes before" can
+ * Where a section sits in the page tree, including the client focus wrappers.
+ * Throws on a miss so that "comes before" can
  * never be satisfied by two sections that are both absent.
  */
 function indexOfSection(tree: ReactElement, type: unknown): number {
-  const children = (tree.props as { children?: ReactNode }).children;
-  const list = Array.isArray(children) ? children : [children];
-  const index = list.findIndex(
-    (child) =>
-      !!child &&
-      typeof child === "object" &&
-      "type" in child &&
-      (child as ReactElement).type === type,
-  );
+  const sections: unknown[] = [];
+  function visit(node: ReactNode) {
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    if (!node || typeof node !== "object" || !("type" in node)) return;
+    const element = node as ReactElement<{ children?: ReactNode }>;
+    sections.push(element.type);
+    visit(element.props?.children);
+  }
+  visit(tree);
+  const index = sections.indexOf(type);
   if (index === -1)
     throw new Error("section is not mounted on the landing page at all");
   return index;

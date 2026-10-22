@@ -10,9 +10,58 @@ paths:
 
 # Billing (Stripe) — two prices, one per cohort
 
+## WhatsApp payment confirmations (October 2026)
+
+After persisting a verified `payment_intent.succeeded`, the Stripe webhook calls
+`lib/billing/payment-receipt.ts`. An approved utility template is configured through
+`META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE` (direct Meta) or `WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID`
+(Twilio). Unset means off. Apply `20261020093000_payment_receipts.sql` before enabling.
+The sender uses the stored GBP fee and mobile, requires explicit WhatsApp permission,
+and honours number-wide STOP suppression. Receipts are transactional, with no marketing.
+
+The unique `payment_receipts.payment_id` reservation prevents concurrent or repeated
+Stripe events from sending twice. Failures before reservation return 503 for Stripe
+retry. A transport that proves no message POST was attempted marks the receipt
+`retryable`; only this state may be atomically reclaimed with a fresh token. A provider
+timeout after submission is recorded as `uncertain`, never blindly
+resent. `accepted` is provider acceptance, not handset delivery. The provider ID connects
+to the existing inbox delivery callbacks. A crash can leave `claimed`; review those and
+`uncertain` rows against provider history before any manual resend. No cron retries
+and no historical customer backfill are introduced.
+
+Receipts link to `GET /api/paid-return/[token]`. This is an independent read-only
+capability, stored as a SHA-256 digest, with no fixed expiry. The route redirects
+to `/upload/receipt/[token]`, which rechecks revocation and successful payment, then
+reads the exact payment-bound authorisation as an illustrated filing guide. The sender binds the paid original before issuing its receipt,
+even when customer revisions are off. It grants no upload, answer, preparation or payment permissions.
+`POST /api/prepared-return?format=boxes` accepts `downloadToken` for this read-only
+path. Generated PDF and preflight requests return 410. Mixed ownership and revision selectors
+are refused. Upload-token expiry
+and revocation remain unchanged; revoke the receipt separately with
+`payment_receipts.revoked_at`. The erasure policy includes removal of this capability.
+Historical PDF storage still expires after 30 days; retained figures support the purchased guide. Stored artifacts and form assets remain for audit and rollback, without PDF download access.
+
+Provisioning: `node scripts/submit-whatsapp-payment-template.mjs` previews exact wording
+and placeholder samples without a network request. `--yes` submits to the Meta account
+in the environment (never sends a customer message). After Meta reports APPROVED and
+UTILITY, set `META_WHATSAPP_PAYMENT_GUIDE_TEMPLATE=meta:payment_confirmation_guide_v3:en_GB` in the
+intended Worker environment. For Twilio, create the same three-variable utility body and
+configure its HX content SID in `WHATSAPP_PAYMENT_GUIDE_TEMPLATE_SID` instead. Legacy
+table/PDF-template keys never enable sends. Account credentials were unavailable during
+implementation; Meta approval and environment configuration remain release prerequisites.
+Verify with synthetic data before production.
+Template requirements: [WhatsApp templates](https://www.twilio.com/docs/whatsapp/tutorial/send-whatsapp-notification-messages-templates).
+Stripe delivery semantics: [webhooks](https://docs.stripe.com/webhooks).
+
 ## Current customer flow, 12 October 2026
 
-The final priced action follows the saved card and declaration directly. High-figure thresholds no longer gate payment or create customer warning acknowledgements. Successful payment unlocks the frozen PDF immediately. Paid customers must contact support for changes: Documents and Questions redirect to Form, answer/disposition edits and customer amendment start/publish requests are refused. Existing published versions remain downloadable. Paid token PDF downloads remain available when `TOKEN_JOURNEY_STEPPED` is off; that exception never enables a new purchase.
+On Form, the priced card-entry button confirms Stripe setup and immediately awaits
+authorisation/charge using that exact payment record, including replacement cards.
+Keep the button disabled with an inline spinner throughout both requests. Never
+charge before Stripe confirms setup or bypass the declaration and phone-code gates.
+Save-only card callers retain their separate confirmation.
+
+The final priced action follows the saved card and declaration directly. High-figure thresholds no longer gate payment or create customer warning acknowledgements. Successful payment unlocks the illustrated HMRC filing guide with frozen figures immediately. Paid customers must contact support for changes: Documents and Questions redirect to Form, answer/disposition edits and customer amendment start/publish requests are refused. Existing published versions remain viewable as guides. Paid token guides remain available when `TOKEN_JOURNEY_STEPPED` is off; that exception never enables a new purchase.
 
 The upload RPC also refuses new paid-case evidence. Apply `20261012160000_paid_case_document_lock.sql` before deploying, alongside the token upload routes' early paid checks.
 
@@ -46,7 +95,7 @@ A **one-off fee** charged when the customer confirms the priced payment action, 
   - ⚠️ **BOTH billing routes were UNAUTHENTICATED until 21 Aug 2026**, and the cohort gate was doing all the work. `setup-intent` took `leadId` from the body with no session at all, so anyone holding a lead id — and they travel in `?case=` URLs, so they are not secret — could mint a Stripe Customer + SetupIntent + `payments` row against someone else's case; attaching their own card then flipped that lead's server-side `needsCard` to false, so the real customer reached the authorise step with a mandate they had never seen. `charge` took a `paymentId` and charged the saved card, also with no session: a v4 UUID is not brute-forceable so it was never trivially exploitable, but it let a fee be taken **outside** the authorise flow, and a charge with no authorisation behind it is the one thing this design says must not happen.
   - **Now:** `setup-intent` reads `getCurrentProfile()` and re-derives ownership through `findAdoptableCases` (404, not 403, for a lead the session does not own — the authorise route's answer, for the same reason). `charge` was briefly put behind `requireAdminApi()` as the reversible holding position, then **deleted outright** once that was confirmed — see the MOUNTED bullet below.
   - **`email` is GONE from the setup-intent contract** — not validated, not accepted. It now comes from the magic-link-verified `profile.email`, so the address on a Stripe Customer is one we proved the customer controls. Before, it was whatever the client typed; and because `AuthorizationFlow` never passed the `CardMandateForm` prop, nothing typed one at all and **every live Stripe Customer was created anonymous**. The prop is removed too, so there is no client-supplied identity path left. Same rule as `cohort`, `campaign` and `consentMethod`.
-- **The payment trigger was made explicit on 2 Oct 2026.** The charge fires in `app/api/dashboard/authorize/route.ts` after the customer confirms the priced payment action. On the token Form page, preflight prepares and stores the PDF before payment is offered, and successful payment unlocks that artifact. The mandate, Terms §3 and intake copy now describe the same trigger. The dashboard path still charges before its separate identity form, so its ability to finish a PDF remains a distinct risk; do not claim that path preflights the document.
+- **The payment trigger was made explicit on 2 Oct 2026.** The charge fires in `app/api/dashboard/authorize/route.ts` after the customer confirms the priced payment action. Both Form paths validate the frozen guide before charging, and successful payment unlocks it. The mandate, Terms §3 and intake copy describe the same trigger.
 - ⚠️ **PAYMENT IS NO LONGER BEHIND THE SESSION-GATED DASHBOARD (Stage 4, 16 Sep 2026).** `CardMandateForm` has **two** mounters: `AuthorizationFlow` on `/dashboard/questions`, and [components/upload/ReturnCloseBody.tsx](../../components/upload/ReturnCloseBody.tsx) on `/upload/[token]/return`, reached on the upload link with no sign-in anywhere. Both `POST /api/billing/setup-intent` and `POST /api/dashboard/authorize` take the shared `CaseOwnership` discriminant; on the token branch the lead is resolved from the token server-side and `body.leadId` is never read. So the reach argument in the NextStepsPanel paragraphs above — "the payment rail sits behind /dashboard and was never reached" — describes the problem Stage 4 removed, not the current shape.
 - ⛔ **THE FEE BAND USED TO COME FROM THE REQUEST BODY, AND FIXING IT DOES NOT REPRICE A SAVED MANDATE.** Until 16 Sep 2026 `POST /api/billing/setup-intent` validated `claimPence` only as a non-negative integer and passed it to `createMandate`, so a caller posting `0` was priced at £49 on a £5,000 refund that owes £99. It is now derived server-side from the case's own figure via `loadCaseFigure` and the body value decides nothing. ⚠️ **Going forward only:** `chargeFilingFee` bills the stored `payments.amount_pence` by design (see the bullet below), so any mandate already saved at the wrong band still charges that band. **A live `payments` re-count is owed** — any row at `mandate_saved`, `charge_pending` or `succeeded` whose `amount_pence` disagrees with `bandedFeePence` over that lead's real figure. ⛔ Re-count against quibo-live per [docs/stripe-go-live.md](../../docs/stripe-go-live.md) §8; never quote a census from this file.
 - **MOUNTED as of 12 Aug 2026.** [CardMandateForm](components/billing/CardMandateForm.tsx) renders inside [AuthorizationFlow](../../components/dashboard/AuthorizationFlow.tsx), immediately **before** the authorise step — the charge happens when the customer authorises, so the mandate must exist by then, and the summary's authorise button does not appear until a card is saved. `needsCard` is decided **server-side** in [app/dashboard/questions/page.tsx](../../app/dashboard/questions/page.tsx) (billing enabled AND a **priced** cohort AND no existing mandate) — so since 19 Aug 2026 this is where a `first-20` customer is first asked for a card, and the no-card screen is now for billing-off environments and unpriced (NULL) cohorts rather than for the launch cohort. The charge itself is in [app/api/dashboard/authorize/route.ts](../../app/api/dashboard/authorize/route.ts), **after** `saveAuthorization` succeeds and never conditional on it — a declined card must not lose an authorisation the customer has given. It finds the payment via `latestMandateForLead(leadId)`; a client-supplied `paymentId` would let one customer charge another's card. Authorising is also the event that counts a served client, so who was charged and who counted can never disagree. ⚠️ **One authorisation per lead, enforced since 21 Aug 2026** — the route 409s `already_authorised` before recompute when `latestForLead` returns a row, and the page passes `alreadyAuthorized` so a reload renders the recorded state instead of the button. Found on production the same day: the "done" state lived only in `AuthorizationFlow`'s `useState`, so reloading `/dashboard/questions` re-offered the authorise button with nothing saying the customer had already authorised and paid, and pressing it wrote a second **append-only** `return_authorizations` row every time. The duplicate ROW was immediate and unbounded; the duplicate CHARGE was held off for 24 hours by the idempotency key and possible after it. ⛔ **`POST /api/billing/charge` NO LONGER EXISTS** — deleted 21 Aug 2026. It was unauthenticated and it charged a saved card from a bare `paymentId`, which made it the only surface where a fee could be taken with **no authorisation behind it** — the one thing this design says must not happen. It was briefly staff-gated first, as the reversible holding position, then removed once that was confirmed: guarding a surface leaves it, removing it ends the question. Nothing in the journey ever called it. `chargeFilingFee` is unaffected and is still what the authorise route calls on payment confirmation. There is therefore **no HTTP surface for an ops retry** after a decline; if one is ever wanted it belongs as an admin action scoped to a lead and resolved server-side, never a route that takes a `paymentId` and charges it.
@@ -191,10 +240,17 @@ The Form mounts all four original `DeclarationGate` statements, unchecked, befor
 
 New mandates persist exactly `QUIBO_FEE_AMOUNT` (£99), including eligible launch cohorts. Historical successful purchases remain entitled at their original stored price; an old unpaid price needs a replacement £99 mandate. The legacy band helpers remain for historical consumers and do not price new Form mandates.
 
-All case-owned document formats require a confirmed stored payment. A free/unpriced cohort never unlocks a pack. Ownership-only private preflight must succeed before charging, and recovery rebuilds from the frozen authorization rather than filing-draft identity or mutable case readiness.
+The case-owned online guide requires a confirmed stored payment. A free/unpriced cohort never unlocks it. Authorization and retry validate the frozen guide before charging; neither generates or recovers a PDF.
 
 `claim_filing_fee_charge` reserves the lead's purchase atomically under a PostgreSQL advisory transaction lock before contacting Stripe. Apply migration `20261006190000` before deploying the charge code. If the RPC is absent or fails, charging stays closed. An older pending/successful payment blocks a different replacement card. Unknown Stripe responses retain the reservation; only the same payment/idempotency key may resume, within 23 hours of the reservation (inside Stripe's retention window). Older unresolved reservations need Stripe reconciliation rather than an automatic new charge. Signed webhooks can bind a lost intent ID only when payment metadata, lead, customer, amount and currency all match the reserved mandate. Success cannot be downgraded by a delayed failure event.
 
 - **Requiring `mandate_saved` before reconciling a completed SetupIntent, or choosing a setup by insertion time alone** — inline Stripe confirmation does not update our database and concurrent development requests can insert an unused setup after the completed one. Carry the card form's payment-record selector through authorize/retry, verify it belongs to the server-resolved lead, and persist it only after Stripe reports `succeeded` with matching customer and lead metadata. Preserve existing charge reservations and the consent gate. Incident: [corrections log](../../docs/corrections-log.md).
 
 - **Verifying a payment binding with the same GET before and after a PATCH in a Server Component** — Next memoises the pre-write result within that render. **Do instead:** opt mutable verification reads out with an explicit abort signal; cover the real Supabase read/write/read sequence under render memoisation. The purchase bootstrap has the same requirement.
+
+## Card-only payment entry
+
+The SetupIntent uses `allowed_payment_method_types: ["card"]` on Endive.
+Do not combine that allow-list with `automatic_payment_methods`: Stripe rejects
+that request. `CardMandateForm` opens the card accordion and suppresses wallets.
+The sandbox probe verifies the real request and saved-card charge path.

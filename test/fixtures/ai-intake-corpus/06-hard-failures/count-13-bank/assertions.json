@@ -1,0 +1,39 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/count-13-bank/bank-01.pdf": "bank",
+    "inputs/count-13-bank/bank-02.pdf": "bank",
+    "inputs/count-13-bank/bank-03.pdf": "bank",
+    "inputs/count-13-bank/bank-04.pdf": "bank",
+    "inputs/count-13-bank/bank-05.pdf": "bank",
+    "inputs/count-13-bank/bank-06.pdf": "bank",
+    "inputs/count-13-bank/bank-07.pdf": "bank",
+    "inputs/count-13-bank/bank-08.pdf": "bank",
+    "inputs/count-13-bank/bank-09.pdf": "bank",
+    "inputs/count-13-bank/bank-10.pdf": "bank",
+    "inputs/count-13-bank/bank-11.pdf": "bank",
+    "inputs/count-13-bank/bank-12.pdf": "bank",
+    "inputs/count-13-bank/bank-13.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/upload/accepted",
+      "operator": "eq",
+      "expected": true,
+      "sourcePath": "expected.json#/oracle_audit"
+    },
+    {
+      "path": "/upload/documentCount",
+      "operator": "eq",
+      "expected": 13,
+      "sourcePath": "expected.json#/input_files"
+    },
+    {
+      "path": "/modelCalls",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/oracle_audit"
+    }
+  ],
+  "runModel": false
+}

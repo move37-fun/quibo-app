@@ -1,14 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { RevisionForm } from "@/components/return-revisions/RevisionForm";
 import { RevisionVersionList } from "@/components/return-revisions/RevisionVersionList";
 import { Button } from "@/components/ui/button";
 import { ReturnCloseBody } from "@/components/upload/ReturnCloseBody";
 import { formCalculationExplanation } from "@/lib/filing/form-calculation-explanation";
+import { onlineHandoverFrom } from "@/lib/filing/online-handover";
 import {
   authorizedCalculationRows,
   authorizedRefundPence,
+  preparePaidReturn,
 } from "@/lib/filing/paid-return";
 import { AMENDMENT_GUIDANCE } from "@/lib/return-revisions/filing-guidance";
 import {
@@ -24,15 +26,10 @@ import {
 export function ReturnPreviewFixture({
   revisionMode: initialRevisionMode,
   lostResponse = false,
-  profile: initialProfile = "legacy-v1",
 }: {
   revisionMode?: "original" | "draft" | "filed" | "published";
   lostResponse?: boolean;
-  profile?: "legacy-v1" | "gotenberg-v1";
 }) {
-  const [profile, setProfile] = useState(initialProfile);
-  const profileQuery =
-    profile === "gotenberg-v1" ? "?profile=gotenberg-v1" : "";
   const [revisionMode, setRevisionMode] = useState(initialRevisionMode);
   useEffect(() => {
     if (
@@ -44,9 +41,54 @@ export function ReturnPreviewFixture({
   const [mode, setMode] = useState<"ready" | "pending" | "paid" | "declined">(
     "ready",
   );
-  useEffect(() => {
+  // Install the local transport before a paid child starts its read-only effect.
+  useLayoutEffect(() => {
     const original = window.fetch;
+    let scopeAnswer: {
+      id: string;
+      seq: number;
+      answer: "yes" | "no";
+      submittedAt: string;
+    } | null = null;
+    let scopeSequence = 0;
     window.fetch = async (input, init) => {
+      if (String(input) === "/api/contact/details") {
+        return Response.json({
+          ok: true,
+          details: {
+            name: "Synthetic Customer",
+            email: "synthetic@example.com",
+            phone: null,
+            trade: null,
+          },
+        });
+      }
+      if (String(input) === "/api/return-scope-answer") {
+        const body = JSON.parse(String(init?.body));
+        if (body.action === "record")
+          scopeAnswer = {
+            id: body.id,
+            seq: ++scopeSequence,
+            answer: body.answer,
+            submittedAt: new Date().toISOString(),
+          };
+        return Response.json({
+          ok: true,
+          latest: scopeAnswer,
+          acknowledgedId: body.id,
+        });
+      }
+      if (String(input) === "/api/prepared-return?format=boxes") {
+        const body = JSON.parse(String(init?.body));
+        return Response.json({
+          ok: true,
+          handover: onlineHandoverFrom(
+            preparePaidReturn(
+              body.revisionId ? demoRevisedSnapshot : demoSnapshot,
+            ),
+          ),
+        });
+      }
       if (revisionMode) {
         const path = String(input);
         if (
@@ -79,14 +121,6 @@ export function ReturnPreviewFixture({
             throw new TypeError("Simulated lost publication response");
           return Response.json({ revisionId: "demo-revision", version: 1 });
         }
-        if (path === "/api/prepared-return?format=pdf") {
-          const body = JSON.parse(String(init?.body));
-          return original(
-            body.revisionId
-              ? `/dev/return-preview/pdf?revision=${revisionMode === "filed" ? "filed" : "not_filed"}&profile=${profile}`
-              : `/dev/return-preview/pdf${profileQuery}`,
-          );
-        }
       }
       // The fixture never writes a declaration against a real case.
       if (input === "/api/return-declaration")
@@ -103,8 +137,6 @@ export function ReturnPreviewFixture({
           }),
           { status: 201 },
         );
-      if (input === "/api/prepared-return?format=pdf")
-        return original(`/dev/return-preview/pdf${profileQuery}`);
       // Block all real billing requests, including replacement-card setup.
       if (String(input).startsWith("/api/billing/"))
         return new Response(
@@ -118,31 +150,13 @@ export function ReturnPreviewFixture({
     return () => {
       window.fetch = original;
     };
-  }, [mode, revisionMode, lostResponse, profile, profileQuery]);
+  }, [mode, revisionMode, lostResponse]);
   return (
-    <main className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+    <div className="space-y-6">
       <div className="space-y-3 rounded-xl border border-border bg-muted p-4">
         <p className="text-sm font-medium">
           Development fixture: fabricated figures, no real payment.
         </p>
-        <label className="flex items-center gap-3">
-          PDF renderer
-          <select
-            aria-label="PDF renderer"
-            className="rounded border border-border bg-background p-2"
-            value={profile}
-            onChange={(event) =>
-              setProfile(
-                event.target.value === "gotenberg-v1"
-                  ? "gotenberg-v1"
-                  : "legacy-v1",
-              )
-            }
-          >
-            <option value="legacy-v1">Legacy</option>
-            <option value="gotenberg-v1">Gotenberg</option>
-          </select>
-        </label>
         <div className="flex flex-wrap gap-2">
           {(["ready", "pending", "paid", "declined"] as const).map((value) => (
             <Button
@@ -265,6 +279,6 @@ export function ReturnPreviewFixture({
           )}
         />
       )}
-    </main>
+    </div>
   );
 }

@@ -8,7 +8,11 @@ import { notFound } from "next/navigation";
 import { DataTableClient } from "@/components/admin/DataTableClient";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { listProfiles } from "@/lib/admin/admins";
-import { DEFAULT_ROW_CAP, fetchAllRows } from "@/lib/admin/data";
+import {
+  DEFAULT_ROW_CAP,
+  fetchAllRows,
+  getAdminSupabase,
+} from "@/lib/admin/data";
 import { attachProfileLabels, profileNameMap } from "@/lib/admin/display-name";
 import { TABLE_VIEWS } from "@/lib/admin/tables";
 
@@ -28,6 +32,28 @@ export async function AdminTablePage({
     select: view.select,
     cap: DEFAULT_ROW_CAP,
   });
+
+  if (viewKey === "contact_enquiries" && rows.length) {
+    // The shared test DB may not have the additive attachment migration yet.
+    // Keep the existing message list readable in either schema state.
+    const { data, error } = await getAdminSupabase()
+      .from("contact_enquiries")
+      .select("id,attachments")
+      .order(view.orderBy, { ascending: false })
+      .range(0, DEFAULT_ROW_CAP - 1);
+    if (
+      error &&
+      !(
+        ["42703", "PGRST204"].includes(error.code) &&
+        /attachments/.test(error.message)
+      )
+    )
+      throw new Error("Contact documents unavailable");
+    const attachments = new Map(
+      (data ?? []).map((row) => [row.id, row.attachments]),
+    );
+    for (const row of rows) row.attachments = attachments.get(row.id) ?? [];
+  }
 
   // Views with a profile FK (e.g. leads.assigned_to, admin_audit_log.actor_id) get a
   // resolved name column. One extra query for the whole page — profiles is a handful

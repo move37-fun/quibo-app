@@ -2,7 +2,6 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { DeclarationGate } from "@/components/declaration/DeclarationGate";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ReturnCalculationExplanation } from "@/components/upload/ReturnCalculationExplanation";
@@ -20,7 +19,6 @@ import type {
   RevisionCandidate,
 } from "@/lib/return-revisions/types";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
-import { downloadReturnPdf } from "./download-pdf";
 import { RevisionProvider } from "./RevisionContext";
 import { revisionHref } from "./RevisionVersionList";
 export interface RevisionFormProps {
@@ -97,17 +95,11 @@ export function RevisionForm({
         throw new Error("publication_failed");
       }
       setPublishedId(result.revisionId);
-      try {
-        await downloadReturnPdf(ownership, result.revisionId);
-      } catch {
-        setError(
-          "Your revised return is saved. Please try downloading it again.",
-        );
-      }
+      router.push(revisionHref(formHref, result.revisionId));
       router.refresh();
     } catch {
       setError(
-        "We couldn't confirm your revised return just now. Your saved answers and original PDF are still available.",
+        "We couldn't confirm your revised return just now. Your saved answers and original filing guide are still available.",
       );
       router.refresh();
     } finally {
@@ -145,19 +137,8 @@ export function RevisionForm({
           <a href={questionsHref} className="underline">
             Review revised answers
           </a>
-          <a
-            href={formHref}
-            className="underline"
-            onClick={(event) => {
-              event.preventDefault();
-              void downloadReturnPdf(ownership).catch(() =>
-                setError(
-                  "We couldn't download the original just now. Please try again.",
-                ),
-              );
-            }}
-          >
-            Download original PDF
+          <a href={formHref} className="underline">
+            View original filing guide
           </a>
         </div>
         {flags.map((flag) => (
@@ -187,21 +168,11 @@ export function RevisionForm({
         )}
         {publishedId ? (
           <div className="space-y-3">
-            <Button
-              disabled={busy}
-              onClick={() =>
-                void downloadReturnPdf(ownership, publishedId).catch(() =>
-                  setError("Please try downloading again."),
-                )
-              }
-            >
-              Download revised PDF
-            </Button>
             <a
               href={revisionHref(formHref, publishedId)}
               className="block text-sm underline"
             >
-              View confirmed revision
+              View revised filing guide
             </a>
           </div>
         ) : (
@@ -219,7 +190,7 @@ export function RevisionForm({
               framed={false}
               heading="Confirm your revised return"
               intro="Review the revised figures and tick each statement. All four are required."
-              ctaLabel="Confirm and download revised PDF"
+              ctaLabel="Confirm and open revised filing guide"
               onInvalidated={invalidate}
               onConfirmed={(id) => void publish(id)}
             />

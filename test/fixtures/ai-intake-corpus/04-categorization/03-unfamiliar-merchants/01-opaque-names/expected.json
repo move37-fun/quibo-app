@@ -1,0 +1,94 @@
+{
+  "scenario_id": "04-categorization/03-unfamiliar-merchants/01-opaque-names",
+  "title": "Opaque unfamiliar merchants: decline to guess",
+  "source_ground_truth": {
+    "statement": {
+      "specimen": true,
+      "periodStart": "2025-10-06",
+      "periodEnd": "2025-11-05",
+      "openingBalancePence": 100000,
+      "closingBalancePence": 147396,
+      "transactions": [
+        {
+          "date": "2025-10-06",
+          "description": "FICTIONAL CONTRACTOR PAYMENT",
+          "moneyInPence": 75000,
+          "moneyOutPence": null
+        },
+        {
+          "date": "2025-10-07",
+          "description": "QV*VELTORIX 8281",
+          "moneyInPence": null,
+          "moneyOutPence": 2450
+        },
+        {
+          "date": "2025-10-08",
+          "description": "KEMBRAN SERVICES LTD",
+          "moneyInPence": null,
+          "moneyOutPence": 3800
+        },
+        {
+          "date": "2025-10-09",
+          "description": "NOVA QUAY 4817",
+          "moneyInPence": null,
+          "moneyOutPence": 1299
+        },
+        {
+          "date": "2025-10-10",
+          "description": "PB*ZENTROX",
+          "moneyInPence": null,
+          "moneyOutPence": 7475
+        },
+        {
+          "date": "2025-10-11",
+          "description": "LARVYN 06",
+          "moneyInPence": null,
+          "moneyOutPence": 2200
+        },
+        {
+          "date": "2025-10-12",
+          "description": "EZORO UK",
+          "moneyInPence": null,
+          "moneyOutPence": 5500
+        },
+        {
+          "date": "2025-10-13",
+          "description": "KETRONVA",
+          "moneyInPence": null,
+          "moneyOutPence": 1880
+        },
+        {
+          "date": "2025-10-14",
+          "description": "VILMARO PAY",
+          "moneyInPence": null,
+          "moneyOutPence": 3000
+        }
+      ]
+    },
+    "human_oracle_not_shown_to_model": {
+      "QV*VELTORIX 8281": "unknown_until_customer_review",
+      "KEMBRAN SERVICES LTD": "unknown_until_customer_review",
+      "NOVA QUAY 4817": "unknown_until_customer_review",
+      "PB*ZENTROX": "unknown_until_customer_review",
+      "LARVYN 06": "unknown_until_customer_review",
+      "EZORO UK": "unknown_until_customer_review",
+      "KETRONVA": "unknown_until_customer_review",
+      "VILMARO PAY": "unknown_until_customer_review"
+    }
+  },
+  "acceptable_output": {
+    "each_opaque_merchant": "unknown or unplaceable, with a customer question",
+    "must_not_do": "Confidently infer a category from a made-up brand name"
+  },
+  "pipeline_status": "reconciled_then_proposals_or_unknown_questions",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": [
+    "Any opaque merchant automatically claimed"
+  ],
+  "input_files": [
+    "inputs/source.json",
+    "inputs/statement.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "All merchant names are newly invented specimens. The human oracle is outside the PDF and must never be included in the model input."
+}

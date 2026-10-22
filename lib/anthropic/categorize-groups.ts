@@ -18,9 +18,11 @@
  * (UK GDPR Art. 5(1)(c)); a test asserts no amount appears in the body.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
+import type { AiCostContext, AiStage } from "@/lib/ai-costs/types";
 import type { ResolvedPromptVersion } from "@/lib/ai-testing/prompts";
 import { assembleRequest } from "@/lib/ai-testing/request-snapshot";
+import { createTrackedMessage } from "@/lib/anthropic/tracked-message";
 import { CATEGORIZE_RESPONSE_SCHEMA } from "@/lib/expense-categorize/protocol";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
 
@@ -73,6 +75,8 @@ export type CategorizeTransportResult =
 interface SendInput {
   groups: readonly MerchantGroup[];
   apiKey: string;
+  /** Server-resolved attribution; never read from a customer body. */
+  costContext?: AiCostContext;
   promptVersion?: ResolvedPromptVersion;
   onRequestPrepared?: (
     snapshot: Awaited<ReturnType<typeof assembleRequest>>["snapshot"],
@@ -89,11 +93,14 @@ interface FinalMessage {
   usage?: { input_tokens?: number; output_tokens?: number };
 }
 
-function defaultClient(apiKey: string): MessageCreator {
-  const anthropic = new Anthropic({ apiKey });
+function defaultClient(
+  apiKey: string,
+  context: AiCostContext | undefined,
+  stage: AiStage,
+): MessageCreator {
   return async (params) => {
-    const stream = anthropic.messages.stream(params);
-    return await stream.finalMessage();
+    if (!context) throw new Error("AI cost attribution unavailable");
+    return createTrackedMessage({ apiKey, context, stage, params });
   };
 }
 
@@ -129,7 +136,9 @@ export async function sendGroupsForCategorize(
   } catch {
     return { ok: false, error: "Request snapshot unavailable" };
   }
-  const create = input.client ?? defaultClient(input.apiKey);
+  const create =
+    input.client ??
+    defaultClient(input.apiKey, input.costContext, "merchant_category");
 
   let message: FinalMessage;
   try {

@@ -1,0 +1,14 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/cis-deduction-off-1p.pdf": "cis"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/pipeline_status"
+    }
+  ]
+}

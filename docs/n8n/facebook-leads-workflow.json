@@ -1,12 +1,7 @@
 {
-  "name": "Quibo — Import Facebook Leads",
+  "name": "Quibo — Import Facebook Leads (staging)",
   "nodes": [
     {
-      "id": "aa9a619e-f0bf-40a3-99dd-7664855c5e9a",
-      "name": "Google Sheets Trigger — Facebook Lead Row Added",
-      "type": "n8n-nodes-base.googleSheetsTrigger",
-      "typeVersion": 1,
-      "position": [-400, 0],
       "parameters": {
         "pollTimes": {
           "item": [
@@ -17,28 +12,35 @@
         },
         "documentId": {
           "__rl": true,
-          "mode": "id",
-          "value": "1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw"
+          "value": "1FZKBBNBTlIUYQc8rbDne-iZgfx7_dCh2U9o4XrXGuWo",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
+          "value": 862730116,
           "mode": "list",
-          "value": "862730116",
-          "cachedResultName": "facebook_leads"
+          "cachedResultName": "facebook_leads",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1FZKBBNBTlIUYQc8rbDne-iZgfx7_dCh2U9o4XrXGuWo/edit#gid=862730116"
         },
         "event": "rowAdded",
         "options": {
           "valueRender": "UNFORMATTED_VALUE",
           "dateTimeRenderOption": "FORMATTED_STRING"
         }
+      },
+      "id": "aa9a619e-f0bf-40a3-99dd-7664855c5e9a",
+      "name": "Google Sheets Trigger — Facebook Lead Row Added",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [-400, 0],
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "3vOztCxrxwZCkeRn",
+          "name": "Google Sheets Trigger account"
+        }
       }
     },
     {
-      "id": "28c42865-f82c-4c98-afa6-86aa5b239dad",
-      "name": "HTTP — Create Quibo Lead",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [-128, 0],
       "parameters": {
         "method": "POST",
         "url": "https://staging.quibo.co.uk/api/leads/from-lead-form",
@@ -73,7 +75,11 @@
             },
             {
               "name": "batchId",
-              "value": "a0445213-7972-4090-9abe-3977ee78e5f9"
+              "value": "850485ac-e2fd-40e4-b02c-649f0e653433"
+            },
+            {
+              "name": "monthlyPay",
+              "value": "={{ String($json.monthly_pay_net_cis ?? '') }}"
             }
           ]
         },
@@ -81,17 +87,90 @@
           "timeout": 30000
         }
       },
+      "id": "28c42865-f82c-4c98-afa6-86aa5b239dad",
+      "name": "HTTP — Create Quibo Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [-128, 0],
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 5000,
-      "onError": "continueErrorOutput"
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpTemplatedCustomAuth": {
+          "id": "UyaHH91Zr2RYAc8w",
+          "name": "Simplified Custom Auth account"
+        }
+      }
     },
     {
-      "id": "ffbfb7ea-be3a-49c8-aad1-32ce052f4c00",
-      "name": "Lead Captured?",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2.3,
-      "position": [160, 0],
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "1FZKBBNBTlIUYQc8rbDne-iZgfx7_dCh2U9o4XrXGuWo",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "list",
+          "value": "862730116",
+          "cachedResultName": "facebook_leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["id"],
+          "value": {
+            "id": "={{ $('Google Sheets Trigger — Facebook Lead Row Added').item.json.id }}",
+            "intake_status": "failed",
+            "intake_error": "={{ $json.error?.message ?? \"request failed\" }}"
+          },
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "intake_status",
+              "displayName": "intake_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "intake_error",
+              "displayName": "intake_error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "eea70bcc-38fc-4faa-9fb0-a9203514d0bc",
+      "name": "Google Sheets — Mark Lead Failed",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [160, 224],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "jvhBUiLl2mrkPbFb",
+          "name": "Google Sheets account - gabriel@move37.fun"
+        }
+      }
+    },
+    {
       "parameters": {
         "conditions": {
           "options": {
@@ -115,20 +194,20 @@
           "combinator": "and"
         },
         "options": {}
-      }
+      },
+      "id": "ffbfb7ea-be3a-49c8-aad1-32ce052f4c00",
+      "name": "Lead Captured?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [160, 0]
     },
     {
-      "id": "2074ce8f-73e8-4bb8-8b22-4b8aa831d2d3",
-      "name": "Google Sheets — Mark Lead Captured",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.7,
-      "position": [448, -144],
       "parameters": {
         "operation": "update",
         "documentId": {
           "__rl": true,
-          "mode": "id",
-          "value": "1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw"
+          "value": "1FZKBBNBTlIUYQc8rbDne-iZgfx7_dCh2U9o4XrXGuWo",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -205,20 +284,26 @@
           ]
         },
         "options": {}
+      },
+      "id": "2074ce8f-73e8-4bb8-8b22-4b8aa831d2d3",
+      "name": "Google Sheets — Mark Lead Captured",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [448, -144],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "jvhBUiLl2mrkPbFb",
+          "name": "Google Sheets account - gabriel@move37.fun"
+        }
       }
     },
     {
-      "id": "2ccccca2-b54b-4d82-b515-7ae1917d39a8",
-      "name": "Google Sheets — Mark Lead For Manual Send",
-      "type": "n8n-nodes-base.googleSheets",
-      "typeVersion": 4.7,
-      "position": [448, 48],
       "parameters": {
         "operation": "update",
         "documentId": {
           "__rl": true,
-          "mode": "id",
-          "value": "1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw"
+          "value": "1FZKBBNBTlIUYQc8rbDne-iZgfx7_dCh2U9o4XrXGuWo",
+          "mode": "id"
         },
         "sheetName": {
           "__rl": true,
@@ -265,92 +350,55 @@
           ]
         },
         "options": {}
-      }
-    },
-    {
-      "id": "eea70bcc-38fc-4faa-9fb0-a9203514d0bc",
-      "name": "Google Sheets — Mark Lead Failed",
+      },
+      "id": "2ccccca2-b54b-4d82-b515-7ae1917d39a8",
+      "name": "Google Sheets — Mark Lead for Manual Send",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
-      "position": [160, 224],
-      "parameters": {
-        "operation": "update",
-        "documentId": {
-          "__rl": true,
-          "mode": "id",
-          "value": "1nor3E3zAzF3F6npDdx0TQQPnrLsWMApMC8mCLoxuyzw"
-        },
-        "sheetName": {
-          "__rl": true,
-          "mode": "list",
-          "value": "862730116",
-          "cachedResultName": "facebook_leads"
-        },
-        "columns": {
-          "mappingMode": "defineBelow",
-          "matchingColumns": ["id"],
-          "value": {
-            "id": "={{ $('Google Sheets Trigger — Facebook Lead Row Added').item.json.id }}",
-            "intake_status": "failed",
-            "intake_error": "={{ $json.error?.message ?? \"request failed\" }}"
-          },
-          "schema": [
-            {
-              "id": "id",
-              "displayName": "id",
-              "required": false,
-              "defaultMatch": true,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": true
-            },
-            {
-              "id": "intake_status",
-              "displayName": "intake_status",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": false
-            },
-            {
-              "id": "intake_error",
-              "displayName": "intake_error",
-              "required": false,
-              "defaultMatch": false,
-              "display": true,
-              "type": "string",
-              "canBeUsedToMatch": false
-            }
-          ]
-        },
-        "options": {}
+      "position": [448, 48],
+      "alwaysOutputData": true,
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "jvhBUiLl2mrkPbFb",
+          "name": "Google Sheets account - gabriel@move37.fun"
+        }
       }
     },
     {
+      "parameters": {
+        "content": "## Staging only — synthetic tests\n\nHTTP Custom Auth is configured. Batch 850485ac-e2fd-40e4-b02c-649f0e653433 is synthetic consent evidence for Gabriel's controlled tests only.\n\nBefore real leads: create the Facebook form, record its exact WhatsApp consent wording in a new batch and replace this batch ID. Configure a separate production workflow with production URL and credentials. Never reuse staging tokens or synthetic consent for customers.\n\nThe workflow is deactivated between tests. message_sent=true means API acceptance; confirm delivery in whatsapp_messages and on the handset.",
+        "height": 200,
+        "width": 580,
+        "color": 3
+      },
       "id": "82e52801-2e04-4620-8be9-a2e36c0ac29c",
-      "name": "Sticky Note ca85330a",
+      "name": "Note — Staging Intake Requirements",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [-528, -240],
-      "parameters": {
-        "content": "## Staging only — not ready for real leads\n\nOutstanding:\n- **Custom Auth (templated) credential** on \"HTTP — Create Quibo Lead\". Auth template: `{\"headers\":{\"Authorization\":\"Bearer {{token}}\"}}` — then put the RAW token in the `token` field, with NO `Bearer ` prefix (the template adds it).\n\nBefore ANY real lead:\n1. The batchId below is `fb-lead-form-staging-test`, whose consent wording is a DRAFT nobody was ever shown (see its notes column). Mint a fresh batch from the live Facebook form's verbatim wording and replace it.\n2. Point the URL at production, with its OWN token — never staging's.\n3. Confirm /privacy on production names n8n as a sub-processor.\n\nAlready handled: the sheet's `id` column (the idempotency key), `consent_at` read as FORMATTED_STRING so it cannot arrive as a serial number, and the Sheets credentials.",
-        "color": 3,
-        "width": 580,
-        "height": 200
-      }
+      "position": [-528, -240]
     },
     {
+      "parameters": {
+        "content": "## Failed intake requires recovery\n\nHTTP requests retain three attempts for non-2xx failures. Do not retry ok:false responses: a lead may already exist and replaying can hide an unsent message.\n\nAfter recording failed or needs_manual in Google Sheets, Stop and Error marks the execution failed so the Quibo error workflow can notify Gabriel. Inspect the sheet and execution before recovering the lead.",
+        "height": 380,
+        "width": 580,
+        "color": 4
+      },
       "id": "440b28b5-4983-44ad-abc9-cf8694edbeca",
-      "name": "Sticky Note be2c426c",
+      "name": "Note — Failed Intake Recovery",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [96, -400],
+      "position": [96, -400]
+    },
+    {
+      "id": "82ad12d4-2cf8-4f1f-852f-8ddce4b0925a",
+      "name": "Stop and Error — Fail Unsuccessful Intake",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [1120, 400],
       "parameters": {
-        "content": "## Why ok:false is NOT retried\n\nRetries fire only on thrown (non-2xx) responses. The endpoint answers 200 {ok:false} for every state a retry cannot heal -- the lead row already exists, and only the link mint, the audit row or a duplicate re-read failed.\n\nRetrying those would re-POST the same leadgenId, hit the duplicate branch, get a 200 and record the run as SUCCEEDED while nobody was ever messaged. Those land in intake_status = needs_manual for a human to finish.",
-        "color": 4,
-        "width": 580,
-        "height": 380
+        "errorType": "errorMessage",
+        "errorMessage": "Facebook lead intake failed or needs manual recovery. Review intake_status and intake_error in the source sheet and the HTTP response in this execution before retrying."
       }
     }
   ],
@@ -395,7 +443,29 @@
         ],
         [
           {
-            "node": "Google Sheets — Mark Lead For Manual Send",
+            "node": "Google Sheets — Mark Lead for Manual Send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets — Mark Lead Failed": {
+      "main": [
+        [
+          {
+            "node": "Stop and Error — Fail Unsuccessful Intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets — Mark Lead for Manual Send": {
+      "main": [
+        [
+          {
+            "node": "Stop and Error — Fail Unsuccessful Intake",
             "type": "main",
             "index": 0
           }
@@ -404,7 +474,9 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
-  },
-  "pinData": {}
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "binaryMode": "separate",
+    "errorWorkflow": "dWnJZ4ZB740vzWBv"
+  }
 }

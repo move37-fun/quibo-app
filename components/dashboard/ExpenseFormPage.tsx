@@ -116,6 +116,7 @@ import {
 import { ManualCostsControl } from "./ManualCostsControl";
 import { QuestionSection } from "./QuestionSection";
 import { type QuestionStep, QuestionSteps } from "./QuestionSteps";
+import { QUESTION_CARD_TITLE_CLASS } from "./question-card-title-style";
 import { ReviewSummaryRail } from "./ReviewSummaryRail";
 import { StayAwayQuestion } from "./StayAwayQuestion";
 
@@ -982,7 +983,18 @@ function ExpenseFormBody({
         excludedSummary ?? undefined,
       ),
     );
-    const existingGroups = mergeTravelFoodGroups(reviewGroups(form));
+    // Reveal the already-loaded merchants from the current Yes selection,
+    // including a correction to a saved No. Claim figures still use saved form.
+    const displayForm =
+      usesVanDraft === true
+        ? {
+            ...form,
+            cards: form.cards.map((card) =>
+              card.noVanAnswer ? { ...card, noVanAnswer: false } : card,
+            ),
+          }
+        : form;
+    const existingGroups = mergeTravelFoodGroups(reviewGroups(displayForm));
     const allReviewGroups = REVIEW_COST_GROUPS.filter(
       (group) => group.id !== "food",
     ).flatMap((group) => {
@@ -1004,7 +1016,7 @@ function ExpenseFormBody({
         },
       ];
     });
-    const allExcludedCategories = excludedReviewGroups(form);
+    const allExcludedCategories = excludedReviewGroups(displayForm);
     const excludedCount = allExcludedCategories.reduce(
       (sum, group) => sum + group.cards.length,
       0,
@@ -1284,6 +1296,7 @@ function ExpenseFormBody({
                           </FormValidationField>
                         ) : undefined
                       }
+                      preloadDetails={group.id === "van"}
                       showDetails={
                         group.id === "van"
                           ? vanSetup === undefined || usesVanDraft === true
@@ -1314,41 +1327,25 @@ function ExpenseFormBody({
               </div>
             ) : null}
           </div>
-          {otherCostsCard && anythingElseCard ? (
+          {anythingElseCard ? (
             <div id="manual-costs" className="scroll-mt-6">
               <QuestionSection title="Anything else?">
-                {/* This shadcn Card defaults to a ring; review surfaces use
-                  the same flat border as the sidebar. */}
-                <ExpenseCardView
-                  card={otherCostsCard}
-                  className="border border-border ring-0"
-                  values={valuesFor(anythingElseCard)}
-                  onChange={(fieldId, value) =>
-                    handleChange(anythingElseCard, fieldId, value)
-                  }
-                  onSave={handleSave}
-                  onSavePair={(confirm, amount) =>
-                    void handleSavePair(confirm, amount)
-                  }
-                  ledgerRows={ledgerRows}
-                  onSaveDispositions={onSaveDispositions}
-                  ownership={ownership}
-                  manualCostsControl={
-                    <ManualCostsControl
-                      key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
-                      items={form.manualCosts}
-                      taxYear={form.taxYear}
-                      manualVanEligible={manualVanEligible}
-                      onSave={handleSave}
-                      onJumpToManualCost={(id) => {
-                        const item = form.manualCosts.find(
-                          (candidate) => candidate.id === id,
-                        );
-                        if (item) revealGroup(item.group, undefined, id);
-                      }}
-                    />
-                  }
-                />
+                {/* This section has one form, so it needs no inner card or repeated title. */}
+                <RevisionFields>
+                  <ManualCostsControl
+                    key={`${ownership.kind}:${ownership.kind === "session" ? ownership.leadId : ownership.token}`}
+                    items={form.manualCosts}
+                    taxYear={form.taxYear}
+                    manualVanEligible={manualVanEligible}
+                    onSave={handleSave}
+                    onJumpToManualCost={(id) => {
+                      const item = form.manualCosts.find(
+                        (candidate) => candidate.id === id,
+                      );
+                      if (item) revealGroup(item.group, undefined, id);
+                    }}
+                  />
+                </RevisionFields>
               </QuestionSection>
             </div>
           ) : null}
@@ -1371,7 +1368,7 @@ function ExpenseFormBody({
                     className="size-4 transition-transform group-data-[panel-open]:rotate-180"
                   />
                 </CollapsibleTrigger>
-                <h3 className="text-base font-semibold">
+                <h3 className={QUESTION_CARD_TITLE_CLASS}>
                   Not counted as expenses ({excludedCount})
                 </h3>
                 {excludedSummary ? (
@@ -1440,7 +1437,7 @@ function ExpenseFormBody({
           ) : null}
           <p className="text-muted-foreground text-sm">
             Your answers are saved as you go. Nothing is filed until you check
-            and post your finished return.
+            and submit your return through HMRC.
           </p>
         </div>
 

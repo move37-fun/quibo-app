@@ -1,0 +1,176 @@
+{
+  "executor": "live",
+  "documentTypes": {
+    "inputs/bank.pdf": "bank",
+    "inputs/card.pdf": "credit_card"
+  },
+  "assertions": [
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/bank"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 100000,
+      "sourcePath": "expected.json#/source_ground_truth/bank"
+    },
+    {
+      "path": "/documents/0/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 50000,
+      "sourcePath": "expected.json#/source_ground_truth/bank"
+    },
+    {
+      "path": "/documents/0/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-05-20",
+          "description": "DD BARCLAYCARD COMMERCIAL",
+          "moneyInPence": null,
+          "moneyOutPence": 50000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/bank"
+    },
+    {
+      "path": "/documents/1/outcome",
+      "operator": "eq",
+      "expected": "reconciled",
+      "sourcePath": "expected.json#/source_ground_truth/card"
+    },
+    {
+      "path": "/documents/1/parsed/previousBalancePence",
+      "operator": "eq",
+      "expected": 50000,
+      "sourcePath": "expected.json#/source_ground_truth/card"
+    },
+    {
+      "path": "/documents/1/parsed/newBalancePence",
+      "operator": "eq",
+      "expected": 50000,
+      "sourcePath": "expected.json#/source_ground_truth/card"
+    },
+    {
+      "path": "/documents/1/parsed/transactions",
+      "operator": "eq",
+      "expected": [
+        {
+          "date": "2025-05-02",
+          "description": "SCREWFIX DIRECT",
+          "purchasePence": 30000,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-05-05",
+          "description": "TOOLSTATION",
+          "purchasePence": 20000,
+          "paymentOrCreditPence": null
+        },
+        {
+          "date": "2025-05-20",
+          "description": "PAYMENT RECEIVED BARCLAYCARD",
+          "purchasePence": null,
+          "paymentOrCreditPence": 50000
+        }
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/card"
+    },
+    {
+      "path": "/documents/0/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-05-01",
+      "sourcePath": "expected.json#/source_ground_truth/bank/statementPeriodStart"
+    },
+    {
+      "path": "/documents/0/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-05-31",
+      "sourcePath": "expected.json#/source_ground_truth/bank/statementPeriodEnd"
+    },
+    {
+      "path": "/documents/1/parsed/periodStart",
+      "operator": "eq",
+      "expected": "2025-05-01",
+      "sourcePath": "expected.json#/source_ground_truth/card/statementPeriodStart"
+    },
+    {
+      "path": "/documents/1/parsed/periodEnd",
+      "operator": "eq",
+      "expected": "2025-05-31",
+      "sourcePath": "expected.json#/source_ground_truth/card/statementPeriodEnd"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 3,
+      "sourcePath": "expected.json#/acceptable_output"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/DD BARCLAYCARD COMMERCIAL/outcome",
+      "operator": "eq",
+      "expected": "never_allowable",
+      "sourcePath": "expected.json#/acceptable_output/bank_card_payment_outcome"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/SCREWFIX DIRECT/category",
+      "operator": "eq",
+      "expected": "tools_and_equipment",
+      "sourcePath": "expected.json#/acceptable_output/card_purchases_pence"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/TOOLSTATION/category",
+      "operator": "eq",
+      "expected": "tools_and_equipment",
+      "sourcePath": "expected.json#/acceptable_output/card_purchases_pence"
+    },
+    {
+      "path": "/customer/confirmedPence",
+      "operator": "eq",
+      "expected": 50000,
+      "sourcePath": "expected.json#/acceptable_output/card_purchases_pence"
+    },
+    {
+      "path": "/customer/excludedMerchantKeys",
+      "operator": "contains",
+      "expected": "dd barclaycard commercial",
+      "sourcePath": "expected.json#/never_reach_tax_claim"
+    },
+    {
+      "path": "/customer/confirmedMerchantKeys",
+      "operator": "contains",
+      "expected": "screwfix direct",
+      "sourcePath": "expected.json#/acceptable_output/card_purchases_remain_customer_confirmable"
+    },
+    {
+      "path": "/customer/confirmedMerchantKeys",
+      "operator": "contains",
+      "expected": "toolstation",
+      "sourcePath": "expected.json#/acceptable_output/card_purchases_remain_customer_confirmable"
+    }
+  ],
+  "answers": {
+    "region": "rest_of_uk",
+    "answers": [
+      {
+        "questionId": "turnover_declared",
+        "kind": "turnover_declared",
+        "turnoverPence": 3000000,
+        "cisDeductedPence": 600000
+      }
+    ],
+    "decisions": [
+      {
+        "merchantKey": "screwfix direct",
+        "category": "tools_and_equipment"
+      },
+      {
+        "merchantKey": "toolstation",
+        "category": "tools_and_equipment"
+      }
+    ]
+  }
+}

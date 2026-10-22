@@ -100,7 +100,7 @@ export interface OptInLookup {
 async function hasSuppressingStop(
   client: SupabaseClient,
   e164: string,
-): Promise<boolean> {
+): Promise<boolean | "unavailable"> {
   const { data, error } = await client
     .from("whatsapp_consent_events")
     .select("new_state")
@@ -112,7 +112,7 @@ async function hasSuppressingStop(
       "[whatsapp-opt-in] consent event lookup failed",
       error.message,
     );
-    return false;
+    return "unavailable";
   }
   const newest = (data ?? [])[0] as { new_state: boolean | null } | undefined;
   return newest?.new_state === false;
@@ -148,7 +148,9 @@ export async function whatsAppOptInFor(
   // is RETAINED precisely so the refusal outlives the lead), and there is nowhere on
   // `leads` to record that. Checked BEFORE the no-match early return below, which would
   // otherwise hand back "no record either way" and allow the send.
-  if (e164 !== null && (await hasSuppressingStop(client, e164))) {
+  const suppressed =
+    e164 !== null ? await hasSuppressingStop(client, e164) : false;
+  if (suppressed === true) {
     // matchedLeadId prefers a real matched row so the audit trail still names a lead
     // where there is one; null is correct when the suppression is number-only.
     const matched =
@@ -162,7 +164,11 @@ export async function whatsAppOptInFor(
 
   if (matches.length === 0) {
     // No row on either key: undefined, meaning "no record either way" — never a refusal.
-    return { state: undefined, matchedLeadId: null, lookupFailed: false };
+    return {
+      state: undefined,
+      matchedLeadId: null,
+      lookupFailed: suppressed === "unavailable",
+    };
   }
   // A DECLINE ON ANY MATCHED ROW WINS, even if a different matched row disagrees. The
   // two failure modes are not symmetric: wrongly refusing costs a blocked message staff
@@ -171,7 +177,11 @@ export async function whatsAppOptInFor(
   // number point at different answers, the safer one wins.
   const declined = matches.find((lead) => lead.whatsapp_opt_in === false);
   if (declined) {
-    return { state: false, matchedLeadId: declined.id, lookupFailed: false };
+    return {
+      state: false,
+      matchedLeadId: declined.id,
+      lookupFailed: suppressed === "unavailable",
+    };
   }
   // No decline on record. Prefer the id-matched row — `leadId` is the caller's stated
   // intent (the admin UI always supplies it) — so the returned row still reads as that
@@ -189,6 +199,6 @@ export async function whatsAppOptInFor(
   return {
     state: chosen.whatsapp_opt_in ?? null,
     matchedLeadId: chosen.id,
-    lookupFailed: false,
+    lookupFailed: suppressed === "unavailable",
   };
 }

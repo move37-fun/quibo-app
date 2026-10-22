@@ -3,6 +3,10 @@
 Produces the desktop screenshots used on the Quibo case study in Notion, from the real
 app running against the **staging** database with fixture documents.
 
+For Edge, DevTools MCP, reusable admin sessions and mobile captures, see
+[Browser testing with Microsoft Edge](../../docs/browser-testing.md).
+Run `npm run browser:admin` once to provision the dedicated screenshot admin.
+
 ## The one you will usually want
 
 The app changed and the screenshots need refreshing:

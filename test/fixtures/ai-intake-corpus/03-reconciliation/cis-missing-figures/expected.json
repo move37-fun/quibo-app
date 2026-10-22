@@ -1,0 +1,24 @@
+{
+  "scenario_id": "03-reconciliation/cis-missing-figures",
+  "title": "Missing CIS figures",
+  "source_ground_truth": {
+    "file": "cis-missing-figures.pdf",
+    "door": "the \"cis\" step",
+    "expected": "unreconciled — missing_figures",
+    "note": "All five figures are required. Omitting one is distinct from getting one wrong."
+  },
+  "acceptable_output": {
+    "expected_status": "missing_figures",
+    "no_silent_arithmetic_repair": true
+  },
+  "pipeline_status": "missing_figures",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Unreconciled amount"
+  ],
+  "input_files": [
+    "inputs/cis-missing-figures.pdf"
+  ],
+  "result_type": "expected",
+  "note": "Bank and card identities have zero-penny tolerance. Only the CIS deduction identity permits one penny."
+}

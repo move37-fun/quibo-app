@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { POST as prepareReturn } from "@/app/api/prepared-return/route";
 import { isBillingEligible, QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { PAPER_POST_FLOW_ENABLED } from "@/config/paper-post";
@@ -11,8 +10,8 @@ import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
 import { getPaymentStore } from "@/lib/billing/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDeclarationStore } from "@/lib/declarations/store";
-import { preparedArtifactDigest } from "@/lib/filing/prepared-artifact-digest";
-import { getPreparedArtifactStore } from "@/lib/filing/prepared-artifact-store";
+import { onlineHandoverFrom } from "@/lib/filing/online-handover";
+import { preparePaidReturn } from "@/lib/filing/paid-return";
 import { getLeadStore } from "@/lib/leads/store";
 import { findAdoptableCases } from "@/lib/live-questions/adopt";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
@@ -114,57 +113,20 @@ export async function POST(request: Request) {
   const authorized = bound
     ? bound.figures
     : await getAuthorizationStore().latestForLead(leadId);
-  const artifactId = bound
-    ? bound.artifactId
-    : authorized
-      ? await getAuthorizationStore().latestPreparedArtifactId(leadId)
-      : null;
-  if (artifactId === "unavailable") {
-    return NextResponse.json({ error: "pdf_unavailable" }, { status: 503 });
-  }
-  const digest = authorized ? await preparedArtifactDigest(authorized) : null;
-  const artifactStore = getPreparedArtifactStore();
-  if (!authorized || !digest) {
-    return NextResponse.json({ error: "pdf_unavailable" }, { status: 409 });
-  }
-  let ready =
-    (artifactId
-      ? await artifactStore.readyById(artifactId, leadId, digest)
-      : null) ??
-    (await artifactStore.latestReady(leadId, digest, artifactId ?? undefined));
-  if (!ready) {
-    // Recover from the frozen authorization, never from a changed live case or PII draft.
-    const proof = ownership ?? {
-      kind: "token",
-      token: typeof body?.token === "string" ? body.token : "",
-    };
-    const response = await prepareReturn(
-      new Request(
-        new URL("/api/prepared-return?format=preflight", request.url),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ ownership: proof }),
-        },
-      ),
+  if (!authorized)
+    return NextResponse.json({ error: "guide_unavailable" }, { status: 409 });
+  try {
+    onlineHandoverFrom(
+      preparePaidReturn(authorized, { retained: true, delivery: "online" }),
     );
-    const recovered = (await response.json().catch(() => null)) as {
-      artifactId?: string;
-      figureDigest?: string;
-    } | null;
-    if (
-      response.ok &&
-      recovered?.artifactId &&
-      recovered.figureDigest === digest
-    ) {
-      ready = await artifactStore.readyById(
-        recovered.artifactId,
-        leadId,
-        digest,
-      );
-    }
-    if (!ready)
-      return NextResponse.json({ error: "pdf_unavailable" }, { status: 409 });
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: "guide_unavailable",
+        reason: error instanceof Error ? error.message : "invalid_figures",
+      },
+      { status: 409 },
+    );
   }
   const charge = await chargeFilingFee({ paymentId: payment.id });
   if (RETURN_REVISIONS_ENABLED && charge.status === "succeeded")

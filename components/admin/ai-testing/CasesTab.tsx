@@ -1,6 +1,17 @@
 "use client";
 
+import { ArrowLeft, Plus } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
+import {
+  AdminTable as Table,
+  AdminTableRow as TableRow,
+} from "@/components/admin/AdminTable";
+import {
+  AdminTableHead,
+  AdminTableHeader,
+} from "@/components/admin/AdminTableHeader";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,14 +25,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
+import { TableBody, TableCell } from "@/components/ui/table";
 import { FileDropzone } from "@/components/upload/FileDropzone";
 import { TAX_YEAR_OPTIONS } from "@/config/tax-rates";
 import type { TestDocumentType } from "@/lib/ai-testing/cases";
@@ -36,8 +40,12 @@ export interface TypedFile {
 
 export function CasesTab({
   cases,
+  sort,
+  onSort,
   total,
   page,
+  pageSize,
+  onPageSizeChange,
   detail,
   selectedRunId,
   busy,
@@ -53,8 +61,12 @@ export function CasesTab({
   onToggleBatch,
 }: {
   cases: TestCaseSummary[];
+  sort?: string | null;
+  onSort?: (sort: string | null) => void;
   total: number;
   page: number;
+  pageSize: number;
+  onPageSizeChange: (size: number) => void;
   detail: TestCaseDetail | null;
   selectedRunId: string | null;
   busy: boolean;
@@ -69,6 +81,8 @@ export function CasesTab({
   selectedBatchIds?: string[];
   onToggleBatch?: (batchId: string) => void;
 }) {
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createError, setCreateError] = useState(false);
   const [name, setName] = useState("");
   const [taxYear, setTaxYear] = useState<string>(TAX_YEAR_OPTIONS[0]);
   const [files, setFiles] = useState<TypedFile[]>([]);
@@ -82,7 +96,13 @@ export function CasesTab({
 
   async function create(event: React.FormEvent) {
     event.preventDefault();
-    if (await onCreate(name, taxYear)) setName("");
+    setCreateError(false);
+    if (await onCreate(name, taxYear)) {
+      setName("");
+      setCreateOpen(false);
+    } else {
+      setCreateError(true);
+    }
   }
 
   async function upload(event: React.FormEvent) {
@@ -95,140 +115,164 @@ export function CasesTab({
   }
 
   return (
-    <div className="grid gap-5 xl:grid-cols-[18rem_minmax(0,1fr)]">
-      <div className="space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">New test case</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={create} className="space-y-3">
-              <label
-                htmlFor="ai-test-case-name"
-                className="block space-y-1 text-sm"
+    <div className="min-w-0 space-y-4">
+      {!detail && (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-3">
+              <CardTitle className="text-sm">
+                Cases <span className="text-muted-foreground">({total})</span>
+              </CardTitle>
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setName("");
+                  setTaxYear(TAX_YEAR_OPTIONS[0]);
+                  setCreateError(false);
+                  setCreateOpen(true);
+                }}
               >
-                Internal name
-                <Input
-                  id="ai-test-case-name"
-                  value={name}
-                  maxLength={80}
-                  minLength={3}
-                  required
-                  onChange={(event) => setName(event.target.value)}
-                />
-              </label>
-              <label className="block space-y-1 text-sm">
-                Tax year
-                <select
-                  className="flex h-8 w-full rounded-lg border border-input bg-background px-2 text-sm"
-                  value={taxYear}
-                  onChange={(event) => setTaxYear(event.target.value)}
+                <Plus aria-hidden="true" />
+                New case
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {cases.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No test cases yet.
+                </p>
+              ) : (
+                <Table
+                  paginate={false}
+                  columns={["name", "files", "run", "prompts"]}
                 >
-                  {TAX_YEAR_OPTIONS.map((year) => (
-                    <option key={year}>{year}</option>
-                  ))}
-                </select>
-              </label>
-              <Button type="submit" size="sm" disabled={busy}>
-                Create case
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm">
-              Cases <span className="text-muted-foreground">({total})</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            {cases.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No test cases yet.
-              </p>
-            ) : (
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Case</TableHead>
-                    <TableHead>Files</TableHead>
-                    <TableHead>Latest run</TableHead>
-                    <TableHead>Prompts</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {cases.map((testCase) => (
-                    <TableRow key={testCase.id}>
-                      <TableCell>
-                        <button
-                          type="button"
-                          className="text-left font-medium text-primary hover:underline focus-visible:underline"
-                          onClick={() => onSelectCase(testCase.id)}
-                          disabled={busy}
-                        >
-                          {testCase.name}
-                        </button>
-                        <span className="block text-xs text-muted-foreground">
-                          {testCase.taxYear} ·{" "}
-                          {new Date(testCase.createdAt).toLocaleDateString(
-                            "en-GB",
-                          )}
-                        </span>
-                      </TableCell>
-                      <TableCell>{testCase.documentCount ?? 0}</TableCell>
-                      <TableCell>
-                        {testCase.latestRunStatus ? (
-                          <Badge
-                            variant={
-                              testCase.latestRunStatus === "completed"
-                                ? "success"
-                                : testCase.latestRunStatus === "failed"
-                                  ? "destructive"
-                                  : "secondary"
-                            }
-                          >
-                            {testCase.latestRunStatus}
-                          </Badge>
-                        ) : (
-                          "None"
-                        )}
-                      </TableCell>
-                      <TableCell className="text-xs text-muted-foreground">
-                        {testCase.latestPromptVersionIds
-                          ? Object.values(testCase.latestPromptVersionIds)
-                              .map((id) => id.slice(0, 8))
-                              .join(", ")
-                          : "None"}
-                      </TableCell>
+                  <AdminTableHeader>
+                    <TableRow>
+                      <AdminTableHead
+                        disabled={busy}
+                        direction={
+                          sort === "name:asc"
+                            ? "asc"
+                            : sort === "name:desc"
+                              ? "desc"
+                              : false
+                        }
+                        onSort={
+                          onSort
+                            ? () =>
+                                onSort(
+                                  sort === "name:asc"
+                                    ? "name:desc"
+                                    : sort === "name:desc"
+                                      ? null
+                                      : "name:asc",
+                                )
+                            : undefined
+                        }
+                      >
+                        Case
+                      </AdminTableHead>
+                      <AdminTableHead>Files</AdminTableHead>
+                      <AdminTableHead>Latest run</AdminTableHead>
+                      <AdminTableHead>Prompts</AdminTableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy || page === 0}
-                onClick={() => onPage(page - 1)}
-              >
-                Previous
-              </Button>
-              <span>Page {page + 1}</span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy || (page + 1) * 50 >= total}
-                onClick={() => onPage(page + 1)}
-              >
-                Next
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-      {detail ? (
+                  </AdminTableHeader>
+                  <TableBody>
+                    {cases.map((testCase) => (
+                      <TableRow
+                        key={testCase.id}
+                        className={busy ? undefined : "cursor-pointer"}
+                        role="link"
+                        tabIndex={busy ? -1 : 0}
+                        aria-disabled={busy || undefined}
+                        onClick={(event) => {
+                          if (
+                            !busy &&
+                            !(event.target as HTMLElement).closest("a")
+                          )
+                            onSelectCase(testCase.id);
+                        }}
+                        onKeyDown={(event) => {
+                          if (
+                            !busy &&
+                            event.key === "Enter" &&
+                            event.target === event.currentTarget
+                          )
+                            onSelectCase(testCase.id);
+                        }}
+                      >
+                        <TableCell>
+                          <Link
+                            href={`/admin/ai-testing/cases/${testCase.id}`}
+                            className="text-left font-medium hover:underline focus-visible:underline"
+                            aria-disabled={busy || undefined}
+                            tabIndex={busy ? -1 : undefined}
+                            onClick={(event) => {
+                              if (busy) event.preventDefault();
+                            }}
+                          >
+                            {testCase.name}
+                          </Link>
+                          <span className="block text-xs text-muted-foreground">
+                            {testCase.taxYear} ·{" "}
+                            {new Date(testCase.createdAt).toLocaleDateString(
+                              "en-GB",
+                            )}
+                          </span>
+                        </TableCell>
+                        <TableCell>{testCase.documentCount ?? 0}</TableCell>
+                        <TableCell>
+                          {testCase.latestRunStatus ? (
+                            <Badge
+                              variant={
+                                testCase.latestRunStatus === "completed"
+                                  ? "success"
+                                  : testCase.latestRunStatus === "failed"
+                                    ? "destructive"
+                                    : "secondary"
+                              }
+                            >
+                              {testCase.latestRunStatus}
+                            </Badge>
+                          ) : (
+                            "None"
+                          )}
+                        </TableCell>
+                        <TableCell className="text-xs text-muted-foreground">
+                          {testCase.latestPromptVersionIds
+                            ? Object.values(testCase.latestPromptVersionIds)
+                                .map((id) => id.slice(0, 8))
+                                .join(", ")
+                            : "None"}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+              <AdminTablePagination
+                page={page}
+                pageSize={pageSize}
+                total={total}
+                onPageChange={onPage}
+                onPageSizeChange={onPageSizeChange}
+                disabled={busy}
+              />
+            </CardContent>
+          </Card>
+        </div>
+      )}
+      {detail && (
         <div className="min-w-0 space-y-4">
+          <Button
+            variant="ghost"
+            size="sm"
+            render={<Link href="/admin/ai-testing" />}
+          >
+            <ArrowLeft aria-hidden="true" />
+            Back to cases
+          </Button>
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-semibold">{detail.testCase.name}</h2>
             <Badge variant="warning">Test</Badge>
@@ -465,11 +509,69 @@ export function CasesTab({
           </Card>
           {selectedRunId && <RunDetail runId={selectedRunId} />}
         </div>
-      ) : (
-        <div className="rounded-lg border border-dashed p-8 text-sm text-muted-foreground">
-          Select a test case to inspect documents and runs.
-        </div>
       )}
+      {/* Creation stays modal so the case list can use the full content width. */}
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!busy) setCreateOpen(open);
+        }}
+      >
+        <DialogContent showCloseButton={!busy}>
+          <DialogHeader>
+            <DialogTitle>New test case</DialogTitle>
+            <DialogDescription>
+              Add an internal name and tax year for this private test case.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={create} className="space-y-3">
+            <label
+              htmlFor="ai-test-case-name"
+              className="block space-y-1 text-sm"
+            >
+              Internal name
+              <Input
+                id="ai-test-case-name"
+                value={name}
+                maxLength={80}
+                minLength={3}
+                required
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+            <label className="block space-y-1 text-sm">
+              Tax year
+              <select
+                className="flex h-8 w-full rounded-lg border border-input bg-background px-2 text-sm"
+                value={taxYear}
+                onChange={(event) => setTaxYear(event.target.value)}
+              >
+                {TAX_YEAR_OPTIONS.map((year) => (
+                  <option key={year}>{year}</option>
+                ))}
+              </select>
+            </label>
+            {createError && (
+              <p role="alert" className="text-sm text-destructive">
+                Could not create the case. Your entries are kept; try again.
+              </p>
+            )}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setCreateOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                Create case
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       <Dialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DialogContent>
           <DialogHeader>

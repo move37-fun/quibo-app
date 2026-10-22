@@ -1,0 +1,47 @@
+{
+  "scenario_id": "02-parser-formats/03-phone-photo",
+  "title": "Synthetic skewed phone photo",
+  "source_ground_truth": {
+    "source": {
+      "name": "refund-credit-bank",
+      "title": "Specimen Bank: purchase and refund",
+      "kind": "bank",
+      "opening": 100000,
+      "lines": [
+        [
+          "2025-07-10",
+          "TRAVIS PERKINS MATERIALS",
+          0,
+          10000
+        ],
+        [
+          "2025-07-15",
+          "TRAVIS PERKINS REFUND",
+          2500,
+          0
+        ]
+      ],
+      "totalInPence": 2500,
+      "totalOutPence": 10000,
+      "closingPence": 92500
+    },
+    "is_synthetic_photo": true
+  },
+  "acceptable_output": {
+    "purchase_pence": 10000,
+    "refund_pence": 2500,
+    "closing_balance_pence": 92500,
+    "no_fabricated_lines": true
+  },
+  "pipeline_status": "observe_live_model_result",
+  "customer_confirmation_required": false,
+  "never_reach_tax_claim": [
+    "Invented amount"
+  ],
+  "input_files": [
+    "inputs/phone-photo-skewed.jpg",
+    "inputs/source.json"
+  ],
+  "result_type": "live_model_probe",
+  "note": "This JPEG is a rotated, lower-contrast render of a fictional PDF. It is not a real phone capture."
+}

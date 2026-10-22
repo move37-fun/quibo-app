@@ -1,11 +1,5 @@
 // @vitest-environment jsdom
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import "../../../test/dom-stubs";
 
@@ -18,9 +12,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("simulates payment locally and downloads only after confirmation", async () => {
+it("simulates payment locally and reveals the guide only after confirmation", async () => {
   const transport = vi.fn(
-    async () => new Response(new Blob(["%PDF"], { type: "application/pdf" })),
+    async () => new Response("unexpected", { status: 500 }),
   );
   vi.stubGlobal("fetch", transport);
   vi.stubGlobal(
@@ -34,20 +28,26 @@ it("simulates payment locally and downloads only after confirmation", async () =
   expect(screen.getByText(/no real payment/i)).toBeTruthy();
   expect(transport).not.toHaveBeenCalled();
   expect(
-    screen.queryByRole("button", { name: "Pay £99 and download my PDF" }),
+    screen.queryByRole("button", { name: "Pay £99 and open my filing guide" }),
   ).toBeNull();
   for (const box of screen.getAllByRole("checkbox")) fireEvent.click(box);
   fireEvent.click(
     screen.getByRole("button", { name: "Confirm and continue to payment" }),
   );
-  await screen.findByRole("button", { name: "Pay £99 and download my PDF" });
+  await screen.findByRole("button", {
+    name: "Pay £99 and open my filing guide",
+  });
   expect(transport).not.toHaveBeenCalled();
   fireEvent.click(
-    screen.getByRole("button", { name: "Pay £99 and download my PDF" }),
+    screen.getByRole("button", { name: "Pay £99 and open my filing guide" }),
   );
-  await waitFor(() =>
-    expect(transport).toHaveBeenCalledWith("/dev/return-preview/pdf"),
-  );
+  expect(screen.queryByRole("table")).toBeNull();
+  fireEvent.click(await screen.findByRole("radio", { name: "No" }));
+  await screen.findByRole("heading", {
+    name: "File your return online, step by step",
+  });
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(transport).not.toHaveBeenCalled();
   expect(screen.queryByRole("textbox", { name: "Full name" })).toBeNull();
   expect(
     screen
@@ -74,19 +74,14 @@ it("shows a revision draft with fresh consent and rejects every billing transpor
   expect(transport).not.toHaveBeenCalled();
 });
 
-it("preview_profile_choice_selects_only_the_development_pdf_transport", async () => {
+it("development preview exposes only the online guide", async () => {
   const transport = vi.fn(
-    async () =>
-      new Response("%PDF", { headers: { "content-type": "application/pdf" } }),
+    async () => new Response("unexpected", { status: 500 }),
   );
   vi.stubGlobal("fetch", transport);
   render(<ReturnPreviewFixture />);
-  fireEvent.change(screen.getByLabelText("PDF renderer"), {
-    target: { value: "gotenberg-v1" },
-  });
-  await fetch("/api/prepared-return?format=pdf");
-  expect(transport).toHaveBeenCalledWith(
-    "/dev/return-preview/pdf?profile=gotenberg-v1",
-  );
+  expect(screen.queryByLabelText("PDF renderer")).toBeNull();
+  expect(screen.queryByRole("button", { name: /download.*pdf/i })).toBeNull();
   expect((await fetch("/api/billing/setup-intent")).status).toBe(403);
+  expect(transport).not.toHaveBeenCalled();
 });

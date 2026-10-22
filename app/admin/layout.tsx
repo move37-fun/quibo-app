@@ -57,7 +57,7 @@ export default async function AdminLayout({
         <SidebarInset className="min-w-0">
           {/* Sticky top bar: sidebar toggle + breadcrumb trail (replaces the
               static "Admin" label) + the ⌘K palette trigger, right-aligned. */}
-          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+          <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-4">
             <SidebarTrigger className="-ml-1" />
             <AdminBreadcrumb />
             {/* Client island: owns both the trigger button and the dialog, so the

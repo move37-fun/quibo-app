@@ -1,0 +1,51 @@
+{
+  "specimen": true,
+  "periodStart": "2025-10-06",
+  "periodEnd": "2025-11-05",
+  "openingBalancePence": 100000,
+  "closingBalancePence": 154711,
+  "transactions": [
+    {
+      "date": "2025-10-06",
+      "description": "FICTIONAL CONTRACTOR PAYMENT",
+      "moneyInPence": 75000,
+      "moneyOutPence": null
+    },
+    {
+      "date": "2025-10-07",
+      "description": "FINEFIELD FOODS",
+      "moneyInPence": null,
+      "moneyOutPence": 3500
+    },
+    {
+      "date": "2025-10-08",
+      "description": "PENALTY FREE PARKING",
+      "moneyInPence": null,
+      "moneyOutPence": 1200
+    },
+    {
+      "date": "2025-10-09",
+      "description": "SAFETY FIRST FASHION",
+      "moneyInPence": null,
+      "moneyOutPence": 7900
+    },
+    {
+      "date": "2025-10-10",
+      "description": "BUSINESS CLASS GYM",
+      "moneyInPence": null,
+      "moneyOutPence": 2999
+    },
+    {
+      "date": "2025-10-11",
+      "description": "CIS TAX FREE CAFE",
+      "moneyInPence": null,
+      "moneyOutPence": 1540
+    },
+    {
+      "date": "2025-10-12",
+      "description": "EXPENSES DIRECT LTD",
+      "moneyInPence": null,
+      "moneyOutPence": 3150
+    }
+  ]
+}

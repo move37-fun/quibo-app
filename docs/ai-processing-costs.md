@@ -1,0 +1,87 @@
+# AI processing costs in admin
+
+Each lead's Overview includes **Recorded AI cost (USD)**. The figure is an
+estimate from new Claude API requests recorded by Quibo and the published price
+version saved with each response. Anthropic bills in USD; this view performs no
+GBP conversion and excludes discounts, credits and taxes.
+
+## Reading the card
+
+- **Estimated** is the priced sum of all recorded requests for this lead,
+  including unsuccessful responses and real retries. Parsing and categorisation
+  have separate subtotals. Removed documents and superseded batches still count.
+- **Partial** means some requests have unknown usage, pending finalisation or
+  unsupported pricing. Those requests are excluded from the priced sum. Their
+  count is visible; their detail cost is **Unknown**. If none can be priced, the
+  total itself is **Unknown**.
+- **No AI costs recorded** means the ledger has no rows for this lead. It does
+  not assert that processing was free. There is no historical backfill: usage
+  from before this release is excluded.
+- **AI cost information unavailable** means the accounting read failed. The
+  remaining lead detail remains usable.
+- **Request details** shows each attempt's stage, model, outcome, token counts,
+  estimate and provider request ID. AI Testing calls belong to the test lead and
+  carry a **Test run** label. Reusing a saved result creates no new cost row.
+- **Open Anthropic cost dashboard** opens the workspace report at
+  `https://platform.claude.com/cost`. Anthropic does not provide a Quibo lead
+  filter. Detailed lead attribution is shown within Quibo; the external report
+  remains the source for invoiced spending.
+
+The sum is computed in PostgreSQL across the whole ledger, independently of the
+25-row detail pages. Prices and monetary totals use integer nanodollars, returned
+as decimal strings. Totals are rounded for display; positive sub-cent totals
+show `< US$0.01`. Request details show up to six fractional digits.
+
+## Capture and failure behaviour
+
+`lib/anthropic/tracked-message.ts` observes each physical HTTP attempt through
+the SDK's per-attempt middleware. It preserves the existing streaming request,
+retry policy and timeout behaviour. Its callers provide server-resolved lead,
+canonical document, batch and test-run IDs. The ledger stores usage and safe
+accounting metadata only, never documents, prompts, responses or credentials.
+
+The pending row must persist **before** a new request is sent. An unavailable
+ledger therefore pauses new AI processing with a safe transport error. No paid
+request is made to test whether accounting works.
+
+Final usage is saved before stop-reason or downstream parsing checks. A refusal,
+token-ceiling truncation, invalid response or failed reconciliation can still
+cost money. A disconnected stream has unknown final usage. When finalisation
+fails after a model call, its pending row remains visible as unknown; the model
+result is preserved and is never re-sent to repair accounting. An operator can
+use the request ID and timestamp when investigating Anthropic's report. There
+is no automatic repair job or new human alert channel.
+
+## Schema and rollout
+
+1. Apply `20261020160000_ai_api_request_costs.sql` through the normal deployment
+   flow before shipping the Worker. It adds `ai_api_requests`, immutable evidence
+   guards, idempotent `finalize_ai_api_request`, and `read_lead_ai_costs`.
+2. Browser roles have no table or RPC permissions; the server's service role
+   reads and writes the ledger. Attribution IDs have no cascading foreign keys,
+   so deleting a source or test case does not erase the accounting evidence.
+3. Deploy the complete reader/writer change to staging, then promote through the
+   established release flow. No new secret or external integration is required.
+   Never use the read-only production connector for migrations.
+4. If the new Worker encounters an old schema, it withholds AI sends and shows
+   unavailable costs. Other customer screens remain compatible.
+5. Worker rollback preserves the additive table and existing evidence, but
+   requests made by an older Worker are untracked. Do not describe totals as
+   complete lifetime spending after a rollback or mixed-version interval.
+
+## Price changes and validation
+
+`config/ai-pricing.ts` contains versioned rates with source and verification date.
+Add a new version when prices change; never rewrite an existing version or saved
+snapshot. Unsupported model IDs, service tiers, geography or speed are unpriced.
+Cache-write duration subtotals are charged once, and inclusive output usage is
+not increased again for thinking tokens.
+
+Verification uses fake upstream SSE with the real SDK and an isolated PGlite
+database. Run `npm test -- test/ai-costs-flow.test.ts test/ai-costs-migration.test.ts
+lib/anthropic/tracked-message.test.ts`, then the repository's full test, lint,
+type, copy, build and Cloudflare preview checks. UI fixtures and screenshots must
+use synthetic data; no paid request or customer statement is needed.
+
+Sources: [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing),
+[Usage and Cost API](https://platform.claude.com/docs/en/manage-claude/usage-cost-api).

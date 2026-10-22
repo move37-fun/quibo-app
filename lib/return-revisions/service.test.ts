@@ -1,4 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+
+const stagePdf = vi.hoisted(() =>
+  vi.fn(() => {
+    throw new Error("renderer unavailable");
+  }),
+);
+vi.mock("./pdf", () => ({ stageRevisionPdf: stagePdf }));
+
 import type { OwnedRevisionCase } from "./ownership";
 import { publishReturnRevision, startReturnRevision } from "./service";
 import { MemoryRevisionStore } from "./store";
@@ -110,10 +118,6 @@ describe("publish paid revisions without billing", () => {
       purchase: async () => purchase,
       candidate: vi.fn(async () => structuredClone(candidate)),
       declaration: vi.fn(async () => ({ id: "declaration", leadId: "lead" })),
-      stage: vi.fn(async () => {
-        store.recordArtifact("artifact", "lead");
-        return "artifact";
-      }),
     };
     return {
       store,
@@ -133,7 +137,7 @@ describe("publish paid revisions without billing", () => {
     deps.candidate.mockRejectedValue(new Error("live answers changed"));
     expect(await publishReturnRevision(owner, input, deps)).toEqual(first);
     expect(await store.listPublished(purchase.id)).toHaveLength(1);
-    expect(deps.stage).toHaveBeenCalledOnce();
+    expect(first.kind === "published" && first.revision.artifactId).toBeNull();
     expect(billingForbidden.charge).not.toHaveBeenCalled();
     expect(billingForbidden.setup).not.toHaveBeenCalled();
     expect(
@@ -144,8 +148,17 @@ describe("publish paid revisions without billing", () => {
       ),
     ).toMatchObject({ kind: "error" });
   });
-  it("rejects mismatched consent and does not stage a PDF", async () => {
+  it("publishes a paid guide revision when PDF rendering is unavailable", async () => {
     const { deps, input } = await setup();
+    const result = await publishReturnRevision(owner, input, deps);
+    expect(result.kind).toBe("published");
+    expect(
+      result.kind === "published" && result.revision.artifactId,
+    ).toBeNull();
+    expect(stagePdf).not.toHaveBeenCalled();
+  });
+  it("rejects mismatched consent before publishing", async () => {
+    const { store, deps, input } = await setup();
     deps.declaration.mockResolvedValue({
       id: "old-declaration",
       leadId: "lead",
@@ -154,14 +167,13 @@ describe("publish paid revisions without billing", () => {
       kind: "error",
       code: "declaration_required",
     });
-    expect(deps.stage).not.toHaveBeenCalled();
+    expect(await store.listPublished(purchase.id)).toHaveLength(0);
   });
-  it("refuses source changes after PDF preparation", async () => {
+  it("refuses a changed source version before publication", async () => {
     const { store, deps, input } = await setup();
-    deps.stage.mockImplementation(async () => {
-      store.recordArtifact("artifact", "lead");
+    deps.candidate.mockImplementation(async () => {
       store.advanceSourceVersion("lead");
-      return "artifact";
+      return structuredClone(candidate);
     });
     expect(await publishReturnRevision(owner, input, deps)).toEqual({
       kind: "error",
@@ -170,7 +182,7 @@ describe("publish paid revisions without billing", () => {
     expect(await store.listPublished(purchase.id)).toHaveLength(0);
   });
   it("rejects extra flag acknowledgments", async () => {
-    const { deps, input } = await setup();
+    const { store, deps, input } = await setup();
     expect(
       await publishReturnRevision(
         owner,
@@ -178,15 +190,10 @@ describe("publish paid revisions without billing", () => {
         deps,
       ),
     ).toMatchObject({ kind: "error", code: "second_check_flags" });
-    expect(deps.stage).not.toHaveBeenCalled();
+    expect(await store.listPublished(purchase.id)).toHaveLength(0);
   });
-  it("fails closed for PDF staging failure and foreign drafts", async () => {
+  it("refuses foreign drafts", async () => {
     const { deps, input } = await setup();
-    deps.stage.mockResolvedValue(null as never);
-    expect(await publishReturnRevision(owner, input, deps)).toEqual({
-      kind: "error",
-      code: "pdf_unavailable",
-    });
     expect(
       await publishReturnRevision({ ...owner, leadId: "other" }, input, deps),
     ).toEqual({ kind: "error", code: "not_found" });

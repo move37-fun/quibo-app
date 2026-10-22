@@ -120,11 +120,13 @@ vi.mock("@/lib/admin/data", () => ({
 }));
 
 const getBatch = vi.fn();
+const readBatch = vi.fn();
 const createSignedUrl = vi.fn();
 const listBatchIdsForLead = vi.fn();
 vi.mock("@/lib/bank-statements/store", () => ({
   getBankStatementStore: () => ({
     getBatch,
+    readBatch,
     createSignedUrl,
     listBatchIdsForLead,
   }),
@@ -407,6 +409,11 @@ beforeEach(() => {
     leadId: LEAD,
     files: [makeFile(FILE_PATH)],
   });
+  readBatch.mockReset();
+  readBatch.mockImplementation(async (id: string) => {
+    const batch = await getBatch(id);
+    return batch ? { kind: "found", batch } : { kind: "absent" };
+  });
   createSignedUrl.mockReset();
   createSignedUrl.mockResolvedValue(SIGNED_URL);
 
@@ -429,6 +436,7 @@ afterEach(() => {
 
 describe("runParseFile", () => {
   it("reads, sends and stores only the pinned test-run document", async () => {
+    const onModelResponse = vi.fn().mockResolvedValue(true);
     const hash = createHash("sha256")
       .update(new Uint8Array([1, 2, 3]))
       .digest("hex");
@@ -453,6 +461,7 @@ describe("runParseFile", () => {
         },
         getSignedUrl: async () => SIGNED_URL,
         onRequestPrepared: async () => true,
+        onModelResponse,
       },
     });
     expect(result).toMatchObject({
@@ -472,6 +481,12 @@ describe("runParseFile", () => {
       expect.objectContaining({
         promptVersion: expect.objectContaining({ text: "test prompt" }),
         document: expect.objectContaining({ id: "doc-1", sha256: hash }),
+        costContext: {
+          leadId: LEAD,
+          batchId: BATCH,
+          documentId: "doc-1",
+          testRunId: "run-2",
+        },
         onRequestPrepared: expect.any(Function),
       }),
     );
@@ -479,6 +494,46 @@ describe("runParseFile", () => {
       expect.objectContaining({
         testRunId: "run-2",
         promptText: "test prompt",
+      }),
+    );
+    expect(onModelResponse).toHaveBeenCalledWith(RECONCILING_JSON);
+  });
+  it("stops a test parse before saving a proposal when raw evidence cannot be saved", async () => {
+    const hash = createHash("sha256")
+      .update(new Uint8Array([1, 2, 3]))
+      .digest("hex");
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [{ ...makeFile(FILE_PATH), id: "doc-1", sha256: hash }],
+    });
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: true,
+      actor: null,
+      testRun: {
+        id: "run-2",
+        expectedDocument: {
+          id: "doc-1",
+          sha256: hash,
+          path: FILE_PATH,
+          mimeType: "application/pdf",
+          sourceType: "bank",
+        },
+        getSignedUrl: async () => SIGNED_URL,
+        onRequestPrepared: async () => true,
+        onModelResponse: async () => false,
+      },
+    });
+    expect(result).toMatchObject({
+      kind: "ok",
+      report: { outcome: "failed", reconCode: "evidence_failed" },
+    });
+    expect(recordParsedStatement).toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcome: "failed",
+        reconCode: "evidence_failed",
       }),
     );
   });
@@ -783,6 +838,27 @@ describe("runParseFile", () => {
 
     expect(result).toEqual({ kind: "refused", code: "not_found", status: 404 });
     expect(createSignedUrl).not.toHaveBeenCalled();
+  });
+
+  it("reports a batch read error as unavailable rather than not_found", async () => {
+    readBatch.mockResolvedValue({
+      kind: "unreadable",
+      error: "temporary timeout",
+    });
+
+    const result = await runParseFile({
+      batchId: BATCH,
+      index: 0,
+      force: false,
+      actor: null,
+    });
+
+    expect(result).toEqual({
+      kind: "refused",
+      code: "read_failed",
+      status: 503,
+    });
+    expect(sendStatementForParse).not.toHaveBeenCalled();
   });
 
   it("reports file_unavailable without transmitting when the signed URL is null", async () => {
@@ -1112,6 +1188,7 @@ describe("runParseFile", () => {
 
 describe("runCategorize", () => {
   it("categorizes only its own run evidence with its pinned prompt", async () => {
+    const onModelResponse = vi.fn().mockResolvedValue(true);
     getBatch.mockResolvedValue({
       id: BATCH,
       leadId: LEAD,
@@ -1125,6 +1202,7 @@ describe("runCategorize", () => {
         id: "run-2",
         expectedDocumentIds: ["doc-1"],
         onRequestPrepared: async () => true,
+        onModelResponse,
       },
     });
     expect(result.kind).toBe("ok");
@@ -1137,6 +1215,7 @@ describe("runCategorize", () => {
     expect(resolveLivePromptVersion).not.toHaveBeenCalled();
     expect(sendGroupsForCategorize).toHaveBeenCalledWith(
       expect.objectContaining({
+        costContext: { leadId: LEAD, batchId: BATCH, testRunId: "run-2" },
         promptVersion: expect.objectContaining({ text: "test prompt" }),
         onRequestPrepared: expect.any(Function),
       }),
@@ -1147,6 +1226,31 @@ describe("runCategorize", () => {
         promptText: "test prompt",
       }),
     ]);
+    expect(onModelResponse).toHaveBeenCalledWith(expect.any(String));
+  });
+  it("does not persist categories when test raw evidence cannot be saved", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [{ ...makeFile(FILE_PATH), id: "doc-1" }],
+    });
+    const result = await runCategorize({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+      testRun: {
+        id: "run-2",
+        expectedDocumentIds: ["doc-1"],
+        onRequestPrepared: async () => true,
+        onModelResponse: async () => false,
+      },
+    });
+    expect(result).toEqual({
+      kind: "refused",
+      code: "evidence_failed",
+      status: 503,
+    });
+    expect(recordProposals).not.toHaveBeenCalled();
   });
   /**
    * The READY baseline every test below breaks exactly one part of: one file, one

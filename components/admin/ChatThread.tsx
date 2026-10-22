@@ -80,7 +80,7 @@ export function ChatThread({
   /** The matched lead's name, when there is one. Null keeps the number as the label. */
   leadName?: string | null;
   /**
-   * "View lead" target. Explicit rather than derived from `leadId`, so a self-referential
+   * Name-link target. Explicit rather than derived from `leadId`, so a self-referential
    * link (the lead-detail page's own WhatsApp card) is impossible by construction: that
    * call site has a `leadId` but no reason to link to the page it's already on, so it
    * simply omits this prop instead of having to remember to suppress a derived link.
@@ -457,14 +457,7 @@ export function ChatThread({
                     outbound ? "items-end" : "items-start",
                   )}
                 >
-                  <div
-                    className={cn(
-                      "max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
-                      outbound
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-foreground",
-                    )}
-                  >
+                  <div className="max-w-[80%] rounded-lg border border-border px-3 py-2 text-sm whitespace-pre-wrap text-foreground">
                     {m.body}
                   </div>
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -597,7 +590,7 @@ export function ChatThread({
 
 /**
  * Thread header: avatar + name/number, the 24h-window badge, the "no reply needed"
- * dismissal control, and an optional "View lead" link. Pure — no state — so the caller
+ * dismissal control, and an optional lead link on the name. Pure — no state — so the caller
  * decides entirely via props whether there is anything to identify (this only renders
  * when ChatThread has a non-null `contact`), whether there is anything to dismiss
  * (`canDismiss`), and whether a lead link makes sense (`leadHref`, never derived here
@@ -646,7 +639,16 @@ function ChatThreadHeader({
       </Avatar>
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="truncate font-semibold">{headerLabel}</span>
+          {leadHref ? (
+            <Link
+              href={leadHref}
+              className="truncate font-semibold underline-offset-4 hover:underline focus-visible:underline"
+            >
+              {headerLabel}
+            </Link>
+          ) : (
+            <span className="truncate font-semibold">{headerLabel}</span>
+          )}
           {/* role="status": this flips on an AutoRefresh tick when the 24h window
               closes/opens, so a screen-reader user needs the same live announcement
               sighted colour gives. */}
@@ -706,14 +708,6 @@ function ChatThreadHeader({
             </p>
           ) : null}
         </div>
-      ) : null}
-      {leadHref ? (
-        <Link
-          href={leadHref}
-          className="shrink-0 text-xs text-primary underline-offset-4 hover:underline"
-        >
-          View lead
-        </Link>
       ) : null}
     </div>
   );
@@ -902,7 +896,7 @@ function TemplateComposer({
           ))}
 
           {/* The exact text the customer will receive. */}
-          <p className="whitespace-pre-wrap rounded-md bg-muted p-2 text-sm">
+          <p className="whitespace-pre-wrap rounded-md border p-2 text-sm">
             {renderTemplateBody(selected.body, values)}
           </p>
 

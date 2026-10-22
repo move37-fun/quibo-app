@@ -60,7 +60,7 @@ export default function AdminError({
       <Card className="w-full max-w-xl">
         <CardHeader>
           <div className="flex items-start gap-3">
-            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+            <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg text-destructive">
               <TriangleAlert className="size-5" />
             </span>
             <div className="space-y-1">
@@ -84,12 +84,12 @@ export default function AdminError({
           {error.digest ? (
             <p className="text-sm text-muted-foreground">
               Quote this reference when reporting it:{" "}
-              <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+              <code className="rounded border px-1.5 py-0.5 font-mono text-xs text-foreground">
                 {error.digest}
               </code>
             </p>
           ) : error.message ? (
-            <p className="rounded-lg bg-muted px-3 py-2 font-mono text-xs break-words text-muted-foreground">
+            <p className="rounded-lg border px-3 py-2 font-mono text-xs break-words text-muted-foreground">
               {error.message}
             </p>
           ) : null}

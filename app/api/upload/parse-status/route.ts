@@ -60,7 +60,7 @@ import { readPipelinePauses } from "@/lib/bank-statements/pipeline-queue";
  * `getProposalsForBatch`: see its own note further down.
  *
  * ---------------------------------------------------------------------------
- * TOKEN ONLY. Task 8 removed the `leadId` fallback this route used to accept.
+ * Verified session ownership or a private token. A bare lead id is refused.
  * ---------------------------------------------------------------------------
  * A lead id is not a credential. It used to survive in sessionStorage, which is
  * exactly how the calculator's now-deleted done screen stayed readable with no
@@ -87,7 +87,7 @@ import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { batchCategorizationAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
-import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { loadAutomaticRetryPaths } from "@/lib/upload/automatic-document-retry";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
 import {
@@ -95,13 +95,10 @@ import {
   isAiReviewComplete,
   type ParseProgressBatch,
 } from "@/lib/upload/parse-progress";
+import { resolveCaseRequest } from "@/lib/upload/resolve-case-request";
 
 // Per-token live state — must never be cached.
 export const dynamic = "force-dynamic";
-
-function isNonEmptyString(v: unknown): v is string {
-  return typeof v === "string" && v.trim().length > 0;
-}
 
 /** The one non-distinguishing answer. See the no-enumeration note above. */
 const noProgress = () => NextResponse.json({ ok: true, progress: null });
@@ -109,6 +106,8 @@ const noProgress = () => NextResponse.json({ ok: true, progress: null });
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     token?: unknown;
+    ownership?: unknown;
+    automaticRecovery?: unknown;
   } | null;
 
   // UNPARSEABLE JSON IS A CLIENT ERROR, NOT A CREDENTIAL CLAIM — it cannot
@@ -121,27 +120,21 @@ export async function POST(request: Request) {
     );
   }
 
-  const token = isNonEmptyString(body.token) ? body.token : null;
+  const owned = await resolveCaseRequest(body);
+  if (owned instanceof Response) return owned;
+  if (!owned) return noProgress();
+  const { leadId, referenceScope: token } = owned;
 
-  // A PARSED BODY WITH NO USABLE TOKEN ANSWERS EXACTLY LIKE AN UNKNOWN ONE. Non-
-  // enumeration constrains responses that vary with SERVER STATE: a missing
-  // token, an empty one, or a lead id sent instead (the shape Task 8 removed)
-  // must all answer identically whether or not they name a real case, because
-  // the caller already knows what they sent — so no 400, no distinct message.
-  if (!token) return noProgress();
-
-  // `findLeadForUnexpiredToken` deliberately ignores `identity_claimed`, so a
-  // subbie who has already submitted their CIS identity still gets an answer —
-  // they are the likeliest person to be watching.
-  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
-  if (!leadId) return noProgress();
-
+  const retryPaths =
+    body.automaticRecovery === false
+      ? new Set<string>()
+      : await loadAutomaticRetryPaths(leadId);
   const store = getBankStatementStore();
   // Read together: this endpoint is polled, so the CIS read rides alongside the batch
   // list rather than adding a second round trip to every tick.
   const [batchIds, cis] = await Promise.all([
     store.listBatchIdsForLead(leadId),
-    loadCisArrival(leadId, token),
+    loadCisArrival(leadId, token, retryPaths),
   ]);
 
   /**
@@ -223,6 +216,20 @@ export async function POST(request: Request) {
       parsedRows,
     );
 
+    // Suppress the first failure before it reaches any warning or totals. The
+    // opaque replacement handle still arms recovery when its family is collapsed.
+    const automaticRetries = new Map<number, string>();
+    statuses.forEach((status, index) => {
+      const path = batch.files[index]?.path;
+      if (status.kind === "failed" && path && retryPaths.has(path)) {
+        automaticRetries.set(
+          index,
+          documentRemovalReference(token, leadId, path),
+        );
+        statuses[index] = { kind: "unparsed" };
+      }
+    });
+
     // A FAILED READ IS NOT "NOT CATEGORISED YET", so null is carried through
     // rather than flattened to false: `buildParseProgress` answers `unknown` and
     // the screen draws no categorise line. Flattening would tell a subbie whose
@@ -245,6 +252,14 @@ export async function POST(request: Request) {
       cardAccount: batch.cardAccount,
       files: batch.files.map((file, fileIndex) => ({
         ...file,
+        ...(automaticRetries.has(fileIndex)
+          ? { automaticRetryRef: automaticRetries.get(fileIndex) }
+          : {}),
+        ...(file.path &&
+        (automaticRetries.has(fileIndex) ||
+          statuses[fileIndex]?.kind === "failed")
+          ? { reuploadRef: documentRemovalReference(token, leadId, file.path) }
+          : {}),
         fileRef: holdReference(token, batchId, fileIndex),
         openRef: holdReference(token, batchId, fileIndex),
         removeRef: file.path
@@ -256,20 +271,6 @@ export async function POST(request: Request) {
             (!retry.claimed_at ||
               processing.readingIndices.includes(fileIndex)),
         ),
-        ...(processing &&
-        !processing.live &&
-        processing.attemptCount < 29 &&
-        proposalRows?.length === 0 &&
-        !processing.retries.some((retry) => retry.file_index === fileIndex) &&
-        statuses[fileIndex]?.kind === "failed" &&
-        parsedRows.filter((row) => row.filePath === file.path).at(-1)
-          ?.reconCode === "invalid_response" &&
-        !parsedRows
-          .filter((row) => row.filePath === file.path)
-          .at(-1)
-          ?.detail?.startsWith("source_mismatch:")
-          ? { retryRef: holdReference(token, batchId, fileIndex) }
-          : {}),
         ...(statuses[fileIndex]?.kind === "failed"
           ? { holdRef: holdReference(token, batchId, fileIndex) }
           : {}),

@@ -3,10 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { type Trade, withArticle } from "@/config/trades";
-import {
-  multiYearBandFor,
-  shouldShowLowFigureNudge,
-} from "@/lib/engine/calculator";
+import { shouldShowLowFigureNudge } from "@/lib/engine/calculator";
 import type { RefundEstimate } from "@/lib/engine/types";
 import { formatGBP, parseMoney } from "@/lib/format";
 
@@ -27,7 +24,6 @@ function ResultStep({
   taxYear,
   monthlyPay,
   assetsEntered,
-  onEdit,
   onWantExact,
 }: {
   estimate: RefundEstimate;
@@ -37,29 +33,35 @@ function ResultStep({
   /**
    * The monthly figure the subbie actually typed, as typed.
    *
-   * Shown because "Income used" below is a number they never entered — we derived
-   * it by grossing this up to a year (see `annualGrossFromMonthlyNet`). An
-   * unexplained £45,000 against a remembered "£3,000" reads as us having got it
-   * wrong, and quietly showing a derived figure as though it were theirs is the
-   * kind of thing that costs trust on the one screen where trust is the product.
+   * Kept beside the result so the subbie can check which input produced it.
    */
   monthlyPay: string;
   /** True if the subbie entered an asset purchase — shows the note that
    *  those figures are recorded for the accountant but not in this estimate. */
   assetsEntered: boolean;
-  onEdit: () => void;
   onWantExact: () => void;
 }) {
-  const { low, high, noRefundDue, breakdown } = estimate;
+  const { low, high, noRefundDue } = estimate;
   // The typed monthly figure, normalised for display ("3,000" and "£3000" must both
   // render as £3,000). Null when it does not parse — see the guard on its caption.
   const monthlyNet = parseMoney(monthlyPay);
-  // Illustrative 3–4 year total, derived from the single-year range. Null (and so
-  // not rendered) when disabled in config or when there's no single-year refund.
-  const band = multiYearBandFor(low, high);
   // Soft, honest steer when the single-year figure is low — never hides the
   // estimate; config decides the threshold/basis (see lowFigureNudge).
   const showNudge = shouldShowLowFigureNudge(low, high);
+  // Join conditional notes into one paragraph without empty sentences or spacing gaps.
+  const estimateNotes = [
+    monthlyNet !== null
+      ? `Worked out from ${formatGBP(monthlyNet)} a month, after CIS came off.`
+      : null,
+    "This is an estimate based on the information you provided, not a filed tax return.",
+    estimate.expensesWereDefaulted
+      ? `Expenses estimated using ${withArticle(trade.name)} average.`
+      : null,
+    estimate.cisWasDefaulted ? "CIS assumed at the standard 20%." : null,
+    "We haven’t adjusted for Marriage Allowance, other income, pensions, student loans or other personal circumstances, which may change your actual refund.",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <div>
@@ -87,16 +89,6 @@ function ResultStep({
             {formatGBP(low)} <span className="text-muted-foreground">–</span>{" "}
             {formatGBP(high)}
           </p>
-          {band && (
-            <p className="text-muted-foreground mt-3 text-sm">
-              Most CIS subbies claim 3–4 years back. If your other years look
-              similar, that&rsquo;s roughly{" "}
-              <span className="text-foreground font-semibold">
-                {formatGBP(band.low)}–{formatGBP(band.high)}
-              </span>{" "}
-              in total. We work out each year separately on your real figures.
-            </p>
-          )}
           {showNudge && (
             <p className="text-muted-foreground mt-3 text-sm">
               At this level, once our fee comes off, the gain may be small.
@@ -106,90 +98,7 @@ function ResultStep({
         </>
       )}
 
-      <dl className="bg-muted mt-5 grid grid-cols-2 gap-3 rounded-2xl p-4 text-sm">
-        <Row
-          label="Year's pay before CIS"
-          value={formatGBP(breakdown.totalPaidBeforeDeductions)}
-        />
-        {/* Materials sits between "Income used" and "Expenses" in a list whose
-            other rows DO subtract down to profit, so without the qualifier a
-            subbie reads 40,000 − 10,000 − 7,500 and gets 22,500 where we show
-            32,500. Since Aaron's 2026-08-13 ruling the figure is not a cost at
-            all — it only tells us the labour element CIS was charged on — so the
-            label has to say "not deducted" or the arithmetic looks broken. */}
-        {breakdown.materials > 0 && (
-          <Row
-            label="Materials (no CIS, not deducted)"
-            value={formatGBP(breakdown.materials)}
-          />
-        )}
-        <Row label="Expenses" value={formatGBP(breakdown.expenses)} />
-        {/* THE ALLOWANCE IS SHOWN, NOT IMPLIED. This row used to read "Taxable
-            profit £32,400" with no allowance line, so the panel looked like we
-            had taxed the whole profit and forgotten everyone's £12,570 (James,
-            8 Sep 2026, reading it as a fundamental error). We hadn't — income
-            tax has always been charged on profit − allowance — but a figure the
-            subbie can't see is a figure they can't check, and this is the screen
-            whose entire job is to be believed. Both figures come off the
-            breakdown rather than being re-derived here, so the £12,570 stays in
-            config/tax-rates.ts and cannot drift from the engine's. */}
-        <Row label="Profit" value={formatGBP(breakdown.profit)} />
-        <Row
-          label="Tax-free allowance"
-          value={`−${formatGBP(breakdown.personalAllowance)}`}
-        />
-        <Row
-          label="Taxable income"
-          value={formatGBP(breakdown.taxableIncome)}
-        />
-        <Row label="Tax + NIC due" value={formatGBP(breakdown.taxDue)} />
-        <Row label="CIS deducted" value={formatGBP(breakdown.cisDeducted)} />
-        <Row
-          label="Est. refund"
-          value={formatGBP(Math.max(0, breakdown.refund))}
-        />
-      </dl>
-
-      {/* Shows our working for the one row the subbie did not type. Rendered only
-          when the monthly figure parses, so a restored session that somehow lacks
-          it degrades to silence rather than to "from £NaN a month".
-
-          ⚠️ "AFTER CIS came off", not before: `monthlyNet` is the figure the subbie
-          typed, which is pay AS RECEIVED — the contractor's 20% has already gone.
-          It said "before" until 8 Sep 2026 (James), which described the grossed-up
-          annual figure in the row above, not this one. EstimatePanel's version of
-          this sentence names `totalPaidBeforeDeductions` and so correctly says
-          "before" — the two captions are about different figures and must not be
-          made to match. */}
-      {monthlyNet !== null && (
-        <p className="text-muted-foreground mt-2 text-xs">
-          Worked out from {formatGBP(monthlyNet)} a month, after CIS came off.
-          Not right? Edit your numbers below.
-        </p>
-      )}
-
-      <p className="text-muted-foreground mt-3 text-xs">
-        These figures are an estimate based on the information you provided, not
-        a filed tax return.
-      </p>
-
-      {(estimate.expensesWereDefaulted || estimate.cisWasDefaulted) && (
-        <p className="text-muted-foreground mt-3 text-xs">
-          {estimate.expensesWereDefaulted &&
-            `Expenses estimated using ${withArticle(trade.name)} average. `}
-          {estimate.cisWasDefaulted && "CIS assumed at the standard 20%. "}
-          Add your real figures for a tighter estimate.
-        </p>
-      )}
-
-      <p className="text-muted-foreground mt-3 text-xs">
-        This estimate is based only on the figures you&rsquo;ve entered and
-        assumes no other personal circumstances apply. Things like the Marriage
-        Allowance, other income, a pension or a student loan can change the
-        final figure, and we&rsquo;ve not adjusted for any because you&rsquo;ve
-        not told us about them. If any apply to you, your actual refund may
-        differ.
-      </p>
+      <p className="text-muted-foreground mt-3 text-xs">{estimateNotes}</p>
 
       {/* The engine only holds the signed-off current-year (2025/26) rates, so an
           earlier claim year is estimated on those as a guide. Be honest about it;
@@ -213,23 +122,10 @@ function ResultStep({
       <Button onClick={onWantExact} className="w-full mt-5">
         Want the exact figure? →
       </Button>
-      <Button variant="subtle-link" onClick={onEdit} className="w-full mt-3">
-        Edit my numbers
-      </Button>
 
       <p className="text-muted-foreground mt-3 text-center text-xs">
         Not a guarantee. You can also claim free at gov.uk.
       </p>
-    </div>
-  );
-}
-
-/** One label→figure pair in the breakdown list. */
-function Row({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-semibold">{value}</dd>
     </div>
   );
 }
