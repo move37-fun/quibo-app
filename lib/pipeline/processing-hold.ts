@@ -25,6 +25,34 @@ type Identity = {
   sha256: string | null;
 };
 
+/** Narrow, service-only evidence for customer projections. Null means the read failed. */
+export async function listActiveProcessingHoldsForLead(
+  leadId: string,
+): Promise<Pick<ProcessingHold, "document_id" | "family" | "sha256">[] | null> {
+  const service = getServiceSupabase();
+  if (!service) return null;
+  const { data, error } = await service
+    .from("document_processing_holds")
+    .select("document_id,family,sha256")
+    .eq("lead_id", leadId)
+    .is("resolved_at", null);
+  return error || !data
+    ? null
+    : (data as Pick<ProcessingHold, "document_id" | "family" | "sha256">[]);
+}
+
+export function documentHasProcessingHold(
+  document: { id?: string; family: DocumentFamily; sha256?: string | null },
+  holds: readonly Pick<ProcessingHold, "document_id" | "family" | "sha256">[],
+): boolean {
+  return holds.some(
+    (hold) =>
+      hold.family === document.family &&
+      (hold.document_id === document.id ||
+        Boolean(document.sha256 && hold.sha256 === document.sha256)),
+  );
+}
+
 export type HoldInput = Identity & {
   reason: "uncertain_ai" | "missing_fingerprint" | "deadline_interrupted";
   sourceClaimId?: string | null;

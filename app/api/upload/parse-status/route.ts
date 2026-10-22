@@ -88,6 +88,10 @@ import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { batchCategorizationAttempted } from "@/lib/bank-statements/proposal-status";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
+import {
+  documentHasProcessingHold,
+  listActiveProcessingHoldsForLead,
+} from "@/lib/pipeline/processing-hold";
 import { loadAutomaticRetryPaths } from "@/lib/upload/automatic-document-retry";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
@@ -131,11 +135,17 @@ export async function POST(request: Request) {
       ? new Set<string>()
       : await loadAutomaticRetryPaths(leadId);
   const store = getBankStatementStore();
+  const holds = await listActiveProcessingHoldsForLead(leadId);
+  if (!holds)
+    return NextResponse.json(
+      { ok: false, error: "status_unavailable" },
+      { status: 503 },
+    );
   // Read together: this endpoint is polled, so the CIS read rides alongside the batch
   // list rather than adding a second round trip to every tick.
   const [batchIds, cis] = await Promise.all([
     store.listBatchIdsForLead(leadId),
-    loadCisArrival(leadId, token, retryPaths),
+    loadCisArrival(leadId, token, retryPaths, holds),
   ]);
 
   /**
@@ -255,6 +265,15 @@ export async function POST(request: Request) {
       cardAccount: batch.cardAccount,
       files: batch.files.map((file, fileIndex) => ({
         ...file,
+        needsReview: documentHasProcessingHold(
+          {
+            id: file.id,
+            family: file.sourceType ?? "bank",
+            sha256: file.sha256,
+          },
+          holds,
+        ),
+        reading: processing?.readingIndices.includes(fileIndex) ?? false,
         ...(automaticRetries.has(fileIndex)
           ? { automaticRetryRef: automaticRetries.get(fileIndex) }
           : {}),

@@ -1,5 +1,12 @@
 export interface CoveragePeriod {
-  state: "waiting" | "read" | "unreadable" | "missing" | "held";
+  state:
+    | "waiting"
+    | "reading"
+    | "needs_review"
+    | "read"
+    | "unreadable"
+    | "missing"
+    | "held";
   periodStart?: string | null;
   periodEnd?: string | null;
 }

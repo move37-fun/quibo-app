@@ -10,6 +10,16 @@ export function documentProcessingIssue(
   progress: ParseProgress,
   reading: boolean,
 ): ProcessingIssue | null {
+  if (
+    progress.files.some((file) => file.state === "needs_review") ||
+    progress.cis?.files.some((file) => file.state === "needs_review")
+  ) {
+    return {
+      title: "A statement needs review",
+      description:
+        "Reading was interrupted. Quibo needs to check this file before trying again.",
+    };
+  }
   if (progress.cis?.stateReadFailed) {
     return {
       title: "Document status unavailable",

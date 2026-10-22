@@ -6,6 +6,7 @@ import type { ParseFileView } from "@/lib/admin/parse-view";
 import type { DocumentPageInput } from "@/lib/documents/store";
 import { getDocumentStore } from "@/lib/documents/store";
 import type { DocumentRecord } from "@/lib/documents/types";
+import { documentHasProcessingHold } from "@/lib/pipeline/processing-hold";
 
 interface BatchMetadata {
   processingGroupId: string;
@@ -19,6 +20,7 @@ export interface DocumentTableRow extends DocumentRecord, BatchMetadata {
   parseReadFailed: boolean;
   categorization: string;
   bankParse: BankBatchParse | null;
+  processingHold?: { id: string; reason: string; detectedAt: string };
 }
 
 /** Only narrow metadata is projected; parsed payloads never cross this boundary. */
@@ -28,10 +30,12 @@ export function projectDocumentRow(
   attempt: Record<string, unknown> | null,
   readFailed: boolean,
   categorization: string,
+  processingHold?: { id: string; reason: string; detectedAt: string },
 ): DocumentTableRow {
   return {
     ...document,
     ...batch,
+    ...(processingHold ? { processingHold } : {}),
     parseReadFailed: readFailed,
     bankParse: null,
     parse: {
@@ -61,6 +65,22 @@ export async function loadAdminDocuments(
   const page = await getDocumentStore().listPage(input);
   if (page.rows.length === 0) return { rows: [], total: page.total };
   const svc = getAdminSupabase();
+  const leadIds = [
+    ...new Set(
+      page.rows
+        .map((row) => row.leadId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const holdsRead = leadIds.length
+    ? await svc
+        .from("document_processing_holds")
+        .select("id,document_id,lead_id,family,sha256,reason,detected_at")
+        .in("lead_id", leadIds)
+        .is("resolved_at", null)
+    : { data: [], error: null };
+  if (holdsRead.error || !holdsRead.data)
+    throw new Error("Could not read processing holds");
   const batchIds = [...new Set(page.rows.map((document) => document.batchId))];
   const metadata = await svc
     .from("document_batches")
@@ -121,6 +141,23 @@ export async function loadAdminDocuments(
         latest.data,
         Boolean(latest.error),
         "Not categorised",
+        (() => {
+          const hold = holdsRead.data.find(
+            (candidate) =>
+              candidate.lead_id === document.leadId &&
+              documentHasProcessingHold(
+                {
+                  id: document.id,
+                  family: document.documentType,
+                  sha256: document.sha256,
+                },
+                [candidate],
+              ),
+          );
+          return hold
+            ? { id: hold.id, reason: hold.reason, detectedAt: hold.detected_at }
+            : undefined;
+        })(),
       );
       if (document.documentType !== "cis") {
         if (!batchCache.has(document.batchId))

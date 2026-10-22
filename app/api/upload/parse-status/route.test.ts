@@ -15,6 +15,10 @@ vi.mock("@/lib/bank-statements/customer-processing", () => ({
 vi.mock("@/lib/bank-statements/pipeline-queue", () => ({
   readPipelinePauses: async () => [],
 }));
+vi.mock("@/lib/pipeline/processing-hold", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/pipeline/processing-hold")>()),
+  listActiveProcessingHoldsForLead: vi.fn(async () => []),
+}));
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -50,6 +54,7 @@ import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { listActiveProcessingHoldsForLead } from "@/lib/pipeline/processing-hold";
 import { parseBankStatementResponse } from "@/lib/statement-parse/bank-statement";
 import { loadCisArrival } from "@/lib/upload/cis-arrival";
 import { documentRemovalReference } from "@/lib/upload/document-removal-reference";
@@ -59,6 +64,7 @@ const mockCis = vi.mocked(getCisDocumentStore);
 const mockBank = vi.mocked(getBankStatementStore);
 const mockParsed = vi.mocked(getParsedStatementsForBatch);
 const mockResume = vi.mocked(resumeBatch);
+const mockHolds = vi.mocked(listActiveProcessingHoldsForLead);
 const mockProposals = vi.mocked(getProposalsForBatch);
 const mockCisArrival = vi.mocked(loadCisArrival);
 
@@ -105,6 +111,28 @@ const defaultBatch = {
   uploadedAt: "2026-09-09T10:00:00.000Z",
   files: [{ name: "march.pdf", path: `${NEWEST}/march.pdf` }],
 };
+
+it("projects an active hold for identical reuploaded bytes without exposing evidence", async () => {
+  const fingerprint = "a".repeat(64);
+  mockHolds.mockResolvedValueOnce([
+    { document_id: "old-document", family: "bank", sha256: fingerprint },
+  ]);
+  cisStore(LEAD);
+  bankStore({
+    batch: {
+      ...defaultBatch,
+      files: [{ ...defaultBatch.files[0], id: NEWEST, sha256: fingerprint }],
+    },
+  });
+  mockParsed.mockResolvedValue([]);
+  mockProposals.mockResolvedValue([]);
+  const response = await post({ token: TOKEN });
+  expect(response.status).toBe(200);
+  const body = await response.json();
+  expect(body.progress.files[0].state).toBe("needs_review");
+  expect(JSON.stringify(body)).not.toContain(fingerprint);
+  expect(JSON.stringify(body)).not.toContain("old-document");
+});
 
 /** A distinct batch for a given id, so a multi-batch test can tell which one a
  * projected file came from. */
