@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   record: vi.fn(),
   finish: vi.fn(),
+  runStatementAiStep: vi.fn(),
 }));
 
 vi.mock("next/headers", () => ({ headers: mocks.headers }));
@@ -44,6 +45,8 @@ vi.mock("./parse-target", () => ({
       files: [
         {
           name: "synthetic.pdf",
+          id: "11111111-1111-4111-8111-111111111111",
+          sha256: "a".repeat(64),
           batchId: "synthetic-batch",
           path: "synthetic.pdf",
           type: "application/pdf",
@@ -51,6 +54,9 @@ vi.mock("./parse-target", () => ({
       ],
     },
   }),
+}));
+vi.mock("@/lib/pipeline/ai-step-deadline", () => ({
+  runStatementAiStep: (input: unknown) => mocks.runStatementAiStep(input),
 }));
 vi.mock("./parsed-store", () => ({
   getParsedCisStatementsForDocument: async () => [],
@@ -91,6 +97,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.headers.mockRejectedValue(new Error("No request"));
   mocks.record.mockResolvedValue(true);
+  mocks.runStatementAiStep.mockImplementation(
+    async (input: { work: (signal: AbortSignal) => Promise<unknown> }) => ({
+      kind: "completed",
+      value: await input.work(new AbortController().signal),
+    }),
+  );
   mocks.fetch.mockImplementation(async (url: string) =>
     url.startsWith("https://storage.example")
       ? new Response("synthetic-pdf", {
@@ -107,6 +119,12 @@ afterEach(() => {
 });
 
 describe("CIS pipeline chain continuation", () => {
+  it("holds an uncertain model outcome without dispatching a successor", async () => {
+    mocks.runStatementAiStep.mockResolvedValue({ kind: "needs_review" });
+    await advanceCisPipeline({ documentId: "synthetic-document", hop: 0 });
+    expect(mocks.finish).toHaveBeenCalledWith("claim", "held", "uncertain_ai");
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+  });
   it("dispatches the next local file with reset depth and incremented hop after persisting the result", async () => {
     vi.stubEnv("NODE_ENV", "development");
     await advanceCisPipeline({

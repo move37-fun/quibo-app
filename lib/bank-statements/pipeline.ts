@@ -112,6 +112,7 @@ export type ParseRefusalCode =
  */
 export type ParseFileInput = {
   batchId: string;
+  signal?: AbortSignal;
   /**
    * Which file of the batch to transcribe. A NON-NEGATIVE INTEGER — checked rather
    * than assumed, because `batch.files[index]` yields `undefined` for anything else
@@ -617,6 +618,7 @@ export async function runParseFile(
   // shape.
   const family = PARSE_FAMILY[sourceType];
   const sent = await family.send({
+    signal: input.signal,
     costContext: batch.leadId
       ? {
           leadId: batch.leadId,

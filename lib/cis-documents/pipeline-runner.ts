@@ -11,6 +11,7 @@ import {
   sendCisStatementForParse,
 } from "@/lib/anthropic/parse-statement";
 import { readEnv } from "@/lib/env";
+import { runStatementAiStep } from "@/lib/pipeline/ai-step-deadline";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import {
   parseCisStatementResponse,
@@ -141,6 +142,7 @@ export async function advanceCisPipeline(input: {
       parsed: Parameters<typeof recordParsedCisStatement>[0]["parsed"];
       usage: { inputTokens: number; outputTokens: number } | null;
     },
+    deferFinish = false,
   ) => {
     if (report) {
       const stored = await recordParsedCisStatement({
@@ -152,22 +154,24 @@ export async function advanceCisPipeline(input: {
         ...report,
       });
       if (!stored) {
-        await finishCisPipelineStep(
-          claim.claim.id,
-          "stopped",
-          "persistence_failed",
-        );
+        if (!deferFinish)
+          await finishCisPipelineStep(
+            claim.claim.id,
+            "stopped",
+            "persistence_failed",
+          );
         console.error("[cis-pipeline] persistence failed; stopping", {
           documentId: input.documentId,
         });
         return false;
       }
     }
-    await finishCisPipelineStep(
-      claim.claim.id,
-      reason === "reconciled" ? "succeeded" : "failed",
-      reason,
-    );
+    if (!deferFinish)
+      await finishCisPipelineStep(
+        claim.claim.id,
+        reason === "reconciled" ? "succeeded" : "failed",
+        reason,
+      );
     return true;
   };
 
@@ -226,62 +230,111 @@ export async function advanceCisPipeline(input: {
     });
     return;
   }
-  const sent = await sendCisStatementForParse({
-    costContext: target.leadId
-      ? { leadId: target.leadId, documentId: file.id, batchId: file.batchId }
-      : undefined,
-    bytes,
-    mime,
-    apiKey: readEnv("ANTHROPIC_API_KEY") ?? "",
-    promptVersion,
-    document: {
-      id: file.id ?? "",
-      name: file.name,
-      mime,
-      sizeBytes: bytes.byteLength,
-      sha256: file.sha256 ?? "",
+  if (!target.leadId || !file.id) {
+    await finishCisPipelineStep(
+      claim.claim.id,
+      "stopped",
+      "file_identity_unavailable",
+    );
+    return;
+  }
+  const execution = await runStatementAiStep({
+    documentId: file.id,
+    leadId: target.leadId,
+    family: "cis",
+    sha256: file.sha256 ?? null,
+    claimId: claim.claim.id,
+    hasSavedResult: async () => false,
+    work: async (signal) => {
+      const sent = await sendCisStatementForParse({
+        costContext: {
+          leadId: target.leadId as string,
+          documentId: file.id,
+          batchId: file.batchId,
+        },
+        bytes,
+        mime,
+        apiKey: readEnv("ANTHROPIC_API_KEY") ?? "",
+        promptVersion,
+        signal,
+        document: {
+          id: file.id ?? "",
+          name: file.name,
+          mime,
+          sizeBytes: bytes.byteLength,
+          sha256: file.sha256 ?? "",
+        },
+      });
+      if (!sent.ok) {
+        await stop(
+          "transport_failed",
+          {
+            outcome: "failed",
+            reconCode: "transport_failed",
+            detail: "The document could not be checked.",
+            parsed: null,
+            usage: null,
+          },
+          true,
+        );
+        return { reason: "transport_failed" };
+      }
+      const parsed = parseCisStatementResponse(sent.text);
+      if (!parsed.ok) {
+        await stop(
+          "invalid_response",
+          {
+            outcome: "failed",
+            reconCode: "invalid_response",
+            detail: "The document could not be checked.",
+            parsed: null,
+            usage: sent.usage,
+          },
+          true,
+        );
+        return { reason: "invalid_response" };
+      }
+      const reconciled = reconcileCisStatement(parsed.value);
+      if (reconciled.status === "unreconciled") {
+        const reason = reconciled.issues[0]?.code ?? "unreconciled";
+        await stop(
+          reason,
+          {
+            outcome: "failed",
+            reconCode: reason,
+            detail: reconciled.issues[0]?.detail ?? null,
+            parsed: reconciled.statement,
+            usage: sent.usage,
+          },
+          true,
+        );
+        return { reason };
+      }
+      const stored = await stop(
+        "reconciled",
+        {
+          outcome: "reconciled",
+          reconCode: null,
+          detail: null,
+          parsed: reconciled.statement,
+          usage: sent.usage,
+        },
+        true,
+      );
+      return { reason: stored ? "reconciled" : "persistence_failed" };
     },
   });
-  if (!sent.ok) {
-    await stop("transport_failed", {
-      outcome: "failed",
-      reconCode: "transport_failed",
-      detail: "The document could not be checked.",
-      parsed: null,
-      usage: null,
-    });
+  if (execution.kind === "needs_review") {
+    await finishCisPipelineStep(claim.claim.id, "held", "uncertain_ai");
     return;
   }
-  const parsed = parseCisStatementResponse(sent.text);
-  if (!parsed.ok) {
-    await stop("invalid_response", {
-      outcome: "failed",
-      reconCode: "invalid_response",
-      detail: "The document could not be checked.",
-      parsed: null,
-      usage: sent.usage,
-    });
-    return;
-  }
-  const reconciled = reconcileCisStatement(parsed.value);
-  if (reconciled.status === "unreconciled") {
-    await stop(reconciled.issues[0]?.code ?? "unreconciled", {
-      outcome: "failed",
-      reconCode: reconciled.issues[0]?.code ?? "unreconciled",
-      detail: reconciled.issues[0]?.detail ?? null,
-      parsed: reconciled.statement,
-      usage: sent.usage,
-    });
-    return;
-  }
-  const stored = await stop("reconciled", {
-    outcome: "reconciled",
-    reconCode: null,
-    detail: null,
-    parsed: reconciled.statement,
-    usage: sent.usage,
-  });
-  if (!stored) return;
+  const reason = execution.value.reason;
+  await finishCisPipelineStep(
+    claim.claim.id,
+    reason === "reconciled" ? "succeeded" : "failed",
+    reason,
+  );
+  if (reason !== "reconciled") return;
   // Workers leave the next file to their sweep. Next dev has no cron, so reset
   // only its chain depth; hop and all submission/daily claim caps still apply.
   const nextChainDepth = nextCisPipelineChainDepth(

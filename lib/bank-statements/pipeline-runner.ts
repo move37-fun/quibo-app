@@ -53,6 +53,7 @@ import {
   PIPELINE_STEP_PATH,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { runStatementAiStep } from "@/lib/pipeline/ai-step-deadline";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import { summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
@@ -331,24 +332,53 @@ export async function advancePipeline(input: {
     // not be resolved" (a bare `actor: null` on its own). Without it this row
     // would be indistinguishable on /admin/audit from a broken lookup. See
     // AuditEntry.systemActor (lib/admin/audit.ts) for the full reasoning.
-    const result =
-      step.kind === "parse"
-        ? await runParseFile({
+    let result:
+      | Awaited<ReturnType<typeof runParseFile>>
+      | Awaited<ReturnType<typeof runCategorize>>;
+    if (step.kind === "parse") {
+      const file = batch.files[step.fileIndex];
+      if (!file?.id || !leadId) {
+        await finishPipelineStep(
+          claimId,
+          "failed",
+          "file_identity_unavailable",
+        );
+        claimId = null;
+        return;
+      }
+      const execution = await runStatementAiStep({
+        documentId: file.id,
+        leadId,
+        family: file.sourceType ?? "bank",
+        sha256: file.sha256 ?? null,
+        claimId,
+        // The database assessment checks for a parsed payload saved after the
+        // most recent AI request; a caller's in-memory report is not that proof.
+        hasSavedResult: async () => false,
+        work: (signal) =>
+          runParseFile({
             batchId,
             index: step.fileIndex,
-            // NEVER force. nextStep only ever selects an unparsed file, and forcing
-            // would re-send a statement that already reconciled — a fresh,
-            // irreversible disclosure with nothing to gain.
             force: false,
             actor: null,
             systemActor: true,
-          })
-        : await runCategorize({
-            batchId,
-            force: false,
-            actor: null,
-            systemActor: true,
-          });
+            signal,
+          }),
+      });
+      if (execution.kind === "needs_review") {
+        await finishPipelineStep(claimId, "held", "uncertain_ai");
+        claimId = null;
+        return;
+      }
+      result = execution.value;
+    } else {
+      result = await runCategorize({
+        batchId,
+        force: false,
+        actor: null,
+        systemActor: true,
+      });
+    }
 
     // TWO KINDS OF STOP, and the second one is the subtle one.
     //
@@ -368,9 +398,8 @@ export async function advancePipeline(input: {
     //
     // So the lease is released `failed` with a `persist_failed` detail and ops is
     // alerted — the admin fallback (which takes no lease) is how it gets picked up.
-    const ok = result.kind === "ok";
     let stopReason: string | null = null;
-    if (!ok) {
+    if (result.kind === "refused") {
       stopReason = result.code;
     } else if (!result.report.stored) {
       stopReason = "persist_failed";

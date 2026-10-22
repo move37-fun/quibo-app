@@ -63,6 +63,7 @@ const h = vi.hoisted(() => ({
   nextStep: vi.fn(),
   runParseFile: vi.fn(),
   runCategorize: vi.fn(),
+  runStatementAiStep: vi.fn(),
   notifyOpsPipelineStalled: vi.fn(),
   sendParseReadyText: vi.fn(),
   /** Call order across the mocked modules, for the "expire before claim" assertion. */
@@ -128,6 +129,9 @@ vi.mock("./pipeline", () => ({
   runParseFile: (input: unknown) => h.runParseFile(input),
   runCategorize: (input: unknown) => h.runCategorize(input),
 }));
+vi.mock("@/lib/pipeline/ai-step-deadline", () => ({
+  runStatementAiStep: (input: unknown) => h.runStatementAiStep(input),
+}));
 
 import { BATCH_WIDE_FILE_INDEX } from "./pipeline-lease";
 
@@ -162,10 +166,17 @@ beforeEach(() => {
     h.nextStep,
     h.runParseFile,
     h.runCategorize,
+    h.runStatementAiStep,
     h.notifyOpsPipelineStalled,
     h.sendParseReadyText,
   ])
     fn.mockReset();
+  h.runStatementAiStep.mockImplementation(
+    async (input: { work: (signal: AbortSignal) => Promise<unknown> }) => ({
+      kind: "completed",
+      value: await input.work(new AbortController().signal),
+    }),
+  );
 
   // The happy path: a one-file batch with nothing parsed yet, so nextStep selects
   // file 0 and the claim succeeds.
@@ -186,6 +197,9 @@ beforeEach(() => {
       leadId: LEAD,
       files: [
         {
+          id: "11111111-1111-4111-8111-111111111111",
+          sha256: "a".repeat(64),
+          sourceType: "bank",
           name: "jan.pdf",
           type: "application/pdf",
           size: 10,
@@ -532,6 +546,21 @@ describe("advancePipeline — the lease and the hop", () => {
       kind: "run",
       step: { kind: "parse", fileIndex: 4 },
     });
+    h.readBatch.mockResolvedValueOnce({
+      kind: "found",
+      batch: {
+        id: BATCH,
+        leadId: LEAD,
+        files: Array.from({ length: 5 }, (_, fileIndex) => ({
+          id: `11111111-1111-4111-8111-11111111111${fileIndex}`,
+          sha256: "a".repeat(64),
+          sourceType: "bank",
+          name: `file-${fileIndex}.pdf`,
+          type: "application/pdf",
+          path: `l/1/file-${fileIndex}.pdf`,
+        })),
+      },
+    });
 
     await advancePipeline({ batchId: BATCH, hop: 6 });
 
@@ -551,7 +580,19 @@ describe("advancePipeline — the lease and the hop", () => {
       force: false,
       actor: null,
       systemActor: true,
+      signal: expect.any(AbortSignal),
     });
+  });
+
+  it("holds an uncertain model outcome and does not dispatch a successor", async () => {
+    h.runStatementAiStep.mockResolvedValue({ kind: "needs_review" });
+    await advancePipeline({ batchId: BATCH, hop: 0 });
+    expect(h.finishPipelineStep).toHaveBeenCalledWith(
+      "claim-1",
+      "held",
+      "uncertain_ai",
+    );
+    expect(h.fetch).not.toHaveBeenCalled();
   });
 
   it("claims categorise batch-wide and runs it against the named system actor", async () => {
