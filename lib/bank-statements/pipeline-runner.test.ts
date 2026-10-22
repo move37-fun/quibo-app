@@ -64,6 +64,7 @@ const h = vi.hoisted(() => ({
   runParseFile: vi.fn(),
   runCategorize: vi.fn(),
   runStatementAiStep: vi.fn(),
+  cancelUnusedAiAdmission: vi.fn(),
   enqueue: vi.fn(),
   notifyOpsPipelineStalled: vi.fn(),
   sendParseReadyText: vi.fn(),
@@ -75,6 +76,10 @@ vi.mock("next/headers", () => ({ headers: h.headers }));
 
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => h.env[key],
+}));
+vi.mock("@/lib/pipeline/ai-transmission-guard", () => ({
+  cancelUnusedAiAdmission: (...args: unknown[]) =>
+    h.cancelUnusedAiAdmission(...args),
 }));
 
 vi.mock("@/config/auto-pipeline", async (importOriginal) => ({
@@ -175,6 +180,7 @@ beforeEach(() => {
     h.runParseFile,
     h.runCategorize,
     h.runStatementAiStep,
+    h.cancelUnusedAiAdmission,
     h.enqueue,
     h.notifyOpsPipelineStalled,
     h.sendParseReadyText,
@@ -306,6 +312,23 @@ describe("advancePipeline — what it refuses to do", () => {
     expect(h.claimPipelineStep).toHaveBeenCalled();
     expect(h.runParseFile).not.toHaveBeenCalled();
     expect(h.fetch).not.toHaveBeenCalled();
+  });
+
+  it("releases a controlled reservation when validation refuses before model send", async () => {
+    h.env.BANK_CARD_AI_ADMISSION_ENABLED = "true";
+    h.runParseFile.mockResolvedValue({
+      kind: "refused",
+      code: "file_unavailable",
+    });
+
+    await advancePipeline({ batchId: BATCH, hop: 0 });
+
+    expect(h.runParseFile).toHaveBeenCalledWith(
+      expect.objectContaining({ admissionId: "claim-1" }),
+    );
+    expect(h.cancelUnusedAiAdmission).toHaveBeenCalledExactlyOnceWith(
+      "claim-1",
+    );
   });
 
   it("stops when the atomic reservation is unavailable", async () => {

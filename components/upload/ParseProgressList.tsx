@@ -1294,6 +1294,12 @@ function ParseTimeEstimate({
   );
 
   if (progress.processingPauses?.length) {
+    const reasons = new Set(
+      progress.processingPauses.map((pause) => pause.reason),
+    );
+    const budgetHold = reasons.has("budget_hold");
+    const providerHold = reasons.has("provider_hold");
+    const capacityWait = reasons.has("waiting_capacity");
     const needsAttention = progress.processingPauses.some(
       (pause) => !pause.retryAt,
     );
@@ -1306,15 +1312,25 @@ function ParseTimeEstimate({
     return (
       <div role="status" className={cn("text-muted-foreground", className)}>
         <Title className={titleClassName}>
-          Some document processing is paused
+          {budgetHold
+            ? "Document processing is on a budget hold"
+            : providerHold
+              ? "Our processing provider is unavailable"
+              : capacityWait
+                ? "Documents are waiting for processing capacity"
+                : "Some document processing is paused"}
         </Title>
         <p className="mt-1 text-sm leading-relaxed">
           Your documents are saved.{" "}
-          {needsAttention
-            ? "Some statements need a processing check before we can continue."
-            : retryAt && retryAt.getTime() > Date.now()
-              ? `We will retry automatically after ${retryAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`
-              : "They are waiting for processing capacity. We will retry automatically."}{" "}
+          {budgetHold
+            ? "Our processing budget has been reached. We will retry automatically when the rolling budget allows."
+            : providerHold
+              ? "We will retry automatically after the provider cool-down."
+              : needsAttention
+                ? "Some statements need a processing check before we can continue."
+                : retryAt && retryAt.getTime() > Date.now()
+                  ? `We will retry automatically after ${retryAt.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}.`
+                  : "They are waiting for processing capacity. We will retry automatically."}{" "}
           You can continue answering questions while you wait.
         </p>
       </div>

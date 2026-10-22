@@ -25,6 +25,10 @@ import { assembleRequest } from "@/lib/ai-testing/request-snapshot";
 import { createTrackedMessage } from "@/lib/anthropic/tracked-message";
 import { CATEGORIZE_RESPONSE_SCHEMA } from "@/lib/expense-categorize/protocol";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
+import {
+  AiAdmissionError,
+  type AiAdmissionOutcome,
+} from "@/lib/pipeline/ai-transmission-guard";
 
 /** Pinned model, matching PARSE_MODEL — Opus-tier is what a ZDR org requires. */
 export const CATEGORIZE_MODEL = "claude-opus-5" as const;
@@ -70,7 +74,7 @@ export type CategorizeTransportResult =
       text: string;
       usage: { inputTokens: number; outputTokens: number };
     }
-  | { ok: false; error: string };
+  | { ok: false; error: string; admissionOutcome?: AiAdmissionOutcome };
 
 interface SendInput {
   groups: readonly MerchantGroup[];
@@ -161,6 +165,12 @@ export async function sendGroupsForCategorize(
       // NO temperature / top_p / top_k. See the file header.
     })) as FinalMessage;
   } catch (error) {
+    if (error instanceof AiAdmissionError)
+      return {
+        ok: false,
+        error: "AI processing is temporarily unavailable",
+        admissionOutcome: error.outcome,
+      };
     // Message only — never spread or serialise the error object; request context
     // can live on other properties and .message is the one guaranteed not to
     // carry it.
