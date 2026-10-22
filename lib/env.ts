@@ -316,6 +316,7 @@ export interface AppEnv {
   AUTO_PIPELINE_ENABLED?: string;
   /** Default-off switch for the durable Cloudflare Queue transport. */
   DURABLE_STATEMENT_QUEUE_ENABLED?: string;
+  BANK_CARD_AI_ADMISSION_ENABLED?: string;
 
   /**
    * Bearer secret for POST /api/internal/statement-pipeline/step, the trampoline the

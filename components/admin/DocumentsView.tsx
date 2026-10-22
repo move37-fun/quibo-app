@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { CategorizeButton } from "@/components/admin/CategorizeButton";
 import type { DocumentBatch } from "@/components/admin/DocumentsTable";
+import { isBankCardAiAdmissionEnabled } from "@/config/auto-pipeline";
 import { EXPENSE_TAXONOMY_SIGNED_OFF } from "@/config/expense-categories";
 import { EXPENSE_CATEGORIZE_ENABLED } from "@/config/expense-categorize";
+import type { AiAdmissionBatchStatus } from "@/lib/admin/ai-admission-status";
 import { loadDocumentTransactions } from "@/lib/admin/document-transactions-load";
 import type { DocumentTableRow } from "@/lib/admin/documents";
 import {
@@ -14,9 +16,10 @@ import type { ParseFileView } from "@/lib/admin/parse-view";
 /** Preserve the transaction inspector introduced on develop for both shared views. */
 export async function loadDocumentBatches(
   rows: readonly DocumentTableRow[],
+  admissionStatuses: readonly AiAdmissionBatchStatus[] = [],
 ): Promise<DocumentBatch[]> {
   return Promise.all(
-    documentRowsToBatches(rows).map(async (batch) => ({
+    documentRowsToBatches(rows, admissionStatuses).map(async (batch) => ({
       ...batch,
       transactions:
         batch.kind === "statement"
@@ -29,6 +32,7 @@ export async function loadDocumentBatches(
 /** Group display metadata while preserving the exact indices used by existing parse routes. */
 export function documentRowsToBatches(
   rows: readonly DocumentTableRow[],
+  admissionStatuses: readonly AiAdmissionBatchStatus[] = [],
 ): DocumentBatch[] {
   const groups = new Map<string, DocumentTableRow[]>();
   for (const row of rows) {
@@ -85,6 +89,12 @@ export function documentRowsToBatches(
             first.bankParse ? (
               <CategorizeButton
                 batchId={first.processingGroupId}
+                controlled={isBankCardAiAdmissionEnabled()}
+                reviewNeeded={admissionStatuses.some(
+                  (status) =>
+                    status.batchId === first.processingGroupId &&
+                    status.reason === "category_needs_review",
+                )}
                 disabledReason={categorizeDisabledReason(
                   first.bankParse,
                   first.taxYear,

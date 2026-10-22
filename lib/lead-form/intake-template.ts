@@ -38,7 +38,7 @@ export interface IntakeTemplateChoice {
 export interface IntakeTemplateContext {
   /** The subbie's first name, already split by the caller. */
   firstName: string;
-  /** Where the message points them — the estimate link, or the upload link. */
+  /** Where the message points them — Documents or an explanatory estimate gate. */
   link: string;
   /**
    * The three-variable template quoting a refund range
@@ -83,9 +83,9 @@ export function intakeTemplateFor(
       variables: {
         "1": firstName,
         // LOW TO HIGH, never `central`, and formatted exactly as EstimatePanel renders
-        // it — the subbie reads this range in WhatsApp and then sees the same figures
-        // on /estimate/[token], computed by this same function from this same declared
-        // pay. Quoting the central figure would show them two different numbers.
+        // it — the subbie reads this range in WhatsApp and sees it again in the
+        // Documents page's case header. Both use the same declared pay. Quoting the
+        // central figure would show them two different numbers.
         "2": `${formatGBP(outcome.estimate.low)} - ${formatGBP(outcome.estimate.high)}`,
         "3": link,
       },
@@ -93,10 +93,8 @@ export function intakeTemplateFor(
   }
 
   // Everything else — the VAT gate, an unsupported region, no refund due, and a blank
-  // or unparseable answer — keeps the figure-free wording. For the VAT case that is a
-  // deliberate choice rather than a fallback: the subbie lands on the estimate page,
-  // which shows them the gate and offers a human, so the journey stays honest and no
-  // lead goes unmessaged.
+  // or unparseable answer — keeps the figure-free wording. The intake caller sends
+  // gated outcomes to the estimate page, which explains the gate and offers a human.
   if (!fallbackSid) return null;
   return {
     contentSid: fallbackSid,

@@ -9,10 +9,9 @@
  *      leads_consent_evidence_ref_key means this leadgen id was already handled, so
  *      we stop WITHOUT sending. An upsert would swallow that signal and re-message a
  *      real person on every n8n retry.
- *   2. Mint the token, and pick which of its two pages the link points at — the
- *      estimate when the form declared a monthly figure, the upload page otherwise.
- *      ONE token either way; the estimate page is a second door on it, not a second
- *      credential (see lib/estimate/link.ts).
+ *   2. Mint the token, and send people who can continue to Documents. An
+ *      out-of-scope or no-refund estimate still opens its explanatory gate.
+ *      ONE token either way (see lib/estimate/link.ts).
  *   3. Audit, THEN disclose — fail-closed, matching the three routes that hand out a
  *      credential (file-url, login-link, admin cis-documents/link).
  *   4. Send, unless EITHER consent rule refuses — the form's wording must have named
@@ -29,6 +28,7 @@ import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { logAdminAction } from "@/lib/admin/audit";
 import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
+import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { estimateLinkFor } from "@/lib/estimate/link";
 import { LEAD_FORM_PRODUCT, LEAD_FORM_SOURCE } from "@/lib/lead-form/source";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
@@ -90,15 +90,9 @@ export interface LeadFormIntakeInput {
    * Monthly pay the subbie declared on the form, as received (net of CIS). OPTIONAL,
    * because the earnings question is newer than this sequence.
    *
-   * It does TWO things. It is stored on the lead, and it DECIDES WHICH LINK IS SENT:
-   * with a figure the subbie gets `/estimate/<token>`, which shows them the money
-   * before asking for anything; without one they get `/upload/<token>` exactly as
-   * before, because an estimate page with no figure to show would be a worse first
-   * impression than the page that at least asks for documents.
-   *
-   * That is why the switch is gated on the figure rather than on a flag: every lead
-   * captured before the form asks the question keeps today's behaviour, and new ones
-   * move over on their own the day the question ships.
+   * It is stored on the lead and checked before choosing the destination. A lead
+   * with a normal estimate goes straight to Documents; an out-of-scope or
+   * no-refund result still opens the estimate page, where the gate is explained.
    */
   declaredMonthlyPay?: number;
 }
@@ -234,25 +228,28 @@ export async function runLeadFormIntake(
     };
   }
 
-  // WHERE THE LINK LANDS THEM: the estimate when we have a figure to show, the upload
-  // page when we do not. Money before documents — the subbie sees what they may be owed
-  // before being asked for anything (see the campaign-3 design, §3).
+  // WHERE THE LINK LANDS THEM: go directly to Documents unless the calculated
+  // outcome needs the estimate page to explain an out-of-scope or no-refund gate.
   //
   // ONE VALUE FOR ALL FIVE USES, computed here rather than at the send call, because it
   // is also what is reported back to the caller and written into the sheet. A message
   // link and a sheet link that disagree would send a human following up by hand to a
   // different page than the automation used.
   //
-  // BOTH FALLBACKS COLLAPSE TO THE UPLOAD LINK, and neither is a failure: no declared
-  // figure means the form never asked (every lead before the earnings question), and a
-  // null from estimateLinkFor means BASE_URL is unset — which cannot actually happen
-  // here, since createUploadLink above fails first on the same variable. Losing a
-  // captured lead over the second surface's link would be the wrong trade either way.
+  // The mint supplies the absolute /upload/<token> URL, so appending /documents
+  // retains the same credential. If the stepped journey is disabled later, that
+  // route redirects to the flag-off Documents page at /upload/<token>.
+  const outcome =
+    input.declaredMonthlyPay === undefined
+      ? null
+      : declaredEstimateFrom(String(input.declaredMonthlyPay));
+  const needsEstimateGate =
+    outcome?.kind === "vat" ||
+    outcome?.kind === "region" ||
+    (outcome?.kind === "estimate" && outcome.estimate.noRefundDue);
   const estimateLink =
-    input.declaredMonthlyPay !== undefined && minted.token
-      ? estimateLinkFor(minted.token)
-      : null;
-  const link = estimateLink ?? minted.link;
+    needsEstimateGate && minted.token ? estimateLinkFor(minted.token) : null;
+  const link = estimateLink ?? `${minted.link.replace(/\/+$/, "")}/documents`;
 
   // AUDIT, THEN DISCLOSE. The link is a credential: it authorises uploading this
   // subbie's UTR, NI number and identity documents for the whole TTL. metadata carries
@@ -301,8 +298,8 @@ export async function runLeadFormIntake(
     // String-coerced here rather than in the sender: the lead form's field is a number
     // or absent, and "" is what declaredEstimateFrom reads as "they declared nothing".
     declaredMonthlyPay: String(input.declaredMonthlyPay ?? ""),
-    // The estimate page when the form declared a monthly figure, the upload page
-    // otherwise. Chosen above, and the template routing agrees with it by construction.
+    // The destination chosen above is shared by the WhatsApp template and n8n's
+    // Sheet write-back, so the customer and a staff follow-up see the same page.
     link,
     whatsappNamedInConsent: input.whatsappNamedInConsent,
     source: "lead_form",

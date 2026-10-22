@@ -34,6 +34,7 @@ import { queuedRecoveryCandidates } from "./pipeline-queue";
  */
 
 import {
+  isBankCardAiAdmissionEnabled,
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_LEASE_TTL_MS,
   PIPELINE_RESUME_GIVE_UP_AFTER_MS,
@@ -41,6 +42,7 @@ import {
   type PipelineCapCounts,
 } from "@/config/auto-pipeline";
 import { listParseDocumentsForBatch } from "@/lib/documents/parse-store";
+import { alertStaffForAiHold } from "@/lib/pipeline/ai-admission-alert";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 /** Postgres unique-violation. Here it means "someone else holds this step". */
@@ -75,6 +77,9 @@ export type ClaimResult =
   | { kind: "claimed"; id: string }
   | { kind: "already_claimed" }
   | { kind: "paused"; retryAt: string }
+  | { kind: "waiting_capacity"; retryAt: string }
+  | { kind: "budget_hold" }
+  | { kind: "provider_hold"; retryAt: string }
   | { kind: "blocked" }
   | { kind: "unavailable" };
 
@@ -108,14 +113,18 @@ export async function claimPipelineStep(
       return { kind: "unavailable" };
     }
 
+    const controlled = isBankCardAiAdmissionEnabled();
     const { data, error } = await svc.rpc(
-      "claim_canonical_bank_pipeline_step",
+      controlled
+        ? "claim_budgeted_bank_pipeline_step"
+        : "claim_canonical_bank_pipeline_step",
       {
         p_batch_id: input.batchId,
         p_step: input.step,
         p_document_id: input.step === "parse" ? file?.id : null,
         p_file_index: input.fileIndex,
         p_hop: input.hop,
+        ...(controlled ? { p_admission_id: crypto.randomUUID() } : {}),
       },
     );
 
@@ -133,6 +142,16 @@ export async function claimPipelineStep(
       return { kind: "claimed", id: String(data.id) };
     if (data?.kind === "paused")
       return { kind: "paused", retryAt: data.retryAt };
+    if (data?.kind === "waiting_capacity")
+      return { kind: "waiting_capacity", retryAt: data.retryAt };
+    if (data?.kind === "budget_hold") {
+      await alertStaffForAiHold("budget_hold");
+      return { kind: "budget_hold" };
+    }
+    if (data?.kind === "provider_hold") {
+      await alertStaffForAiHold("provider_hold");
+      return { kind: "provider_hold", retryAt: data.retryAt };
+    }
     if (data?.kind === "blocked") return { kind: "blocked" };
     if (data?.kind === "already_claimed") return { kind: "already_claimed" };
     return { kind: "unavailable" };
@@ -425,11 +444,9 @@ export async function listStalledPipelineBatches(): Promise<string[] | null> {
     // admin fallback owns the batch: a sweep reaching back indefinitely would keep
     // poking week-old batches until each burned its way to the hop ceiling.
     //
-    // `.limit(1000)` is a TRIPWIRE, not a real constraint — MAX_PIPELINE_STEPS_PER_DAY
-    // is 900, so 1000 is headroom over every row the caps permit in the window. The
-    // console.error below turns a silent truncation into a visible one, and
-    // truncation here would only ever HIDE a stalled batch (fail safe, not fail
-    // open), because a hidden candidate is one that does not get resumed.
+    // The legacy scan remains during rollout so older batches without a queue row
+    // still recover. Controlled batches beyond this read envelope are recovered
+    // from the durable queue. Log a full page because it may hide legacy work.
     const { data, error } = await svc
       .from(TABLE)
       .select("batch_id, created_at, finished_at, outcome")

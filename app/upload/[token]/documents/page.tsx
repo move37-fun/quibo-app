@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { CaseDocumentsPage } from "@/components/case-journey/CaseDocumentsPage";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
@@ -26,7 +26,7 @@ export const metadata: Metadata = {
  * redirector sends a subbie whose artefacts put them here.
  *
  * A paid case redirects to its final Form even if the stepped journey flag is
- * later disabled. Unpaid cases 404 while that flag is off.
+ * later disabled. Other links redirect to the flag-off Documents page.
  */
 export default async function DocumentsStepPage({
   params,
@@ -54,7 +54,7 @@ export default async function DocumentsStepPage({
       `/upload/${encodeURIComponent(token)}/return`,
     );
 
-  if (!TOKEN_JOURNEY_STEPPED) notFound();
+  if (!TOKEN_JOURNEY_STEPPED) redirect(`/upload/${encodeURIComponent(token)}`);
 
   return CaseDocumentsPage({
     leadId: progressLeadId,
