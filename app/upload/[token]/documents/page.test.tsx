@@ -193,3 +193,21 @@ describe("/upload/[token]/documents", () => {
     expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
   });
 });
+
+const paymentState = vi.hoisted(() => ({ paid: false }));
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    successfulPaymentForLead: async () =>
+      paymentState.paid ? { id: "paid" } : null,
+  }),
+}));
+afterEach(() => {
+  paymentState.paid = false;
+});
+it("redirects paid Documents to the completed form before showing uploads", async () => {
+  paymentState.paid = true;
+  state.stepped = true;
+  await expect(
+    CisStepPage({ params: Promise.resolve({ token: "tok" }) }),
+  ).rejects.toThrow("NEXT_REDIRECT:/upload/tok/return");
+});

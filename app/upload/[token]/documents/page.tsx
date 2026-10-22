@@ -18,6 +18,7 @@ import {
 } from "@/lib/journey/stations";
 import { redirectTargetForStep } from "@/lib/journey/step-guard";
 import { getLeadStore } from "@/lib/leads/store";
+import { redirectPaidCase } from "@/lib/upload/paid-case";
 import { hasPersistedBankStatements } from "@/lib/upload/statement-presence";
 
 // Per-token live state (validity / single-use) — must never be cached.
@@ -40,18 +41,14 @@ export const metadata: Metadata = {
  * definition both routes share); once it is on, this segment is where the
  * redirector sends a subbie whose artefacts put them here.
  *
- * ⛔ GATED ON THE FLAG, FIRST, BEFORE ANY OTHER WORK. Reachable directly (not
- * only via redirect) whenever the flag is on, so it must 404 the same way the
- * redirector's other targets already do while the flag is off — the route
- * exists in the tree either way, and only the flag decides whether it answers.
+ * A paid case redirects to its final Form even if the stepped journey flag is
+ * later disabled. Unpaid cases 404 while that flag is off.
  */
 export default async function DocumentsStepPage({
   params,
 }: {
   params: Promise<{ token: string }>;
 }) {
-  if (!TOKEN_JOURNEY_STEPPED) notFound();
-
   const { token } = await params;
   const result = await getCisDocumentStore().resolveToken(token);
 
@@ -66,6 +63,14 @@ export default async function DocumentsStepPage({
     result.status === "expired"
       ? null
       : await getCisDocumentStore().findLeadForUnexpiredToken(token);
+
+  if (progressLeadId)
+    await redirectPaidCase(
+      progressLeadId,
+      `/upload/${encodeURIComponent(token)}/return`,
+    );
+
+  if (!TOKEN_JOURNEY_STEPPED) notFound();
 
   // Records that the step was opened, which no artefact can show.
   if (progressLeadId) await recordStationVisit(progressLeadId, "documents");

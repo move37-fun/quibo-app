@@ -223,6 +223,7 @@ async function main(): Promise<void> {
   const { data: leadRows, error: leadErr } = await supabase
     .from("leads")
     .select("id, email, cohort, created_at")
+    .eq("is_test", false)
     .gte("created_at", since)
     .order("created_at", { ascending: true });
   if (leadErr) fail(`Could not read leads: ${leadErr.message}`);
@@ -243,6 +244,7 @@ async function main(): Promise<void> {
   const { count: leadsBeforeWindow } = await supabase
     .from("leads")
     .select("id", { count: "exact", head: true })
+    .eq("is_test", false)
     .lt("created_at", since);
 
   // ── Numerator: an account against that lead's email ──────────────────────

@@ -1,3 +1,4 @@
+import { chooseSelectOption } from "@/test/select-option";
 // @vitest-environment jsdom
 
 /**
@@ -175,17 +176,68 @@ describe("CaptureStep", () => {
     }
   });
 
-  it("asks the Other calculator for a trade, and no one else", () => {
-    const other = getTradeById("other");
-    if (!other)
-      throw new Error("the other trade is missing from config/trades.ts");
+  it("preselects the known trade using its display label", () => {
     renderStep();
     expect(
-      screen.queryByText(/what.s your trade/i, { selector: "label" }),
-    ).toBe(null);
-    cleanup();
+      screen.getByRole("combobox", { name: /what.s your trade/i }).textContent,
+    ).toContain("Plumber");
+    expect(screen.queryByLabelText("Tell us your trade")).toBeNull();
+  });
+
+  it("requires a selection and a description when Other is chosen", async () => {
+    const other = getTradeById("other");
+    if (!other) throw new Error("Missing Other trade");
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, id: "lead" }), { status: 201 }),
+      );
     renderStep({ trade: other });
-    expect(labeled(/what.s your trade/i)?.tagName).toBe("INPUT");
+    fillTheForm();
+    fireEvent.click(submit());
+    await screen.findAllByText("Please select your trade.");
+    expect(fetchMock).not.toHaveBeenCalled();
+    chooseSelectOption(
+      screen.getByRole("combobox", { name: /what.s your trade/i }),
+      "Other",
+    );
+    fireEvent.click(submit());
+    await screen.findAllByText("Please tell us your trade.");
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Tell us your trade"), {
+      target: { value: "Stone mason" },
+    });
+    fireEvent.click(submit());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      tradeSelection: "other",
+      selfDescribedTrade: "Stone mason",
+    });
+  });
+
+  it("omits an old Other description after choosing a listed trade", async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(
+        new Response(JSON.stringify({ ok: true, id: "lead" }), { status: 201 }),
+      );
+    renderStep();
+    fillTheForm();
+    const selector = screen.getByRole("combobox", {
+      name: /what.s your trade/i,
+    });
+    chooseSelectOption(selector, "Other");
+    fireEvent.change(screen.getByLabelText("Tell us your trade"), {
+      target: { value: "Old text" },
+    });
+    chooseSelectOption(selector, "Carpenter");
+    expect(screen.queryByLabelText("Tell us your trade")).toBeNull();
+    fireEvent.click(submit());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      tradeSelection: "carpenter",
+      selfDescribedTrade: "Carpenter",
+    });
   });
 
   /**

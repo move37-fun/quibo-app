@@ -64,10 +64,11 @@ export interface ConsentStatement {
  * already asked for is not the same bundling problem.
  */
 export const WEB_CONSENT_STATEMENT: ConsentStatement = {
-  version: "web-2026-09-reviewed",
+  // Punctuation-only update; historical rows retain their original version in git.
+  version: "web-2026-10-no-em-dash",
   text:
     "I agree that Quibo can use the details I've provided (name, email and mobile " +
     "number) to calculate and confirm my CIS tax refund, and to contact me about it " +
-    "by phone, text, WhatsApp or email. I can withdraw consent at any time — reply " +
+    "by phone, text, WhatsApp or email. I can withdraw consent at any time: reply " +
     "STOP to any WhatsApp message from us, or email hello@quibo.co.uk.",
 };

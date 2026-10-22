@@ -58,6 +58,14 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const logAdminAction = vi.fn(async (_entry: unknown) => state.recorded);
+vi.mock("@/lib/ai-testing/prompts", () => ({
+  resolveLivePromptVersion: async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "synthetic prompt",
+    status: "published",
+  }),
+}));
 vi.mock("@/lib/admin/audit", () => ({
   logAdminAction: (entry: unknown) => logAdminAction(entry),
 }));

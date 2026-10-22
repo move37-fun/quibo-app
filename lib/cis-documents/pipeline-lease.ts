@@ -1,4 +1,7 @@
+import { findParseDocumentByPath } from "@/lib/documents/parse-store";
 import { getServiceSupabase } from "@/lib/supabase/server";
+
+const TABLE = "document_pipeline_steps";
 
 export const CIS_PIPELINE_LEASE_TTL_MS = 600_000;
 export const MAX_CIS_PIPELINE_STEPS_PER_SUBMISSION = 30;
@@ -28,7 +31,7 @@ export type CisPipelineClaim = {
 
 export type ClaimResult =
   | { kind: "claimed"; claim: CisPipelineClaim }
-  | { kind: "busy" | "unavailable" };
+  | { kind: "busy" | "blocked" | "unavailable" };
 
 export interface CisPipelineActivity {
   rowCount: number;
@@ -56,36 +59,39 @@ export async function claimCisPipelineFile(input: {
   try {
     const svc = getServiceSupabase();
     if (!svc) return { kind: "unavailable" };
-    const now = new Date();
-    const expires = new Date(now.getTime() + CIS_PIPELINE_LEASE_TTL_MS);
-    await expireStaleCisPipelineClaims(input.documentId);
-    const { data, error } = await svc
-      .from("cis_statement_pipeline_steps")
-      .insert({
-        document_id: input.documentId,
-        lead_id: input.leadId,
-        file_path: input.filePath,
-        file_index: input.fileIndex,
-        hop: input.hop,
-        outcome: "claimed",
-        claimed_at: now.toISOString(),
-        lease_expires_at: expires.toISOString(),
-      })
-      .select("id, document_id, lead_id, file_path, file_index")
-      .maybeSingle();
+    const file = await findParseDocumentByPath(
+      "cis-statements",
+      input.filePath,
+      svc,
+    );
+    if (
+      file?.documentType !== "cis" ||
+      (input.leadId && file.leadId !== input.leadId)
+    )
+      return { kind: "unavailable" };
+    const { data, error } = await svc.rpc("claim_canonical_cis_pipeline_file", {
+      p_upload_link_id: input.documentId,
+      p_document_id: file.id,
+      p_file_index: input.fileIndex,
+      p_hop: input.hop,
+    });
     if (error || !data) {
       if (error?.code === "23505") return { kind: "busy" };
       console.error("[cis-pipeline] claim failed", { error: error?.message });
       return { kind: "unavailable" };
     }
+    if (data.kind === "busy" || data.kind === "blocked")
+      return { kind: data.kind };
+    if (data.kind !== "claimed" || !data.id || data.documentId !== file.id)
+      return { kind: "unavailable" };
     return {
       kind: "claimed",
       claim: {
         id: String(data.id),
-        documentId: String(data.document_id),
-        leadId: data.lead_id ? String(data.lead_id) : null,
-        filePath: String(data.file_path),
-        fileIndex: Number(data.file_index),
+        documentId: String(data.documentId),
+        leadId: data.leadId ? String(data.leadId) : null,
+        filePath: String(data.filePath),
+        fileIndex: Number(data.fileIndex),
       },
     };
   } catch (error) {
@@ -105,8 +111,12 @@ export async function finishCisPipelineStep(
     const svc = getServiceSupabase();
     if (!svc) return false;
     const { error } = await svc
-      .from("cis_statement_pipeline_steps")
-      .update({ outcome, reason, finished_at: new Date().toISOString() })
+      .from(TABLE)
+      .update({
+        outcome,
+        detail: reason,
+        finished_at: new Date().toISOString(),
+      })
       .eq("id", id)
       .eq("outcome", "claimed");
     if (error) {
@@ -129,13 +139,14 @@ export async function expireStaleCisPipelineClaims(
     const svc = getServiceSupabase();
     if (!svc) return;
     const { error } = await svc
-      .from("cis_statement_pipeline_steps")
+      .from(TABLE)
       .update({
         outcome: "expired",
-        reason: "lease_expired",
+        detail: "lease_expired",
         finished_at: new Date().toISOString(),
       })
-      .eq("document_id", documentId)
+      .eq("upload_link_id", documentId)
+      .eq("step", "cis_parse")
       .eq("outcome", "claimed")
       .lt("lease_expires_at", new Date().toISOString());
     if (error)
@@ -154,11 +165,12 @@ export async function readCisPipelineActivity(
     const svc = getServiceSupabase();
     if (!svc) return null;
     const { data, error } = await svc
-      .from("cis_statement_pipeline_steps")
+      .from(TABLE)
       .select(
         "created_at, finished_at, outcome, file_path, file_index, lease_expires_at",
       )
-      .eq("document_id", documentId);
+      .eq("upload_link_id", documentId)
+      .eq("step", "cis_parse");
     if (error) {
       console.error("[cis-pipeline] activity read failed", {
         error: error.message,
@@ -200,13 +212,15 @@ export async function readCisPipelineDailyCounts(
     const since = new Date();
     since.setUTCHours(0, 0, 0, 0);
     const globalQuery = svc
-      .from("cis_statement_pipeline_steps")
+      .from(TABLE)
       .select("id")
+      .eq("step", "cis_parse")
       .gte("created_at", since.toISOString());
     const leadQuery = leadId
       ? svc
-          .from("cis_statement_pipeline_steps")
+          .from(TABLE)
           .select("id")
+          .eq("step", "cis_parse")
           .eq("lead_id", leadId)
           .gte("created_at", since.toISOString())
       : null;
@@ -229,10 +243,11 @@ export async function listStalledCisPipelineDocuments(): Promise<
     const svc = getServiceSupabase();
     if (!svc) return null;
     const { data, error } = await svc
-      .from("cis_statement_pipeline_steps")
+      .from(TABLE)
       .select(
-        "document_id, hop, outcome, lease_expires_at, created_at, finished_at",
+        "upload_link_id, hop, outcome, lease_expires_at, created_at, finished_at",
       )
+      .eq("step", "cis_parse")
       .order("created_at", { ascending: false })
       .limit(1000);
     if (error) {
@@ -247,7 +262,7 @@ export async function listStalledCisPipelineDocuments(): Promise<
       { latest: number; hop: number; live: boolean }
     >();
     for (const row of data ?? []) {
-      const id = String(row.document_id);
+      const id = String(row.upload_link_id);
       const at = Date.parse(String(row.finished_at ?? row.created_at));
       const current = byDocument.get(id);
       if (!current || at > current.latest) {

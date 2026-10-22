@@ -34,21 +34,29 @@ describe("paid answer edit boundary", () => {
       },
     };
   }
-  it("refuses a paid save without an active draft selector", async () => {
+  it("refuses a paid save without a draft selector", async () => {
     const { deps } = await setup();
     expect(await authorizeRevisionEdit(owner, undefined, deps)).toEqual({
       kind: "error",
-      code: "revision_required",
+      code: "contact_support",
     });
   });
-  it("permits only the same paid case's active draft", async () => {
+  it("refuses paid edits even with an existing amendment draft", async () => {
     const { draft, deps } = await setup();
     expect(await authorizeRevisionEdit(owner, draft.id, deps)).toEqual({
-      kind: "draft",
-      draftId: draft.id,
+      kind: "error",
+      code: "contact_support",
     });
     expect(await authorizeRevisionEdit(owner, "foreign", deps)).toMatchObject({
       kind: "error",
+    });
+  });
+  it("enforces the paid lock when the revisions feature is disabled", async () => {
+    const { deps } = await setup();
+    const disabled = { ...deps, enabled: false };
+    expect(await authorizeRevisionEdit(owner, undefined, disabled)).toEqual({
+      kind: "error",
+      code: "contact_support",
     });
   });
   it("keeps unpaid editing unchanged and refuses errors instead of treating them as absence", async () => {

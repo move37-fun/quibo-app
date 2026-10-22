@@ -21,7 +21,7 @@ it("projects only metadata and labels unavailable evidence honestly", () => {
   const row = projectDocumentRow(
     document,
     {
-      legacyBatchId: "old",
+      processingGroupId: "old",
       account: "Card",
       leadName: "Fixture",
       taxYear: "2025/26",
@@ -38,7 +38,7 @@ it("projects only metadata and labels unavailable evidence honestly", () => {
 it("marks a reconciled CIS file as outside expense categorisation without exposing transcriptions", () => {
   const row = projectDocumentRow(
     { ...document, documentType: "cis" },
-    { legacyBatchId: "old", account: null, leadName: null, taxYear: null },
+    { processingGroupId: "old", account: null, leadName: null, taxYear: null },
     {
       outcome: "reconciled",
       recon_code: null,
@@ -58,7 +58,7 @@ it("includes statement periods as metadata without sending the parse payload", (
   const row = projectDocumentRow(
     document,
     {
-      legacyBatchId: "old",
+      processingGroupId: "old",
       account: "Card",
       leadName: null,
       taxYear: null,

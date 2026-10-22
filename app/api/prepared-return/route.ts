@@ -331,7 +331,8 @@ export async function POST(request: Request) {
         //
         // ⛔ THE SESSION BRANCH IS DELIBERATELY UNTOUCHED: the live paper-post
         // dashboard must keep working in production exactly as it does today.
-        if (!TOKEN_JOURNEY_STEPPED) {
+        // The paid PDF is an existing entitlement even when new token purchases are off.
+        if (!TOKEN_JOURNEY_STEPPED && format !== "pdf") {
           return NextResponse.json(
             { ok: false, error: "Not found." },
             { status: 404 },
@@ -345,6 +346,15 @@ export async function POST(request: Request) {
         const resolved = await getCisDocumentStore().findLeadForUnexpiredToken(
           ownership.token,
         );
+        if (
+          !TOKEN_JOURNEY_STEPPED &&
+          resolved &&
+          (await returnEntitlement(resolved)).kind !== "ready"
+        )
+          return NextResponse.json(
+            { ok: false, error: "Not found." },
+            { status: 404 },
+          );
         if (!resolved) {
           // Unknown, expired and revoked all land here, indistinguishable, and
           // on the SAME refusal a session caller gets for a case they do not

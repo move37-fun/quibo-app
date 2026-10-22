@@ -159,3 +159,11 @@ describe("InputStep", () => {
     );
   });
 });
+
+it("shows a persistent sterling prefix beside the monthly input", () => {
+  render(<Harness />);
+  const input = screen.getByLabelText(/what's your average monthly pay/i);
+  expect(input.closest('[data-slot="input-group"]')?.textContent).toContain(
+    "£",
+  );
+});

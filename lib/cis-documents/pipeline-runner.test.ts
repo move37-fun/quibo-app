@@ -25,6 +25,13 @@ vi.mock("@/lib/env", () => ({
   },
 }));
 vi.mock("@/lib/admin/audit", () => ({ logAdminAction: async () => true }));
+vi.mock("@/lib/ai-testing/prompts", () => ({
+  resolveLivePromptVersion: async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "synthetic prompt",
+  }),
+}));
 vi.mock("@/lib/admin/files", () => ({
   createSignedUrl: async () => "https://storage.example/synthetic.pdf",
 }));
@@ -37,6 +44,7 @@ vi.mock("./parse-target", () => ({
       files: [
         {
           name: "synthetic.pdf",
+          batchId: "synthetic-batch",
           path: "synthetic.pdf",
           type: "application/pdf",
         },

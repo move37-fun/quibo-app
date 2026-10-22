@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   filesThrow: false,
   /** Every builder method called on the chain, in order. */
   calls: [] as { name: string; args: unknown[] }[],
+  tables: [] as string[],
 }));
 
 vi.mock("@/lib/admin/files", () => ({
@@ -75,7 +76,12 @@ vi.mock("@/lib/supabase/server", () => ({
         return Promise.resolve(state.rows);
       },
     };
-    return { from: () => chain };
+    return {
+      from: (table: string) => {
+        state.tables.push(table);
+        return chain;
+      },
+    };
   },
 }));
 
@@ -100,6 +106,7 @@ beforeEach(() => {
   ];
   state.filesThrow = false;
   state.calls = [];
+  state.tables = [];
 });
 
 describe("loadCisArrival", () => {
@@ -157,6 +164,8 @@ describe("loadCisArrival", () => {
   it("asks the database for received documents", async () => {
     await loadCisArrival(LEAD, "viewer-token");
 
+    expect(state.tables).toEqual(["upload_links"]);
+
     // Hand-written PostgREST strings `tsc` cannot check, so they are asserted.
     const or = state.calls.find((call) => call.name === "not");
     expect(or?.args).toEqual(["statements_received_at", "is", null]);
@@ -192,6 +201,21 @@ describe("loadCisArrival", () => {
   it("says nothing when no statements have arrived", async () => {
     state.rows = { data: [], error: null };
 
+    await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toBeNull();
+  });
+
+  it("does not report receipt after the final canonical CIS file is removed", async () => {
+    state.rows = {
+      data: [
+        {
+          id: "link-1",
+          upload_token: "tok-secret",
+          statements_received_at: "2026-08-19T09:00:00Z",
+        },
+      ],
+      error: null,
+    };
+    state.files = [];
     await expect(loadCisArrival(LEAD, "viewer-token")).resolves.toBeNull();
   });
 

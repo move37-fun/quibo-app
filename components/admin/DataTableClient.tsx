@@ -72,6 +72,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import * as React from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -122,6 +123,17 @@ const PAGE_SIZES = [10, 25, 50, 100];
 const DEFAULT_PAGE_SIZE = 25;
 const DEFAULT_COL_SIZE = 170;
 
+export interface ServerTablePage {
+  total: number;
+  page: number;
+  pageSize: number;
+  search: string;
+  sort: string;
+  descending: boolean;
+  includeTest: boolean;
+  sortKeys: readonly string[];
+}
+
 // ── Column auto-fit (double-click a resize handle) ─────────────────────────────
 // Measure the natural width of a column with a reusable offscreen canvas.
 let measureCanvas: HTMLCanvasElement | null = null;
@@ -151,6 +163,7 @@ export function DataTableClient({
   capped,
   cap,
   initialSearch,
+  serverPage,
 }: {
   view: ClientTableView;
   rows: AdminRow[];
@@ -163,8 +176,25 @@ export function DataTableClient({
    * value — typing in the box takes over from here.
    */
   initialSearch?: string;
+  /** Leads opt into SQL search, sorting and pagination while retaining table layout. */
+  serverPage?: ServerTablePage;
 }) {
   const router = useRouter();
+
+  function navigate(overrides: Record<string, string>) {
+    if (!serverPage) return;
+    const params = new URLSearchParams({
+      q: serverPage.search,
+      sort: serverPage.sort,
+      dir: serverPage.descending ? "desc" : "asc",
+      page: String(serverPage.page),
+      size: String(serverPage.pageSize),
+      ...(serverPage.includeTest ? { includeTest: "1" } : {}),
+      ...overrides,
+    });
+    if (params.get("includeTest") === "0") params.delete("includeTest");
+    router.push(`/admin/leads?${params}`);
+  }
 
   const columns = React.useMemo<LegacyColumnDef<AdminRow>[]>(
     () =>
@@ -172,14 +202,23 @@ export function DataTableClient({
         id: col.key,
         accessorKey: col.key,
         header: col.label,
-        cell: ({ getValue }) => formatCell(col.kind, getValue()),
+        cell: ({ getValue, row }) => (
+          <>
+            {formatCell(col.kind, getValue())}
+            {col.key === "name" && row.original.is_test === true && (
+              <Badge variant="warning" className="ml-2">
+                Test
+              </Badge>
+            )}
+          </>
+        ),
         enableHiding: true,
-        enableSorting: true,
+        enableSorting: !serverPage || serverPage.sortKeys.includes(col.key),
         enableResizing: true,
         size: DEFAULT_COL_SIZE,
         minSize: 60,
       })),
-    [view],
+    [view, serverPage],
   );
 
   const defaultOrder = React.useMemo(
@@ -201,6 +240,11 @@ export function DataTableClient({
     pageIndex: 0,
     pageSize: DEFAULT_PAGE_SIZE,
   });
+
+  const serverSearch = serverPage?.search;
+  React.useEffect(() => {
+    if (serverSearch !== undefined) setGlobalFilter(serverSearch);
+  }, [serverSearch]);
 
   // Load persisted layout after mount (avoids SSR/client hydration mismatch).
   React.useEffect(() => {
@@ -267,21 +311,53 @@ export function DataTableClient({
     columnResizeMode: "onChange",
     getRowId: (row, index) => String(row.id ?? index),
     state: {
-      sorting,
+      sorting: serverPage
+        ? [{ id: serverPage.sort, desc: serverPage.descending }]
+        : sorting,
       columnFilters,
       globalFilter,
       columnVisibility,
       columnOrder,
       columnSizing,
-      pagination,
+      pagination: serverPage
+        ? { pageIndex: serverPage.page, pageSize: serverPage.pageSize }
+        : pagination,
     },
-    onSortingChange: setSorting,
+    onSortingChange: (updater) => {
+      if (!serverPage) {
+        setSorting(updater);
+        return;
+      }
+      const current = [{ id: serverPage.sort, desc: serverPage.descending }];
+      const next = typeof updater === "function" ? updater(current) : updater;
+      const selected = next[0];
+      navigate({
+        sort: selected?.id ?? "created_at",
+        dir: selected?.desc === false ? "asc" : "desc",
+        page: "0",
+      });
+    },
     onColumnFiltersChange: setColumnFilters,
     onGlobalFilterChange: setGlobalFilter,
     onColumnVisibilityChange: setColumnVisibility,
     onColumnOrderChange: setColumnOrder,
     onColumnSizingChange: setColumnSizing,
-    onPaginationChange: setPagination,
+    onPaginationChange: (updater) => {
+      if (!serverPage) {
+        setPagination(updater);
+        return;
+      }
+      const current = {
+        pageIndex: serverPage.page,
+        pageSize: serverPage.pageSize,
+      };
+      const next = typeof updater === "function" ? updater(current) : updater;
+      navigate({ page: String(next.pageIndex), size: String(next.pageSize) });
+    },
+    manualSorting: Boolean(serverPage),
+    manualFiltering: Boolean(serverPage),
+    manualPagination: Boolean(serverPage),
+    rowCount: serverPage?.total,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
@@ -330,6 +406,18 @@ export function DataTableClient({
    * details out as a file is a disclosure event, not browsing.
    */
   function exportCsv() {
+    if (serverPage) {
+      const params = new URLSearchParams({
+        q: serverPage.search,
+        sort: serverPage.sort,
+        dir: serverPage.descending ? "desc" : "asc",
+        page: String(serverPage.page),
+        size: String(serverPage.pageSize),
+        ...(serverPage.includeTest ? { includeTest: "1" } : {}),
+      });
+      window.location.assign(`/api/admin/leads/export?${params}`);
+      return;
+    }
     const cols = table.getVisibleLeafColumns().map((column) => {
       const source = view.columns.find((c) => c.key === column.id);
       return {
@@ -389,6 +477,7 @@ export function DataTableClient({
     setColumnVisibility({});
     setColumnOrder(defaultOrder);
     setGlobalFilter("");
+    if (serverPage) navigate({ q: "", page: "0" });
   }
 
   // Where a row click should go, if anywhere.
@@ -399,7 +488,8 @@ export function DataTableClient({
     return undefined;
   }
 
-  const totalRows = table.getFilteredRowModel().rows.length;
+  const totalRows =
+    serverPage?.total ?? table.getFilteredRowModel().rows.length;
   const { pageIndex, pageSize } = table.getState().pagination;
   const firstRow = totalRows === 0 ? 0 : pageIndex * pageSize + 1;
   const lastRow = Math.min((pageIndex + 1) * pageSize, totalRows);
@@ -419,11 +509,46 @@ export function DataTableClient({
           <Input
             value={globalFilter}
             onChange={(e) => setGlobalFilter(e.target.value)}
+            onKeyDown={(event) => {
+              if (serverPage && event.key === "Enter")
+                navigate({ q: globalFilter, page: "0" });
+            }}
             placeholder="Search…"
             className="h-8 pl-8"
             aria-label="Search table"
           />
         </div>
+        {serverPage && (
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigate({ q: globalFilter, page: "0" })}
+            >
+              Search
+            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button variant="outline" size="sm">
+                    Filters
+                    <ChevronDown />
+                  </Button>
+                }
+              />
+              <DropdownMenuContent align="start">
+                <DropdownMenuCheckboxItem
+                  checked={serverPage.includeTest}
+                  onCheckedChange={(checked) =>
+                    navigate({ includeTest: checked ? "1" : "0", page: "0" })
+                  }
+                >
+                  Include test cases
+                </DropdownMenuCheckboxItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
         <div className="ml-auto flex items-center gap-2">
           <Button
             variant="outline"
@@ -431,13 +556,15 @@ export function DataTableClient({
             onClick={exportCsv}
             disabled={totalRows === 0}
             title={
-              capped
-                ? `Exports the ${cap.toLocaleString()} rows loaded here, not the whole table`
-                : "Exports the rows matching the current search, in the current column order"
+              serverPage
+                ? "Exports this server-filtered page"
+                : capped
+                  ? `Exports the ${cap.toLocaleString()} rows loaded here, not the whole table`
+                  : "Exports the rows matching the current search, in the current column order"
             }
           >
             <Download />
-            Export CSV
+            {serverPage ? "Export this page" : "Export CSV"}
           </Button>
           <Button
             variant="outline"

@@ -66,16 +66,19 @@ import {
   MAX_BANK_STATEMENT_FILES,
   MAX_CARD_STATEMENT_FILES,
 } from "@/config/uploads";
-// The upload token lives on `cis_documents`, so the CIS store owns what one means —
+// The upload token lives on `upload_links`, so the CIS store owns what one means —
 // this module asks it rather than re-implementing expiry against another module's table.
 import {
   memoryCisDocumentStore,
   SupabaseCisDocumentStore,
 } from "@/lib/cis-documents/store";
+import {
+  commitDocumentUpload,
+  type VerifiedCustomerUpload,
+} from "@/lib/documents/store";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import type { UploadReceipt } from "@/lib/uploads/duplicate-types";
 import {
-  type CommittedUpload,
   prepareUniqueFiles,
   removeRejectedFiles,
 } from "@/lib/uploads/duplicates";
@@ -185,6 +188,8 @@ export interface BatchRow {
   bankAccount?: { id: string; label: string } | null;
   cardAccount?: { id: string; label: string } | null;
   files: {
+    id?: string;
+    sha256?: string | null;
     name: string;
     type: string;
     size: number;
@@ -584,7 +589,12 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       return { ok: false, error: BINDING_ERROR };
     }
 
-    return await this.writeBatch(input.leadId, input.sessionId, input);
+    return await this.writeBatch(
+      input.leadId,
+      input.sessionId,
+      input,
+      "customer_session",
+    );
   }
 
   async submitStatementsForVerifiedCase(
@@ -601,7 +611,12 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     //
     // session_id NULL, exactly like the token door: it marks "not the calculator
     // session door", which is what the column means (see 20260812140000).
-    return await this.writeBatch(input.leadId, null, input);
+    return await this.writeBatch(
+      input.leadId,
+      null,
+      input,
+      "customer_verified",
+    );
   }
 
   async submitStatementsByToken(
@@ -619,7 +634,13 @@ export class SupabaseBankStatementStore implements BankStatementStore {
 
     // session_id is NULL: this batch had no calculator session, which is the whole
     // reason this door exists. Null therefore reads as "arrived via an upload link".
-    return await this.writeBatch(leadId, null, input);
+    return await this.writeBatch(
+      leadId,
+      null,
+      input,
+      "customer_token",
+      input.token,
+    );
   }
 
   /**
@@ -641,6 +662,8 @@ export class SupabaseBankStatementStore implements BankStatementStore {
       consentAt: string;
       files: UploadFile[];
     },
+    flow: VerifiedCustomerUpload["flow"],
+    uploadToken?: string,
   ): Promise<SubmitStatementsResult> {
     const prepared = await prepareUniqueFiles(this.client, leadId, input.files);
     if (!prepared.ok) return prepared;
@@ -687,6 +710,24 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     // that is no longer the same thing as "per file". Do this BEFORE inserting the
     // row so a failed upload never leaves a batch row pointing at missing objects.
     const stored: (ReturnType<typeof fileMetadata> & { sha256: string })[] = [];
+    const cleanUploaded = async () => {
+      if (!stored.length) return;
+      try {
+        const { error } = await this.client.storage
+          .from(BUCKET)
+          .remove(stored.map((file) => file.path));
+        if (error)
+          console.error(
+            "[bank-statements] orphan cleanup failed",
+            error.message,
+          );
+      } catch (error) {
+        console.error(
+          "[bank-statements] orphan cleanup threw",
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    };
     for (const [index, file] of prepared.files.entries()) {
       const safeName = sanitizeFilename(file.name);
       // The index is part of the path, not just the filename, because the page 5
@@ -709,6 +750,7 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         .from(BUCKET)
         .upload(path, file.bytes, { contentType: file.type, upsert: true });
       if (uploadError) {
+        await cleanUploaded();
         console.error(
           "[bank-statements] file upload failed",
           uploadError.message,
@@ -722,38 +764,38 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     }
 
     // File receipts and their unique fingerprints commit in one transaction.
-    const { data: committed, error: insertError } = await this.client.rpc(
-      "commit_document_upload",
-      {
-        p_lead_id: leadId,
-        p_bucket: BUCKET,
-        p_target_id: batchId,
-        p_files: stored,
-        p_metadata: {
-          session_id: sessionId,
-          account_label: account?.label ?? (input.accountLabel?.trim() || null),
+    let receipt: Awaited<ReturnType<typeof commitDocumentUpload>>;
+    try {
+      receipt = await commitDocumentUpload(this.client, {
+        flow,
+        leadId,
+        bucket: BUCKET,
+        batchId,
+        uploadToken,
+        files: stored,
+        metadata: {
+          consentAt: input.consentAt,
+          sessionId,
+          accountLabel: account?.label ?? (input.accountLabel?.trim() || null),
           ...(account
             ? {
-                [family === "bank" ? "bank_account_id" : "card_account_id"]:
+                [family === "bank" ? "bankAccountId" : "cardAccountId"]:
                   account.id,
               }
             : {}),
-          consent_at: input.consentAt,
         },
-      },
-    );
-    if (insertError || !committed) {
+      });
+    } catch (error) {
+      await cleanUploaded();
       console.error(
         "[bank-statements] batch insert failed",
-        insertError?.message,
+        error instanceof Error ? error.message : String(error),
       );
       return {
         ok: false,
         error: "Could not save your upload. Please try again.",
       };
     }
-
-    const receipt = committed as CommittedUpload;
     await removeRejectedFiles(
       this.client,
       BUCKET,
@@ -820,11 +862,12 @@ export class SupabaseBankStatementStore implements BankStatementStore {
   async readBatch(uploadId: string): Promise<BatchRead> {
     try {
       const { data, error } = await this.client
-        .from("bank_statement_uploads")
+        .from("document_batches")
         .select(
-          "id, lead_id, uploaded_at, account_label, files, bankAccount:statement_accounts!bank_statement_uploads_bank_account_fkey(id,label), cardAccount:statement_accounts!bank_statement_uploads_card_account_fkey(id,label)",
+          "id, lead_id, uploaded_at, account_label, bankAccount:statement_accounts!document_batches_bank_account_id_fkey(id,label), cardAccount:statement_accounts!document_batches_card_account_id_fkey(id,label)",
         )
         .eq("id", uploadId)
+        .eq("intake_kind", "statement")
         .is("superseded_at", null)
         .maybeSingle();
       if (error) {
@@ -833,6 +876,36 @@ export class SupabaseBankStatementStore implements BankStatementStore {
         return { kind: "unreadable", error: error.message };
       }
       if (!data) return { kind: "absent" };
+      const { data: documentRows, error: documentError } = await this.client
+        .from("documents")
+        .select(
+          "id,file_index,document_type,storage_bucket,storage_path,name,mime_type,size_bytes,sha256",
+        )
+        .eq("batch_id", uploadId)
+        .is("removed_at", null)
+        .order("file_index", { ascending: true });
+      if (documentError) {
+        console.error(
+          "[bank-statements] file manifest read failed",
+          documentError.message,
+        );
+        return { kind: "unreadable", error: documentError.message };
+      }
+      const ordered = [...(documentRows ?? [])].sort(
+        (a, b) => a.file_index - b.file_index,
+      );
+      if (
+        ordered.some(
+          (file, index) =>
+            file.file_index !== index ||
+            file.storage_bucket !== BUCKET ||
+            !["bank", "credit_card"].includes(file.document_type) ||
+            typeof file.storage_path !== "string" ||
+            !file.storage_path,
+        )
+      ) {
+        return { kind: "unreadable", error: "Invalid canonical file manifest" };
+      }
       return {
         kind: "found",
         batch: {
@@ -846,7 +919,15 @@ export class SupabaseBankStatementStore implements BankStatementStore {
           // PostgREST returns to-one relations for these foreign keys.
           bankAccount: data.bankAccount as unknown as BatchRow["bankAccount"],
           cardAccount: data.cardAccount as unknown as BatchRow["cardAccount"],
-          files: (data.files ?? []) as BatchRow["files"],
+          files: ordered.map((file) => ({
+            id: file.id,
+            sha256: file.sha256,
+            name: String(file.name),
+            type: file.mime_type ?? "",
+            size: Number(file.size_bytes ?? 0),
+            path: file.storage_path,
+            sourceType: file.document_type as StatementSourceType,
+          })),
         },
       };
     } catch (err) {
@@ -869,14 +950,9 @@ export class SupabaseBankStatementStore implements BankStatementStore {
    * satisfiable without a public bucket.
    */
   async createSignedUrls(uploadId: string): Promise<(string | null)[]> {
-    const { data: row, error } = await this.client
-      .from("bank_statement_uploads")
-      .select("files")
-      .eq("id", uploadId)
-      .maybeSingle();
-    if (error || !row) return [];
-
-    const paths = (row.files as { path: string }[]).map((f) => f.path);
+    const read = await this.readBatch(uploadId);
+    if (read.kind !== "found") return [];
+    const paths = read.batch.files.map((file) => file.path);
     // NOTE: no `.filter` here. Each slot must stay index-aligned with `paths` /
     // `files` — a dropped null would shift every later URL down by one and pair
     // it with the wrong file. See the interface docblock.
@@ -894,17 +970,9 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     uploadId: string,
     index: number,
   ): Promise<string | null> {
-    const { data: row, error } = await this.client
-      .from("bank_statement_uploads")
-      .select("files")
-      .eq("id", uploadId)
-      .maybeSingle();
-    if (error || !row) return null;
-
-    // Index into the SAME jsonb array createSignedUrls and getBatch read, so the caller's
-    // index selects the same file every one of those surfaces would.
-    const files = (row.files ?? []) as { path?: string }[];
-    const path = files[index]?.path;
+    const read = await this.readBatch(uploadId);
+    if (read.kind !== "found") return null;
+    const path = read.batch.files[index]?.path;
     if (!path) return null;
 
     const { data } = await this.client.storage
@@ -925,9 +993,10 @@ export class SupabaseBankStatementStore implements BankStatementStore {
   async listBatchIdsForLead(leadId: string): Promise<string[] | null> {
     try {
       const { data, error } = await this.client
-        .from("bank_statement_uploads")
+        .from("document_batches")
         .select("id")
         .eq("lead_id", leadId)
+        .eq("intake_kind", "statement")
         .is("superseded_at", null)
         .order("uploaded_at", { ascending: false });
       if (error) {

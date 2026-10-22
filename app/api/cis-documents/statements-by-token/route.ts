@@ -1,3 +1,4 @@
+import { paidCaseEditResponse } from "@/lib/upload/paid-case";
 /**
  * POST /api/cis-documents/statements-by-token — a FILES-ONLY CIS batch, proved by the
  * upload token instead of a calculator session.
@@ -88,6 +89,16 @@ export async function POST(request: Request) {
   }
 
   // Read each file sequentially to bound Worker memory (128MB), releasing as we go.
+  // Resolve the token before accepting any new evidence for a completed purchase.
+  const leadId = await getCisDocumentStore().findLeadForUnexpiredToken(token);
+  if (!leadId)
+    return NextResponse.json(
+      { ok: false, error: "This link has expired. Ask Quibo for a fresh one." },
+      { status: 400 },
+    );
+  const paidRefusal = await paidCaseEditResponse(leadId);
+  if (paidRefusal) return paidRefusal;
+
   const files: UploadFile[] = [];
   for (const file of fileEntries) {
     files.push({

@@ -1,3 +1,11 @@
+const paymentState = vi.hoisted(() => ({ paid: false }));
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    successfulPaymentForLead: async () =>
+      paymentState.paid ? { id: "paid" } : null,
+  }),
+}));
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const recordStatementsByToken = vi.fn(async (_i: unknown) => ({
@@ -9,6 +17,7 @@ const recordStatements = vi.fn(async (_i: unknown) => ({ ok: true }));
 
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({
+    findLeadForUnexpiredToken: async () => "owned-lead",
     recordStatements: (i: unknown) => recordStatements(i),
     recordStatementsByToken: (i: unknown) => recordStatementsByToken(i),
   }),
@@ -32,6 +41,7 @@ const pdf = () =>
   });
 
 beforeEach(() => {
+  paymentState.paid = false;
   recordStatementsByToken.mockClear();
   recordStatements.mockClear();
   recordStatementsByToken.mockResolvedValue({
@@ -146,4 +156,14 @@ describe("POST /api/cis-documents/statements-by-token", () => {
 
     expect(res.status).toBe(400);
   });
+});
+
+it("rejects a paid upload before handing files to the store", async () => {
+  paymentState.paid = true;
+  const response = await POST(
+    post({ token: "tok-123", consent: "true" }, [pdf()]),
+  );
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: "contact_support" });
+  expect(recordStatementsByToken).not.toHaveBeenCalled();
 });
