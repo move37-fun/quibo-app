@@ -12,10 +12,7 @@ import {
 } from "@/config/billing";
 import type { LedgerRow } from "@/lib/dispositions/ledger";
 import type { AppliedAnswers } from "@/lib/live-questions/apply";
-import type {
-  SecondCheckCode,
-  SecondCheckFlag,
-} from "@/lib/recompute/second-check";
+import type { SecondCheckFlag } from "@/lib/recompute/second-check";
 import type { RecomputeResult } from "@/lib/recompute/types";
 import { formatPence } from "@/lib/statement-parse/money";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
@@ -79,7 +76,7 @@ function FlowSummary({
  * dashboard mounts this, and so does the tokenised journey's close page. Its
  * whole coupling to a session was the single `leadId` prop, which is now the
  * shared `CaseOwnership` discriminant instead — so the branch order, the
- * second-check acknowledgement, the receipt and the decline notice exist once.
+ * receipt and the decline notice exist once.
  * A second copy of the component that takes money is the last duplication this
  * product should carry.
  */
@@ -215,19 +212,8 @@ export function AuthorizationFlow({
   onCharge?: (charge: AuthorizeOutcome["charge"]) => void;
 }) {
   const [state, setState] = useState<
-    "idle" | "saving" | "flagged" | "code" | "done" | "failed"
+    "idle" | "saving" | "code" | "done" | "failed"
   >(alreadyAuthorized ? "done" : "idle");
-  /**
-   * The flags the SERVER said fired, when it refused a first attempt.
-   *
-   * Held separately from the `flags` prop even though they are usually the same
-   * list. The prop is what the page rendered; this is what the route recomputed at
-   * the moment of the attempt, and it is the set the customer is being asked to
-   * confirm. If they ever differ, the customer must be shown the server's.
-   */
-  const [serverFlags, setServerFlags] = useState<readonly SecondCheckFlag[]>(
-    [],
-  );
   // Card capture gates the authorise step rather than following it: the charge
   // fires when they authorise, so the mandate has to exist by then.
   const [cardSaved, setCardSaved] = useState(false);
@@ -242,22 +228,9 @@ export function AuthorizationFlow({
   const [codeNotice, setCodeNotice] = useState<string | null>(null);
   const [codeFallback, setCodeFallback] = useState(false);
   const [requestingCode, setRequestingCode] = useState(false);
-  const [unsettledLedgerBatches, setUnsettledLedgerBatches] = useState(0);
-  const handleLedgerUnsettledChange = (delta: 1 | -1) =>
-    setUnsettledLedgerBatches((current) => Math.max(0, current + delta));
 
-  /**
-   * Authorise, optionally confirming the second-check warnings just shown.
-   *
-   * `acknowledgedFlagCodes` NAMES the codes rather than being a boolean, because the
-   * route validates them against the flags it recomputes on the request — see
-   * `acknowledgesExactly`. Passing the codes the customer actually saw is what makes
-   * their confirmation about THESE figures.
-   */
-  async function authorize(
-    acknowledgedFlagCodes?: readonly SecondCheckCode[],
-    presentedCode?: string,
-  ) {
+  /** The priced action authorises the declared figures and takes payment once. */
+  async function authorize(presentedCode?: string) {
     setState("saving");
     try {
       const res = await fetch("/api/dashboard/authorize", {
@@ -268,30 +241,15 @@ export function AuthorizationFlow({
         body: JSON.stringify({
           ownership,
           ...(savedPaymentId ? { paymentId: savedPaymentId } : {}),
-          acknowledgedFlagCodes,
           code: presentedCode,
           ...(filingDetails ? { filingDetails } : {}),
         }),
       });
       if (!res.ok) {
-        // A second check fired. Aaron's ruling is that this ASKS rather than
-        // refuses, so show the customer what was flagged and let them confirm —
-        // this is the one non-failure way this request can come back not-ok.
         const refusal = (await res.json().catch(() => null)) as {
           error?: string;
-          flags?: readonly SecondCheckFlag[];
           attemptsRemaining?: number;
         } | null;
-        if (
-          res.status === 409 &&
-          refusal?.error === "second_check_flags" &&
-          refusal.flags &&
-          refusal.flags.length > 0
-        ) {
-          setServerFlags(refusal.flags);
-          setState("flagged");
-          return;
-        }
         if (
           res.status === 409 &&
           (refusal?.error === "code_required" ||
@@ -476,7 +434,6 @@ export function AuthorizationFlow({
           ledgerRows={ledgerRows}
           ledgerOwnership={ledgerEditable ? ownership : undefined}
           reviewHref={reviewHref}
-          onLedgerUnsettledChange={handleLedgerUnsettledChange}
         />
         <CardMandateForm
           ownership={ownership}
@@ -543,7 +500,7 @@ export function AuthorizationFlow({
             <Button
               type="button"
               disabled={!codeIsValid}
-              onClick={() => authorize(undefined, code)}
+              onClick={() => authorize(code)}
             >
               {amountToPayPence !== null
                 ? `Confirm code and pay ${formatPence(amountToPayPence)}`
@@ -551,72 +508,6 @@ export function AuthorizationFlow({
             </Button>
           </>
         )}
-      </div>
-    );
-  }
-
-  // A second check fired and the customer has not confirmed it yet. Aaron,
-  // 2026-08-18: "If one fires — yes, ask them to double-check and confirm it."
-  //
-  // THE COPY MUST NOT NARROW WHAT THEY ARE APPROVING. He has made that point twice
-  // — most recently "the wording on the screen should also make clear that they are
-  // still approving the whole return, not just the items we have highlighted" — so
-  // highlighting some figures must not read as approving only those.
-  if (state === "flagged") {
-    return (
-      <div className="flex flex-col gap-4">
-        <div
-          data-slot="second-check-prompt"
-          className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm"
-        >
-          <p className="font-medium">
-            Please double-check these before you confirm
-          </p>
-          <ul className="mt-2 flex list-disc flex-col gap-2 pl-5">
-            {serverFlags.map((f) => (
-              <li key={`${f.code}:${f.merchantKey ?? "case"}`}>{f.message}</li>
-            ))}
-          </ul>
-          <p className="mt-3">
-            These are our own review prompts, not HMRC limits. Being over one
-            does not mean anything is wrong. You are still approving the{" "}
-            <strong>whole return</strong>, not only the points we have
-            highlighted here.
-          </p>
-        </div>
-        {unsettledLedgerBatches > 0 ? (
-          <p className="text-sm text-muted-foreground" aria-live="polite">
-            Saving your changes…
-          </p>
-        ) : (
-          <Button
-            // No in-flight guard needed here, unlike the idle button below: clicking
-            // moves state to "saving", which unmounts this whole branch.
-            onClick={() =>
-              authorize(
-                serverFlags.map((f) => f.code),
-                code || undefined,
-              )
-            }
-            // `cta`, not `block`: a filled action, so `block`'s `p-0` would collapse it
-            // to the height of its own text. See the size's comment in button.tsx.
-            className="w-full"
-          >
-            {amountToPayPence !== null
-              ? `I've checked these. Pay ${formatPence(amountToPayPence)} and ${payToDownload ? "download my return" : "see my form"}`
-              : "I've checked these, authorise my return"}
-          </Button>
-        )}
-        <FlowSummary
-          compact={compact}
-          result={result}
-          applied={applied}
-          flags={flags}
-          ledgerRows={ledgerRows}
-          ledgerOwnership={ledgerEditable ? ownership : undefined}
-          reviewHref={reviewHref}
-          onLedgerUnsettledChange={handleLedgerUnsettledChange}
-        />
       </div>
     );
   }
@@ -637,7 +528,6 @@ export function AuthorizationFlow({
         ledgerRows={ledgerRows}
         ledgerOwnership={ledgerEditable ? ownership : undefined}
         reviewHref={reviewHref}
-        onLedgerUnsettledChange={handleLedgerUnsettledChange}
         // Straight through: the summary owns the priced action, this owns the POST.
         savedFeePence={amountToPayPence}
         payToDownload={payToDownload}
@@ -647,7 +537,7 @@ export function AuthorizationFlow({
         // and the table is append-only, so it would write a duplicate row.
         // WRAPPED, never passed bare. `onAuthorize` is wired straight to a
         // Button's onClick, so React would supply the click EVENT as the first
-        // argument — which `authorize` would read as `acknowledgedFlagCodes` and
+        // argument — which `authorize` would read as a phone code and
         // then try to JSON.stringify, throwing on the event's circular structure
         // and reporting a failure the server never saw.
         onAuthorize={state === "saving" ? () => {} : () => authorize()}

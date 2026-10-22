@@ -38,7 +38,8 @@ vi.mock("@/config/expense-categorize", () => ({
   },
 }));
 
-vi.mock("@/config/expense-categories", () => ({
+vi.mock("@/config/expense-categories", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/config/expense-categories")>()),
   get EXPENSE_TAXONOMY_SIGNED_OFF() {
     return state.taxonomySignedOff;
   },
@@ -64,6 +65,14 @@ vi.mock("@/lib/env", () => ({
 }));
 
 const logAdminAction = vi.fn(async (_entry: unknown) => state.recorded);
+vi.mock("@/lib/ai-testing/prompts", () => ({
+  resolveLivePromptVersion: async (kind: string) => ({
+    id: kind,
+    kind,
+    text: "synthetic prompt",
+    status: "published",
+  }),
+}));
 vi.mock("@/lib/admin/audit", () => ({
   logAdminAction: (entry: unknown) => logAdminAction(entry),
 }));
@@ -125,8 +134,33 @@ vi.mock("@/lib/expense-categorize/merchant", () => ({
 
 const categorizeGroups = vi.fn();
 vi.mock("@/lib/expense-categorize/categorize", () => ({
-  categorizeGroups: (groups: unknown, raw: string) =>
-    categorizeGroups(groups, raw),
+  categorizeGroups: (groups: unknown, raw: string) => {
+    const result = categorizeGroups(groups, raw);
+    if (!result?.ok || result.modelAssignments) return result;
+    return {
+      ...result,
+      modelAssignments: result.value.map(
+        (proposal: {
+          group: { merchantKey: string };
+          outcome: {
+            kind: string;
+            category?: string;
+            confidence?: string;
+            reason?: string;
+            personalReason?: string | null;
+          };
+        }) => ({
+          merchantKey: proposal.group.merchantKey,
+          category:
+            proposal.outcome.category ??
+            (proposal.outcome.kind === "personal" ? "personal" : "unknown"),
+          confidence: proposal.outcome.confidence ?? "low",
+          reason: proposal.outcome.reason ?? "",
+          personalReason: proposal.outcome.personalReason ?? null,
+        }),
+      ),
+    };
+  },
 }));
 
 const sendGroupsForCategorize = vi.fn();
@@ -605,6 +639,7 @@ describe("POST /api/admin/bank-statements/[batchId]/categorize", () => {
     expect(sendGroupsForCategorize).toHaveBeenCalledWith({
       groups: [GROUP],
       apiKey: "sk-ant-test",
+      promptVersion: expect.objectContaining({ kind: "merchant_category" }),
     });
     expect(categorizeGroups).toHaveBeenCalledWith([GROUP], "raw-text");
   });

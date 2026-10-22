@@ -968,114 +968,50 @@ describe("POST /api/dashboard/authorize", () => {
     expect(saveAuthorization).not.toHaveBeenCalled();
   });
 
-  it("does not commit a flagged figure until the customer confirms it", async () => {
-    // Aaron, 2026-08-18: "If one fires — yes, ask them to double-check and confirm
-    // it." So the FIRST attempt still 409s — a flagged total must not be committable
-    // in one click — but the refusal is now answerable rather than final.
+  it("completes payment without a high-figures warning confirmation", async () => {
     state.secondCheckFlags = [
       {
         code: "expense_ratio_high",
-        message: "Your expenses are high compared with what you were paid.",
+        message: "High expenses",
         merchantKey: null,
+      },
+      {
+        code: "single_claim_large",
+        message: "Large claim",
+        merchantKey: "tools",
       },
     ];
     const res = await POST(post({ leadId: "lead-1" }));
-    expect(res.status).toBe(409);
-
-    const body = (await res.json()) as { error: string; flags: unknown[] };
-    expect(body.error).toBe("second_check_flags");
-    // Returned so the client can name the points to look at, rather than
-    // showing a bare failure on the one screen that has to be trustworthy.
-    expect(body.flags).toHaveLength(1);
-    expect(saveAuthorization).not.toHaveBeenCalled();
+    expect(res.status).toBe(201);
+    expect(saveAuthorization).toHaveBeenCalledTimes(1);
+    expect(
+      (
+        saveAuthorization.mock.calls[0][0] as {
+          acknowledgedFlagCodes: readonly string[];
+        }
+      ).acknowledgedFlagCodes,
+    ).toEqual([]);
   });
 
-  it("authorises once the acknowledgement names the flags that fired", async () => {
+  it("does not record acknowledgements for the retired warning screen", async () => {
     state.secondCheckFlags = [
       {
         code: "expense_ratio_high",
-        message: "Your expenses are high compared with what you were paid.",
+        message: "High expenses",
         merchantKey: null,
       },
-    ];
-    const res = await POST(
-      post({
-        leadId: "lead-1",
-        acknowledgedFlagCodes: ["expense_ratio_high"],
-      }),
-    );
-    expect(res.status).toBe(201);
-    expect(saveAuthorization).toHaveBeenCalledTimes(1);
-  });
-
-  it("RECORDS what was acknowledged, because a confirmation nobody stored is not evidence", async () => {
-    state.secondCheckFlags = [
-      { code: "expense_ratio_high", message: "m", merchantKey: null },
-      {
-        code: "single_claim_large",
-        message: "Check the work cost you added.",
-        merchantKey: null,
-      },
-    ];
-    await POST(
-      post({
-        leadId: "lead-1",
-        acknowledgedFlagCodes: ["single_claim_large", "expense_ratio_high"],
-      }),
-    );
-    const input = saveAuthorization.mock.calls[0]?.[0] as {
-      acknowledgedFlagCodes: readonly string[];
-    };
-    expect([...input.acknowledgedFlagCodes].sort()).toEqual([
-      "expense_ratio_high",
-      "single_claim_large",
-    ]);
-  });
-
-  it("REFUSES an acknowledgement that does not name every flag now firing", async () => {
-    // THE BYPASS THIS GUARD EXISTS FOR. Two flags fired and the body confirms one,
-    // so what the customer confirmed is not what is about to be committed. A bare
-    // `reconfirmed: true` would have the same shape as this and must fail the same
-    // way — the check is worthless if a direct POST can wave it through.
-    state.secondCheckFlags = [
-      { code: "expense_ratio_high", message: "m", merchantKey: null },
-      { code: "single_claim_large", message: "m", merchantKey: "screwfix" },
     ];
     const res = await POST(
       post({ leadId: "lead-1", acknowledgedFlagCodes: ["expense_ratio_high"] }),
     );
-    expect(res.status).toBe(409);
-    expect(saveAuthorization).not.toHaveBeenCalled();
-  });
-
-  it("REFUSES an acknowledgement naming a flag that is NOT firing", async () => {
-    // The stale direction: the customer confirmed a set from an earlier render and
-    // the figures have since moved. Their confirmation was about different numbers.
-    state.secondCheckFlags = [
-      { code: "expense_ratio_high", message: "m", merchantKey: null },
-    ];
-    const res = await POST(
-      post({
-        leadId: "lead-1",
-        acknowledgedFlagCodes: ["expense_ratio_high", "single_claim_large"],
-      }),
-    );
-    expect(res.status).toBe(409);
-    expect(saveAuthorization).not.toHaveBeenCalled();
-  });
-
-  it("ignores a non-array acknowledgement rather than trusting it", async () => {
-    state.secondCheckFlags = [
-      { code: "expense_ratio_high", message: "m", merchantKey: null },
-    ];
-    for (const bogus of [true, "expense_ratio_high", 1, {}, null]) {
-      saveAuthorization.mockClear();
-      const res = await POST(
-        post({ leadId: "lead-1", acknowledgedFlagCodes: bogus }),
-      );
-      expect(res.status, JSON.stringify(bogus)).toBe(409);
-      expect(saveAuthorization).not.toHaveBeenCalled();
-    }
+    expect(res.status).toBe(201);
+    expect(
+      (
+        saveAuthorization.mock.calls[0][0] as {
+          acknowledgedFlagCodes: readonly string[];
+        }
+      ).acknowledgedFlagCodes,
+    ).toEqual([]);
   });
 
   it("records an EMPTY acknowledgement list when nothing fired", async () => {

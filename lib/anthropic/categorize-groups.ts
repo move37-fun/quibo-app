@@ -19,11 +19,9 @@
  */
 
 import Anthropic from "@anthropic-ai/sdk";
-import {
-  buildCategorizePrompt,
-  CATEGORIZE_RESPONSE_SCHEMA,
-  renderGroupsForPrompt,
-} from "@/lib/expense-categorize/protocol";
+import type { ResolvedPromptVersion } from "@/lib/ai-testing/prompts";
+import { assembleRequest } from "@/lib/ai-testing/request-snapshot";
+import { CATEGORIZE_RESPONSE_SCHEMA } from "@/lib/expense-categorize/protocol";
 import type { MerchantGroup } from "@/lib/expense-categorize/types";
 
 /** Pinned model, matching PARSE_MODEL — Opus-tier is what a ZDR org requires. */
@@ -35,7 +33,7 @@ export const CATEGORIZE_MODEL = "claude-opus-5" as const;
  * generous, because thinking is on by default on Opus 5 and max_tokens caps
  * thinking PLUS response text together.
  */
-const MAX_TOKENS = 16000;
+export const CATEGORIZE_MAX_TOKENS = 16000;
 
 /**
  * Effort. `medium` rather than parse's `high`, and the reasoning differs:
@@ -45,7 +43,9 @@ const MAX_TOKENS = 16000;
  * the question, which is narrow ("what does this merchant sell"). Record a
  * corpus if you change it.
  */
-const EFFORT = "medium" as const;
+export const CATEGORIZE_EFFORT = "medium" as const;
+const MAX_TOKENS = CATEGORIZE_MAX_TOKENS;
+const EFFORT = CATEGORIZE_EFFORT;
 
 /** The seam tests inject in place of the SDK. Typed as the SDK's own shape so a
  * misspelled field fails `tsc` rather than 400ing on the first real batch.
@@ -73,6 +73,10 @@ export type CategorizeTransportResult =
 interface SendInput {
   groups: readonly MerchantGroup[];
   apiKey: string;
+  promptVersion?: ResolvedPromptVersion;
+  onRequestPrepared?: (
+    snapshot: Awaited<ReturnType<typeof assembleRequest>>["snapshot"],
+  ) => Promise<boolean>;
   /** Injected in tests; production uses the SDK. */
   client?: MessageCreator;
 }
@@ -103,6 +107,28 @@ function defaultClient(apiKey: string): MessageCreator {
 export async function sendGroupsForCategorize(
   input: SendInput,
 ): Promise<CategorizeTransportResult> {
+  if (!input.promptVersion || input.promptVersion.kind !== "merchant_category")
+    return { ok: false, error: "Pinned AI prompt unavailable" };
+  let request: Awaited<ReturnType<typeof assembleRequest>>;
+  try {
+    request = await assembleRequest({
+      kind: "merchant_category",
+      promptVersionId: input.promptVersion.id,
+      promptText: input.promptVersion.text,
+      groups: input.groups,
+      schema: CATEGORIZE_RESPONSE_SCHEMA,
+      model: CATEGORIZE_MODEL,
+      maxTokens: MAX_TOKENS,
+      effort: EFFORT,
+    });
+    if (
+      input.onRequestPrepared &&
+      !(await input.onRequestPrepared(request.snapshot))
+    )
+      return { ok: false, error: "Request snapshot unavailable" };
+  } catch {
+    return { ok: false, error: "Request snapshot unavailable" };
+  }
   const create = input.client ?? defaultClient(input.apiKey);
 
   let message: FinalMessage;
@@ -120,19 +146,7 @@ export async function sendGroupsForCategorize(
       messages: [
         {
           role: "user",
-          content: [
-            // TWO BLOCKS, AND THE ORDER IS LOAD-BEARING. The instruction is the
-            // cacheable prefix — one unchanging taxonomy read across many
-            // batches — so the breakpoint goes after it and the varying merchant
-            // list follows. Collapsing these into one block loses the cache on
-            // every request, and nothing about the output looks wrong.
-            {
-              type: "text",
-              text: buildCategorizePrompt(),
-              cache_control: { type: "ephemeral" },
-            },
-            { type: "text", text: renderGroupsForPrompt(input.groups) },
-          ],
+          content: request.sdkBlocks,
         },
       ],
       // NO temperature / top_p / top_k. See the file header.

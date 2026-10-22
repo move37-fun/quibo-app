@@ -59,28 +59,19 @@ export async function POST(request: Request) {
   }
 
   const cis = sourceKind === "cis_parse";
-  const { data: source, error: sourceError } = cis
-    ? await svc
-        .from("parsed_cis_statements")
-        .select(
-          "id, lead_id, parsed, model, prompt_sha256, schema_sha256, rule_version",
-        )
-        .eq("id", sourceRowId)
-        .maybeSingle()
-    : await svc
-        .from("parsed_statements")
-        .select(
-          "id, lead_id, parsed, source_type, model, prompt_sha256, schema_sha256, rule_version",
-        )
-        .eq("id", sourceRowId)
-        .maybeSingle();
+  const { data: source, error: sourceError } = await svc
+    .from("document_parse_attempts")
+    .select(
+      "id, lead_id, parsed, document_type, model, prompt_sha256, schema_sha256, rule_version",
+    )
+    .eq("id", sourceRowId)
+    .maybeSingle();
   if (sourceError)
     return NextResponse.json({ error: "read_failed" }, { status: 503 });
   if (
     !source?.lead_id ||
-    (!cis &&
-      (source as { source_type?: string }).source_type !==
-        (sourceKind === "bank_parse" ? "bank" : "credit_card"))
+    source.document_type !==
+      (cis ? "cis" : sourceKind === "bank_parse" ? "bank" : "credit_card")
   ) {
     return NextResponse.json({ error: "source_not_found" }, { status: 404 });
   }

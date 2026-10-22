@@ -3,13 +3,9 @@
  * the service-role client (server-only). The two buckets are private (no public
  * access); a signed URL is the only way to read an object, and we keep it short.
  *
- * CIS files: bucket `cis-statements`, pathed `lead_id/token/filename`. Since 1 Sep 2026
- * `cis_documents` carries a `files` jsonb of its own (same shape as
- * bank_statement_uploads.files), so listing storage below remains the source of truth
- * only for rows written before that column — an empty array marks those; see
- * lib/cis-documents/parse-target.ts for the resolver that prefers the jsonb and falls
- * back to this listing. Bank files: bucket `bank-statements`, paths carried in
- * bank_statement_uploads.files jsonb.
+ * CIS files are read from canonical `upload_links`, `document_batches`, and
+ * `documents`. Only committed private objects appear in the listing. Bank files
+ * are resolved through the same inventory by their statement batch.
  */
 
 import "server-only";
@@ -43,60 +39,45 @@ export interface StoredFile {
   type?: string;
 }
 
-/** List the CIS files uploaded under one lead/token folder in `cis-statements`. */
+/** List committed CIS files for one lead and upload link, in stable batch/file order. */
 export async function listCisFiles(
   leadId: string,
   token: string,
 ): Promise<StoredFile[]> {
-  // New uploads have immutable nested paths. Only committed metadata may expose
-  // them; bucket-only listing remains the fallback for historical flat uploads.
-  const { data: row, error: manifestError } = await getAdminSupabase()
-    .from("cis_documents")
-    .select("files, manifest_locked")
+  const client = getAdminSupabase();
+  const { data: link, error: linkError } = await client
+    .from("upload_links")
+    .select("id")
     .eq("lead_id", leadId)
     .eq("upload_token", token)
     .maybeSingle();
-  if (manifestError) return [];
-  if (
-    Array.isArray(row?.files) &&
-    (row.files.length > 0 || row.manifest_locked)
-  ) {
-    return (
-      row.files
-        .filter(
-          (file: StoredFile) =>
-            typeof file.path === "string" && typeof file.name === "string",
-        )
-        // Keep display metadata; hashes and other upload fields stay server-side.
-        .map((file: StoredFile) => ({
-          name: file.name,
-          path: file.path,
-          size: typeof file.size === "number" ? file.size : undefined,
-          type: typeof file.type === "string" ? file.type : undefined,
-        }))
-    );
-  }
-  const prefix = `${leadId}/${token}`;
-  const { data, error } = await getAdminSupabase()
-    .storage.from("cis-statements")
-    .list(prefix, { limit: 100 });
-  if (error || !data) return [];
-  // Storage returns folder entries too; keep only real objects (they have an id).
-  return (
-    data
-      .filter((entry) => entry.id !== null && entry.name)
-      // Historical uploads have no manifest metadata; the storage object supplies it.
-      .map((entry) => ({
-        name: entry.name,
-        path: `${prefix}/${entry.name}`,
-        size:
-          typeof entry.metadata?.size === "number"
-            ? entry.metadata.size
-            : undefined,
-        type:
-          typeof entry.metadata?.mimetype === "string"
-            ? entry.metadata.mimetype
-            : undefined,
-      }))
-  );
+  if (linkError) throw new Error("CIS inventory unavailable");
+  if (!link) return [];
+  const { data: batches, error: batchError } = await client
+    .from("document_batches")
+    .select("id")
+    .eq("lead_id", leadId)
+    .eq("upload_link_id", link.id)
+    .eq("intake_kind", "cis");
+  if (batchError || !batches) throw new Error("CIS inventory unavailable");
+  if (batches.length === 0) return [];
+  const { data: documents, error: documentError } = await client
+    .from("documents")
+    .select("name,storage_path,size_bytes,mime_type,batch_id,file_index")
+    .eq("lead_id", leadId)
+    .eq("document_type", "cis")
+    .is("removed_at", null)
+    .in(
+      "batch_id",
+      batches.map((batch) => batch.id),
+    )
+    .order("uploaded_at", { ascending: true })
+    .order("file_index", { ascending: true });
+  if (documentError || !documents) throw new Error("CIS inventory unavailable");
+  return documents.map((file) => ({
+    name: String(file.name),
+    path: String(file.storage_path),
+    size: typeof file.size_bytes === "number" ? file.size_bytes : undefined,
+    type: typeof file.mime_type === "string" ? file.mime_type : undefined,
+  }));
 }

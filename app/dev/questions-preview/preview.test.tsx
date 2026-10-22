@@ -105,6 +105,7 @@ it("recalculates the preview from selected merchant payments", async () => {
   });
   expect(within(summary).getAllByText("£10,519.20").length).toBeGreaterThan(0);
 
+  await userEvent.click(screen.getByRole("button", { name: /^Materials,/ }));
   await userEvent.click(
     screen.getByRole("button", {
       name: /View 12 payments from Travis Perkins/,
@@ -190,6 +191,11 @@ it("saves an unanswered merchant choice locally and adds its costs to the previe
   const workwear = document.getElementById("review-protective_clothing");
   expect(workwear).not.toBeNull();
   await userEvent.click(
+    within(workwear as HTMLElement).getByRole("button", {
+      name: /^Workwear & boots,/,
+    }),
+  );
+  await userEvent.click(
     within(workwear as HTMLElement).getByRole("radio", { name: "All work" }),
   );
   await waitFor(() =>
@@ -225,6 +231,7 @@ it("opens a payment's own specimen statement in a new tab", async () => {
     />,
   );
 
+  await userEvent.click(screen.getByRole("button", { name: /^Materials,/ }));
   await userEvent.click(
     screen.getByRole("button", {
       name: /View 12 payments from Travis Perkins/,

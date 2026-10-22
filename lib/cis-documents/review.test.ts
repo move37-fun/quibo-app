@@ -4,12 +4,12 @@ const state = vi.hoisted(() => ({
   parsedAt: "v1",
   rows: [
     {
-      id: "doc-1",
-      files: [{ path: "private/cis.pdf" }],
-      manifest_locked: false,
+      id: "batch-1",
+      upload_link_id: "doc-1",
       removal_version: 0,
     },
   ],
+  activeFiles: true,
   confirmation: {
     evidence_version: "v1",
     gross_pence: 4_200_000,
@@ -22,11 +22,11 @@ const state = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () => ({
     from: (table: string) =>
-      table === "cis_documents"
+      table === "document_batches"
         ? {
             select: () => ({
               eq: () => ({
-                not: async () => ({ data: state.rows, error: null }),
+                eq: async () => ({ data: state.rows, error: null }),
               }),
             }),
           }
@@ -49,7 +49,11 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("./parse-target", () => ({
   getCisParseTarget: async () => ({
     ok: true,
-    target: { files: [{ name: "cis.pdf", path: "private/cis.pdf" }] },
+    target: {
+      files: state.activeFiles
+        ? [{ name: "cis.pdf", path: "private/cis.pdf" }]
+        : [],
+    },
   }),
 }));
 vi.mock("./parsed-store", () => ({
@@ -80,12 +84,12 @@ beforeEach(() => {
   state.confirmation.evidence_version = "v1";
   state.rows = [
     {
-      id: "doc-1",
-      files: [{ path: "private/cis.pdf" }],
-      manifest_locked: false,
+      id: "batch-1",
+      upload_link_id: "doc-1",
       removal_version: 0,
     },
   ];
+  state.activeFiles = true;
 });
 
 describe("getCisReviewDraft", () => {
@@ -98,6 +102,18 @@ describe("getCisReviewDraft", () => {
       deductedPence: 840_000,
       materialsPence: 25_000,
       claimMaterials: true,
+    });
+  });
+
+  it("counts a repeated CIS link's live file once across receipt batches", async () => {
+    state.rows.push({
+      id: "batch-2",
+      upload_link_id: "doc-1",
+      removal_version: 0,
+    });
+    expect(await getCisReviewDraft("lead-1")).toMatchObject({
+      reconciledFiles: 1,
+      grossPence: 4_200_000,
     });
   });
 
@@ -129,15 +145,14 @@ describe("getCisReviewDraft", () => {
     expect(draft).toMatchObject({
       status: "ready",
       confirmed: false,
-      evidenceVersion: "v1:removed:doc-1:1",
+      evidenceVersion: "v1:removed:batch-1:1",
       grossPence: 5_000_000,
       claimMaterials: false,
     });
   });
 
   it("requires no CIS confirmation after the final active file is removed", async () => {
-    state.rows[0].files = [];
-    state.rows[0].manifest_locked = true;
+    state.activeFiles = false;
     state.rows[0].removal_version = 1;
     expect(await getCisReviewDraft("lead-1")).toMatchObject({
       status: "not_required",

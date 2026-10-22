@@ -118,10 +118,12 @@ async function ilikeRows<T>(
   orderBy: string,
   limit: number,
 ): Promise<T[]> {
-  const { data, error } = await getAdminSupabase()
+  let query = getAdminSupabase()
     .from(table)
     .select(select)
-    .ilike(column, pattern)
+    .ilike(column, pattern);
+  if (table === "leads") query = query.eq("is_test", false);
+  const { data, error } = await query
     .order(orderBy, { ascending: false })
     .limit(limit);
   if (error) {
@@ -174,6 +176,7 @@ export async function searchLeads(
           .from("leads")
           .select(LEAD_SELECT)
           .eq("id", parsed.uuid as string)
+          .eq("is_test", false)
           .maybeSingle();
         if (error) {
           throw new Error(`admin search leads.id failed: ${error.message}`);

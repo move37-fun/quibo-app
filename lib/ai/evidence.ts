@@ -32,29 +32,34 @@ const sha256 = (value: unknown) =>
     .digest("hex");
 
 /** Hash the actual request contract; no document contents or model text is stored. */
-export function aiEvidenceFor(kind: AiEvidenceKind) {
+export function aiEvidenceFor(
+  kind: AiEvidenceKind,
+  promptText?: string | null,
+) {
+  const promptHash = (legacy: string) =>
+    promptText === null ? null : sha256(promptText ?? legacy);
   switch (kind) {
     case "bank_parse":
       return {
-        promptSha256: sha256(buildBankStatementPrompt()),
+        promptSha256: promptHash(buildBankStatementPrompt()),
         schemaSha256: sha256(BANK_RESPONSE_JSON_SCHEMA),
         ruleVersion: PARSE_RULE_VERSION,
       };
     case "card_parse":
       return {
-        promptSha256: sha256(buildCardStatementPrompt()),
+        promptSha256: promptHash(buildCardStatementPrompt()),
         schemaSha256: sha256(CARD_RESPONSE_JSON_SCHEMA),
         ruleVersion: PARSE_RULE_VERSION,
       };
     case "cis_parse":
       return {
-        promptSha256: sha256(buildCisStatementPrompt()),
+        promptSha256: promptHash(buildCisStatementPrompt()),
         schemaSha256: sha256(CIS_RESPONSE_JSON_SCHEMA),
         ruleVersion: PARSE_RULE_VERSION,
       };
     case "categorize":
       return {
-        promptSha256: sha256(buildCategorizePrompt()),
+        promptSha256: promptHash(buildCategorizePrompt()),
         schemaSha256: sha256(CATEGORIZE_RESPONSE_SCHEMA),
         ruleVersion: `${CATEGORIZE_RULE_VERSION}:${sha256({ EXPENSE_CATEGORIES, NEVER_ALLOWABLE }).slice(0, 16)}`,
       };

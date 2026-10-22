@@ -147,3 +147,20 @@ describe("dashboard Documents step", () => {
     ).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });
+
+const paymentState = vi.hoisted(() => ({ paid: false }));
+vi.mock("@/lib/billing/store", () => ({
+  getPaymentStore: () => ({
+    successfulPaymentForLead: async () =>
+      paymentState.paid ? { id: "paid" } : null,
+  }),
+}));
+afterEach(() => {
+  paymentState.paid = false;
+});
+it("redirects paid Documents to the completed form before showing uploads", async () => {
+  paymentState.paid = true;
+  await expect(
+    DocumentsPage({ searchParams: Promise.resolve({ case: "mine" }) }),
+  ).rejects.toThrow("NEXT_REDIRECT:/dashboard/return?case=mine");
+});

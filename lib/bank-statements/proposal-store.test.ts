@@ -36,6 +36,7 @@ describe("buildProposalInsert", () => {
       batch_id: "b1",
       lead_id: "l1",
       tax_year: "2025/26",
+      test_run_id: null,
       merchant_key: "screwfix",
       outcome: "proposed",
       category: "tools_and_equipment",
@@ -44,6 +45,11 @@ describe("buildProposalInsert", () => {
       personal_reason: null,
       matched: null,
       model: "claude-opus-5",
+      model_category: null,
+      model_confidence: null,
+      model_reason: null,
+      model_personal_reason: null,
+      code_override: null,
       usage: { inputTokens: 10, outputTokens: 20 },
       // NULL means the MODEL proposed this — the resting state, and not the same
       // as an unknown human. An admin override sets it to their email.
@@ -157,6 +163,23 @@ function fakeClient(result: {
   };
   return { from: () => chain } as unknown as SupabaseClient;
 }
+
+it("reads proposals through a run ID filter and does not use legacy fallback", async () => {
+  const filters: unknown[][] = [];
+  const chain: Record<string, unknown> = {};
+  chain.select = () => chain;
+  chain.eq = (...args: unknown[]) => {
+    filters.push(args);
+    return chain;
+  };
+  chain.order = async () => ({ data: [], error: null });
+  mockGetClient.mockReturnValue({
+    from: () => chain,
+  } as unknown as SupabaseClient);
+  expect(await getProposalsForBatch("batch-1", "run-2")).toEqual([]);
+  expect(filters).toContainEqual(["batch_id", "batch-1"]);
+  expect(filters).toContainEqual(["test_run_id", "run-2"]);
+});
 
 describe("recordProposals", () => {
   afterEach(() => {

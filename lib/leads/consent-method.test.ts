@@ -34,10 +34,14 @@ describe("isConsentMethod", () => {
 });
 
 describe("the vocabulary itself", () => {
-  // The SQL CHECK in 20260729120000_lead_consent_provenance.sql lists exactly these.
+  // The latest SQL CHECK in 20261013180000_ai_testing_foundations.sql lists exactly these.
   // If this fails, the migration and the app have drifted.
-  it("is the two methods the CHECK constraint allows", () => {
-    expect([...CONSENT_METHODS]).toEqual(["web_form", "meta_lead_form"]);
+  it("matches the consent methods the CHECK constraint allows", () => {
+    expect([...CONSENT_METHODS]).toEqual([
+      "web_form",
+      "meta_lead_form",
+      "admin_test",
+    ]);
   });
 
   it("defaults to the web capture path, matching the column default", () => {

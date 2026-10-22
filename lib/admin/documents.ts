@@ -8,7 +8,7 @@ import { getDocumentStore } from "@/lib/documents/store";
 import type { DocumentRecord } from "@/lib/documents/types";
 
 interface BatchMetadata {
-  legacyBatchId: string;
+  processingGroupId: string;
   account: string | null;
   leadName: string | null;
   taxYear: string | null;
@@ -61,16 +61,12 @@ export async function loadAdminDocuments(
   const page = await getDocumentStore().listPage(input);
   if (page.rows.length === 0) return { rows: [], total: page.total };
   const svc = getAdminSupabase();
+  const batchIds = [...new Set(page.rows.map((document) => document.batchId))];
   const metadata = await svc
-    .from("document_inventory_compatibility")
-    .select(
-      "id,legacy_batch_id,account_label,lead_name,tax_year,period_start,period_end",
-    )
-    .in(
-      "id",
-      page.rows.map((d) => d.id),
-    );
-  if (metadata.error || metadata.data?.length !== page.rows.length)
+    .from("document_batches")
+    .select("id,upload_link_id,account_label,lead:leads(name,tax_year)")
+    .in("id", batchIds);
+  if (metadata.error || metadata.data?.length !== batchIds.length)
     throw new Error("Could not read document metadata");
   const batchCache = new Map<
     string,
@@ -78,13 +74,17 @@ export async function loadAdminDocuments(
   >();
   const rows = await Promise.all(
     page.rows.map(async (document) => {
-      const batch = metadata.data.find((entry) => entry.id === document.id);
-      if (!batch?.legacy_batch_id)
+      const batch = metadata.data.find(
+        (entry) => entry.id === document.batchId,
+      );
+      const processingId =
+        document.documentType === "cis" ? batch?.upload_link_id : batch?.id;
+      if (!batch || !processingId)
         throw new Error("Could not resolve document processing identity");
-      const legacyBatchId = String(batch.legacy_batch_id);
+      const processingGroupId = String(processingId);
       const latest = await svc
         .from("document_parse_attempts")
-        .select("outcome,recon_code,detail,parsed_at")
+        .select("outcome,recon_code,detail,parsed_at,parsed")
         .eq("document_id", document.id)
         .order("parsed_at", { ascending: false })
         .order("id", { ascending: false })
@@ -93,18 +93,30 @@ export async function loadAdminDocuments(
       const row = projectDocumentRow(
         document,
         {
-          legacyBatchId,
+          processingGroupId,
           account: batch.account_label,
-          leadName: batch.lead_name,
-          taxYear: batch.tax_year,
-          period:
-            batch.period_start && batch.period_end
-              ? `${batch.period_start} to ${batch.period_end}`
-              : batch.period_end
-                ? `Ending ${batch.period_end}`
-                : batch.period_start
-                  ? `From ${batch.period_start}`
-                  : null,
+          leadName: (batch.lead as { name?: string } | null)?.name ?? null,
+          taxYear:
+            (batch.lead as { tax_year?: string } | null)?.tax_year ?? null,
+          period: (() => {
+            const parsed = latest.data?.parsed;
+            if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+              return null;
+            const values = parsed as Record<string, unknown>;
+            const start =
+              typeof values.periodStart === "string"
+                ? values.periodStart
+                : null;
+            const end =
+              typeof values.periodEnd === "string" ? values.periodEnd : null;
+            return start && end
+              ? `${start} to ${end}`
+              : end
+                ? `Ending ${end}`
+                : start
+                  ? `From ${start}`
+                  : null;
+          })(),
         },
         latest.data,
         Boolean(latest.error),
@@ -134,7 +146,7 @@ export async function loadAdminDocuments(
                 sourceType: file.document_type as "bank" | "credit_card",
               }));
               const parse = await summarizeBatchParse(
-                legacyBatchId,
+                processingGroupId,
                 manifest,
                 true,
               );

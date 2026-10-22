@@ -19,7 +19,6 @@ import {
   describeSchemaError,
   extractJsonObject,
 } from "@/lib/statement-parse/protocol";
-import type { ParseResult } from "@/lib/statement-parse/types";
 import { matchCardBillPayment } from "./card-bill-payment";
 import type { MerchantGroup, Proposal } from "./types";
 import { asProposal } from "./types";
@@ -85,6 +84,17 @@ const responseSchema = z.object({
   ),
 });
 
+export type ModelAssignment = z.infer<
+  typeof responseSchema
+>["assignments"][number];
+export type CategorizeGroupsResult =
+  | { ok: false; error: string }
+  | {
+      ok: true;
+      value: readonly Proposal[];
+      modelAssignments: readonly ModelAssignment[];
+    };
+
 /**
  * The deny-list entry matching this group, or `null`.
  *
@@ -130,7 +140,7 @@ export function matchNeverAllowable(group: MerchantGroup): string | null {
 export function categorizeGroups(
   groups: readonly MerchantGroup[],
   rawResponse: string,
-): ParseResult<readonly Proposal[]> {
+): CategorizeGroupsResult {
   const extracted = extractJsonObject(rawResponse);
   if (!extracted.ok) return extracted;
 
@@ -289,5 +299,9 @@ export function categorizeGroups(
     );
   }
 
-  return { ok: true, value: proposals };
+  return {
+    ok: true,
+    value: proposals,
+    modelAssignments: parsed.data.assignments,
+  };
 }

@@ -1,63 +1,56 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({
-  owned: true,
-  code: null as string | null,
-  publish: vi.fn(),
-}));
+const state = vi.hoisted(() => ({ owned: true, mutate: vi.fn() }));
 vi.mock("@/lib/return-revisions/ownership", () => ({
   resolveRevisionOwnership: async () =>
-    h.owned ? { leadId: "lead", taxYear: "2025/26" } : null,
+    state.owned ? { leadId: "lead", taxYear: "2025/26" } : null,
 }));
 vi.mock("@/lib/return-revisions/service", async (original) => ({
   ...(await original<typeof import("@/lib/return-revisions/service")>()),
-  publishReturnRevision: h.publish,
-  publicationDependencies: () => ({}),
+  publishReturnRevision: state.mutate,
 }));
 
 import { POST } from "./route";
 
 beforeEach(() => {
-  h.owned = true;
-  h.publish.mockReset();
-  h.publish.mockResolvedValue({
+  state.owned = true;
+  state.mutate.mockReset().mockResolvedValue({
     kind: "published",
     revision: { id: "draft", version: 1 },
   });
 });
-function request(extra: Record<string, unknown> = {}) {
-  return new Request("http://localhost/api/return-revisions/publish", {
-    method: "POST",
-    body: JSON.stringify({
-      ownership: { kind: "token", token: "private" },
-      draftId: "draft",
-      declarationId: "decl",
-      acknowledgedFlagCodes: [],
-      ...extra,
-    }),
-  });
-}
-it("returns the same published selector", async () => {
-  const res = await POST(request());
-  expect(res.status).toBe(200);
-  expect(await res.json()).toEqual({ revisionId: "draft", version: 1 });
-});
-it("refuses foreign ownership before publication", async () => {
-  h.owned = false;
-  expect((await POST(request())).status).toBe(404);
-  expect(h.publish).not.toHaveBeenCalled();
-});
 it.each([
-  { draftId: undefined },
-  { declarationId: undefined },
-  { acknowledgedFlagCodes: ["bogus"] },
-])("validates publication input %s", async (extra) => {
-  expect((await POST(request(extra))).status).toBe(400);
-  expect(h.publish).not.toHaveBeenCalled();
-});
-it("returns actionable stale errors", async () => {
-  h.publish.mockResolvedValue({ kind: "error", code: "figure_changed" });
-  const res = await POST(request());
-  expect(res.status).toBe(409);
-  expect(await res.json()).toEqual({ error: "figure_changed" });
+  { kind: "token", token: "private" },
+  { kind: "session", leadId: "lead" },
+])(
+  "requires support instead of publishing a paid amendment",
+  async (ownership) => {
+    const response = await POST(
+      new Request("http://localhost/api/return-revisions/publish", {
+        method: "POST",
+        body: JSON.stringify({
+          ownership,
+          draftId: "existing-draft",
+          filingStatus: "not_filed",
+          guidanceAcknowledged: false,
+          declarationId: "decl",
+          acknowledgedFlagCodes: [],
+        }),
+      }),
+    );
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ error: "contact_support" });
+    expect(state.mutate).not.toHaveBeenCalled();
+  },
+);
+it("keeps unowned cases indistinguishable", async () => {
+  state.owned = false;
+  const response = await POST(
+    new Request("http://localhost/api/return-revisions/publish", {
+      method: "POST",
+      body: JSON.stringify({ ownership: { kind: "token", token: "unknown" } }),
+    }),
+  );
+  expect(response.status).toBe(404);
+  expect(state.mutate).not.toHaveBeenCalled();
 });

@@ -8,6 +8,7 @@ import {
   CreditCard,
   FileCheck2,
   FileText,
+  FlaskConical,
   FolderOpen,
   LayoutDashboard,
   type LucideIcon,
@@ -43,6 +44,7 @@ export const WHATSAPP_NAV_HREF = "/admin/whatsapp";
 export const ADMIN_NAV_MAIN: NavLink[] = [
   { label: "Overview", href: "/admin", icon: LayoutDashboard },
   { label: "Leads", href: "/admin/leads", icon: Users },
+  { label: "AI testing", href: "/admin/ai-testing", icon: FlaskConical },
   { label: "Messaging", href: WHATSAPP_NAV_HREF, icon: MessageCircle },
 ];
 

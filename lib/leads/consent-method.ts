@@ -20,6 +20,8 @@ export const CONSENT_METHODS = [
   "web_form",
   /** A Meta (Facebook/Instagram) lead-ads form, imported as a cohort. */
   "meta_lead_form",
+  /** Internal AI test case, created only through an authorized admin service. */
+  "admin_test",
 ] as const;
 
 export type ConsentMethod = (typeof CONSENT_METHODS)[number];

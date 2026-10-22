@@ -106,12 +106,17 @@ describe("loadCaseArtefacts", () => {
     queueCounts(0, 0, 0);
     await loadCaseArtefacts("lead-1");
     const cisCall = calls[0];
-    expect(cisCall.table).toBe("cis_documents");
-    const orCall = cisCall.methods.find((m) => m.name === "not");
-    expect(orCall?.args).toEqual(["statements_received_at", "is", null]);
+    expect(cisCall.table).toBe("documents");
     expect(
-      cisCall.methods.filter((method) => method.name === "or")[0]?.args[0],
-    ).toBe("manifest_locked.eq.false,files.neq.[]");
+      cisCall.methods.find(
+        (m) => m.name === "eq" && m.args[0] === "document_type",
+      )?.args,
+    ).toEqual(["document_type", "cis"]);
+    expect(cisCall.methods.find((m) => m.name === "is")?.args).toEqual([
+      "removed_at",
+      null,
+    ]);
+    expect(calls[1].table).toBe("document_batches");
     expect(
       calls[1].methods.find((method) => method.name === "is")?.args,
     ).toEqual(["superseded_at", null]);

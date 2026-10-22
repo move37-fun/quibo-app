@@ -59,13 +59,13 @@ export default async function AdminOverviewPage() {
       label: "CIS documents",
       icon: FileText,
       href: "/admin/cis-documents",
-      count: overview.counts.cis_documents,
+      count: overview.counts.cis_files,
     },
     {
       label: "Bank statements",
       icon: Landmark,
       href: "/admin/bank-statements",
-      count: overview.counts.bank_statement_uploads,
+      count: overview.counts.statement_batches,
     },
     {
       label: "Payments",

@@ -17,9 +17,21 @@ const state = vi.hoisted(() => ({
         id: "batch-1",
         account_label: "Barclays current",
         uploaded_at: "2026-08-20T09:00:00Z",
-        files: [
-          { name: "oct.pdf", size: 2048, path: "lead-1/batch-1/oct.pdf" },
-          { name: "nov.pdf", size: 4096, path: "lead-1/batch-1/nov.pdf" },
+        documents: [
+          {
+            name: "oct.pdf",
+            size_bytes: 2048,
+            storage_path: "lead-1/batch-1/oct.pdf",
+            document_type: "bank",
+            file_index: 0,
+          },
+          {
+            name: "nov.pdf",
+            size_bytes: 4096,
+            storage_path: "lead-1/batch-1/nov.pdf",
+            document_type: "bank",
+            file_index: 1,
+          },
         ],
       },
     ] as unknown[] | null,
@@ -40,6 +52,7 @@ const state = vi.hoisted(() => ({
   ],
   /** Every builder method called on the `cis_documents` chain, in order. */
   cisCalls: [] as { name: string; args: unknown[] }[],
+  tables: [] as string[],
 }));
 
 vi.mock("@/lib/admin/files", () => ({
@@ -60,7 +73,8 @@ vi.mock("@/lib/supabase/server", () => ({
     if (!state.configured) return null;
     return {
       from: (table: string) => {
-        const isCis = table === "cis_documents";
+        state.tables.push(table);
+        const isCis = table === "upload_links";
         const result = isCis ? state.cis : state.batches;
         const record = (name: string, args: unknown[]) => {
           if (isCis) state.cisCalls.push({ name, args });
@@ -110,7 +124,11 @@ beforeEach(() => {
       statements_received_at: "2026-08-19T09:00:00Z",
     },
   ];
+  state.cisFiles = [
+    { name: "statement.pdf", path: "lead-1/tok-secret/statement.pdf" },
+  ];
   state.cisCalls = [];
+  state.tables = [];
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -127,12 +145,14 @@ describe("loadCaseDocuments", () => {
     expect(docs.statements[0]?.files).toEqual([
       {
         name: "oct.pdf",
+        sourceType: "bank",
         sizeBytes: 2048,
         index: 0,
         removeRef: expect.any(String),
       },
       {
         name: "nov.pdf",
+        sourceType: "bank",
         sizeBytes: 4096,
         index: 1,
         removeRef: expect.any(String),
@@ -171,6 +191,12 @@ describe("loadCaseDocuments", () => {
     expect(docs.cis[0]?.files).toHaveLength(1);
   });
 
+  it("hides a CIS link after all of its canonical files are removed", async () => {
+    state.cisFiles = [];
+    const docs = await loadCaseDocuments("lead-1");
+    expect(docs.cis).toEqual([]);
+  });
+
   it("dates a fully submitted row by its FIRST arrival, not the identity form", async () => {
     // Both markers set: the files came in through the calculator, the identity form
     // was completed later. "What you've sent us" should say when they sent it.
@@ -189,6 +215,7 @@ describe("loadCaseDocuments", () => {
 
   it("requires a document receipt and orders on created_at", async () => {
     await loadCaseDocuments("lead-1");
+    expect(state.tables).toEqual(["document_batches", "upload_links"]);
 
     // Hand-written PostgREST strings, invisible to tsc — and the whole behavioural
     // difference between "we have your statements" and "send us your statements".
@@ -219,4 +246,25 @@ describe("loadCaseDocuments", () => {
 
     expect(docs).toEqual({ statements: [], cis: [], readFailed: true });
   });
+});
+
+it("retains credit-card family metadata and original batch indices", async () => {
+  state.batches.data = [
+    {
+      id: "mixed",
+      account_label: null,
+      uploaded_at: null,
+      documents: [
+        { name: "bank.pdf", document_type: "bank", file_index: 0 },
+        { name: "card.pdf", document_type: "credit_card", file_index: 1 },
+      ],
+    },
+  ];
+  const docs = await loadCaseDocuments("lead-1");
+  expect(
+    docs.statements[0].files.map((file) => [file.sourceType, file.index]),
+  ).toEqual([
+    ["bank", 0],
+    ["credit_card", 1],
+  ]);
 });
