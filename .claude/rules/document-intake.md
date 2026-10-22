@@ -172,6 +172,13 @@ Beyond lead capture, two upload paths let a subcontractor hand over source docum
 
 ## Statement parsing — wired behind AI_PARSE_ENABLED
 
+**Changing the code-built bank prompt does not change live parsing.** Live batches
+pin a published `bank_parse` version in `document_batches.prompt_version_ids`;
+publishing a corrected version does not repin an existing batch. Compare the
+saved attempt's prompt hash with the active published hash and the batch pin
+before retrying. An exceptional one-batch repin needs an exact manifest check
+and audit entry, or a retry may resend the file under the same faulty prompt.
+
 **API cost evidence:** both Anthropic transports use `createTrackedMessage` with
 server-resolved lead/document/batch attribution. Each physical SDK attempt has
 one `ai_api_requests` row; capture usage before response validation. A missing
