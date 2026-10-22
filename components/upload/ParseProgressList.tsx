@@ -124,13 +124,16 @@ const STATE_COPY: Record<CustomerFileState, string> = {
  * copy must not assert anything about the document or imply the subbie did
  * anything wrong.
  *
- * `ai_response` identifies a malformed model response. Wrong-document responses
+ * `ai_response` identifies a malformed model response; `payment_amount_missing`
+ * is its one exact, privacy-safe structural subtype. Wrong-document responses
  * have their own source_mismatch code. Retry eligibility is checked server-side,
  * including the legacy source_mismatch prefix, and never inferred from this copy.
  */
 const REASON_COPY: Record<ParseFailureReason, string> = {
   ai_response:
     "Our automated reading returned a response we could not use. Please upload the statement again or contact support.",
+  payment_amount_missing:
+    "Our AI treated a row without a payment amount as a transaction. A “Balance brought forward” line can cause this. Please upload the statement again; if it still fails, contact support.",
   figures_missing:
     "This one does not show both a previous and a new balance, so we could not check it adds up. Please send the summary page too.",
   does_not_add_up:

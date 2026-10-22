@@ -89,9 +89,9 @@ export interface CustomerFileView {
   openRef?: string;
   /**
    * Why a `failed` file could not be used, from the closed set
-   * `failureReasonFor` maps a recon code onto — or null for every other
-   * state. NEVER the raw `reconCode`/`detail`: those can quote transcribed
-   * statement content and must not cross this boundary (see the module doc).
+   * `failureReasonFor` maps a recon code and recognised structural detail onto.
+   * Null for every other state. NEVER the raw `reconCode`/`detail`: they can
+   * quote transcribed statement content and must not cross this boundary.
    */
   reason: ParseFailureReason | null;
   /**
@@ -581,7 +581,9 @@ export function buildMergedParseProgress(
         // Mapped server-side from the closed set in parse-failure-reason.ts —
         // never the raw reconCode/detail, which can quote transcribed content.
         reason:
-          status?.kind === "failed" ? failureReasonFor(status.reconCode) : null,
+          status?.kind === "failed"
+            ? failureReasonFor(status.reconCode, status.detail)
+            : null,
         // Defaulted to "bank", which is what every pre-card row is: `sourceType`
         // did not exist before credit-card intake, so an older upload carries
         // none.

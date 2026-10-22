@@ -3085,6 +3085,37 @@ it("shows the AI processing reason beside a failed bank statement picker", async
   ).toBeTruthy();
 });
 
+it("explains the amount-free row without blaming the upload", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () =>
+      progress({
+        files: [
+          {
+            name: "bank.pdf",
+            family: "bank",
+            state: "unreadable",
+            reason: "payment_amount_missing",
+            removeRef: "bank-ref",
+          },
+        ],
+      }),
+  });
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      familiesDefaultOpen={true}
+    />,
+  );
+  expect(
+    await screen.findByText(
+      /Our AI treated a row without a payment amount as a transaction/,
+    ),
+  ).toBeTruthy();
+  expect(screen.queryByText(/couldn.t upload bank.pdf/)).toBeNull();
+});
+
 it("keeps a selected manual replacement when a sibling swap reorders the files", async () => {
   const a = {
     name: "a.pdf",
