@@ -32,6 +32,15 @@ import { MAX_BANK_STATEMENT_FILES, MAX_CARD_STATEMENT_FILES } from "./uploads";
 export const AUTO_PIPELINE_ENABLED =
   readEnv("AUTO_PIPELINE_ENABLED") === "true";
 
+/** Queue handlers run without OpenNext's fetch context, so read these at invocation time. */
+export function isAutoPipelineEnabled(): boolean {
+  return readEnv("AUTO_PIPELINE_ENABLED") === "true";
+}
+
+export function isDurableStatementQueueEnabled(): boolean {
+  return readEnv("DURABLE_STATEMENT_QUEUE_ENABLED") === "true";
+}
+
 /**
  * The internal endpoint each pipeline hop POSTs to.
  *

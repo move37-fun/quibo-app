@@ -67,6 +67,22 @@
     // Production → quibo.co.uk, uses the LIVE Supabase project. Promoted from `main`.
     "production": {
       "name": "quibo",
+      "queues": {
+        "producers": [
+          {
+            "binding": "STATEMENT_QUEUE",
+            "queue": "quibo-statement-processing-production"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "quibo-statement-processing-production",
+            "max_batch_size": 1,
+            "max_retries": 3,
+            "dead_letter_queue": "quibo-statement-processing-production-dlq"
+          }
+        ]
+      },
       "services": [
         {
           "binding": "GOTENBERG_V1",
@@ -440,6 +456,22 @@
 
     // Staging → staging.quibo.co.uk, uses the TEST Supabase project. Deployed from `develop`.
     "preview": {
+      "queues": {
+        "producers": [
+          {
+            "binding": "STATEMENT_QUEUE",
+            "queue": "quibo-statement-processing-preview"
+          }
+        ],
+        "consumers": [
+          {
+            "queue": "quibo-statement-processing-preview",
+            "max_batch_size": 1,
+            "max_retries": 3,
+            "dead_letter_queue": "quibo-statement-processing-preview-dlq"
+          }
+        ]
+      },
       "name": "quibo-staging",
       "services": [
         { "binding": "GOTENBERG_V1", "service": "quibo-gotenberg-v1-staging" }

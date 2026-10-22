@@ -35,3 +35,7 @@ import { readEnv } from "@/lib/env";
  * production is a later, separate decision.
  */
 export const AI_PARSE_ENABLED = readEnv("AI_PARSE_ENABLED") === "true";
+
+export function isAiParseEnabled(): boolean {
+  return readEnv("AI_PARSE_ENABLED") === "true";
+}
