@@ -49,7 +49,7 @@
 
 **Files:**
 - Create: `scripts/ops/repin-staging-bank-prompt.sql` (one-time operator transaction; no hard-coded private link or PDF contents)
-- Create: `supabase/migrations/20261022120000_audit_bank_prompt_staging_repin_vocabulary.sql` (extend the action-column comment)
+- Create: `supabase/migrations/20261022140000_audit_bank_prompt_staging_repin_vocabulary.sql` (extend the action-column comment)
 - Modify: `lib/admin/audit.ts` (add the one-time action to `AuditAction`)
 - Read: `supabase/migrations/20261013200000_ai_prompt_seed_and_pin.sql`, `supabase/migrations/20261013160000_canonical_document_pipeline.sql`, `supabase/migrations/20260728120000_admin_audit_log.sql`
 
