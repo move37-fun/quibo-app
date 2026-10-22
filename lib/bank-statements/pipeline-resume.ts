@@ -68,11 +68,14 @@ import { preparePipelineDispatch, retirePipelineBatch } from "./pipeline-queue";
 
 import {
   AUTO_PIPELINE_ENABLED,
+  isDurableStatementQueueEnabled,
   MAX_PIPELINE_STEPS_PER_BATCH,
   PIPELINE_STALL_AFTER_MS,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
+import { assessStatementTransmission } from "@/lib/pipeline/ai-transmission-guard";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
+import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
 import { summarizeParsedFiles } from "./parsed-status";
 import { getParsedStatementsForBatch } from "./parsed-store";
 import { readBatchClaimActivity } from "./pipeline-lease";
@@ -129,6 +132,7 @@ export type ResumeBlockedReason =
   | "state_unreadable"
   | "hop_ceiling"
   | "queue_unavailable"
+  | "needs_review"
   | "automatic_stop";
 
 export type ResumeOutcome =
@@ -244,11 +248,6 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
     // secret — but the state it guards is a CONFIGURATION state rather than a
     // moment in time: local dev, a fresh environment and a rotated-away secret all
     // reach it, and dispatchNextHop's silence is identical in every one.
-    const origin = await getPipelineBaseUrl();
-    if (!origin || !readEnv("PIPELINE_TOKEN")) {
-      return { kind: "idle", reason: "not_configured" };
-    }
-
     // Awaited, and it alerts ops itself on a refused, unscheduled or thrown
     // dispatch — the three reasons that already exist. Nothing is added to that
     // vocabulary here.
@@ -262,6 +261,39 @@ export async function resumeBatch(batchId: string): Promise<ResumeOutcome> {
       return { kind: "blocked", reason: "automatic_stop" };
     if (queued.kind === "unavailable")
       return { kind: "blocked", reason: "queue_unavailable" };
+
+    if (isDurableStatementQueueEnabled()) {
+      if (decision.step.kind === "parse") {
+        const file = batch.files[decision.step.fileIndex];
+        if (!file?.id || !batch.leadId)
+          return { kind: "blocked", reason: "state_unreadable" };
+        const assessment = await assessStatementTransmission({
+          documentId: file.id,
+          leadId: batch.leadId,
+          family: file.sourceType ?? "bank",
+          sha256: file.sha256 ?? null,
+          hasSavedResult: false,
+        });
+        if (assessment === "needs_review")
+          return { kind: "blocked", reason: "needs_review" };
+        if (assessment === "already_done")
+          return { kind: "idle", reason: "nothing_to_do" };
+      }
+      const enqueued = await enqueueStatementWork({
+        version: 1,
+        kind: "bank_card_batch",
+        batchId,
+        hop,
+      });
+      return enqueued
+        ? { kind: "dispatched", hop }
+        : { kind: "blocked", reason: "queue_unavailable" };
+    }
+
+    const origin = await getPipelineBaseUrl();
+    if (!origin || !readEnv("PIPELINE_TOKEN")) {
+      return { kind: "idle", reason: "not_configured" };
+    }
 
     await dispatchNextHop({
       batchId,

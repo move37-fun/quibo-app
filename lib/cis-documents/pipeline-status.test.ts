@@ -27,6 +27,20 @@ const parsed = (filePath: string, outcome: "reconciled" | "failed") => ({
 });
 
 describe("CIS pipeline status", () => {
+  it("shows a durable hold before a live claim", () => {
+    const result = summarizeCisFiles(
+      [{ name: "cis.pdf", path: "private" }],
+      [],
+      {
+        fileIndex: 0,
+        filePath: "private",
+        expiresAt: new Date(Date.now() + 60000).toISOString(),
+      },
+      new Set([0]),
+    );
+    expect(result[0].state).toBe("needs_review");
+    expect(selectFirstOutstandingCisFile(result, new Set())).toBeNull();
+  });
   it("keeps file order, marks a live claim as reading, and skips reconciled files", () => {
     const files = [
       { name: "one.pdf", path: "one.pdf" },

@@ -15,7 +15,8 @@ type PreviewMode =
   | "balance_row"
   | "gap"
   | "processing_paused"
-  | "status_error";
+  | "status_error"
+  | "needs_review";
 type PreviewFile = {
   name: string;
   family: "bank" | "cis" | "credit_card";
@@ -78,7 +79,14 @@ export function DocumentsPreview() {
         const file = {
           name: "Example bank statement.pdf",
           family: "bank",
-          state: waiting ? "waiting" : attention ? "unreadable" : "read",
+          state:
+            scenario === "needs_review"
+              ? "needs_review"
+              : waiting
+                ? "waiting"
+                : attention
+                  ? "unreadable"
+                  : "read",
           removeRef: "preview-bank-statement",
           ...(attention
             ? {
@@ -117,6 +125,7 @@ export function DocumentsPreview() {
           gap: "unchained",
           processing_paused: "paused",
           status_error: "unknown",
+          needs_review: "pending",
         } as const;
         return Response.json({
           ok: true,
@@ -134,8 +143,9 @@ export function DocumentsPreview() {
                   ]
                 : [],
             read:
-              (waiting || attention ? 0 : statementFiles.length) +
-              (includeCis ? 1 : 0),
+              (waiting || attention || scenario === "needs_review"
+                ? 0
+                : statementFiles.length) + (includeCis ? 1 : 0),
             total: statementFiles.length + (includeCis ? 1 : 0),
             spendLines: 12,
             merchants: 3,
@@ -231,6 +241,7 @@ export function DocumentsPreview() {
             ["balance_row", "Balance row issue"],
             ["gap", "Statement gap"],
             ["status_error", "Status unavailable"],
+            ["needs_review", "Needs staff review"],
           ] as const
         ).map(([scenario, label]) => (
           <Button

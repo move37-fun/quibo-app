@@ -9,6 +9,7 @@ export type CustomerCisFailureReason =
 export type CisFileState =
   | "waiting"
   | "reading"
+  | "needs_review"
   | "reconciled"
   | "failed"
   | "held";
@@ -71,6 +72,7 @@ export function summarizeCisFiles(
   files: readonly CisPipelineFile[],
   rows: readonly CisParsedFileRow[],
   liveClaim: CisLiveClaim | null,
+  needsReviewIndices: ReadonlySet<number> = new Set(),
 ): CisFileStatus[] {
   const latest = latestRows(rows);
   const live =
@@ -79,6 +81,9 @@ export function summarizeCisFiles(
       : null;
 
   return files.map((file, index) => {
+    if (needsReviewIndices.has(index)) {
+      return { name: file.name, path: file.path, state: "needs_review" };
+    }
     const row = file.path ? latest.get(file.path) : undefined;
     if (row?.outcome === "reconciled" && row.parsed) {
       const checked = reconcileCisStatement(row.parsed);

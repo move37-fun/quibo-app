@@ -156,7 +156,7 @@ export async function claimPipelineStep(
  */
 export async function finishPipelineStep(
   id: string,
-  outcome: "succeeded" | "failed",
+  outcome: "succeeded" | "failed" | "held",
   detail: string | null,
 ): Promise<boolean> {
   try {

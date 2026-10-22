@@ -199,10 +199,12 @@ export function DocumentBatchTable({
                     <TableCell>
                       <Badge
                         variant={
-                          row.label.tone === "bad" ? "destructive" : "secondary"
+                          metadata?.processingHold || row.label.tone === "bad"
+                            ? "destructive"
+                            : "secondary"
                         }
                       >
-                        {row.status}
+                        {metadata?.processingHold ? "Needs review" : row.status}
                       </Badge>
                     </TableCell>
                     <TableCell className="whitespace-normal max-w-64">

@@ -38,12 +38,14 @@
 import { NextResponse } from "next/server";
 import {
   AUTO_PIPELINE_ENABLED,
+  isDurableStatementQueueEnabled,
   MAX_PIPELINE_RESUMES_PER_SWEEP,
 } from "@/config/auto-pipeline";
 import { listStalledPipelineBatches } from "@/lib/bank-statements/pipeline-lease";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { timingSafeEqual } from "@/lib/crypto/timing-safe";
 import { readEnv } from "@/lib/env";
+import { recoverExpiredStatementWork } from "@/lib/pipeline/recovery";
 
 // Never prerender / cache — this dispatches work.
 export const dynamic = "force-dynamic";
@@ -72,6 +74,19 @@ export async function POST(request: Request) {
   // off is a clearly-reported no-op rather than a failure.
   if (!AUTO_PIPELINE_ENABLED) {
     return new NextResponse("Not found", { status: 404 });
+  }
+
+  if (isDurableStatementQueueEnabled()) {
+    try {
+      const result = await recoverExpiredStatementWork();
+      return NextResponse.json({ ok: true, ...result });
+    } catch (error) {
+      console.error("[statement-queue] recovery failed", error);
+      return NextResponse.json(
+        { ok: false, error: "scan_failed" },
+        { status: 503 },
+      );
+    }
   }
 
   const candidates = await listStalledPipelineBatches();

@@ -70,3 +70,31 @@ it("includes statement periods as metadata without sending the parse payload", (
   );
   expect(row.period).toBe("2026-09-01 to 2026-09-30");
 });
+
+it("surfaces narrow hold evidence for staff review", () => {
+  const row = projectDocumentRow(
+    document,
+    {
+      processingGroupId: "old",
+      account: null,
+      leadName: null,
+      taxYear: null,
+    },
+    null,
+    false,
+    "Not categorised",
+    {
+      id: "hold-id",
+      reason: "uncertain_ai",
+      detectedAt: "2026-10-22T00:00:00Z",
+    },
+  );
+  expect(row.processingHold).toEqual({
+    id: "hold-id",
+    reason: "uncertain_ai",
+    detectedAt: "2026-10-22T00:00:00Z",
+  });
+  expect(JSON.stringify(row.processingHold)).not.toMatch(
+    /request_id|sha256|storage_path/,
+  );
+});

@@ -64,6 +64,8 @@ import {
  */
 export type CustomerFileState =
   | "waiting"
+  | "reading"
+  | "needs_review"
   | "read"
   | "unreadable"
   | "missing"
@@ -188,7 +190,13 @@ export interface CisArrivalInput {
     path?: string;
     automaticRetryRef?: string;
     reuploadRef?: string;
-    state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+    state?:
+      | "waiting"
+      | "reading"
+      | "needs_review"
+      | "reconciled"
+      | "failed"
+      | "held";
     reason?: "unreadable" | "could_not_check" | "generic";
   }[];
   /** Whichever arrival marker fired, or null when neither carried a time. */
@@ -203,7 +211,13 @@ export interface CisArrivalInput {
       reuploadRef?: string;
       openRef?: string;
       removeRef?: string;
-      state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+      state?:
+        | "waiting"
+        | "reading"
+        | "needs_review"
+        | "reconciled"
+        | "failed"
+        | "held";
       reason?: "unreadable" | "could_not_check" | "generic";
     }[];
   }[];
@@ -225,7 +239,13 @@ export interface CisArrivalView {
     automaticRetryRef?: string;
     reuploadRef?: string;
     removeRef?: string;
-    state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+    state?:
+      | "waiting"
+      | "reading"
+      | "needs_review"
+      | "reconciled"
+      | "failed"
+      | "held";
     reason?: "unreadable" | "could_not_check" | "generic";
   }[];
   receivedAt: string | null;
@@ -237,7 +257,13 @@ export interface CisArrivalView {
       automaticRetryRef?: string;
       reuploadRef?: string;
       removeRef?: string;
-      state?: "waiting" | "reading" | "reconciled" | "failed" | "held";
+      state?:
+        | "waiting"
+        | "reading"
+        | "needs_review"
+        | "reconciled"
+        | "failed"
+        | "held";
       reason?: "unreadable" | "could_not_check" | "generic";
     }[];
   }[];
@@ -406,6 +432,8 @@ export interface ParseProgressBatch {
     openRef?: string;
     retryRef?: string;
     retryRequested?: boolean;
+    needsReview?: boolean;
+    reading?: boolean;
   }[];
   statuses: readonly FileParseStatus[];
   /** Stored proposal rows for this batch, when their table read succeeded. */
@@ -568,9 +596,13 @@ export function buildMergedParseProgress(
         ...(file.removeRef ? { removeRef: file.removeRef } : {}),
         // A missing status is `no_file`: an index the summariser had nothing for is an
         // entry with nothing to read, which is exactly what that state means.
-        state: file.retryRequested
-          ? ("waiting" as const)
-          : STATE_FOR[status?.kind ?? "no_file"],
+        state: file.needsReview
+          ? ("needs_review" as const)
+          : file.reading && status?.kind === "unparsed"
+            ? ("reading" as const)
+            : file.retryRequested
+              ? ("waiting" as const)
+              : STATE_FOR[status?.kind ?? "no_file"],
         ...(file.holdRef ? { holdRef: file.holdRef } : {}),
         ...(file.openRef ? { openRef: file.openRef } : {}),
         ...(file.automaticRetryRef

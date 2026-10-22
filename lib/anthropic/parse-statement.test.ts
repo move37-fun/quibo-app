@@ -477,7 +477,12 @@ it("tracks each production parse door with its canonical billing context", async
       ).ok,
     ).toBe(true);
     expect(costSend).toHaveBeenLastCalledWith(
-      expect.objectContaining({ context: costContext, stage: kind }),
+      expect.objectContaining({
+        context: costContext,
+        stage: kind,
+        parseSha256: null,
+        maxRetries: 0,
+      }),
     );
   }
   expect(costSend).toHaveBeenCalledTimes(3);
