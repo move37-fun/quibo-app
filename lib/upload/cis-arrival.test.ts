@@ -29,6 +29,15 @@ const state = vi.hoisted(() => ({
   /** Every builder method called on the chain, in order. */
   calls: [] as { name: string; args: unknown[] }[],
   tables: [] as string[],
+  cisEnabled: false,
+  pauses: [] as { uploadLinkId: string; reason: string; retryAt: string }[],
+}));
+
+vi.mock("@/config/auto-pipeline", () => ({
+  isCisAiAdmissionEnabled: () => state.cisEnabled,
+}));
+vi.mock("@/lib/cis-documents/pipeline-queue", () => ({
+  readCisPipelinePauses: async () => state.pauses,
 }));
 
 vi.mock("@/lib/admin/files", () => ({
@@ -107,9 +116,32 @@ beforeEach(() => {
   state.filesThrow = false;
   state.calls = [];
   state.tables = [];
+  state.cisEnabled = false;
+  state.pauses = [];
 });
 
 describe("loadCisArrival", () => {
+  it("shows a controlled CIS capacity wait for an owned upload", async () => {
+    state.cisEnabled = true;
+    state.rows.data = [
+      {
+        id: "doc-1",
+        upload_token: "tok-secret",
+        statements_received_at: "2026-10-22T19:00:00Z",
+      },
+    ];
+    state.pauses = [
+      {
+        uploadLinkId: "doc-1",
+        reason: "waiting_capacity",
+        retryAt: "2026-10-22T19:01:00Z",
+      },
+    ];
+    const arrival = await loadCisArrival(LEAD, "viewer-token");
+    expect(arrival?.processingPauses).toEqual([
+      { reason: "waiting_capacity", retryAt: "2026-10-22T19:01:00Z" },
+    ]);
+  });
   it("mints removable legacy CIS files against the viewer's current token", async () => {
     state.files = [
       { name: "statement.pdf", path: "lead-1/old-token/statement.pdf" },

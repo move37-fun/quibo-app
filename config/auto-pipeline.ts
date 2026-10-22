@@ -46,6 +46,11 @@ export function isBankCardAiAdmissionEnabled(): boolean {
   return readEnv("BANK_CARD_AI_ADMISSION_ENABLED") === "true";
 }
 
+/** CIS joins the shared AI permits only in its separate Phase 2 rollout. */
+export function isCisAiAdmissionEnabled(): boolean {
+  return readEnv("CIS_AI_ADMISSION_ENABLED") === "true";
+}
+
 /**
  * The internal endpoint each pipeline hop POSTs to.
  *

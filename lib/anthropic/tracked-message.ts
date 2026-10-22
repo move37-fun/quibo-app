@@ -4,6 +4,7 @@ import Anthropic, { type Middleware } from "@anthropic-ai/sdk";
 import {
   AI_STEP_DEADLINE_MS,
   isBankCardAiAdmissionEnabled,
+  isCisAiAdmissionEnabled,
 } from "@/config/auto-pipeline";
 import { isUuid } from "@/lib/admin/audit-fields";
 import { normalizeAiUsage, quoteAiUsage } from "@/lib/ai-costs/pricing";
@@ -48,9 +49,10 @@ export async function createTrackedMessage(
     throw new Error("AI cost attribution unavailable");
   const ledger = dependencies.ledger ?? getAiRequestLedger();
   const controlled =
-    isBankCardAiAdmissionEnabled() &&
     !input.context.testRunId &&
-    input.stage !== "cis_parse";
+    (input.stage === "cis_parse"
+      ? isCisAiAdmissionEnabled()
+      : isBankCardAiAdmissionEnabled());
   if (controlled) {
     const settings = input.params as unknown as Record<string, unknown>;
     if (

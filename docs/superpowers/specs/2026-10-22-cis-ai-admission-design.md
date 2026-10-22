@@ -27,8 +27,11 @@ CIS gets a small queue table keyed by upload-link ID. Its due row survives a
 lost Queue message, HTTP hop, Worker crash, or a pause before the first claim.
 The scheduled sweep examines due CIS rows first, then the existing bounded
 stall candidates. Rechecking a hold cannot consume a pipeline step. The row
-is retired only when the current files are terminal or need review; a
-successful file keeps the row due for the next file. Both staging Queue and
+is retired when current files are terminal or have a recorded parse failure,
+so a later files-only upload on the same link can start fresh work. An
+uncertain request blocks the row for staff review and cannot be recovered as
+a fresh send. A successful file keeps the row due for the next file. Both
+staging Queue and
 production HTTP transports use the same database due state.
 
 The SDK's CIS branch enters controlled admission only under the CIS gate. It
