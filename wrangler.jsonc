@@ -6,6 +6,9 @@
   // instead of failing in non-interactive mode. Inherited by all environments.
   "account_id": "cfed206b3690d5baeb89e248191f81af",
   "main": "worker/index.ts",
+  // The Queue entry imports server modules directly, outside Next's compiler.
+  // Their build-time-only marker has no Worker runtime behavior.
+  "alias": { "server-only": "./worker/server-only.ts" },
   "compatibility_date": "2025-03-25",
   // enable_weak_ref exposes WeakRef + FinalizationRegistry on the Workers runtime (default
   // only from compatibility_date 2025-05-05). @libpdf/core — the paper-post PDF filler
