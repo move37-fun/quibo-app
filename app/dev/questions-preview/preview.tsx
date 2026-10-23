@@ -237,6 +237,7 @@ export function QuestionsPreview({
           materialsPence: 20_000,
           reconciledFiles: 3,
           failedFiles: 0,
+          outOfYearFiles: 0,
           evidenceVersion: "preview",
           confirmed: true,
           claimMaterials: false,

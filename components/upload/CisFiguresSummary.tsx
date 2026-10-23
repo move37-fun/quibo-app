@@ -15,8 +15,12 @@ export function CisFiguresSummary({ draft }: { draft: CisReviewDraft }) {
           {draft.status === "waiting"
             ? "We’re checking your CIS statements. Your figures will appear when the checks finish."
             : draft.status === "unavailable"
-              ? "We can’t load the CIS figures right now. Please refresh in a moment."
-              : "We could not check any CIS statements. Check the files and correct your figures below."}
+              ? draft.reviewReason === "period_unreadable"
+                ? "We can’t read the tax month on a checked CIS statement. It needs a manual check before these figures can be used."
+                : "We can’t load the CIS figures right now. Please refresh in a moment."
+              : draft.outOfYearFiles > 0
+                ? "Your checked CIS statements belong to another tax year and are not included in these figures."
+                : "We could not check any CIS statements. Check the files and correct your figures below."}
         </CardContent>
       </Card>
     );
@@ -64,6 +68,16 @@ export function CisFiguresSummary({ draft }: { draft: CisReviewDraft }) {
             {draft.failedFiles === 1 ? "statement could" : "statements could"}{" "}
             not be checked and {draft.failedFiles === 1 ? "is" : "are"} not
             included.
+          </p>
+        ) : null}
+        {draft.outOfYearFiles > 0 ? (
+          <p className="text-muted-foreground mt-3 text-xs">
+            {draft.outOfYearFiles} checked CIS{" "}
+            {draft.outOfYearFiles === 1
+              ? "statement belongs"
+              : "statements belong"}{" "}
+            to another tax year and {draft.outOfYearFiles === 1 ? "is" : "are"}{" "}
+            not included in these figures.
           </p>
         ) : null}
       </CardContent>
