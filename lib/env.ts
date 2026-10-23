@@ -292,17 +292,10 @@ export interface AppEnv {
    */
   LEAD_FORM_TOKEN?: string;
   /**
-   * ⛔ RETIRED (Sep 2026) — DECLARED, BUT NOTHING READS IT ANY MORE.
-   *
-   * It was the on-duty staff mobile that received an ops SMS when a subbie's
-   * documents landed or the pipeline stalled. Those alerts were removed with the
-   * rest of the SMS notifications after an unthrottled `resume_hop_ceiling` alert,
-   * re-fired by the every-minute sweep cron, sent ~8,000 messages in one month.
-   *
-   * Kept in the type so the secret still set in both environments is documented
-   * rather than mysterious. ⚠️ Setting it now does NOTHING: there is no alerting.
-   * Anything that restores it must carry its own throttle — see the sweep loop in
-   * lib/bank-statements/pipeline-resume.ts.
+   * On-duty staff mobile for budget and provider hold SMS only. The database
+   * throttles each reason to one attempt per rolling day and records uncertain
+   * send outcomes without automatically repeating them. Other retired pipeline
+   * notifications remain disabled.
    */
   OPS_ALERT_NUMBER?: string;
 
