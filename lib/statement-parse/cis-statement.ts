@@ -413,7 +413,7 @@ export function reconcileCisStatement(
   }
 
   if (rows.length > 0) {
-    if (materials !== 0) {
+    if (materials !== 0 && liable === null) {
       issues.push({
         code: "missing_figures",
         detail:
@@ -455,7 +455,11 @@ export function reconcileCisStatement(
         });
       }
       const rates = rate === null ? PERMITTED_RATES_BASIS_POINTS : [rate];
+      // A row without its own materials figure cannot be rate-checked against
+      // gross when the statement has materials. The printed aggregate liable
+      // amount was checked above instead; row net and column totals still hold.
       if (
+        materials === 0 &&
         !rates.some(
           (basisPoints) =>
             Math.abs(
