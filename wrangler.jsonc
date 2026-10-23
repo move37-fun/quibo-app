@@ -403,12 +403,10 @@
         // propagates. Production answered 400 five times running, with a wrong-token
         // control returning 401.
         //
-        // ⚠️ THIS IS THE FIRST UNBOUNDED SPEND PATH IN PRODUCTION. The admin click has
-        // been doubling as the spend gate, and the trampoline is SELF-INVOKING, so a bug
-        // is a loop rather than a slow leak. What bounds it is config/auto-pipeline.ts's
-        // ceilings — 3 batches per lead per day, 300 steps per rolling 24h, a per-batch
-        // step cap and a 10-minute lease — which are plain constants, reviewable in a
-        // diff and asserted by unit test, not env vars.
+        // Bank/card processing uses the durable Queue and the reviewed AI admission
+        // policy: four shared request slots and a US$100 rolling 24-hour cost ceiling.
+        // The 87-step per-lead and 29-step per-batch guards remain. The temporary
+        // 900-step global stop applies only to the disabled legacy claim path.
         //
         // ⚠️ AND THIS IS WHERE ANTHROPIC_API_KEY STOPS BEING THEORETICAL. quibo-live has
         // run ZERO parses, so the key is proven NON-EMPTY and nothing more; the first
@@ -416,6 +414,9 @@
         // lands against a customer's own upload rather than an admin's click, so watch
         // the first live batch through rather than assuming the ceilings cover it.
         "AUTO_PIPELINE_ENABLED": "true",
+        "DURABLE_STATEMENT_QUEUE_ENABLED": "true",
+        "BANK_CARD_AI_ADMISSION_ENABLED": "true",
+        "CIS_AI_ADMISSION_ENABLED": "true",
         // Sending also needs the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets on --env
         // production (`wrangler secret put …`); the 24h customer-service window applies.
         // Stripe LIVE publishable key (NON-secret — it ships to every browser by
@@ -705,13 +706,10 @@
         // `readEnv` (which requires length > 0) takes its unset branch. Distinguishing
         // symptom on the routes: 503 means empty, 403 means wrong.
         "AUTO_PIPELINE_ENABLED": "true",
-        // Staging verified the additive schema, Queue/DLQ binding, and local
-        // Workerd delayed-stream test. Production deliberately has no such var.
+        // Staging and production use the durable statement Queue.
         "DURABLE_STATEMENT_QUEUE_ENABLED": "true",
-        // Phase 1: staging bank/card AI permits and ledger spend ceiling.
+        // Bank/card and CIS share the reviewed AI permit and spend policy.
         "BANK_CARD_AI_ADMISSION_ENABLED": "true",
-        // Phase 2: enable only after the separate CIS schema-and-code staging
-        // deployment is verified. Production has no CIS admission variable.
         "CIS_AI_ADMISSION_ENABLED": "true",
         // Customer dashboard ON for staging — and, since the 2026-08-14 release,
         // in the production vars block above as well. This is the flag that makes
