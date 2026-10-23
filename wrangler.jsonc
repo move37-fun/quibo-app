@@ -708,9 +708,11 @@
         // Staging verified the additive schema, Queue/DLQ binding, and local
         // Workerd delayed-stream test. Production deliberately has no such var.
         "DURABLE_STATEMENT_QUEUE_ENABLED": "true",
-        // Phase 1: staging-only bank/card AI permits and ledger spend ceiling.
-        // CIS remains on its existing guarded path until a separate rollout.
+        // Phase 1: staging bank/card AI permits and ledger spend ceiling.
         "BANK_CARD_AI_ADMISSION_ENABLED": "true",
+        // Phase 2: enable only after the separate CIS schema-and-code staging
+        // deployment is verified. Production has no CIS admission variable.
+        "CIS_AI_ADMISSION_ENABLED": "true",
         // Customer dashboard ON for staging — and, since the 2026-08-14 release,
         // in the production vars block above as well. This is the flag that makes
         // /dashboard and /dashboard/questions resolve at all: the live-questions
