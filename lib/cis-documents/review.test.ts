@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   ],
   activeFiles: true,
   periodEnd: "2026-04-05" as string | null,
+  paymentRows: [] as { date: string }[],
   taxYear: "2025/26",
   confirmation: {
     evidence_version: "v1",
@@ -75,6 +76,7 @@ vi.mock("./parsed-store", () => ({
       outcome: "reconciled",
       parsed: {
         periodEnd: linkId === "doc-2" ? "2026-05-05" : state.periodEnd,
+        paymentRows: linkId === "doc-2" ? [] : state.paymentRows,
         grossPence: linkId === "doc-2" ? 400_000 : 5_000_000,
         deductedPence: linkId === "doc-2" ? 112_668 : 1_000_000,
         materialsPence: 20_000,
@@ -105,6 +107,7 @@ beforeEach(() => {
   ];
   state.activeFiles = true;
   state.periodEnd = "2026-04-05";
+  state.paymentRows = [];
   state.taxYear = "2025/26";
 });
 
@@ -131,6 +134,38 @@ describe("getCisReviewDraft", () => {
     expect(await getCisReviewDraft("lead-1")).toMatchObject({
       status: "unavailable",
       reviewReason: "period_unreadable",
+    });
+  });
+  it("includes a reconciled dated payment table whose every row is in the case tax year", async () => {
+    state.periodEnd = null;
+    state.paymentRows = [{ date: "2025-04-17" }, { date: "2026-04-02" }];
+    state.confirmation.evidence_version = "older";
+    expect(await getCisReviewDraft("lead-1")).toMatchObject({
+      status: "ready",
+      grossPence: 5_000_000,
+      deductedPence: 1_000_000,
+      reconciledFiles: 1,
+      confirmed: false,
+    });
+  });
+
+  it("holds a dated table when its rows do not all belong to one case tax year", async () => {
+    state.periodEnd = null;
+    state.paymentRows = [{ date: "2025-04-17" }, { date: "2026-04-06" }];
+    expect(await getCisReviewDraft("lead-1")).toMatchObject({
+      status: "unavailable",
+      reviewReason: "period_unreadable",
+    });
+  });
+
+  it("identifies a reconciled dated table entirely outside the case tax year", async () => {
+    state.periodEnd = null;
+    state.paymentRows = [{ date: "2026-04-06" }, { date: "2027-04-05" }];
+    expect(await getCisReviewDraft("lead-1")).toMatchObject({
+      status: "ready",
+      grossPence: 0,
+      reconciledFiles: 0,
+      outOfYearFiles: 1,
     });
   });
   it("uses saved figures for the current evidence version", async () => {
