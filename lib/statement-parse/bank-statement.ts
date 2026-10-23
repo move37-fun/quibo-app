@@ -73,7 +73,7 @@ const BANK_SHAPE = `{
  */
 const BANK_RULES = `Bank statement rules:
 - Every transaction line is money in OR money out, never both. Put the figure in the field matching the column it is printed in and set the other field to null. Never use a minus sign to show money out.
-- Rows labelled "BALANCE BROUGHT FORWARD" or "BALANCE CARRIED FORWARD" show balances, not transactions. They are the exception to the printed-line rule above. Put their printed figures in openingBalance or closingBalance, and omit those rows from transactions. Include every actual payment line.
+- A balance-only row at the start or end of the transaction table shows a running balance but no figure in either payment column. It is the exception to the printed-line rule above, even if it has a date or uses different wording. Put its printed figure in openingBalance or closingBalance and omit the row from transactions. Examples include "Opening balance", "Closing balance", "BALANCE BROUGHT FORWARD" and "BALANCE CARRIED FORWARD". Include every actual payment line, even if its description mentions a balance. If a row is ambiguous, mark it unreadable rather than omitting it.
 - Only "openingBalance" and "closingBalance" may be negative. If a balance is overdrawn, write it in parentheses, e.g. "(120.45)".
 - If the opening or closing balance is not printed on the document, set that field to null rather than supplying a figure that is not printed.
 - Record the account number as its last four digits only. Never write the full account number or the sort code.
@@ -236,13 +236,18 @@ export function parseBankStatementResponse(
     const moneyOut = optionalAmount(line.moneyOut, `${where}.moneyOut`);
     if (!moneyOut.ok) return { ok: false, error: moneyOut.error };
 
-    // Some model responses include the printed balance rows as entries because
-    // the shared transcription instruction says to preserve every printed line.
-    // They carry no payment and belong only at the table edges. Keep every
-    // other no-amount line invalid so a missed transaction cannot disappear.
+    // A model may include a balance-only edge row despite the prompt's exception.
+    // Accept recognised balance wording only; an unknown no-amount line stays
+    // invalid so a missed payment cannot silently disappear.
     const label = line.description.trim().replace(/\s+/g, " ").toUpperCase();
-    const isOpeningMarker = label === "BALANCE BROUGHT FORWARD";
-    const isClosingMarker = label === "BALANCE CARRIED FORWARD";
+    const isOpeningMarker =
+      /^(?:BALANCE BROUGHT FORWARD|OPENING BALANCE|BALANCE AT (?:THE )?START(?: OF (?:THE )?PERIOD)?)$/.test(
+        label,
+      );
+    const isClosingMarker =
+      /^(?:BALANCE CARRIED FORWARD|CLOSING BALANCE|BALANCE AT (?:THE )?END(?: OF (?:THE )?PERIOD)?)$/.test(
+        label,
+      );
     if (isOpeningMarker || isClosingMarker) {
       if (
         moneyIn.value !== null ||
