@@ -3,8 +3,9 @@
  *
  * A contractor must give a CIS subcontractor one of these for every tax month
  * they were paid in. Unlike a bank statement it has NO running balance, so the
- * balance gate in bank-statement.ts does not apply. What it does have is two
- * arithmetic identities printed on its own face, and those are what we check.
+ * balance gate in bank-statement.ts does not apply. We check independent
+ * identities among printed totals, permitted deduction rates, and, when
+ * present, dated payment rows.
  *
  * IMPORTANT SCOPE NOTE: this gate is a MISREAD DETECTOR, not a recomputation.
  * The authoritative deducted figure is whatever the contractor actually withheld
@@ -24,6 +25,7 @@ import {
   type Pence,
   parseAmountToPence,
   parsePercentToBasisPoints,
+  sumPence,
 } from "./money";
 import {
   buildPrompt,
@@ -43,9 +45,8 @@ import type {
 } from "./types";
 
 /**
- * The only deduction rates a CIS statement can legitimately print: the
- * registered rate, and the higher rate for a subcontractor the contractor could
- * not verify against HMRC's records.
+ * The allowed CIS deduction rates: the registered rate, and the higher rate
+ * for a subcontractor the contractor could not verify against HMRC's records.
  *
  * Derived from config/tax-rates.ts rather than written as literals — that file
  * is the single source of truth for every tax figure in the app, and a rate
@@ -80,6 +81,10 @@ const CIS_SHAPE = `{
   "amountLiableToDeduction": string | null,
   "deductionRate": string | null,
   "amountDeducted": string | null,
+  "netAmountPaid": string | null,
+  "paymentRows": [
+    { "date": "YYYY-MM-DD", "grossAmountPaid": string, "amountDeducted": string, "netAmountPaid": string }
+  ],
   "unreadable": [ { "where": string, "reason": string } ]
 }`;
 
@@ -96,7 +101,11 @@ const CIS_RULES = `CIS statement rules:
 - Every figure on this document excludes VAT. Transcribe them as printed; do not add or remove VAT.
 - "employerRef" is the CONTRACTOR's PAYE employer reference, if printed.
 - If the statement prints a materials figure of zero, or shows no materials line at all, write "0.00" for "costOfMaterials". If you cannot tell which, set it to null and record it in "unreadable".
+- For a dated income table with no materials line or column, write "0.00" for "costOfMaterials". The absence of that line is not unreadable.
 - Write "deductionRate" as the percentage printed on the statement, e.g. "20" or "20%".
+- Write "netAmountPaid" from the printed net remittance, net payment, or amount payable excluding VAT. Leave it null if none is printed.
+- For a dated payment table, put every individual payment in "paymentRows" and omit its total row. Otherwise use an empty array. Keep "periodEnd" null if no period end is printed.
+- A field that is not printed is null, not unreadable. Use "unreadable" only for printed content that cannot be read.
 - DO NOT transcribe the subcontractor's Unique Taxpayer Reference, National Insurance number, verification number, name or address. Leave them out entirely: they are not wanted in your answer.`;
 
 /** The instruction sent alongside the CIS statement file. */
@@ -126,6 +135,17 @@ export const cisResponseSchema = z.object({
   amountLiableToDeduction: z.string().nullish(),
   deductionRate: z.string().nullish(),
   amountDeducted: z.string().nullish(),
+  netAmountPaid: z.string().nullish(),
+  paymentRows: z
+    .array(
+      z.object({
+        date: z.string(),
+        grossAmountPaid: z.string(),
+        amountDeducted: z.string(),
+        netAmountPaid: z.string(),
+      }),
+    )
+    .optional(),
   // Required for the same fail-closed reason as the bank schema: an absent key
   // cannot be told apart from a forgotten one.
   unreadable: unreadableSchema,
@@ -206,6 +226,47 @@ export function parseCisStatementResponse(
     "amountDeducted",
   );
   if (!deducted.ok) return { ok: false, error: deducted.error };
+  const netPaid = optionalUnsignedAmount(body.netAmountPaid, "netAmountPaid");
+  if (!netPaid.ok) return { ok: false, error: netPaid.error };
+
+  const paymentRows = [];
+  for (const [index, row] of (body.paymentRows ?? []).entries()) {
+    if (!isIsoDate(row.date))
+      return {
+        ok: false,
+        error: `paymentRows.${index}.date was not a YYYY-MM-DD date`,
+      };
+    const rowGross = optionalUnsignedAmount(
+      row.grossAmountPaid,
+      `paymentRows.${index}.grossAmountPaid`,
+    );
+    if (!rowGross.ok) return { ok: false, error: rowGross.error };
+    const rowDeducted = optionalUnsignedAmount(
+      row.amountDeducted,
+      `paymentRows.${index}.amountDeducted`,
+    );
+    if (!rowDeducted.ok) return { ok: false, error: rowDeducted.error };
+    const rowNet = optionalUnsignedAmount(
+      row.netAmountPaid,
+      `paymentRows.${index}.netAmountPaid`,
+    );
+    if (!rowNet.ok) return { ok: false, error: rowNet.error };
+    if (
+      rowGross.value === null ||
+      rowDeducted.value === null ||
+      rowNet.value === null
+    )
+      return {
+        ok: false,
+        error: `paymentRows.${index} was missing a printed figure`,
+      };
+    paymentRows.push({
+      date: row.date,
+      grossPence: rowGross.value,
+      deductedPence: rowDeducted.value,
+      netPence: rowNet.value,
+    });
+  }
 
   let rateBasisPoints: number | null = null;
   if (
@@ -230,6 +291,8 @@ export function parseCisStatementResponse(
       liablePence: liable.value,
       deductedPence: deducted.value,
       deductionRateBasisPoints: rateBasisPoints,
+      netPaidPence: netPaid.value,
+      paymentRows,
       unreadable: toUnreadableNotes(body.unreadable),
     },
   };
@@ -238,20 +301,11 @@ export function parseCisStatementResponse(
 /* ──────────────────────────── the reconciliation gate ──────────────────────────── */
 
 /**
- * Prove a CIS statement is internally consistent.
- *
- * Two independent identities, both printed on the document:
- *
- *   1. amountLiableToDeduction === grossAmountPaid − costOfMaterials
- *        Pure subtraction, so checked EXACTLY with no tolerance.
- *
- *   2. amountDeducted === amountLiableToDeduction × deductionRate
- *        Allowed ±1p for the rounding-convention reasons documented on
- *        DEDUCTION_ROUNDING_ALLOWANCE_PENCE.
- *
- * Identity 2 only runs once the printed rate is known to be a real CIS rate —
- * checking a deduction against an implausible rate tells you nothing, and it is
- * also what keeps the arithmetic in safe integers (see the note at the call).
+ * Prove a CIS statement is internally consistent without inventing a missing
+ * percentage or period end. Single-period documents use printed liable and
+ * either a printed rate or a printed net payment. Dated tables additionally
+ * prove each row and the printed column totals. Subtractions are exact; rate
+ * checks allow the documented penny of rounding slack.
  */
 export function reconcileCisStatement(
   statement: ParsedCisStatement,
@@ -271,20 +325,24 @@ export function reconcileCisStatement(
   const liable = statement.liablePence;
   const deducted = statement.deductedPence;
   const rate = statement.deductionRateBasisPoints;
+  const netPaid = statement.netPaidPence ?? null;
+  const rows = statement.paymentRows ?? [];
 
-  // Without all five there is no identity to check. Reported and returned rather
-  // than half-checked, so a partially-read statement never looks reconciled.
+  // A printed percentage and a printed net total are two distinct ways to
+  // cross-check a single-period statement. A dated payment table needs its
+  // printed column totals and every row instead of a printed liable amount.
   if (
     gross === null ||
     materials === null ||
-    liable === null ||
     deducted === null ||
-    rate === null
+    (rows.length === 0 &&
+      (liable === null || (rate === null && netPaid === null))) ||
+    (rows.length > 0 && netPaid === null)
   ) {
     issues.push({
       code: "missing_figures",
       detail:
-        "the statement did not yield all of gross paid, materials, amount liable, rate and amount deducted",
+        "the statement did not yield enough printed gross, materials, liable, rate, deduction, net or payment-row figures to check",
       discrepancyPence: null,
     });
     return { status: "unreconciled", statement, issues };
@@ -303,8 +361,8 @@ export function reconcileCisStatement(
     });
   } else {
     const expectedLiable = gross - materials;
-    const liableDrift = liable - expectedLiable;
-    if (liableDrift !== 0) {
+    const liableDrift = liable === null ? 0 : liable - expectedLiable;
+    if (liable !== null && liableDrift !== 0) {
       issues.push({
         code: "liable_mismatch",
         detail: `the printed amount liable to deduction is ${formatPence(
@@ -315,7 +373,7 @@ export function reconcileCisStatement(
     }
   }
 
-  if (!PERMITTED_RATES_BASIS_POINTS.includes(rate)) {
+  if (rate !== null && !PERMITTED_RATES_BASIS_POINTS.includes(rate)) {
     issues.push({
       code: "implausible_rate",
       detail: `the printed deduction rate of ${
@@ -323,26 +381,95 @@ export function reconcileCisStatement(
       }% is neither the registered nor the unverified CIS rate`,
       discrepancyPence: null,
     });
-  } else {
-    // The rate is 2000 or 3000 basis points here, so `rate / 100` is a small
-    // whole number and `liable × percent` stays inside the safe-integer range
-    // even at the parser's maximum amount — which `liable × rate` would not.
-    // The single division that follows is the only non-integer step, and it is
-    // rounded immediately, well inside the 1p allowance.
-    const percent = rate / 100;
-    const expectedDeducted = Math.round((liable * percent) / 100);
-    const deductionDrift = deducted - expectedDeducted;
-
-    if (Math.abs(deductionDrift) > DEDUCTION_ROUNDING_ALLOWANCE_PENCE) {
+  } else if (liable !== null) {
+    // The permitted rates are small whole percentages. Compute one candidate
+    // per allowed rate when the percentage was not printed; retain the printed
+    // deduction as authoritative rather than replacing it with a calculation.
+    const rates = rate === null ? PERMITTED_RATES_BASIS_POINTS : [rate];
+    const drifts = rates.map(
+      (basisPoints) =>
+        deducted - Math.round((liable * (basisPoints / 100)) / 100),
+    );
+    const nearestDrift = drifts.reduce((nearest, drift) =>
+      Math.abs(drift) < Math.abs(nearest) ? drift : nearest,
+    );
+    if (Math.abs(nearestDrift) > DEDUCTION_ROUNDING_ALLOWANCE_PENCE) {
       issues.push({
         code: "deduction_mismatch",
-        detail: `the printed deduction is ${formatPence(
-          Math.abs(deductionDrift),
-        )} ${
-          deductionDrift > 0 ? "more" : "less"
-        } than ${percent}% of the amount liable: a digit was probably misread`,
-        discrepancyPence: deductionDrift,
+        detail:
+          "the printed deduction does not agree with a permitted CIS rate on the printed liable amount",
+        discrepancyPence: nearestDrift,
       });
+    }
+  }
+
+  if (netPaid !== null && gross - deducted !== netPaid) {
+    issues.push({
+      code: "net_mismatch",
+      detail:
+        "the printed net payment does not agree with gross paid less the deduction",
+      discrepancyPence: netPaid - (gross - deducted),
+    });
+  }
+
+  if (rows.length > 0) {
+    if (materials !== 0) {
+      issues.push({
+        code: "missing_figures",
+        detail:
+          "dated payment rows with materials need printed per-row liable figures",
+        discrepancyPence: null,
+      });
+    }
+    const taxYears = new Set(rows.map((row) => taxYearStart(row.date)));
+    if (
+      taxYears.size !== 1 ||
+      (statement.periodEnd !== null &&
+        !taxYears.has(taxYearStart(statement.periodEnd)))
+    ) {
+      issues.push({
+        code: "period_mismatch",
+        detail:
+          "the dated payments span tax years or disagree with the printed period end",
+        discrepancyPence: null,
+      });
+    }
+    if (
+      sumPence(rows.map((row) => row.grossPence)) !== gross ||
+      sumPence(rows.map((row) => row.deductedPence)) !== deducted ||
+      sumPence(rows.map((row) => row.netPence)) !== netPaid
+    ) {
+      issues.push({
+        code: "row_total_mismatch",
+        detail:
+          "the dated payment rows do not agree with the printed column totals",
+        discrepancyPence: null,
+      });
+    }
+    for (const [index, row] of rows.entries()) {
+      if (row.grossPence - row.deductedPence !== row.netPence) {
+        issues.push({
+          code: "row_net_mismatch",
+          detail: `dated payment row ${index + 1} has an inconsistent printed net amount`,
+          discrepancyPence: row.netPence - (row.grossPence - row.deductedPence),
+        });
+      }
+      const rates = rate === null ? PERMITTED_RATES_BASIS_POINTS : [rate];
+      if (
+        !rates.some(
+          (basisPoints) =>
+            Math.abs(
+              row.deductedPence -
+                Math.round((row.grossPence * (basisPoints / 100)) / 100),
+            ) <= DEDUCTION_ROUNDING_ALLOWANCE_PENCE,
+        )
+      ) {
+        issues.push({
+          code: "row_deduction_mismatch",
+          detail: `dated payment row ${index + 1} does not agree with a permitted CIS rate`,
+          discrepancyPence: null,
+        });
+      }
     }
   }
 
@@ -354,4 +481,9 @@ export function reconcileCisStatement(
     statement: statement as Reconciled<ParsedCisStatement>,
     issues: [],
   };
+}
+
+function taxYearStart(date: string): number {
+  const year = Number(date.slice(0, 4));
+  return date.slice(5) >= "04-06" ? year : year - 1;
 }

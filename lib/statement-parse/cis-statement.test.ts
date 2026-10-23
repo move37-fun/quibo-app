@@ -86,6 +86,13 @@ describe("buildCisStatementPrompt", () => {
     expect(prompt).toContain("excludes VAT");
   });
 
+  it("asks for printed net figures and dated rows without treating absent fields as unreadable", () => {
+    expect(prompt).toContain('"netAmountPaid"');
+    expect(prompt).toContain('"paymentRows"');
+    expect(prompt).toContain("not printed");
+    expect(prompt).toContain("dated income table with no materials line");
+  });
+
   it("NEVER states the reconciliation rule", () => {
     const lowered = prompt.toLowerCase();
     for (const marker of RECONCILIATION_LEAK_MARKERS) {
@@ -97,6 +104,54 @@ describe("buildCisStatementPrompt", () => {
 /* ──────────────────────────────── response parse ──────────────────────────────── */
 
 describe("parseCisStatementResponse", () => {
+  it("transcribes a printed net amount and dated payment rows", () => {
+    const result = parseCisStatementResponse(
+      response({
+        netAmountPaid: "4200.00",
+        paymentRows: [
+          {
+            date: "2025-04-17",
+            grossAmountPaid: "789.00",
+            amountDeducted: "157.80",
+            netAmountPaid: "631.20",
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.netPaidPence).toBe(420_000);
+    expect(result.value.paymentRows).toEqual([
+      {
+        date: "2025-04-17",
+        grossPence: 78_900,
+        deductedPence: 15_780,
+        netPence: 63_120,
+      },
+    ]);
+  });
+
+  it("refuses a malformed payment-row date or amount", () => {
+    for (const row of [
+      {
+        date: "17/04/2025",
+        grossAmountPaid: "789.00",
+        amountDeducted: "157.80",
+        netAmountPaid: "631.20",
+      },
+      {
+        date: "2025-04-17",
+        grossAmountPaid: "789.00",
+        amountDeducted: "oops",
+        netAmountPaid: "631.20",
+      },
+    ]) {
+      expect(
+        parseCisStatementResponse(response({ paymentRows: [row] })).ok,
+      ).toBe(false);
+    }
+  });
+
   it("parses a well-formed response into exact pence and basis points", () => {
     const result = parseCisStatementResponse(response());
     expect(result.ok).toBe(true);
@@ -166,6 +221,104 @@ describe("parseCisStatementResponse", () => {
 /* ──────────────────────────────── the deduction gate ──────────────────────────────── */
 
 describe("reconcileCisStatement", () => {
+  it("accepts a printed net cross-check when the percentage is absent", () => {
+    const outcome = reconcileCisStatement(
+      cisStatement({
+        grossPence: 51_900,
+        materialsPence: 0,
+        liablePence: 51_900,
+        deductedPence: 10_380,
+        deductionRateBasisPoints: null,
+        netPaidPence: 41_520,
+      }),
+    );
+    expect(outcome.status).toBe("reconciled");
+  });
+
+  it("holds a rate-free statement without an independent printed net figure", () => {
+    const outcome = reconcileCisStatement(
+      cisStatement({ deductionRateBasisPoints: null }),
+    );
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toContain("missing_figures");
+  });
+
+  it("holds a rate-free statement when printed net or deduction is inconsistent", () => {
+    const base = { deductionRateBasisPoints: null, netPaidPence: 420_000 };
+    expect(
+      codes(
+        reconcileCisStatement(cisStatement({ ...base, netPaidPence: 420_001 })),
+      ),
+    ).toContain("net_mismatch");
+    expect(
+      codes(
+        reconcileCisStatement(
+          cisStatement({
+            ...base,
+            deductedPence: 79_997,
+            netPaidPence: 420_003,
+          }),
+        ),
+      ),
+    ).toContain("deduction_mismatch");
+  });
+
+  it("accepts a multirow income statement only when every row and printed total agrees", () => {
+    const paymentRows = [
+      {
+        date: "2025-04-17",
+        grossPence: 78_900,
+        deductedPence: 15_780,
+        netPence: 63_120,
+      },
+      {
+        date: "2026-04-02",
+        grossPence: 147_600,
+        deductedPence: 29_520,
+        netPence: 118_080,
+      },
+    ];
+    const statement = cisStatement({
+      periodEnd: null,
+      grossPence: 226_500,
+      materialsPence: 0,
+      liablePence: null,
+      deductedPence: 45_300,
+      deductionRateBasisPoints: null,
+      netPaidPence: 181_200,
+      paymentRows,
+    });
+    expect(reconcileCisStatement(statement).status).toBe("reconciled");
+    expect(
+      codes(reconcileCisStatement({ ...statement, grossPence: 226_501 })),
+    ).toContain("row_total_mismatch");
+    expect(
+      codes(
+        reconcileCisStatement({
+          ...statement,
+          paymentRows: [
+            { ...paymentRows[0], netPence: 63_121 },
+            paymentRows[1],
+          ],
+        }),
+      ),
+    ).toContain("row_net_mismatch");
+    expect(
+      codes(
+        reconcileCisStatement({
+          ...statement,
+          paymentRows: [
+            paymentRows[0],
+            { ...paymentRows[1], date: "2026-04-06" },
+          ],
+        }),
+      ),
+    ).toContain("period_mismatch");
+    expect(
+      codes(reconcileCisStatement({ ...statement, materialsPence: 100 })),
+    ).toContain("missing_figures");
+  });
+
   it("passes a consistent statement at the registered rate", () => {
     const outcome = reconcileCisStatement(cisStatement());
     expect(outcome.status).toBe("reconciled");
