@@ -92,6 +92,13 @@ describe("buildBankStatementPrompt", () => {
     expect(prompt).toContain("Never use a minus sign");
   });
 
+  it("uses the printed column when a payment description suggests the opposite direction", () => {
+    expect(prompt).toContain(
+      "A description such as 'refund' does not determine direction",
+    );
+    expect(prompt).toContain("running balances to resolve column alignment");
+  });
+
   it("treats printed balance-forward rows as balance markers, not payments", () => {
     expect(prompt).toContain("BALANCE BROUGHT FORWARD");
     expect(prompt).toContain("BALANCE CARRIED FORWARD");

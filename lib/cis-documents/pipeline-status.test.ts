@@ -86,6 +86,10 @@ describe("CIS pipeline status", () => {
   it("does not expose internal CIS failure vocabulary", () => {
     expect(customerCisFailureReason("declared_unreadable")).toBe("unreadable");
     expect(customerCisFailureReason("missing_figures")).toBe("could_not_check");
+    expect(customerCisFailureReason("row_total_mismatch")).toBe(
+      "could_not_check",
+    );
+    expect(customerCisFailureReason("period_mismatch")).toBe("could_not_check");
     expect(customerCisFailureReason("unexpected_internal_code")).toBe(
       "generic",
     );
