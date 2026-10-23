@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -7,6 +7,14 @@ const h = vi.hoisted(() => ({
   cis: vi.fn(),
   resume: vi.fn(),
   enqueue: vi.fn(),
+  prepareCis: vi.fn(),
+  cisControlled: false,
+}));
+vi.mock("@/config/auto-pipeline", () => ({
+  isCisAiAdmissionEnabled: () => h.cisControlled,
+}));
+vi.mock("@/lib/cis-documents/pipeline-queue", () => ({
+  prepareCisPipelineDispatch: h.prepareCis,
 }));
 vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () => ({ rpc: h.rpc }),
@@ -23,6 +31,11 @@ vi.mock("@/lib/bank-statements/pipeline-resume", () => ({
 vi.mock("./queue-dispatch", () => ({ enqueueStatementWork: h.enqueue }));
 
 import { recoverExpiredStatementWork } from "./recovery";
+
+beforeEach(() => {
+  h.cisControlled = false;
+  vi.clearAllMocks();
+});
 
 it("holds historical uncertain requests before queuing recoverable work", async () => {
   h.rpc.mockResolvedValue({ data: 1, error: null });
@@ -46,6 +59,30 @@ it("holds historical uncertain requests before queuing recoverable work", async 
     documentId: "22222222-2222-4222-8222-222222222222",
     hop: 2,
   });
+});
+
+it("does not enqueue a saturated CIS due row until its atomic dispatch reservation is ready", async () => {
+  h.cisControlled = true;
+  h.rpc.mockResolvedValue({ data: 0, error: null });
+  h.bank.mockResolvedValue([]);
+  h.cis.mockResolvedValue([
+    { documentId: "22222222-2222-4222-8222-222222222222", hop: 4 },
+  ]);
+  h.prepareCis.mockResolvedValueOnce({ kind: "waiting" });
+  await expect(recoverExpiredStatementWork()).resolves.toEqual({
+    held: 0,
+    enqueued: 0,
+  });
+  expect(h.enqueue).not.toHaveBeenCalled();
+  h.prepareCis.mockResolvedValueOnce({ kind: "ready", hop: 4 });
+  h.enqueue.mockResolvedValue(true);
+  await expect(recoverExpiredStatementWork()).resolves.toEqual({
+    held: 0,
+    enqueued: 1,
+  });
+  expect(h.enqueue).toHaveBeenCalledWith(
+    expect.objectContaining({ kind: "cis_document", hop: 4 }),
+  );
 });
 
 it("the rollout scan excludes test runs, removed/superseded files and live requests", () => {

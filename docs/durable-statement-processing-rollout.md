@@ -80,3 +80,33 @@ PR #782 deployed staging Worker version 608 (`c6575399-0055-414f-97c2-4a2d7342ce
 A separate 120-entry synthetic bank PDF stayed transmitted for 75.5 seconds, then reconciled with one model request. Four no-send synthetic reservations forced a new case into `waiting_capacity` with a database retry time and zero claims or model requests. Customer and staff waiting states were checked in Edge at desktop and mobile widths. After all four reservations were canceled, the scheduled sweep admitted that case automatically; it completed with exactly one parse and one category request. The canceled test reservations were deleted. This test exposed a brief staff projection error: when a paused row changed to pending, its old wait reason remained until the claim. The follow-up fix clears that reason during the transition.
 
 The bank/card production gate remains off, and the 900-step legacy ceiling still protects production. Phase 1 production and the separate CIS rollout require their own deployment and verification.
+
+## CIS admission Phase 2 release sequence
+
+Keep `CIS_AI_ADMISSION_ENABLED` absent while reviewing and merging the
+additive CIS code and migration. Before enabling it on staging, verify the
+actual staging Worker version, staff alert recipient, Queue transport state,
+and ledger and hold baseline. The CIS gate has its own staging release and a
+later, separate production release; neither changes
+`BANK_CARD_AI_ADMISSION_ENABLED` or `DURABLE_STATEMENT_QUEUE_ENABLED`.
+The 23 October staging test request permits this independent CIS staging
+rollout while bank/card production activation awaits its staff alert recipient.
+Do not promote CIS to production until bank/card production is verified.
+
+1. Apply `20261022200000_cis_ai_admission.sql` on staging before a Worker that
+   can enable the gate. Confirm the RPC and `cis_pipeline_queue` service-role
+   permissions. Deploy the default-off Worker and verify existing CIS remains
+   on the guarded legacy claim while bank/card admission is active.
+2. Enable the CIS gate on staging only. Verify the deployed version and Queue
+   consumer, then upload only watermarked synthetic CIS PDFs. Hold four slots
+   with no-send reservations and submit a fifth case; it must have a due row,
+   zero claim, and zero model sends until the sweep drains it. Include a slow
+   synthetic response, a duplicate Queue delivery, a provider hold and an
+   uncertain-send simulation. Check customer and staff status in Edge at
+   desktop and mobile widths and save visible screenshots.
+3. Reconcile admission rows, ledger requests, queue age, throughput, holds and
+   recorded USD cost. Only after staging passes, put the CIS production gate
+   in a separate PR. Check actual production bindings, flags, migration history
+   and alert recipient immediately before deploying and monitor the same
+   evidence afterward. A rollback removes only the CIS gate; preserve ledger,
+   processing holds, due rows, and audit history.

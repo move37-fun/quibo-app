@@ -1,5 +1,8 @@
+import { isCisAiAdmissionEnabled } from "@/config/auto-pipeline";
 import { findParseDocumentByPath } from "@/lib/documents/parse-store";
+import { alertStaffForAiHold } from "@/lib/pipeline/ai-admission-alert";
 import { getServiceSupabase } from "@/lib/supabase/server";
+import { listDueCisPipelineWork, readQueuedCisIds } from "./pipeline-queue";
 
 const TABLE = "document_pipeline_steps";
 
@@ -31,6 +34,8 @@ export type CisPipelineClaim = {
 
 export type ClaimResult =
   | { kind: "claimed"; claim: CisPipelineClaim }
+  | { kind: "waiting_capacity" | "paused" | "provider_hold"; retryAt: string }
+  | { kind: "budget_hold" }
   | { kind: "busy" | "blocked" | "unavailable" };
 
 export interface CisPipelineActivity {
@@ -69,12 +74,19 @@ export async function claimCisPipelineFile(input: {
       (input.leadId && file.leadId !== input.leadId)
     )
       return { kind: "unavailable" };
-    const { data, error } = await svc.rpc("claim_canonical_cis_pipeline_file", {
-      p_upload_link_id: input.documentId,
-      p_document_id: file.id,
-      p_file_index: input.fileIndex,
-      p_hop: input.hop,
-    });
+    const controlled = isCisAiAdmissionEnabled();
+    const { data, error } = await svc.rpc(
+      controlled
+        ? "claim_budgeted_cis_pipeline_file"
+        : "claim_canonical_cis_pipeline_file",
+      {
+        p_upload_link_id: input.documentId,
+        p_document_id: file.id,
+        p_file_index: input.fileIndex,
+        p_hop: input.hop,
+        ...(controlled ? { p_admission_id: crypto.randomUUID() } : {}),
+      },
+    );
     if (error || !data) {
       if (error?.code === "23505") return { kind: "busy" };
       console.error("[cis-pipeline] claim failed", { error: error?.message });
@@ -82,6 +94,19 @@ export async function claimCisPipelineFile(input: {
     }
     if (data.kind === "busy" || data.kind === "blocked")
       return { kind: data.kind };
+    if (
+      data.kind === "waiting_capacity" ||
+      data.kind === "paused" ||
+      data.kind === "provider_hold"
+    ) {
+      if (data.kind === "provider_hold")
+        await alertStaffForAiHold("provider_hold");
+      return { kind: data.kind, retryAt: String(data.retryAt) };
+    }
+    if (data.kind === "budget_hold") {
+      await alertStaffForAiHold("budget_hold");
+      return { kind: "budget_hold" };
+    }
     if (data.kind !== "claimed" || !data.id || data.documentId !== file.id)
       return { kind: "unavailable" };
     return {
@@ -240,6 +265,12 @@ export async function listStalledCisPipelineDocuments(): Promise<
   CisPipelineResumeCandidate[] | null
 > {
   try {
+    const controlled = isCisAiAdmissionEnabled();
+    const due = controlled
+      ? await listDueCisPipelineWork(MAX_CIS_PIPELINE_RESUMES_PER_SWEEP)
+      : [];
+    if (!due) return null;
+    if (due.length >= MAX_CIS_PIPELINE_RESUMES_PER_SWEEP) return due;
     const svc = getServiceSupabase();
     if (!svc) return null;
     const { data, error } = await svc
@@ -275,13 +306,21 @@ export async function listStalledCisPipelineDocuments(): Promise<
         });
       }
     }
-    return [...byDocument.entries()]
+    const legacy = [...byDocument.entries()]
       .filter(
         ([, state]) =>
           !state.live && now - state.latest >= CIS_PIPELINE_STALL_AFTER_MS,
       )
-      .slice(0, MAX_CIS_PIPELINE_RESUMES_PER_SWEEP)
       .map(([documentId, state]) => ({ documentId, hop: state.hop }));
+    if (!controlled) return legacy.slice(0, MAX_CIS_PIPELINE_RESUMES_PER_SWEEP);
+    const queuedIds = await readQueuedCisIds(
+      legacy.map((row) => row.documentId),
+    );
+    if (!queuedIds) return null;
+    return [
+      ...due,
+      ...legacy.filter((row) => !queuedIds.has(row.documentId)),
+    ].slice(0, MAX_CIS_PIPELINE_RESUMES_PER_SWEEP);
   } catch (error) {
     console.error("[cis-pipeline] sweep threw", {
       error: error instanceof Error ? error.message : String(error),
@@ -295,11 +334,12 @@ export function withinCisPipelineCaps(input: {
   stepsForLeadToday: number;
   stepsToday: number;
   hop: number;
+  controlled?: boolean;
 }): boolean {
   return (
     input.stepsForSubmission < MAX_CIS_PIPELINE_STEPS_PER_SUBMISSION &&
     input.stepsForLeadToday < MAX_CIS_PIPELINE_STEPS_PER_LEAD_DAY &&
-    input.stepsToday < MAX_CIS_PIPELINE_STEPS_PER_DAY &&
+    (input.controlled || input.stepsToday < MAX_CIS_PIPELINE_STEPS_PER_DAY) &&
     // Hop counts all claims in this submission. Chain depth is checked by the
     // runner separately and resets when the sweep starts a new invocation.
     input.hop < MAX_CIS_PIPELINE_STEPS_PER_SUBMISSION

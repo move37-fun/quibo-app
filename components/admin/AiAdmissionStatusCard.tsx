@@ -32,6 +32,9 @@ export function AiAdmissionStatusCard({
           <ul className="space-y-2">
             {rows.map((row) => (
               <li key={row.batchId} className="text-sm">
+                {row.family === "cis" ? (
+                  <span className="mr-2 font-medium">CIS</span>
+                ) : null}
                 <span className="font-medium">{label(row)}</span>
                 <span className="ml-2 font-mono text-xs text-muted-foreground">
                   {row.batchId}

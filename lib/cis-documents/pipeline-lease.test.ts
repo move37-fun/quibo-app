@@ -1,6 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ client: null as unknown, find: vi.fn() }));
+const state = vi.hoisted(() => ({
+  client: null as unknown,
+  find: vi.fn(),
+  cisEnabled: false,
+  alert: vi.fn(),
+}));
+vi.mock("@/config/auto-pipeline", () => ({
+  isCisAiAdmissionEnabled: () => state.cisEnabled,
+}));
+vi.mock("@/lib/pipeline/ai-admission-alert", () => ({
+  alertStaffForAiHold: state.alert,
+}));
 vi.mock("@/lib/supabase/server", () => ({
   getServiceSupabase: () => state.client,
 }));
@@ -23,6 +34,8 @@ const claimInput = {
 };
 beforeEach(() => {
   state.client = null;
+  state.cisEnabled = false;
+  state.alert.mockReset();
   state.find.mockReset();
   state.find.mockResolvedValue({
     id: "file-1",
@@ -89,6 +102,27 @@ it("does not claim a mismatched family or an unreadable canonical file", async (
 it("reports an existing live claim without inventing a second lease", async () => {
   state.client = { rpc: async () => ({ data: { kind: "busy" }, error: null }) };
   expect(await claimCisPipelineFile(claimInput)).toEqual({ kind: "busy" });
+});
+
+it("uses the CIS-only controlled claim and keeps saturation out of claim rows", async () => {
+  state.cisEnabled = true;
+  const rpc = vi.fn().mockResolvedValue({
+    data: { kind: "waiting_capacity", retryAt: "2026-10-22T20:00:00Z" },
+    error: null,
+  });
+  state.client = { rpc };
+  expect(await claimCisPipelineFile(claimInput)).toEqual({
+    kind: "waiting_capacity",
+    retryAt: "2026-10-22T20:00:00Z",
+  });
+  expect(rpc).toHaveBeenCalledWith(
+    "claim_budgeted_cis_pipeline_file",
+    expect.objectContaining({
+      p_upload_link_id: "link-1",
+      p_document_id: "file-1",
+      p_admission_id: expect.any(String),
+    }),
+  );
 });
 
 describe("CIS pipeline caps", () => {

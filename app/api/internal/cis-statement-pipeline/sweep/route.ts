@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import {
   AUTO_PIPELINE_ENABLED,
+  isCisAiAdmissionEnabled,
   isDurableStatementQueueEnabled,
 } from "@/config/auto-pipeline";
 import {
   listStalledCisPipelineDocuments,
   MAX_CIS_PIPELINE_RESUMES_PER_SWEEP,
 } from "@/lib/cis-documents/pipeline-lease";
+import { prepareCisPipelineDispatch } from "@/lib/cis-documents/pipeline-queue";
 import { dispatchNextCisHop } from "@/lib/cis-documents/pipeline-runner";
 import { timingSafeEqual } from "@/lib/crypto/timing-safe";
 import { readEnv } from "@/lib/env";
@@ -43,7 +45,11 @@ export async function POST(request: Request) {
     0,
     MAX_CIS_PIPELINE_RESUMES_PER_SWEEP,
   )) {
-    if (await dispatchNextCisHop(candidate.documentId, candidate.hop, 0))
+    const reserved = isCisAiAdmissionEnabled()
+      ? await prepareCisPipelineDispatch(candidate.documentId, candidate.hop)
+      : { kind: "ready" as const, hop: candidate.hop };
+    if (reserved.kind !== "ready") continue;
+    if (await dispatchNextCisHop(candidate.documentId, reserved.hop, 0))
       resumed += 1;
   }
   return NextResponse.json({ ok: true, resumed });

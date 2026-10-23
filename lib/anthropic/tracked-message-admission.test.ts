@@ -8,9 +8,11 @@ const state = vi.hoisted(() => ({
   begin: vi.fn(),
   guardedBegin: vi.fn(),
   cancel: vi.fn(),
+  cisEnabled: false,
 }));
 vi.mock("@/config/auto-pipeline", () => ({
   isBankCardAiAdmissionEnabled: () => true,
+  isCisAiAdmissionEnabled: () => state.cisEnabled,
   AI_STEP_DEADLINE_MS: 720_000,
 }));
 vi.mock("@/lib/pipeline/ai-transmission-guard", async (importOriginal) => {
@@ -47,6 +49,7 @@ const ledger: AiRequestLedger = {
 };
 
 beforeEach(() => {
+  state.cisEnabled = false;
   state.prepare.mockReset().mockResolvedValue(undefined);
   state.begin.mockReset().mockResolvedValue(undefined);
   state.guardedBegin.mockReset().mockResolvedValue("begun");
@@ -154,5 +157,29 @@ it("leaves CIS on its existing guarded send path while bank/card admission is en
   expect(state.guardedBegin).toHaveBeenCalledWith(
     expect.objectContaining({ stage: "cis_parse", sha256: "b".repeat(64) }),
   );
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("gives CIS one controlled physical send only after its own gate is enabled", async () => {
+  state.cisEnabled = true;
+  const fetch = vi.fn(async () => anthropicSse());
+  await createTrackedMessage(
+    {
+      apiKey: "synthetic",
+      context,
+      stage: "cis_parse",
+      params,
+      parseSha256: "c".repeat(64),
+    },
+    { ledger, fetch },
+  );
+  expect(state.prepare).toHaveBeenCalledTimes(1);
+  expect(state.prepare).toHaveBeenCalledWith(
+    expect.objectContaining({ stage: "cis_parse", maxTokens: 64000 }),
+  );
+  expect(state.begin).toHaveBeenCalledWith(
+    expect.objectContaining({ stage: "cis_parse", sha256: "c".repeat(64) }),
+  );
+  expect(state.guardedBegin).not.toHaveBeenCalled();
   expect(fetch).toHaveBeenCalledTimes(1);
 });
