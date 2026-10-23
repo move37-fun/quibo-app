@@ -84,11 +84,14 @@ The bank/card production gate remains off, and the 900-step legacy ceiling still
 ## CIS admission Phase 2 release sequence
 
 Keep `CIS_AI_ADMISSION_ENABLED` absent while reviewing and merging the
-additive CIS code and migration. Before enabling it, verify the bank/card
-production gate, actual Worker version, staff alert recipient, Queue/HTTP
-transport state, and a quiet ledger and hold baseline. The CIS gate has its
-own staging release and a later, separate production release; neither changes
+additive CIS code and migration. Before enabling it on staging, verify the
+actual staging Worker version, staff alert recipient, Queue transport state,
+and ledger and hold baseline. The CIS gate has its own staging release and a
+later, separate production release; neither changes
 `BANK_CARD_AI_ADMISSION_ENABLED` or `DURABLE_STATEMENT_QUEUE_ENABLED`.
+The 23 October staging test request permits this independent CIS staging
+rollout while bank/card production activation awaits its staff alert recipient.
+Do not promote CIS to production until bank/card production is verified.
 
 1. Apply `20261022200000_cis_ai_admission.sql` on staging before a Worker that
    can enable the gate. Confirm the RPC and `cis_pipeline_queue` service-role

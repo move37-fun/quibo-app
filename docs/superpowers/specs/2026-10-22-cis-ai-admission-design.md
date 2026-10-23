@@ -5,9 +5,11 @@
 Phase 1's four PostgreSQL AI permits and US$100 rolling 24-hour ledger ceiling
 already include a reserve profile for `cis_parse`. CIS currently uses its older
 claim function and global 600-steps-per-UTC-day stop. This phase gives CIS its
-own default-off `CIS_AI_ADMISSION_ENABLED` gate. Enable it on staging only after
-the bank/card production gate, alert recipient, schema, Worker version, and
-recorded-cost monitoring have passed. Promote CIS to production in a later PR.
+own default-off `CIS_AI_ADMISSION_ENABLED` gate. The 23 October staging test
+request authorises an independent CIS staging rollout after Phase 1 staging
+verification, while the bank/card production alert recipient remains pending.
+Promote CIS to production only after both staging rollouts and the bank/card
+production rollout have passed, in a later PR.
 Neither phase changes the other's gate or transport flag.
 
 ## Chosen design
