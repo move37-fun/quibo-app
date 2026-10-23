@@ -32,6 +32,7 @@ const draft = (over: Record<string, unknown> = {}) => ({
     materialsPence: 20_000,
     reconciledFiles: 2,
     failedFiles: 0,
+    outOfYearFiles: 0,
     confirmed: false,
     claimMaterials: false,
     ...over,
@@ -60,6 +61,18 @@ const tick = () =>
   screen.getByRole("checkbox", { name: /i personally paid these materials/i });
 
 describe("CisTaxReview — the materials declaration", () => {
+  it("explains a checked voucher outside the case year without calling it unreadable", async () => {
+    answerDraftThenSave(
+      draft({ reconciledFiles: 0, outOfYearFiles: 1, grossPence: 0 }),
+    );
+    render(<CisTaxReview token="tok" />);
+    expect(
+      await screen.findByText(
+        /No checked CIS statements belong to this tax year/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/could not read figures/i)).toBeNull();
+  });
   it("keeps a failed confirmation retry available after restoring the saved figures", async () => {
     answerDraftThenSave(draft({ confirmed: true }));
     render(<CisTaxReview token="tok" />);

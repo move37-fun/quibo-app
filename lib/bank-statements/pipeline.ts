@@ -67,6 +67,7 @@ import { readEnv } from "@/lib/env";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
 import { categorizeGroups } from "@/lib/expense-categorize/categorize";
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
+import { linesInTaxYear } from "@/lib/expense-categorize/tax-year-lines";
 import {
   parseBankStatementResponse,
   reconcileBankStatement,
@@ -1068,7 +1069,14 @@ export async function runCategorize(
 
   // Step 8: normalise every chain's spend lines (both families, if both were
   // uploaded) and group across the whole batch.
-  let groups = groupCandidates(candidateLinesForVerdict(verdict));
+  const scopedLines = linesInTaxYear(
+    candidateLinesForVerdict(verdict),
+    taxYear,
+  );
+  if (scopedLines === null) {
+    return { kind: "refused", code: "read_failed", status: 503 };
+  }
+  let groups = groupCandidates(scopedLines);
   if (groups.length === 0) {
     return { kind: "refused", code: "no_money_out", status: 409 };
   }

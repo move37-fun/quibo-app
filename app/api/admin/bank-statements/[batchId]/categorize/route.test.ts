@@ -233,7 +233,9 @@ const GROUP = {
 /** The normalised lines candidateLinesForVerdict hands to groupCandidates —
  * opaque and distinct-by-reference, since what those two functions actually do
  * with a statement is covered by their own suites. */
-const LINES = [{ sentinel: "lines" }];
+const LINES = [
+  { date: "2025-06-01", description: "Screwfix", moneyOutPence: 100 },
+];
 
 const PROPOSED_PROPOSAL = {
   group: GROUP,

@@ -57,6 +57,11 @@ vi.mock("@/lib/bank-statements/proposal-store", () => ({
   getProposalsForBatch: (id: string) => getProposalsForBatch(id),
 }));
 
+const taxYearFor = vi.fn();
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ taxYearFor }),
+}));
+
 const summarizeProposals = vi.fn();
 vi.mock("@/lib/bank-statements/proposal-status", () => ({
   summarizeProposals: (groups: unknown, rows: unknown) =>
@@ -140,12 +145,59 @@ describe("loadCaseProposals", () => {
   });
 
   beforeEach(() => {
+    taxYearFor.mockResolvedValue("2025/26");
     // Default: a complete, chained batch — the only verdict that permits
     // grouping. Every test about an incomplete or unchained batch overrides it.
     assessBatchForGrouping.mockReturnValue(
       readyVerdict([RECONCILED_STATEMENT]),
     );
     candidateLinesForVerdict.mockReturnValue(LINES);
+  });
+
+  it("rebuilds a classified merchant from in-year lines only", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow());
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summarizeParsedFiles.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+    ]);
+    candidateLinesForVerdict.mockReturnValue([
+      { date: "2026-04-05", description: "Builder", moneyOutPence: 100 },
+      { date: "2026-04-06", description: "Builder", moneyOutPence: 200 },
+    ]);
+    groupCandidates.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([{ sentinel: "row" }]);
+    summarizeProposals.mockReturnValue({
+      proposals: [PROPOSAL],
+      missingMerchantKeys: [],
+      attempted: true,
+    });
+    expect((await loadCaseProposals("lead-1")).kind).toBe("ready");
+    expect(groupCandidates).toHaveBeenCalledWith([
+      { date: "2026-04-05", description: "Builder", moneyOutPence: 100 },
+    ]);
+  });
+
+  it("does not use a proposal classified for another tax year", async () => {
+    listBatchIdsForLead.mockResolvedValue(["batch-1"]);
+    getBatch.mockResolvedValue(batchRow());
+    getParsedStatementsForBatch.mockResolvedValue([parsedRow("a.pdf")]);
+    summarizeParsedFiles.mockReturnValue([
+      { kind: "reconciled", source: "bank", statement: RECONCILED_STATEMENT },
+    ]);
+    groupCandidates.mockReturnValue([GROUP]);
+    getProposalsForBatch.mockResolvedValue([
+      { taxYear: "2024/25", sentinel: "old-row" },
+    ]);
+    summarizeProposals.mockReturnValue({
+      proposals: [],
+      missingMerchantKeys: ["builder"],
+      attempted: false,
+    });
+    expect((await loadCaseProposals("lead-1")).kind).toBe(
+      "awaiting_processing",
+    );
+    expect(summarizeProposals).toHaveBeenCalledWith([GROUP], []);
   });
 
   it("keeps typed file families aligned with the names in the contributing batch", async () => {

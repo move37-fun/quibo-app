@@ -65,18 +65,10 @@
  *    cleanly but genuinely holds no money-out lines — that IS a processed
  *    batch with an empty result, so it stays `none`.
  *
- * `categorize_proposals.tax_year` is deliberately NOT filtered on here, even
- * though the write path refuses a lead with no year (409
- * `lead_missing_tax_year`). The column records which year a proposal was made
- * FOR, and the batch id it is joined on already scopes the read to one upload —
- * a batch belongs to exactly one year's worth of statements, so filtering by
- * year could only ever drop rows, never disambiguate them.
- *
- * ⚠️ That last point USED to end "if a case ever spans years, the batch is the
- * unit that splits, not this query", which stopped being true on 16 Sep 2026:
- * this query now merges every batch a lead has, so batches no longer split a
- * case by anything. A case spanning two tax years would need a year filter
- * here, and `categorize_proposals.tax_year` is the column it would use.
+ * A case can hold statements across a tax-year boundary. Every reconciled
+ * document remains evidence, but only spend dated inside the lead's year is
+ * grouped into questions. A stored categorisation from a different year cannot
+ * supply the classification for the current year's merchant group.
  */
 
 import type { CoverageDocument } from "@/components/upload/StatementCoverage";
@@ -100,7 +92,9 @@ import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
 import { dedupeCandidateLines } from "@/lib/expense-categorize/dedupe-lines";
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
+import { linesInTaxYear } from "@/lib/expense-categorize/tax-year-lines";
 import type { CandidateLine, Proposal } from "@/lib/expense-categorize/types";
+import { getLeadStore } from "@/lib/leads/store";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
@@ -244,6 +238,10 @@ export async function loadCaseProposals(
   const batchIds = await store.listBatchIdsForLead(leadId);
   if (batchIds === null) return { kind: "unavailable" };
   if (batchIds.length === 0) return { kind: "none" };
+  const taxYear = await getLeadStore()
+    .taxYearFor(leadId)
+    .catch(() => null);
+  if (!taxYear) return { kind: "unavailable" };
 
   // Every document family named by a batch that could never be used, so the
   // figure can declare what it excludes. Populated only for `unchained`
@@ -400,14 +398,22 @@ export async function loadCaseProposals(
 
     const rows = await getProposalsForBatch(batchId);
     if (rows === null) return { kind: "unavailable" };
-    proposalRows.push(...rows);
+    proposalRows.push(
+      ...rows.filter((row) => row.taxYear == null || row.taxYear === taxYear),
+    );
+
+    const scopedLines = linesInTaxYear(
+      candidateLinesForVerdict(
+        verdict,
+        (statement) => indexByStatement.get(statement) ?? null,
+      ),
+      taxYear,
+    );
+    if (scopedLines === null) return { kind: "unavailable" };
 
     contributing.push({
       batchId,
-      lines: candidateLinesForVerdict(
-        verdict,
-        (statement) => indexByStatement.get(statement) ?? null,
-      ).map((line) =>
+      lines: scopedLines.map((line) =>
         line.sourceFileIndex == null
           ? line
           : { ...line, sourceBatchId: batchId },

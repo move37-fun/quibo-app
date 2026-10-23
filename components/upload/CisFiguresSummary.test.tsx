@@ -13,12 +13,33 @@ const ready: CisReviewDraft = {
   materialsPence: 0,
   reconciledFiles: 2,
   failedFiles: 1,
+  outOfYearFiles: 0,
   evidenceVersion: "v1",
   confirmed: true,
   claimMaterials: false,
 };
 
 describe("CisFiguresSummary", () => {
+  it("names checked vouchers excluded because they belong to another tax year", () => {
+    render(<CisFiguresSummary draft={{ ...ready, outOfYearFiles: 1 }} />);
+    expect(
+      screen.getByText(/1 checked CIS statement belongs to another tax year/),
+    ).toBeTruthy();
+  });
+  it("asks for a manual check when a CIS tax month cannot be read", () => {
+    render(
+      <CisFiguresSummary
+        draft={{
+          ...ready,
+          status: "unavailable",
+          reviewReason: "period_unreadable",
+        }}
+      />,
+    );
+    expect(screen.getByRole("status").textContent).toMatch(
+      /tax month.*manual check/i,
+    );
+  });
   it("does not show zero checked income when every CIS file failed", () => {
     render(
       <CisFiguresSummary
