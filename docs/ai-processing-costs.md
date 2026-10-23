@@ -80,6 +80,28 @@ earlier send requires a staff reason in the append-only audit log. The database
 binds that approval to one new physical request. An uncertain parse still uses
 the existing document hold and one-use audited retry permit.
 
+## CIS admission (separate gate)
+
+`CIS_AI_ADMISSION_ENABLED` defaults off independently of the bank/card gate.
+When enabled, CIS uses the same four physical permits and US$100 rolling
+ledger ceiling. Its controlled claim reserves US$11.60 before inserting a
+pipeline step. It preserves the 30-step submission and 90-step per-lead UTC-day
+guards; the former blocks for staff review and the latter writes a due row for
+the next UTC day. The old 600-step global stop applies only to the fallback
+path. A `cis_pipeline_queue` row keyed by upload link makes capacity, budget,
+provider, and daily allowance waits recoverable by the scheduled sweep in
+either Queue or HTTP transport. A recorded parse failure retires the due row
+so a later upload can proceed. An uncertain parse blocks the row for staff
+review. The ledger and existing processing hold prevent an uncertain
+request from being sent again automatically. An audited staff retry inserts a
+one-use permit and rearms the matching CIS due row in the same database
+transaction; a missing live document rejects the approval.
+
+The bank/card and CIS gates are released independently. The CIS migration is
+additive, and a Worker with the CIS gate off continues through the old claim
+and guarded ledger path. Check the actual deployed Worker flags, Queue binding,
+and applied migrations before enabling either gate in each environment.
+
 ## Schema and rollout
 
 1. Apply `20261020160000_ai_api_request_costs.sql` through the normal deployment

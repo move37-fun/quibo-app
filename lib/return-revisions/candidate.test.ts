@@ -52,6 +52,7 @@ function deps(): CandidateDependencies {
       materialsPence: 0,
       reconciledFiles: 0,
       failedFiles: 0,
+      outOfYearFiles: 0,
       evidenceVersion: null,
       claimMaterials: false,
     }),

@@ -23,6 +23,7 @@ type Draft = {
   materialsPence: number;
   reconciledFiles: number;
   failedFiles: number;
+  outOfYearFiles: number;
   confirmed: boolean;
   claimMaterials: boolean;
 };
@@ -200,7 +201,9 @@ export function CisTaxReview(
     <section aria-label="Review CIS tax figures">
       <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
         {draft.reconciledFiles === 0
-          ? "We could not read figures from your CIS statements. Enter the totals from them below, then confirm them before they are used in your return."
+          ? draft.outOfYearFiles > 0 && draft.failedFiles === 0
+            ? "No checked CIS statements belong to this tax year. Enter any income for this tax year below, then confirm it before it is used in your return."
+            : "We could not read figures from your CIS statements. Enter the totals from them below, then confirm them before they are used in your return."
           : `We found figures in ${draft.reconciledFiles} checked CIS ${draft.reconciledFiles === 1 ? "statement" : "statements"}. Check and correct them before they are used in your tax return. Add any other business income not shown here to your turnover declaration.`}
       </p>
       {draft.failedFiles > 0 && (
@@ -208,6 +211,16 @@ export function CisTaxReview(
           {draft.failedFiles} statement
           {draft.failedFiles === 1 ? " is" : "s are"} not included because it
           could not be checked.
+        </p>
+      )}
+      {draft.outOfYearFiles > 0 && (
+        <p className="mt-2 text-sm">
+          {draft.outOfYearFiles} checked CIS{" "}
+          {draft.outOfYearFiles === 1
+            ? "statement belongs"
+            : "statements belong"}{" "}
+          to another tax year and {draft.outOfYearFiles === 1 ? "is" : "are"}{" "}
+          not included in these totals.
         </p>
       )}
       <div className="mt-4 grid gap-3 sm:grid-cols-3">

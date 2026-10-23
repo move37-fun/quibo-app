@@ -14,16 +14,19 @@ beforeAll(async () => {
     "create role anon; create role authenticated; create role service_role bypassrls;",
   );
   await db.exec(
-    "create table public.document_batches(id uuid primary key,lead_id uuid,intake_kind text); create table public.documents(id uuid primary key,batch_id uuid,lead_id uuid,document_type text,file_index integer,removed_at timestamptz,sha256 text,storage_path text);",
+    "create table public.document_batches(id uuid primary key,lead_id uuid,intake_kind text,upload_link_id uuid,superseded_at timestamptz); create table public.documents(id uuid primary key,batch_id uuid,lead_id uuid,document_type text,file_index integer,uploaded_at timestamptz default clock_timestamp(),removed_at timestamptz,sha256 text,storage_path text);",
   );
   await db.exec(
     "create table public.admin_audit_log(id uuid primary key,action text,outcome text,actor_id uuid,subject_id text,metadata jsonb);",
   );
   await db.exec(
-    "create table public.payments(lead_id uuid,status text); create table public.document_parse_attempts(document_id uuid); create table public.document_parse_retries(document_id uuid,claimed_at timestamptz); create table public.document_pipeline_queue(batch_id uuid primary key,state text,reason text,next_attempt_at timestamptz,give_up_at timestamptz); create table public.document_pipeline_steps(id uuid primary key,batch_id uuid,document_id uuid,file_path text,lead_id uuid,step text,file_index integer,hop integer,outcome text,created_at timestamptz,claimed_at timestamptz,lease_expires_at timestamptz,detail text,finished_at timestamptz);",
+    "create table public.payments(lead_id uuid,status text); create table public.document_parse_attempts(document_id uuid); create table public.document_parse_retries(document_id uuid,claimed_at timestamptz); create table public.document_pipeline_queue(batch_id uuid primary key,state text,reason text,next_attempt_at timestamptz,give_up_at timestamptz); create table public.document_pipeline_steps(id uuid primary key,batch_id uuid,document_id uuid,upload_link_id uuid,file_path text,lead_id uuid,step text,file_index integer,hop integer,outcome text,created_at timestamptz,claimed_at timestamptz,lease_expires_at timestamptz,detail text,finished_at timestamptz);",
   );
   await db.exec(
     "create table public.categorize_proposals(batch_id uuid,proposed_at timestamptz);",
+  );
+  await db.exec(
+    "create table public.statement_send_permits(hold_id uuid,lead_id uuid,family text,sha256 text,audit_event_id uuid);",
   );
   await db.exec(
     readFileSync(
@@ -46,6 +49,12 @@ beforeAll(async () => {
   await db.exec(
     readFileSync(
       "supabase/migrations/20261022190000_statement_ai_late_cost_reconciliation.sql",
+      "utf8",
+    ),
+  );
+  await db.exec(
+    readFileSync(
+      "supabase/migrations/20261022200000_cis_ai_admission.sql",
       "utf8",
     ),
   );
@@ -360,4 +369,194 @@ it("reconciles a late known cost against only its own expired permit", async () 
     { id: late, state: "settled", actual: "500000" },
     { id: current, state: "prepared", actual: null },
   ]);
+});
+
+const cisLead = "10000000-0000-4000-8000-000000000002";
+const cisBatch = "20000000-0000-4000-8000-000000000002";
+const cisUpload = "40000000-0000-4000-8000-000000000002";
+const cisDocument = "50000000-0000-4000-8000-000000000002";
+
+async function seedCisDocument() {
+  await db.query(
+    "insert into document_batches(id,lead_id,intake_kind,upload_link_id) values($1,$2,'cis',$3) on conflict(id) do nothing",
+    [cisBatch, cisLead, cisUpload],
+  );
+  await db.query(
+    "insert into documents(id,batch_id,lead_id,document_type,file_index,storage_path) values($1,$2,$3,'cis',0,'synthetic-cis.pdf') on conflict(id) do nothing",
+    [cisDocument, cisBatch, cisLead],
+  );
+}
+
+async function claimCis(n: number) {
+  return (
+    await db.query<{ value: { kind: string; id?: string } }>(
+      "select public.claim_budgeted_cis_pipeline_file($1,$2,0,0,$3) as value",
+      [cisUpload, cisDocument, id(n)],
+    )
+  ).rows[0].value;
+}
+
+it("makes CIS wait durably without a claim when shared AI capacity is full", async () => {
+  await db.exec(
+    "truncate statement_ai_admissions,ai_api_requests,document_pipeline_steps,document_pipeline_queue,cis_pipeline_queue;",
+  );
+  await seedCisDocument();
+  for (let n = 1; n <= 4; n++) expect((await prepare(n)).kind).toBe("prepared");
+  expect((await claimCis(500)).kind).toBe("waiting_capacity");
+  expect(
+    (
+      await db.query<{ n: number }>(
+        "select count(*)::integer as n from document_pipeline_steps",
+      )
+    ).rows[0].n,
+  ).toBe(0);
+  const wait = await db.query<{ state: string; reason: string }>(
+    "select state,reason from cis_pipeline_queue where upload_link_id=$1",
+    [cisUpload],
+  );
+  expect(wait.rows[0]).toEqual({ state: "paused", reason: "waiting_capacity" });
+  await db.query("select public.cancel_statement_ai_admission($1)", [id(1)]);
+  // A duplicate delivery cannot jump ahead of the durable due time.
+  expect((await claimCis(501)).kind).toBe("paused");
+  await db.query(
+    "update cis_pipeline_queue set next_attempt_at=clock_timestamp()-interval '1 second' where upload_link_id=$1",
+    [cisUpload],
+  );
+  expect((await claimCis(501)).kind).toBe("claimed");
+  const admission = await db.query<{ state: string }>(
+    "select state from statement_ai_admissions where id=$1",
+    [id(501)],
+  );
+  expect(admission.rows[0].state).toBe("prepared");
+});
+
+it("refuses a duplicate CIS delivery after an uncertain send was blocked", async () => {
+  await db.exec(
+    "truncate statement_ai_admissions,ai_api_requests,document_pipeline_steps,cis_pipeline_queue;",
+  );
+  await seedCisDocument();
+  await db.query(
+    "insert into cis_pipeline_queue(upload_link_id,state,reason) values($1,'blocked','needs_review')",
+    [cisUpload],
+  );
+  expect((await claimCis(614)).kind).toBe("blocked");
+  expect(
+    (
+      await db.query<{ n: number }>(
+        "select count(*)::integer as n from statement_ai_admissions",
+      )
+    ).rows[0].n,
+  ).toBe(0);
+});
+
+it("rearms a blocked CIS due row in the audited retry permit transaction", async () => {
+  await db.exec("truncate cis_pipeline_queue,statement_send_permits;");
+  await seedCisDocument();
+  await db.query("update documents set sha256=$2 where id=$1", [
+    cisDocument,
+    "a".repeat(64),
+  ]);
+  await db.query(
+    "insert into cis_pipeline_queue(upload_link_id,state,reason) values($1,'blocked','needs_review')",
+    [cisUpload],
+  );
+  await db.query(
+    "insert into statement_send_permits(hold_id,lead_id,family,sha256,audit_event_id) values($1,$2,'cis',$3,$4)",
+    [id(615), cisLead, "a".repeat(64), id(616)],
+  );
+  const due = await db.query<{ state: string; reason: string | null }>(
+    "select state,reason from cis_pipeline_queue where upload_link_id=$1",
+    [cisUpload],
+  );
+  expect(due.rows[0]).toEqual({ state: "pending", reason: null });
+  await expect(
+    db.query(
+      "insert into statement_send_permits(hold_id,lead_id,family,sha256,audit_event_id) values($1,$2,'cis',$3,$4)",
+      [id(617), cisLead, "b".repeat(64), id(618)],
+    ),
+  ).rejects.toThrow();
+  expect(
+    (
+      await db.query<{ n: number }>(
+        "select count(*)::integer as n from statement_send_permits",
+      )
+    ).rows[0].n,
+  ).toBe(1);
+});
+
+it("holds CIS on real reserved spend and removes the former 600-step global stop", async () => {
+  await db.exec(
+    "truncate statement_ai_admissions,ai_api_requests,document_pipeline_steps,cis_pipeline_queue;",
+  );
+  await seedCisDocument();
+  await db.query(
+    "insert into statement_ai_admissions(id,lead_id,batch_id,document_id,stage,state,reserved_nano_usd,expires_at) select ('30000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,$1,$2,$3,'cis_parse','uncertain',11600000000,clock_timestamp()-interval '1 second' from generate_series(600,607) i",
+    [cisLead, cisBatch, cisDocument],
+  );
+  expect((await claimCis(610)).kind).toBe("budget_hold");
+  await db.exec("truncate statement_ai_admissions,cis_pipeline_queue;");
+  await db.query(
+    "insert into document_pipeline_steps(id,upload_link_id,lead_id,step,outcome,created_at) select ('30000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,$1,$2,'cis_parse','succeeded',clock_timestamp() from generate_series(1000,1599) i",
+    [id(999), id(998)],
+  );
+  expect((await claimCis(611)).kind).toBe("claimed");
+});
+
+it("keeps the CIS submission and lead runaway guards", async () => {
+  await db.exec(
+    "truncate statement_ai_admissions,ai_api_requests,document_pipeline_steps,cis_pipeline_queue;",
+  );
+  await seedCisDocument();
+  await db.query(
+    "insert into document_pipeline_steps(id,upload_link_id,lead_id,step,outcome,created_at) select ('30000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,$1,$2,'cis_parse','failed',clock_timestamp() from generate_series(2000,2029) i",
+    [cisUpload, cisLead],
+  );
+  expect((await claimCis(612)).kind).toBe("blocked");
+  await db.exec("truncate document_pipeline_steps,cis_pipeline_queue;");
+  await db.query(
+    "insert into document_pipeline_steps(id,upload_link_id,lead_id,step,outcome,created_at) select ('30000000-0000-4000-8000-'||lpad(i::text,12,'0'))::uuid,$1,$2,'cis_parse','failed',clock_timestamp() from generate_series(2100,2189) i",
+    [id(997), cisLead],
+  );
+  const wait = await claimCis(613);
+  expect(wait.kind).toBe("paused");
+  const row = await db.query<{ reason: string; due: boolean }>(
+    "select reason,next_attempt_at>clock_timestamp() as due from cis_pipeline_queue where upload_link_id=$1",
+    [cisUpload],
+  );
+  expect(row.rows[0]).toEqual({ reason: "lead_daily_allowance", due: true });
+});
+
+it("puts CIS on a timed provider hold without claiming or sending", async () => {
+  await db.exec(
+    "truncate statement_ai_admissions,ai_api_requests,document_pipeline_steps,cis_pipeline_queue;",
+  );
+  await seedCisDocument();
+  for (let n = 1; n <= 3; n++)
+    await db.query(
+      "insert into ai_api_requests(id,operation_id,attempt_number,lead_id,stage,requested_model,started_at,completed_at,state,error_code) values($1,$1,0,$2,'cis_parse','claude-opus-5',clock_timestamp(),clock_timestamp(),'failed','connection_error')",
+      [id(2500 + n), cisLead],
+    );
+  expect((await claimCis(2504)).kind).toBe("provider_hold");
+  const row = await db.query<{ reason: string; due: boolean }>(
+    "select reason,next_attempt_at>clock_timestamp() as due from cis_pipeline_queue where upload_link_id=$1",
+    [cisUpload],
+  );
+  expect(row.rows[0]).toEqual({ reason: "provider_hold", due: true });
+  expect(
+    (
+      await db.query<{ n: number }>(
+        "select count(*)::integer as n from document_pipeline_steps",
+      )
+    ).rows[0].n,
+  ).toBe(0);
+});
+
+it("keeps the CIS due queue and controlled claim unavailable to browser roles", async () => {
+  for (const role of ["anon", "authenticated"]) {
+    const privileges = await db.query<{ table: boolean; rpc: boolean }>(
+      "select has_table_privilege($1,'cis_pipeline_queue','SELECT') as table,has_function_privilege($1,'claim_budgeted_cis_pipeline_file(uuid,uuid,integer,integer,uuid)','EXECUTE') as rpc",
+      [role],
+    );
+    expect(privileges.rows[0]).toEqual({ table: false, rpc: false });
+  }
 });

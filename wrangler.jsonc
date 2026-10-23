@@ -416,6 +416,7 @@
         "AUTO_PIPELINE_ENABLED": "true",
         "DURABLE_STATEMENT_QUEUE_ENABLED": "true",
         "BANK_CARD_AI_ADMISSION_ENABLED": "true",
+        "CIS_AI_ADMISSION_ENABLED": "true",
         // Sending also needs the TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN secrets on --env
         // production (`wrangler secret put …`); the 24h customer-service window applies.
         // Stripe LIVE publishable key (NON-secret — it ships to every browser by
@@ -705,12 +706,11 @@
         // `readEnv` (which requires length > 0) takes its unset branch. Distinguishing
         // symptom on the routes: 503 means empty, 403 means wrong.
         "AUTO_PIPELINE_ENABLED": "true",
-        // Staging verified the additive schema, Queue/DLQ binding, and local
-        // Workerd delayed-stream test. Production deliberately has no such var.
+        // Staging and production use the durable statement Queue.
         "DURABLE_STATEMENT_QUEUE_ENABLED": "true",
-        // Phase 1: staging-only bank/card AI permits and ledger spend ceiling.
-        // CIS remains on its existing guarded path until a separate rollout.
+        // Bank/card and CIS share the reviewed AI permit and spend policy.
         "BANK_CARD_AI_ADMISSION_ENABLED": "true",
+        "CIS_AI_ADMISSION_ENABLED": "true",
         // Customer dashboard ON for staging — and, since the 2026-08-14 release,
         // in the production vars block above as well. This is the flag that makes
         // /dashboard and /dashboard/questions resolve at all: the live-questions
