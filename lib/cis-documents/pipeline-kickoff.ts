@@ -1,22 +1,28 @@
 import {
   AUTO_PIPELINE_ENABLED,
   CIS_PIPELINE_STEP_PATH,
+  isCisAiAdmissionEnabled,
   isDurableStatementQueueEnabled,
 } from "@/config/auto-pipeline";
 import { readEnv } from "@/lib/env";
 import { getPipelineBaseUrl } from "@/lib/pipeline/base-url";
 import { enqueueStatementWork } from "@/lib/pipeline/queue-dispatch";
+import { prepareCisPipelineDispatch } from "./pipeline-queue";
 
 export async function kickOffCisStatementPipeline(
   documentId: string,
 ): Promise<void> {
   if (!AUTO_PIPELINE_ENABLED) return;
+  const reserved = isCisAiAdmissionEnabled()
+    ? await prepareCisPipelineDispatch(documentId, 0)
+    : { kind: "ready" as const, hop: 0 };
+  if (reserved.kind !== "ready") return;
   if (isDurableStatementQueueEnabled()) {
     const queued = await enqueueStatementWork({
       version: 1,
       kind: "cis_document",
       documentId,
-      hop: 0,
+      hop: reserved.hop,
     });
     if (!queued)
       console.error("[cis-pipeline] queue kickoff failed", { documentId });
@@ -33,7 +39,7 @@ export async function kickOffCisStatementPipeline(
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ documentId, hop: 0, chainDepth: 0 }),
+      body: JSON.stringify({ documentId, hop: reserved.hop, chainDepth: 0 }),
     });
     if (!response.ok) {
       console.error("[cis-pipeline] kickoff refused", {

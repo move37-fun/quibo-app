@@ -24,6 +24,7 @@ const date = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
   hour: "2-digit",
   minute: "2-digit",
+  timeZone: "Europe/London",
 });
 const stages = {
   bank_parse: "Bank statement",

@@ -58,6 +58,10 @@ it("shows the recorded aggregate and a safe workspace dashboard link", () => {
   expect(link.getAttribute("target")).toBe("_blank");
   expect(link.getAttribute("rel")).toBe("noopener noreferrer");
 });
+it("formats recorded request times in London on both server and browser", () => {
+  render(<AiProcessingCostCard leadId={lead} initialData={data} />);
+  expect(screen.getByText("20 Oct 2026, 13:00")).toBeTruthy();
+});
 it.each([
   [{ status: "unavailable" }, "AI cost information unavailable"],
   [

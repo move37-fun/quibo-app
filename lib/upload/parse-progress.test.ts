@@ -161,6 +161,20 @@ describe("the CIS half of the read count", () => {
     expect(progress.read).toBe(0);
     expect(progress.total).toBe(2);
   });
+
+  it("projects a CIS-only capacity pause without an internal upload identifier", () => {
+    const progress = buildMergedParseProgress([], null, {
+      files: [{ name: "synthetic-cis.pdf", state: "waiting" }],
+      receivedAt: "2026-10-22T19:00:00.000Z",
+      processingPauses: [
+        { reason: "waiting_capacity", retryAt: "2026-10-22T19:01:00.000Z" },
+      ],
+    });
+    expect(progress.processingPauses).toEqual([
+      { reason: "waiting_capacity", retryAt: "2026-10-22T19:01:00.000Z" },
+    ]);
+    expect(JSON.stringify(progress)).not.toContain("upload_link_id");
+  });
 });
 
 describe("buildParseProgress", () => {

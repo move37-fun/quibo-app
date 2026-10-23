@@ -50,6 +50,11 @@ export function customerCisFailureReason(
     code === "missing_figures" ||
     code === "liable_mismatch" ||
     code === "deduction_mismatch" ||
+    code === "net_mismatch" ||
+    code === "row_total_mismatch" ||
+    code === "row_net_mismatch" ||
+    code === "row_deduction_mismatch" ||
+    code === "period_mismatch" ||
     code === "implausible_rate" ||
     code === "materials_exceed_gross"
   ) {

@@ -23,11 +23,13 @@
  */
 
 import "server-only";
+import { isCisAiAdmissionEnabled } from "@/config/auto-pipeline";
 import { listCisFiles } from "@/lib/admin/files";
 import { holdReference } from "@/lib/bank-statements/hold-reference";
 import { getCisParseTarget } from "@/lib/cis-documents/parse-target";
 import { getParsedCisStatementsForDocument } from "@/lib/cis-documents/parsed-store";
 import { readCisPipelineActivity } from "@/lib/cis-documents/pipeline-lease";
+import { readCisPipelinePauses } from "@/lib/cis-documents/pipeline-queue";
 import { summarizeCisFiles } from "@/lib/cis-documents/pipeline-status";
 import {
   documentHasProcessingHold,
@@ -86,6 +88,18 @@ export async function loadCisArrival(
   let stateReadFailed = false;
   let processingActive = false;
   let receivedAt: string | null = null;
+  const pauses = isCisAiAdmissionEnabled()
+    ? await readCisPipelinePauses(
+        activeRows.flatMap((row) => (row.id ? [String(row.id)] : [])),
+      )
+    : [];
+  if (!pauses) stateReadFailed = true;
+  const pauseByUpload = new Map(
+    (pauses ?? []).map((pause) => [pause.uploadLinkId, pause]),
+  );
+  const processingPauses: NonNullable<
+    CisArrivalInput["processingPauses"]
+  >[number][] = [];
 
   for (const row of activeRows) {
     receivedAt = newer(
@@ -194,6 +208,9 @@ export async function loadCisArrival(
           ),
         ),
       );
+      const pause = pauseByUpload.get(String(row.id));
+      if (pause && statuses.some((file) => file.state === "waiting"))
+        processingPauses.push({ retryAt: pause.retryAt, reason: pause.reason });
       const retryFor = (file: (typeof statuses)[number]) =>
         file.state === "failed" && file.path && retryPaths.has(file.path)
           ? documentRemovalReference(viewerToken, leadId, file.path)
@@ -256,5 +273,6 @@ export async function loadCisArrival(
     receivedAt,
     ...(stateReadFailed ? { stateReadFailed: true } : {}),
     ...(processingActive ? { processingActive: true } : {}),
+    ...(processingPauses.length ? { processingPauses } : {}),
   };
 }

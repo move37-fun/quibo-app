@@ -185,6 +185,10 @@ export type CategorizeState = BatchSortingState | "partial";
  * no further, exactly as `loadCaseDocuments` treats it one surface across.
  */
 export interface CisArrivalInput {
+  processingPauses?: readonly {
+    retryAt: string | null;
+    reason: string | null;
+  }[];
   files: readonly {
     name: string;
     path?: string;
@@ -713,6 +717,9 @@ export function buildMergedParseProgress(
     blockedFamilies: mergeBlockedFamilies(blockedLists),
     // Aggregate actual batch states; completed batches cannot hide blocked ones.
     categorised: categorized,
+    ...(cis?.processingPauses?.length
+      ? { processingPauses: cis.processingPauses }
+      : {}),
     // NAME ONLY. Rebuilt field by field rather than spread, so a listing that grows a
     // field later cannot carry it across this boundary by default — the same
     // allow-list discipline `onlineHandoverFrom` uses on the filing side.

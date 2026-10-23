@@ -344,6 +344,11 @@ export async function POST(request: Request) {
       )
     );
   });
+  const processingPauses = [
+    ...(visiblePauses?.map(({ retryAt, reason }) => ({ retryAt, reason })) ??
+      []),
+    ...(cis?.processingPauses ?? []),
+  ];
   const markPause = (file: (typeof merged.files)[number]) =>
     file.state === "waiting" && file.openRef && pausedRefs.has(file.openRef)
       ? { ...file, processingPaused: true }
@@ -358,9 +363,7 @@ export async function POST(request: Request) {
         ...upload,
         files: upload.files.map(markPause),
       })),
-      processingPauses: visiblePauses?.length
-        ? visiblePauses.map(({ retryAt, reason }) => ({ retryAt, reason }))
-        : undefined,
+      processingPauses: processingPauses.length ? processingPauses : undefined,
       // TRUE WHEN ANY BATCH ACTUALLY DISPATCHED A HOP. The screen says "we've
       // picked it back up", so anything weaker would be a claim we cannot back: a
       // resume blocked at the hop ceiling means nothing automatic is coming (ops

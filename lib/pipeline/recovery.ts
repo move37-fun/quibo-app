@@ -1,7 +1,9 @@
 import "server-only";
+import { isCisAiAdmissionEnabled } from "@/config/auto-pipeline";
 import { listStalledPipelineBatches } from "@/lib/bank-statements/pipeline-lease";
 import { resumeBatch } from "@/lib/bank-statements/pipeline-resume";
 import { listStalledCisPipelineDocuments } from "@/lib/cis-documents/pipeline-lease";
+import { prepareCisPipelineDispatch } from "@/lib/cis-documents/pipeline-queue";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { enqueueStatementWork } from "./queue-dispatch";
 
@@ -29,12 +31,16 @@ export async function recoverExpiredStatementWork(): Promise<{
     if ((await resumeBatch(batchId)).kind === "dispatched") enqueued += 1;
   }
   for (const candidate of cisDocuments) {
+    const reserved = isCisAiAdmissionEnabled()
+      ? await prepareCisPipelineDispatch(candidate.documentId, candidate.hop)
+      : { kind: "ready" as const, hop: candidate.hop };
+    if (reserved.kind !== "ready") continue;
     if (
       await enqueueStatementWork({
         version: 1,
         kind: "cis_document",
         documentId: candidate.documentId,
-        hop: candidate.hop,
+        hop: reserved.hop,
       })
     )
       enqueued += 1;

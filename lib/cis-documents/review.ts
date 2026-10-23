@@ -1,5 +1,10 @@
 import "server-only";
 
+import { getLeadStore } from "@/lib/leads/store";
+import {
+  dateInTaxYear,
+  taxYearBounds,
+} from "@/lib/statement-parse/tax-year-scope";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { getCisParseTarget } from "./parse-target";
 import { getParsedCisStatementsForDocument } from "./parsed-store";
@@ -13,6 +18,8 @@ export type CisReviewDraft = {
   materialsPence: number;
   reconciledFiles: number;
   failedFiles: number;
+  outOfYearFiles: number;
+  reviewReason?: "period_unreadable";
   evidenceVersion: string | null;
   confirmed: boolean;
   /**
@@ -27,6 +34,26 @@ export type CisReviewDraft = {
   claimMaterials: boolean;
 };
 
+/** A checked dated table can establish its tax year without a printed period end. */
+function cisEvidenceInTaxYear(
+  parsed: {
+    periodEnd: string | null;
+    paymentRows?: readonly { date: string }[];
+  },
+  taxYear: string,
+): boolean | null {
+  const rows = parsed.paymentRows ?? [];
+  if (rows.length === 0) return dateInTaxYear(parsed.periodEnd ?? "", taxYear);
+  const rowScopes = rows.map((row) => dateInTaxYear(row.date, taxYear));
+  if (rowScopes.some((scope) => scope === null || scope !== rowScopes[0]))
+    return null;
+  if (parsed.periodEnd !== null) {
+    const periodScope = dateInTaxYear(parsed.periodEnd, taxYear);
+    if (periodScope !== rowScopes[0]) return null;
+  }
+  return rowScopes[0];
+}
+
 /** Rebuild the customer-reviewable draft from durable reconciled evidence only. */
 export async function getCisReviewDraft(
   leadId: string,
@@ -40,6 +67,7 @@ export async function getCisReviewDraft(
       materialsPence: 0,
       reconciledFiles: 0,
       failedFiles: 0,
+      outOfYearFiles: 0,
       evidenceVersion: null,
       confirmed: false,
       claimMaterials: false,
@@ -57,6 +85,7 @@ export async function getCisReviewDraft(
       materialsPence: 0,
       reconciledFiles: 0,
       failedFiles: 0,
+      outOfYearFiles: 0,
       evidenceVersion: null,
       confirmed: false,
       claimMaterials: false,
@@ -77,6 +106,24 @@ export async function getCisReviewDraft(
       materialsPence: 0,
       reconciledFiles: 0,
       failedFiles: 0,
+      outOfYearFiles: 0,
+      evidenceVersion: null,
+      confirmed: false,
+      claimMaterials: false,
+    };
+
+  const taxYear = await getLeadStore()
+    .taxYearFor(leadId)
+    .catch(() => null);
+  if (!taxYear || !taxYearBounds(taxYear))
+    return {
+      status: "unavailable",
+      grossPence: 0,
+      deductedPence: 0,
+      materialsPence: 0,
+      reconciledFiles: 0,
+      failedFiles: 0,
+      outOfYearFiles: 0,
       evidenceVersion: null,
       confirmed: false,
       claimMaterials: false,
@@ -87,6 +134,8 @@ export async function getCisReviewDraft(
   let materialsPence = 0;
   let reconciledFiles = 0;
   let failedFiles = 0;
+  let outOfYearFiles = 0;
+  let unknownPeriod = false;
   let waiting = false;
   let evidenceVersion: string | null = null;
   let activeLinks = 0;
@@ -103,6 +152,7 @@ export async function getCisReviewDraft(
         materialsPence: 0,
         reconciledFiles: 0,
         failedFiles: 0,
+        outOfYearFiles: 0,
         evidenceVersion: null,
         claimMaterials: false,
         confirmed: false,
@@ -133,12 +183,35 @@ export async function getCisReviewDraft(
       if (row?.outcome !== "reconciled" || !row.parsed) continue;
       const status = statuses.find((item) => item.path === file.path);
       if (status?.state !== "reconciled") continue;
+      const inYear = cisEvidenceInTaxYear(row.parsed, taxYear);
+      if (inYear === null) {
+        unknownPeriod = true;
+        continue;
+      }
+      if (!inYear) {
+        outOfYearFiles += 1;
+        continue;
+      }
       grossPence += row.parsed.grossPence ?? 0;
       deductedPence += row.parsed.deductedPence ?? 0;
       materialsPence += row.parsed.materialsPence ?? 0;
       reconciledFiles += 1;
     }
   }
+  if (unknownPeriod)
+    return {
+      status: "unavailable",
+      grossPence: 0,
+      deductedPence: 0,
+      materialsPence: 0,
+      reconciledFiles: 0,
+      failedFiles: 0,
+      outOfYearFiles: 0,
+      evidenceVersion: null,
+      confirmed: false,
+      claimMaterials: false,
+      reviewReason: "period_unreadable",
+    };
   if (activeLinks === 0)
     return {
       status: "not_required",
@@ -147,6 +220,7 @@ export async function getCisReviewDraft(
       materialsPence: 0,
       reconciledFiles: 0,
       failedFiles: 0,
+      outOfYearFiles: 0,
       evidenceVersion: null,
       confirmed: false,
       claimMaterials: false,
@@ -158,6 +232,8 @@ export async function getCisReviewDraft(
     .join(",");
   if (evidenceVersion && removalVersions)
     evidenceVersion = `${evidenceVersion}:removed:${removalVersions}`;
+  if (evidenceVersion && outOfYearFiles > 0)
+    evidenceVersion = `${evidenceVersion}:scope:${taxYear}:v2`;
   let confirmed = false;
   let claimMaterials = false;
   let confirmedFigures: {
@@ -183,6 +259,7 @@ export async function getCisReviewDraft(
         materialsPence: 0,
         reconciledFiles: 0,
         failedFiles: 0,
+        outOfYearFiles: 0,
         evidenceVersion: null,
         claimMaterials: false,
         confirmed: false,
@@ -226,6 +303,7 @@ export async function getCisReviewDraft(
           materialsPence: 0,
           reconciledFiles: 0,
           failedFiles: 0,
+          outOfYearFiles: 0,
           evidenceVersion: null,
           confirmed: false,
           claimMaterials: false,
@@ -245,6 +323,7 @@ export async function getCisReviewDraft(
     materialsPence: confirmedFigures?.materialsPence ?? materialsPence,
     reconciledFiles,
     failedFiles,
+    outOfYearFiles,
     evidenceVersion,
     confirmed,
     claimMaterials,

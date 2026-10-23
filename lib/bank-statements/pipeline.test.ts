@@ -1604,6 +1604,54 @@ describe("runCategorize", () => {
 
   /* ── step 8: group every money-out line ── */
 
+  it("sends only in-year spend from a statement crossing 5 April", async () => {
+    getParsedStatementsForBatch.mockResolvedValue([
+      reconciledRowFor(
+        FILE_PATH,
+        modelResponse({
+          periodStart: "2026-04-05",
+          periodEnd: "2026-04-06",
+          transactions: [
+            {
+              date: "2026-04-05",
+              description: "Fuel",
+              moneyIn: null,
+              moneyOut: "150.00",
+            },
+            {
+              date: "2026-04-06",
+              description: "Fuel",
+              moneyIn: null,
+              moneyOut: "200.00",
+            },
+            {
+              date: "2026-04-06",
+              description: "Invoice",
+              moneyIn: "500.00",
+              moneyOut: null,
+            },
+          ],
+        }),
+      ),
+    ]);
+    const result = await runCategorize({
+      batchId: BATCH,
+      force: false,
+      actor: null,
+    });
+    expect(result.kind).toBe("ok");
+    expect(sendGroupsForCategorize).toHaveBeenCalledWith(
+      expect.objectContaining({
+        groups: [
+          expect.objectContaining({
+            totalPence: 15_000,
+            lines: [expect.objectContaining({ date: "2026-04-05" })],
+          }),
+        ],
+      }),
+    );
+  });
+
   it("refuses no_money_out before any transmission", async () => {
     getParsedStatementsForBatch.mockResolvedValue([
       reconciledRowFor(FILE_PATH, MONEY_IN_ONLY_JSON),
