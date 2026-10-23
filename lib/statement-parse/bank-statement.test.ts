@@ -95,7 +95,12 @@ describe("buildBankStatementPrompt", () => {
   it("treats printed balance-forward rows as balance markers, not payments", () => {
     expect(prompt).toContain("BALANCE BROUGHT FORWARD");
     expect(prompt).toContain("BALANCE CARRIED FORWARD");
-    expect(prompt).toContain("not transactions");
+    expect(prompt).toContain("omit the row from transactions");
+  });
+
+  it("identifies balance-only rows by payment columns even when dated or differently named", () => {
+    expect(prompt).toContain("no figure in either payment column");
+    expect(prompt).toContain("even if it has a date or uses different wording");
   });
 
   it("NEVER states the reconciliation rule", () => {
@@ -142,6 +147,95 @@ describe("parseBankStatementResponse", () => {
     if (!result.ok) return;
     expect(result.value.transactions).toHaveLength(2);
     expect(reconcileBankStatement(result.value).status).toBe("reconciled");
+  });
+
+  it.each([
+    ["Opening balance", "Closing balance"],
+    ["Balance at start of period", "Balance at end of period"],
+  ])("omits balance-only edge rows labelled %s and %s", (opening, closing) => {
+    const transactions = JSON.parse(response()).transactions;
+    const result = parseBankStatementResponse(
+      response({
+        transactions: [
+          {
+            date: "2025-04-06",
+            description: opening,
+            moneyIn: null,
+            moneyOut: null,
+          },
+          ...transactions,
+          {
+            date: "2025-05-05",
+            description: closing,
+            moneyIn: null,
+            moneyOut: null,
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.transactions).toHaveLength(2);
+    expect(reconcileBankStatement(result.value).status).toBe("reconciled");
+  });
+
+  it("keeps a paid balance transfer as a transaction", () => {
+    const paid = parseBankStatementResponse(
+      response({
+        transactions: [
+          {
+            date: "2025-04-10",
+            description: "Balance transfer",
+            moneyIn: null,
+            moneyOut: "350.00",
+          },
+          {
+            date: "2025-04-20",
+            description: "Invoice 1041",
+            moneyIn: "500.00",
+            moneyOut: null,
+          },
+        ],
+      }),
+    );
+    expect(paid.ok).toBe(true);
+    if (paid.ok) expect(paid.value.transactions[0]?.moneyOutPence).toBe(35_000);
+  });
+
+  it("rejects an amount-free balance adjustment rather than dropping it", () => {
+    const ambiguous = parseBankStatementResponse(
+      response({
+        transactions: [
+          {
+            date: "2025-04-06",
+            description: "Balance adjustment",
+            moneyIn: null,
+            moneyOut: null,
+          },
+          ...JSON.parse(response()).transactions,
+        ],
+      }),
+    );
+    expect(ambiguous.ok).toBe(false);
+  });
+
+  it("rejects a dated opening balance marker after a payment", () => {
+    const transactions = JSON.parse(response()).transactions;
+    const result = parseBankStatementResponse(
+      response({
+        transactions: [
+          transactions[0],
+          {
+            date: "2025-04-11",
+            description: "Opening balance",
+            moneyIn: null,
+            moneyOut: null,
+          },
+          transactions[1],
+        ],
+      }),
+    );
+    expect(result.ok).toBe(false);
   });
 
   it("rejects a balance marker in the middle or with a payment amount", () => {

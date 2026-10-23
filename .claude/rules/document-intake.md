@@ -179,6 +179,13 @@ saved attempt's prompt hash with the active published hash and the batch pin
 before retrying. An exceptional one-batch repin needs an exact manifest check
 and audit entry, or a retry may resend the file under the same faulty prompt.
 
+**Assuming balance-only rows use one bank's labels** leaves dated opening and
+closing rows in `transactions`. The prompt must describe them by position and
+empty payment columns, regardless of wording or date. The parser may tolerate
+recognised balance labels at table edges, but must reject ambiguous no-amount
+rows rather than silently dropping a possible payment. See the 23 October 2026
+incident in [corrections-log.md](../../docs/corrections-log.md).
+
 **API cost evidence:** both Anthropic transports use `createTrackedMessage` with
 server-resolved lead/document/batch attribution. Each physical SDK attempt has
 one `ai_api_requests` row; capture usage before response validation. A missing
