@@ -154,7 +154,18 @@ export interface ParsedCisStatement {
   deductedPence: Pence | null;
   /** Deduction rate as printed, in basis points (20% → 2000). */
   deductionRateBasisPoints: number | null;
+  /** Printed net paid, exclusive of VAT. Optional for older stored parses. */
+  netPaidPence?: Pence | null;
+  /** Dated rows on a multi-payment income statement. Optional for older stored parses. */
+  paymentRows?: readonly ParsedCisPaymentRow[];
   unreadable: UnreadableNote[];
+}
+
+export interface ParsedCisPaymentRow {
+  date: string;
+  grossPence: Pence;
+  deductedPence: Pence;
+  netPence: Pence;
 }
 
 /* ────────────────────────── the reconciliation brand ────────────────────────── */
@@ -210,6 +221,16 @@ export type CisReconCode =
   | "implausible_rate"
   /** Materials exceed the gross payment, so the liable amount cannot be right. */
   | "materials_exceed_gross"
+  /** Printed net paid does not agree with gross paid less the deduction. */
+  | "net_mismatch"
+  /** Printed dated rows do not add up to the printed column totals. */
+  | "row_total_mismatch"
+  /** A dated row's printed net does not agree with its gross and deduction. */
+  | "row_net_mismatch"
+  /** A dated row's deduction does not match a permissible CIS rate. */
+  | "row_deduction_mismatch"
+  /** Dated rows span tax years or disagree with a printed period end. */
+  | "period_mismatch"
   /** A figure the gate needs was not transcribed. */
   | "missing_figures"
   /** The model declared a gap. */
