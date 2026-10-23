@@ -18,5 +18,5 @@ it("identifies CIS budget holds and their next review time to staff", () => {
   );
   expect(html).toContain("CIS");
   expect(html).toContain("Budget hold. Review AI costs.");
-  expect(html).toContain("Next check:");
+  expect(html).toContain("Next check: 22 Oct 2026, 21:10");
 });
