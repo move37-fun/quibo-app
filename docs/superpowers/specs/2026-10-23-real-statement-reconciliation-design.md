@@ -14,6 +14,8 @@ Add optional printed net-paid total and dated payment rows to the response and p
 
 This alternative checks the contractor's printed figures; it does not replace the authoritative deducted amount with a calculation. It avoids inventing a rate or period end. The parser continues to omit subcontractor identifiers from its response.
 
+The customer CIS review must scope a reconciled dated table by every payment date when no period end is printed. All dates must be valid and agree on whether they belong to the case tax year. A table with mixed or unreadable dates remains held; a table wholly in another year is visible as out-of-year evidence. A missing period end on a single-period voucher still requires review.
+
 ## Verification and rollout
 
 Write failing pure parser and gate tests first, including one-penny mismatches and mixed-year rows. Run focused and repository checks. Compare a staging draft prompt against the real files and the 111-document generated corpus. Publish new prompts only after the matching code and schema are deployed. Test the same files in production after release. Existing customer batches retain their pinned prompt versions; any exceptional retry needs an audited manifest check.

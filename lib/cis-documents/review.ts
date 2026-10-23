@@ -34,6 +34,26 @@ export type CisReviewDraft = {
   claimMaterials: boolean;
 };
 
+/** A checked dated table can establish its tax year without a printed period end. */
+function cisEvidenceInTaxYear(
+  parsed: {
+    periodEnd: string | null;
+    paymentRows?: readonly { date: string }[];
+  },
+  taxYear: string,
+): boolean | null {
+  const rows = parsed.paymentRows ?? [];
+  if (rows.length === 0) return dateInTaxYear(parsed.periodEnd ?? "", taxYear);
+  const rowScopes = rows.map((row) => dateInTaxYear(row.date, taxYear));
+  if (rowScopes.some((scope) => scope === null || scope !== rowScopes[0]))
+    return null;
+  if (parsed.periodEnd !== null) {
+    const periodScope = dateInTaxYear(parsed.periodEnd, taxYear);
+    if (periodScope !== rowScopes[0]) return null;
+  }
+  return rowScopes[0];
+}
+
 /** Rebuild the customer-reviewable draft from durable reconciled evidence only. */
 export async function getCisReviewDraft(
   leadId: string,
@@ -163,7 +183,7 @@ export async function getCisReviewDraft(
       if (row?.outcome !== "reconciled" || !row.parsed) continue;
       const status = statuses.find((item) => item.path === file.path);
       if (status?.state !== "reconciled") continue;
-      const inYear = dateInTaxYear(row.parsed.periodEnd ?? "", taxYear);
+      const inYear = cisEvidenceInTaxYear(row.parsed, taxYear);
       if (inYear === null) {
         unknownPeriod = true;
         continue;
