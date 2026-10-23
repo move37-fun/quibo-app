@@ -430,3 +430,16 @@ The filing-guide handoff embedded two local screenshots from `.superpowers/brows
 ### 21 October 2026: payment must not prepare a PDF
 
 Gabriel clarified that the generated PDF is no longer needed and asked to remove generated-return PDF access. A staging preflight for an eligible synthetic case took 12.64 seconds because payment synchronously rendered and stored the PDF before charging. Authorization and retry now check the immutable online guide without rendering or artifact storage. Generated-return PDF and preflight formats, including receipt, revision, sample and development routes, return no PDF bytes. Historical storage remains for audit and rollback; uploaded bank and CIS source documents are outside this correction. The live contract is in `.claude/rules/filing.md` and `.claude/rules/billing.md`.
+
+### 23 October 2026: bank balance-only rows need a structural rule
+
+A live case's dated opening and closing rows were printed inside the bank
+transaction table with running balances but no paid-in or paid-out figure.
+Two model responses failed at transaction 0 for lacking a payment amount;
+their raw response text was not saved, so inclusion of the opening row is an
+inference from the source layout. A working Starling statement also had
+an opening balance row, but it was undated. Gabriel pointed out that adding a
+fixed list of labels would fail for another bank's wording. The bank prompt now
+describes balance-only rows by their edge position and empty payment columns;
+the parser accepts recognised edge markers while continuing to reject ambiguous
+no-amount rows. The scoped rule is in `.claude/rules/document-intake.md`.
