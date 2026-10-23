@@ -235,6 +235,60 @@ describe("reconcileCisStatement", () => {
     expect(outcome.status).toBe("reconciled");
   });
 
+  it("checks a monthly payment row against totals when printed materials and liable figures exist", () => {
+    const outcome = reconcileCisStatement(
+      cisStatement({
+        netPaidPence: 420_000,
+        paymentRows: [
+          {
+            date: "2025-04-17",
+            grossPence: 500_000,
+            deductedPence: 80_000,
+            netPence: 420_000,
+          },
+        ],
+      }),
+    );
+    expect(outcome.status).toBe("reconciled");
+  });
+
+  it("checks multirow totals with materials against the printed aggregate liable amount", () => {
+    const paymentRows = [
+      {
+        date: "2025-04-17",
+        grossPence: 150_000,
+        deductedPence: 25_000,
+        netPence: 125_000,
+      },
+      {
+        date: "2025-05-01",
+        grossPence: 100_000,
+        deductedPence: 15_000,
+        netPence: 85_000,
+      },
+    ];
+    const statement = cisStatement({
+      grossPence: 250_000,
+      materialsPence: 50_000,
+      liablePence: 200_000,
+      deductedPence: 40_000,
+      netPaidPence: 210_000,
+      paymentRows,
+    });
+    expect(reconcileCisStatement(statement).status).toBe("reconciled");
+    expect(
+      codes(
+        reconcileCisStatement({
+          ...statement,
+          paymentRows: [
+            { ...paymentRows[0], grossPence: 150_001 },
+            paymentRows[1],
+          ],
+        }),
+      ),
+    ).toContain("row_total_mismatch");
+  });
+
   it("holds a rate-free statement without an independent printed net figure", () => {
     const outcome = reconcileCisStatement(
       cisStatement({ deductionRateBasisPoints: null }),
