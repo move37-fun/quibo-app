@@ -182,6 +182,8 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
         "deductionRate",
         "employerRef",
         "grossAmountPaid",
+        "netAmountPaid",
+        "paymentRows",
         "periodEnd",
         "unreadable",
       ].sort(),
@@ -197,11 +199,17 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
       "costOfMaterials",
       "amountLiableToDeduction",
       "amountDeducted",
+      "netAmountPaid",
       "deductionRate",
     ]) {
       expect(JSON.stringify(props[field])).not.toContain('"number"');
       expect(JSON.stringify(props[field])).toContain('"string"');
     }
+    const rows = JSON.stringify(props.paymentRows);
+    expect(rows).toContain('"grossAmountPaid"');
+    expect(rows).toContain('"amountDeducted"');
+    expect(rows).toContain('"netAmountPaid"');
+    expect(rows).not.toContain('"number"');
   });
 
   it("emits anyOf for nullable fields, never a type ARRAY", () => {
