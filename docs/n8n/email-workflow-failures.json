@@ -38,7 +38,7 @@
     },
     {
       "parameters": {
-        "content": "## Quibo actionable failure alerts\n\nImmediate email: lead processing (including failed / needs_manual), credentials, permissions, unknown errors, and other workflows.\n\nOnly staging importer VCvh0OvwyEa52rmo's Google Sheets trigger HTTP 500/503 errors are deferred. quibo_polling_alert_state records the incident, with no lead data. Alert after >=10 minutes of repeated failures (>=10 errors). Successful empty polls do not emit executions, so a gap >2 minutes resets the incident. This is inferred continuity, not a health probe.\n\nOne email per incident. notified is written only after Gmail succeeds; failed email delivery can retry on the next poll failure. State-storage failures fail open to email. Both original importer failures remain in execution history. The importer and lead-recovery behavior are unchanged.\n\nTests must pin Gmail and Data Table writes to prevent sending email or modifying incident state. Do not link this handler to itself.",
+        "content": "## Quibo actionable failure alerts\n\nImmediate email: lead processing (including failed / needs_manual), credentials, permissions, unknown errors, and other workflows.\n\nThe staging and production importers' Google Sheets trigger HTTP 500/502/503/504 errors are deferred. quibo_polling_alert_state records separate incidents by workflow ID, with no lead data. Alert after >=10 minutes of repeated failures (>=10 errors). Successful empty polls do not emit executions, so a gap >2 minutes resets the incident. This is inferred continuity, not a health probe.\n\nOne email per incident. notified is written only after Gmail succeeds; failed email delivery can retry on the next poll failure. State-storage failures fail open to email. Importer failures remain in execution history. Lead recovery behavior is unchanged.\n\nTests must not execute Gmail or Data Table writes against live data. Do not link this handler to itself.",
         "height": 550,
         "width": 600,
         "color": 3
@@ -58,7 +58,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// Suppress only the known importer's Sheets polling errors. Everything else fails open to email.\nfunction classify(payload) {\n  const workflow = payload.workflow ?? {};\n  const error = payload.execution?.error ?? payload.trigger?.error ?? {};\n  const triggerName = 'Google Sheets Trigger — Facebook Lead Row Added';\n  const causeMessage = String(error.cause?.message ?? '');\n  const status = Number(error.httpCode ?? error.cause?.response?.status ?? causeMessage.match(/^(\\d{3})\\s*-/)?.[1]) || null;\n  const nodeName = payload.execution?.lastNodeExecuted ?? error.node?.name ?? (payload.trigger ? (workflow.id === 'VCvh0OvwyEa52rmo' ? triggerName : 'Trigger / activation') : 'Unknown');\n  const transient = !payload.execution && !!payload.trigger?.error &&\n    workflow.id === 'VCvh0OvwyEa52rmo' && nodeName === triggerName && [500, 503].includes(status);\n  return {\n    workflowId: String(workflow.id ?? ''), workflowName: String(workflow.name ?? 'Unknown'),\n    nodeName, httpStatus: status, transient,\n    message: String(error.message ?? 'See the execution in n8n').slice(0, 1200),\n    // Google trigger response text contains service diagnostics; do not copy request data from processing failures.\n    detail: transient ? String(error.description ?? causeMessage).slice(0, 1200) : '',\n    executionUrl: payload.execution?.url ?? (payload.execution?.id ?\n      `https://move-37.app.n8n.cloud/workflow/${workflow.id}/executions/${payload.execution.id}` : ''),\n  };\n}\n\n\nreturn $input.all().map(item => ({json: classify(item.json)}));"
+        "jsCode": "// Defer only transient Google Sheets polling 5xx errors for the two lead importers.\nfunction classify(payload) {\n  const workflow = payload.workflow ?? {};\n  const error = payload.execution?.error ?? payload.trigger?.error ?? {};\n  const triggerNames = {\n    VCvh0OvwyEa52rmo: 'Google Sheets Trigger — Facebook Lead Row Added',\n    DpzvwzhHUErpmMPR: 'Google Sheets — Campaign 3 row added',\n  };\n  const expectedTrigger = triggerNames[workflow.id];\n  const causeMessage = String(error.cause?.message ?? '');\n  const status = Number(error.httpCode ?? error.cause?.response?.status ?? causeMessage.match(/^(\\d{3})\\s*-/)?.[1]) || null;\n  const nodeName = payload.execution?.lastNodeExecuted ?? error.node?.name ??\n    (payload.trigger ? (expectedTrigger ?? 'Trigger / activation') : 'Unknown');\n  const transient = !payload.execution && !!payload.trigger?.error &&\n    !!expectedTrigger && nodeName === expectedTrigger && [500, 502, 503, 504].includes(status);\n  return {\n    workflowId: String(workflow.id ?? ''), workflowName: String(workflow.name ?? 'Unknown'),\n    nodeName, httpStatus: status, transient,\n    message: String(error.message ?? 'See the execution in n8n').slice(0, 1200),\n    detail: transient ? String(error.description ?? causeMessage).slice(0, 1200) : '',\n    executionUrl: payload.execution?.url ?? (payload.execution?.id ?\n      `https://move-37.app.n8n.cloud/workflow/${workflow.id}/executions/${payload.execution.id}` : ''),\n  };\n}\nreturn $input.all().map(item => ({json: classify(item.json)}));"
       }
     },
     {
@@ -112,7 +112,7 @@
             {
               "keyName": "workflow_id",
               "condition": "eq",
-              "keyValue": "VCvh0OvwyEa52rmo"
+              "keyValue": "={{ $('Code — Classify Failure').first().json.workflowId }}"
             }
           ]
         },
@@ -154,14 +154,14 @@
             {
               "keyName": "workflow_id",
               "condition": "eq",
-              "keyValue": "VCvh0OvwyEa52rmo"
+              "keyValue": "={{ $('Code — Classify Failure').first().json.workflowId }}"
             }
           ]
         },
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "workflow_id": "VCvh0OvwyEa52rmo",
+            "workflow_id": "={{ $('Code — Classify Failure').first().json.workflowId }}",
             "state_json": "={{ JSON.stringify($json.state) }}"
           },
           "schema": [
@@ -267,14 +267,14 @@
             {
               "keyName": "workflow_id",
               "condition": "eq",
-              "keyValue": "VCvh0OvwyEa52rmo"
+              "keyValue": "={{ $('Code — Classify Failure').first().json.workflowId }}"
             }
           ]
         },
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
-            "workflow_id": "VCvh0OvwyEa52rmo",
+            "workflow_id": "={{ $('Code — Classify Failure').first().json.workflowId }}",
             "state_json": "={{ JSON.stringify({...$('Code — Evaluate Poll Incident').first().json.state, notified: true}) }}"
           },
           "schema": [
@@ -427,7 +427,7 @@
         "Data Table — Mark Incident Notified",
         "Gmail — Send Quibo Failure Alert"
       ],
-      "description": "Immediate failures bypass the polling gate. Sheets 500/503 incidents email once after ten minutes."
+      "description": "Immediate lead failures alert. Both importers' Sheets trigger 500/502/503/504 incidents email once after ten minutes."
     }
   ],
   "active": false
