@@ -28,15 +28,19 @@ const payload = (status = 500) => ({
     },
   },
 });
-test("isolated Sheets 500/503 failures stay quiet", () => {
-  for (const status of [500, 503]) {
-    const alert = classify(payload(status));
-    assert.equal(alert.transient, true);
-    assert.equal(decide(alert, {}, 1000000).sendAlert, false);
+test("isolated Sheets 5xx polling failures stay quiet for both importers", () => {
+  for (const workflowId of ["VCvh0OvwyEa52rmo", "DpzvwzhHUErpmMPR"]) {
+    for (const status of [500, 502, 503, 504]) {
+      const input = payload(status);
+      input.workflow.id = workflowId;
+      const alert = classify(input);
+      assert.equal(alert.transient, true);
+      assert.equal(decide(alert, {}, 1000000).sendAlert, false);
+    }
   }
 });
 test("credentials, other statuses, unknown errors, and processing errors alert immediately", () => {
-  for (const status of [400, 401, 403, 404, 429, 502])
+  for (const status of [400, 401, 403, 404, 429])
     assert.equal(classify(payload(status)).transient, false);
   const processing = payload();
   processing.execution = {
@@ -48,6 +52,20 @@ test("credentials, other statuses, unknown errors, and processing errors alert i
   other.workflow.id = "another-workflow";
   assert.equal(classify(other).transient, false);
   assert.equal(classify({}).transient, false);
+});
+test("poll incidents are keyed by the failing importer", () => {
+  const expression =
+    "={{ $('Code — Classify Failure').first().json.workflowId }}";
+  for (const name of [
+    "Data Table — Read Poll Incident",
+    "Data Table — Record Poll Failure",
+    "Data Table — Mark Incident Notified",
+  ]) {
+    const node = workflow.nodes.find((item) => item.name === name);
+    assert.equal(node.parameters.filters.conditions[0].keyValue, expression);
+    if (node.parameters.columns)
+      assert.equal(node.parameters.columns.value.workflow_id, expression);
+  }
 });
 test("eleven one-minute failures alert at ten minutes, only once after delivery", () => {
   const alert = classify(payload());
