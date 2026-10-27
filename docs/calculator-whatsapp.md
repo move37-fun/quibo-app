@@ -33,6 +33,12 @@ the current WhatsApp consent gate only covers Utility messages. This exact
 wording is not sendable through the current flow; a different approved Utility
 template or a separately reviewed Marketing-consent path is needed.
 
+The revised `calculator_estimate_document_reminder_v2` was submitted to the same
+Quibo WABA on 27 October 2026 as template ID `1102221802726626`. Meta returned
+`PENDING` and category `UTILITY` at submission. Approval and the final category
+still need checking before a staging test send; the picker continues to exclude
+it until Meta reports approved Utility.
+
 New calculator signups receive their private journey link through `sendIntakeLink`,
 using calculator-only wording. Facebook submissions retain their existing templates.
 Returning email addresses use a dedicated, throttled WhatsApp case-link message
