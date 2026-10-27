@@ -2,18 +2,19 @@
 
 ## Manual estimate reminder
 
-Staff can select `calculator_estimate_reminder_v1` in the existing approved Utility
-template picker on a lead's Messages tab or in the WhatsApp inbox. The picker is
-available inside and outside the 24-hour reply window and previews the complete
-rendered message before the separate **Confirm send** click. Other approved
-Utility text templates remain available. No follow-up is scheduled.
+Staff use the existing approved Utility template picker on a lead's Messages tab
+or in the WhatsApp inbox. It is available inside and outside the 24-hour reply
+window and previews the complete rendered message before the separate **Confirm
+send** click. Other approved Utility text templates remain available. No
+follow-up is scheduled. The proposed `calculator_estimate_reminder_v1` does not
+currently appear in that picker because Meta classified it as Marketing.
 
-For calculator signups with no CIS or bank/card uploads and a positive estimate,
-the picker fills the first name, low-to-high refund range, and private upload
-link. It reuses an active link where possible. If the state cannot be established,
-it leaves the fields blank for staff to check and enter manually. The send route
-still checks template approval, WhatsApp permission, STOP suppression, and test
-lead restrictions.
+The proposed reminder's preparation path fills the first name, low-to-high
+refund range, and private upload link for calculator signups with no CIS or
+bank/card uploads and a positive estimate. It reuses an active link where
+possible. If the state cannot be established, it leaves the fields blank for
+staff to check and enter manually. The send route still checks template
+approval, WhatsApp permission, STOP suppression, and test lead restrictions.
 
 The template source is `estimateReminderWhatsAppTemplate` in
 `config/calculator-whatsapp-templates.ts`. Preview it with
@@ -24,8 +25,11 @@ before an out-of-window send will work. The private URL is placed above the
 requested paragraph so its “link above” instruction is accurate.
 
 Submitted to the Quibo Meta WhatsApp Business Account on 27 October 2026 as
-template ID `1824967598927465`. Meta returned `PENDING`; approval and a live
-allowlisted send remain to be verified before rollout.
+template ID `1824967598927465`. Meta changed its category from Utility to
+Marketing. The admin picker deliberately excludes Marketing templates because
+the current WhatsApp consent gate only covers Utility messages. This exact
+wording is not sendable through the current flow; a different approved Utility
+template or a separately reviewed Marketing-consent path is needed.
 
 New calculator signups receive their private journey link through `sendIntakeLink`,
 using calculator-only wording. Facebook submissions retain their existing templates.
