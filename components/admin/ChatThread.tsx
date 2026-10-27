@@ -299,7 +299,8 @@ export function ChatThread({
     );
     setConfirming(false);
     setError(null);
-    if (t.name !== "calculator_estimate_reminder_v1" || !leadId) return;
+    if (t.name !== "calculator_estimate_document_reminder_v2" || !leadId)
+      return;
     setTemplateVars({ "1": "", "2": "", "3": "" });
     setPreparationStatus("Loading this lead's estimate and upload link…");
     try {
@@ -956,7 +957,7 @@ function TemplateComposer({
               keys for every other template rather than guessing their semantics. */}
           {Object.keys(selected.variables).map((key) => (
             <label key={key} className="block text-xs text-muted-foreground">
-              {selected.name === "calculator_estimate_reminder_v1"
+              {selected.name === "calculator_estimate_document_reminder_v2"
                 ? ((
                     {
                       "1": "First name",
