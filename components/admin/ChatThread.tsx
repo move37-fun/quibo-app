@@ -2,14 +2,12 @@
 
 /**
  * WhatsApp/SMS thread + reply composer. Sends a real message via
- * POST /api/admin/whatsapp/send (Twilio) after an inline confirm. New messages append
+ * POST /api/admin/whatsapp/send after an inline confirm. New messages append
  * optimistically. Nothing sends when there's no contact to reply to.
  *
- * TWO COMPOSERS, chosen by the 24h window, which governs FREE-FORM text only:
- * inside it, the textarea; outside it, TemplateComposer — a picker over the approved
- * WhatsApp templates, which ARE deliverable outside the window and are the only thing
- * that is. The server enforces the same split (see the send route), so a closed window
- * is a refusal there too, not merely a disabled control here.
+ * Two WhatsApp composers: free-form text within the 24-hour reply window, and
+ * approved Utility templates at any time. The server enforces the free-form
+ * window and revalidates each selected template (see the send route).
  *
  * `initialMessages` is re-synced whenever the parent re-renders, which is what lets the
  * inbox update live (AutoRefresh re-renders the page on a timer). The re-sync goes through
@@ -63,6 +61,28 @@ const timeFmt = new Intl.DateTimeFormat("en-GB", {
 });
 
 type Channel = "whatsapp" | "sms";
+
+/** Explain why the reminder needs staff review without echoing any private data. */
+function reminderPreparationMessage(reason?: string): string {
+  switch (reason) {
+    case "documents_uploaded":
+      return "This lead has already uploaded documents. Check their journey before using this reminder.";
+    case "documents_unavailable":
+      return "Document status could not be checked. Check the case before entering values.";
+    case "estimate_unavailable":
+      return "No refund estimate is available for this lead. Check the case before entering an amount.";
+    case "not_calculator_signup":
+      return "This is not a calculator signup. Check the case before using this reminder.";
+    case "name_unavailable":
+      return "The lead's name is missing. Check the case before entering it.";
+    case "link_unavailable":
+      return "No usable upload link is available. Check the case before entering a link.";
+    case "audit_unavailable":
+      return "The private link could not be released because the audit log is unavailable. Try again later.";
+    default:
+      return "This lead's reminder could not be filled automatically. Check the case before entering values.";
+  }
+}
 
 export function ChatThread({
   contact,
@@ -142,6 +162,11 @@ export function ChatThread({
     null,
   );
   const [selectedSid, setSelectedSid] = React.useState<string | null>(null);
+  const [templateMode, setTemplateMode] = React.useState(false);
+  const [preparationStatus, setPreparationStatus] = React.useState<
+    string | null
+  >(null);
+  const preparationRequest = React.useRef(0);
   // Values for the selected template's placeholders, keyed by placeholder name.
   const [templateVars, setTemplateVars] = React.useState<
     Record<string, string>
@@ -222,11 +247,12 @@ export function ChatThread({
     }
   }
 
-  // Whether the template composer is reachable at all. The 24h window governs FREE-FORM
-  // text only, so a closed window is exactly when a template is the one thing that can
-  // be delivered.
+  // Templates are valid on either side of the reply window. Load lazily when the
+  // operator chooses them, or when the closed window makes them the only option.
   const needsTemplates =
-    Boolean(canReply && contact) && channel === "whatsapp" && !windowOpen;
+    Boolean(canReply && contact) &&
+    channel === "whatsapp" &&
+    (templateMode || !windowOpen);
 
   // Load the approved templates lazily — only once the composer above is reachable.
   // Fetching on mount would call Twilio's Content API on every thread render, including
@@ -256,16 +282,16 @@ export function ChatThread({
   /**
    * Select a template and seed its placeholder values.
    *
-   * Prefills the lead's first name ONLY when the template declares exactly one
-   * variable. Templates on this account include one whose variables are `order_number`
-   * and `time`, so a blanket "variable 1 is the first name" would drop a person's name
-   * into a field that means something else — and the operator would have to notice it in
-   * the preview to catch it.
+   * Generic templates receive only the old single-variable first-name hint. The
+   * named estimate reminder instead asks the authenticated preparation route for
+   * its three known values; arbitrary templates never inherit those meanings.
    */
-  function selectTemplate(t: WhatsAppTemplate) {
+  async function selectTemplate(t: WhatsAppTemplate) {
+    const request = ++preparationRequest.current;
     const keys = Object.keys(t.variables);
     const firstName = (leadName ?? "").trim().split(/\s+/)[0] ?? "";
     setSelectedSid(t.sid);
+    setPreparationStatus(null);
     setTemplateVars(
       keys.length === 1 && firstName
         ? { [keys[0]]: firstName }
@@ -273,9 +299,36 @@ export function ChatThread({
     );
     setConfirming(false);
     setError(null);
+    if (t.name !== "calculator_estimate_document_reminder_v2" || !leadId)
+      return;
+    setTemplateVars({ "1": "", "2": "", "3": "" });
+    setPreparationStatus("Loading this lead's estimate and upload link…");
+    try {
+      const response = await fetch(
+        `/api/admin/leads/${leadId}/estimate-reminder`,
+        {
+          method: "POST",
+        },
+      );
+      const prepared = (await response.json()) as {
+        kind?: string;
+        reason?: string;
+        variables?: Record<string, string>;
+      };
+      if (request !== preparationRequest.current) return;
+      if (response.ok && prepared.kind === "ready" && prepared.variables) {
+        setTemplateVars(prepared.variables);
+        setPreparationStatus(null);
+      } else {
+        setPreparationStatus(reminderPreparationMessage(prepared.reason));
+      }
+    } catch {
+      if (request === preparationRequest.current)
+        setPreparationStatus(reminderPreparationMessage());
+    }
   }
 
-  /** Send the selected approved template. Deliverable with the window closed. */
+  /** Send the selected approved template in either reply-window state. */
   async function sendTemplate() {
     const template = templates?.find((t) => t.sid === selectedSid);
     if (!template || !contact) return;
@@ -511,11 +564,25 @@ export function ChatThread({
               setError(null);
             }}
           />
+          {channel === "whatsapp" && windowOpen ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="mt-3"
+              onClick={() => {
+                setTemplateMode((current) => !current);
+                setConfirming(false);
+                setError(null);
+              }}
+            >
+              {templateMode ? "Write reply" : "Use template"}
+            </Button>
+          ) : null}
           {channel === "sms" && !smsConfigured ? (
             <p role="status" className="mt-3 text-sm text-muted-foreground">
               SMS sending isn't configured in this environment.
             </p>
-          ) : canSendOnChannel ? (
+          ) : canSendOnChannel && !(channel === "whatsapp" && templateMode) ? (
             // mt-3 gives the message input breathing room below the channel
             // toggle; the inner space-y-2 keeps input/error/actions grouped.
             <div className="mt-3 space-y-2">
@@ -562,8 +629,7 @@ export function ChatThread({
               </div>
             </div>
           ) : (
-            // Only reachable on WhatsApp outside the 24h window (SMS has none).
-            // mt-3 matches the send-area's gap below the channel toggle.
+            // Approved Utility templates work inside and outside the reply window.
             <TemplateComposer
               templates={templates}
               templatesError={templatesError}
@@ -573,6 +639,8 @@ export function ChatThread({
               sending={sending}
               confirming={confirming}
               error={error}
+              windowOpen={windowOpen}
+              preparationStatus={preparationStatus}
               onSelect={selectTemplate}
               onChangeValue={(key, value) =>
                 setTemplateVars((v) => ({ ...v, [key]: value }))
@@ -765,11 +833,9 @@ function ChannelToggle({
 }
 
 /**
- * The composer shown when the WhatsApp 24-hour window has closed.
+ * The approved-template composer, available in either reply-window state.
  *
- * Replaces what used to be a dead end — "an approved template is required (not built
- * yet)" — which was accurate for a month and is what made a day-2 nudge impossible from
- * the dashboard.
+ * Shows approved Utility templates whether the reply window is open or closed.
  *
  * THREE EMPTY-ISH STATES ARE KEPT VISUALLY DISTINCT, because conflating them makes an
  * operator draw the wrong conclusion and stop chasing a lead: not loaded yet, Twilio
@@ -790,6 +856,8 @@ function TemplateComposer({
   sending,
   confirming,
   error,
+  windowOpen,
+  preparationStatus,
   onSelect,
   onChangeValue,
   onRequestConfirm,
@@ -805,6 +873,8 @@ function TemplateComposer({
   sending: boolean;
   confirming: boolean;
   error: string | null;
+  windowOpen: boolean;
+  preparationStatus: string | null;
   onSelect: (template: WhatsAppTemplate) => void;
   onChangeValue: (key: string, value: string) => void;
   onRequestConfirm: () => void;
@@ -816,8 +886,7 @@ function TemplateComposer({
   if (templatesError) {
     return (
       <p className="mt-3 text-sm text-destructive" role="alert">
-        Outside the 24-hour window, and the approved templates couldn&apos;t be
-        loaded: {templatesError}
+        Approved templates couldn&apos;t be loaded: {templatesError}
         {smsHint}
       </p>
     );
@@ -825,14 +894,14 @@ function TemplateComposer({
   if (templates === null) {
     return (
       <p className="mt-3 text-sm text-muted-foreground">
-        Outside the 24-hour window: loading approved templates…
+        Loading approved templates…
       </p>
     );
   }
   if (templates.length === 0) {
     return (
       <p className="mt-3 text-sm text-muted-foreground">
-        Outside the 24-hour window, and there are no approved templates to send.
+        There are no approved templates to send.
         {smsHint}
       </p>
     );
@@ -847,8 +916,9 @@ function TemplateComposer({
   return (
     <div className="mt-3 space-y-3">
       <p className="text-sm text-muted-foreground">
-        Outside the 24-hour window, so only an approved template can be
-        delivered.
+        {windowOpen
+          ? "Choose an approved Utility template."
+          : "Outside the 24-hour window, only an approved template can be delivered."}
         {smsHint}
       </p>
 
@@ -878,12 +948,24 @@ function TemplateComposer({
 
       {selected ? (
         <div className="space-y-2">
-          {/* One labelled input per declared placeholder — labelled by the
-              placeholder's own name, with Twilio's sample as the hint, rather than
-              assuming every template's first variable is a person's name. */}
+          {preparationStatus ? (
+            <p role="status" className="text-xs text-muted-foreground">
+              {preparationStatus}
+            </p>
+          ) : null}
+          {/* Only the known reminder has app-owned variable meanings. Keep provider
+              keys for every other template rather than guessing their semantics. */}
           {Object.keys(selected.variables).map((key) => (
             <label key={key} className="block text-xs text-muted-foreground">
-              {key}
+              {selected.name === "calculator_estimate_document_reminder_v2"
+                ? ((
+                    {
+                      "1": "First name",
+                      "2": "Estimated refund range",
+                      "3": "Private upload link",
+                    } as Record<string, string>
+                  )[key] ?? key)
+                : key}
               <input
                 type="text"
                 value={values[key] ?? ""}

@@ -1,5 +1,49 @@
 # Calculator signup WhatsApp
 
+## Manual estimate reminder
+
+Staff use the existing approved Utility template picker on a lead's Messages tab
+or in the WhatsApp inbox. It is available inside and outside the 24-hour reply
+window and previews the complete rendered message before the separate **Confirm
+send** click. Other approved Utility text templates remain available. No
+follow-up is scheduled. The original `calculator_estimate_reminder_v1` does not
+appear in that picker because Meta classified it as Marketing. The revised
+`calculator_estimate_document_reminder_v2` is approved as Utility and appears in
+the staging picker.
+
+The revised reminder's preparation path fills the first name, low-to-high
+refund range, and private upload link for calculator signups with no CIS or
+bank/card uploads and a positive estimate. It reuses an active link where
+possible. If the state cannot be established, it leaves the fields blank for
+staff to check and enter manually. The send route still checks template
+approval, WhatsApp permission, STOP suppression, and test lead restrictions.
+
+The template source is `estimateReminderWhatsAppTemplate` in
+`config/calculator-whatsapp-templates.ts`. Preview it with
+`npx tsx scripts/submit-calculator-whatsapp-templates.mts --reminder` and submit
+only that template with `--reminder --submit` using the Quibo WABA credentials.
+It must be approved as English (UK), body-only Utility by the active provider
+before an out-of-window send will work. The revised wording describes the
+customer's existing CIS estimate and document upload without promising a payout.
+
+Submitted to the Quibo Meta WhatsApp Business Account on 27 October 2026 as
+template ID `1824967598927465`. Meta changed its category from Utility to
+Marketing. The admin picker deliberately excludes Marketing templates because
+the current WhatsApp consent gate only covers Utility messages. This exact
+wording is not sendable through the current flow; a different approved Utility
+template or a separately reviewed Marketing-consent path is needed.
+
+The revised `calculator_estimate_document_reminder_v2` was submitted to the same
+Quibo WABA on 27 October 2026 as template ID `1102221802726626`. Meta returned
+`PENDING` and category `UTILITY` at submission. It was subsequently approved as
+Utility and appeared in the staging admin picker. An authenticated admin sent it
+once from the staging lead's Messages tab to the allowlisted test recipient after
+reviewing the filled preview and clicking **Confirm send**. The send API returned
+`200` with a persisted message, and the staging message record reached
+`delivered`. The stored body contained the first name, refund range, and private
+staging upload link; the audit row recorded a successful v2 template send. This
+proves staging provider delivery status, not handset viewing or production delivery.
+
 New calculator signups receive their private journey link through `sendIntakeLink`,
 using calculator-only wording. Facebook submissions retain their existing templates.
 Returning email addresses use a dedicated, throttled WhatsApp case-link message

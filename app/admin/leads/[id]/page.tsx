@@ -547,7 +547,8 @@ export default async function LeadDetailPage({
                 </SectionTitle>
               </CardHeader>
               <CardContent>
-                <div className="h-96">
+                {/* Long template previews must remain reachable inside the fixed-height card. */}
+                <div className="h-96 overflow-y-auto">
                   <ChatThread
                     contact={waContact}
                     leadId={String(lead.id)}
