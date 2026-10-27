@@ -170,13 +170,16 @@ export function buildLeadActivity(
         id: `audit:${audit.id}`,
         kind: "admin" as const,
         title:
-          audit.action === "message_sent" &&
-          audit.metadata?.channel === "whatsapp"
-            ? "Sent WhatsApp message"
+          audit.action === "upload_link_generated" &&
+          audit.metadata?.reused === true
+            ? "Reused an upload link"
             : audit.action === "message_sent" &&
-                audit.metadata?.channel === "sms"
-              ? "Sent SMS message"
-              : (ACTION_TITLES[audit.action] ?? readable(audit.action)),
+                audit.metadata?.channel === "whatsapp"
+              ? "Sent WhatsApp message"
+              : audit.action === "message_sent" &&
+                  audit.metadata?.channel === "sms"
+                ? "Sent SMS message"
+                : (ACTION_TITLES[audit.action] ?? readable(audit.action)),
         actor:
           audit.isAutomation === true
             ? "Automatic processing"

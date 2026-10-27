@@ -1,19 +1,27 @@
 /** Preview by default; --submit creates the calculator templates for Meta review. */
 import {
   calculatorWhatsAppTemplates,
+  estimateReminderWhatsAppTemplate,
   returningCaseWhatsAppTemplate,
 } from "../config/calculator-whatsapp-templates";
 
 const args = process.argv.slice(2);
-if (args.some((arg) => arg !== "--submit" && arg !== "--returning")) {
+if (
+  args.some(
+    (arg) => !["--submit", "--returning", "--reminder"].includes(arg),
+  ) ||
+  (args.includes("--returning") && args.includes("--reminder"))
+) {
   throw new Error(
-    "Usage: tsx scripts/submit-calculator-whatsapp-templates.mts [--submit] [--returning]",
+    "Usage: tsx scripts/submit-calculator-whatsapp-templates.mts [--submit] [--returning | --reminder]",
   );
 }
 // Select returning wording explicitly so approval retries never recreate signup templates.
-const templates = args.includes("--returning")
-  ? [returningCaseWhatsAppTemplate]
-  : calculatorWhatsAppTemplates;
+const templates = args.includes("--reminder")
+  ? [estimateReminderWhatsAppTemplate]
+  : args.includes("--returning")
+    ? [returningCaseWhatsAppTemplate]
+    : calculatorWhatsAppTemplates;
 if (!args.includes("--submit")) {
   console.log(JSON.stringify(templates, null, 2));
 } else {
