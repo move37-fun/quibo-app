@@ -23,9 +23,9 @@ It must be approved as English (UK), body-only Utility by the active provider
 before an out-of-window send will work. The private URL is placed above the
 requested paragraph so its “link above” instruction is accurate.
 
-As of 27 October 2026, the reminder payload is ready but was not submitted
-from this environment: it has no Quibo Meta access token. Provider approval
-and a live send remain to be verified before rollout.
+Submitted to the Quibo Meta WhatsApp Business Account on 27 October 2026 as
+template ID `1824967598927465`. Meta returned `PENDING`; approval and a live
+allowlisted send remain to be verified before rollout.
 
 New calculator signups receive their private journey link through `sendIntakeLink`,
 using calculator-only wording. Facebook submissions retain their existing templates.
