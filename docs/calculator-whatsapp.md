@@ -6,10 +6,12 @@ Staff use the existing approved Utility template picker on a lead's Messages tab
 or in the WhatsApp inbox. It is available inside and outside the 24-hour reply
 window and previews the complete rendered message before the separate **Confirm
 send** click. Other approved Utility text templates remain available. No
-follow-up is scheduled. The proposed `calculator_estimate_reminder_v1` does not
-currently appear in that picker because Meta classified it as Marketing.
+follow-up is scheduled. The original `calculator_estimate_reminder_v1` does not
+appear in that picker because Meta classified it as Marketing. The revised
+`calculator_estimate_document_reminder_v2` will appear only if Meta approves it
+as Utility.
 
-The proposed reminder's preparation path fills the first name, low-to-high
+The revised reminder's preparation path fills the first name, low-to-high
 refund range, and private upload link for calculator signups with no CIS or
 bank/card uploads and a positive estimate. It reuses an active link where
 possible. If the state cannot be established, it leaves the fields blank for
@@ -21,8 +23,8 @@ The template source is `estimateReminderWhatsAppTemplate` in
 `npx tsx scripts/submit-calculator-whatsapp-templates.mts --reminder` and submit
 only that template with `--reminder --submit` using the Quibo WABA credentials.
 It must be approved as English (UK), body-only Utility by the active provider
-before an out-of-window send will work. The private URL is placed above the
-requested paragraph so its “link above” instruction is accurate.
+before an out-of-window send will work. The revised wording describes the
+customer's existing CIS estimate and document upload without promising a payout.
 
 Submitted to the Quibo Meta WhatsApp Business Account on 27 October 2026 as
 template ID `1824967598927465`. Meta changed its category from Utility to

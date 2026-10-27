@@ -74,8 +74,8 @@ describe("manual Utility templates", () => {
             json: async () => ({
               templates: [
                 {
-                  sid: "meta:calculator_estimate_reminder_v1:en_GB",
-                  name: "calculator_estimate_reminder_v1",
+                  sid: "meta:calculator_estimate_document_reminder_v2:en_GB",
+                  name: "calculator_estimate_document_reminder_v2",
                   language: "en_GB",
                   body: "{{3}}\n\nHi {{1}}, you are owed {{2}}.",
                   variables: { "1": "", "2": "", "3": "" },
@@ -115,7 +115,7 @@ describe("manual Utility templates", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use template" }));
     fireEvent.click(
       await screen.findByRole("button", {
-        name: /calculator_estimate_reminder_v1/,
+        name: /calculator_estimate_document_reminder_v2/,
       }),
     );
     await waitFor(() =>
@@ -161,8 +161,8 @@ describe("manual Utility templates", () => {
                 json: async () => ({
                   templates: [
                     {
-                      sid: "meta:calculator_estimate_reminder_v1:en_GB",
-                      name: "calculator_estimate_reminder_v1",
+                      sid: "meta:calculator_estimate_document_reminder_v2:en_GB",
+                      name: "calculator_estimate_document_reminder_v2",
                       language: "en_GB",
                       body: "Hi {{1}}, {{2}} {{3}}",
                       variables: { "1": "", "2": "", "3": "" },
@@ -190,7 +190,7 @@ describe("manual Utility templates", () => {
       );
       fireEvent.click(
         await screen.findByRole("button", {
-          name: /calculator_estimate_reminder_v1/,
+          name: /calculator_estimate_document_reminder_v2/,
         }),
       );
       await waitFor(() => expect(screen.getByText(expected)).toBeTruthy());
