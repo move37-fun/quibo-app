@@ -13,7 +13,13 @@
  * NOT covered here: the send path (needs Twilio + an admin session) and the confirm flow.
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 // Element.prototype.scrollIntoView — the thread auto-scrolls to the newest message on mount
 // and on every arrival, and jsdom doesn't implement it.
@@ -50,7 +56,152 @@ function renderThread(initialMessages: ChatMessage[]) {
   );
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("manual Utility templates", () => {
+  it("offers approved templates during an open reply window and previews a prepared reminder before confirmation", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        calls.push(url);
+        if (url === "/api/admin/whatsapp/templates")
+          return {
+            ok: true,
+            json: async () => ({
+              templates: [
+                {
+                  sid: "meta:calculator_estimate_reminder_v1:en_GB",
+                  name: "calculator_estimate_reminder_v1",
+                  language: "en_GB",
+                  body: "{{3}}\n\nHi {{1}}, you are owed {{2}}.",
+                  variables: { "1": "", "2": "", "3": "" },
+                },
+                {
+                  sid: "meta:another_utility:en_GB",
+                  name: "another_utility",
+                  language: "en_GB",
+                  body: "Case {{1}}",
+                  variables: { "1": "" },
+                },
+              ],
+            }),
+          };
+        return {
+          ok: true,
+          json: async () => ({
+            kind: "ready",
+            variables: {
+              "1": "Dave",
+              "2": "£1,200 - £1,800",
+              "3": "https://quibo.co.uk/upload/private",
+            },
+          }),
+        };
+      }),
+    );
+    render(
+      <ChatThread
+        contact={CONTACT}
+        leadId="00000000-0000-4000-8000-000000000001"
+        leadName="Dave Smith"
+        initialMessages={[msg({ id: "a" })]}
+        windowOpen
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use template" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /calculator_estimate_reminder_v1/,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText(/https:\/\/quibo.co.uk\/upload\/private/),
+      ).toBeTruthy(),
+    );
+    expect(screen.getByLabelText("First name")).toBeTruthy();
+    expect(screen.getByLabelText("Estimated refund range")).toBeTruthy();
+    expect(screen.getByLabelText("Private upload link")).toBeTruthy();
+    expect(
+      screen.getByText(/Hi Dave, you are owed £1,200 - £1,800/),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /another_utility/ }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm send" })).toBeNull();
+    expect(calls).toContain(
+      "/api/admin/leads/00000000-0000-4000-8000-000000000001/estimate-reminder",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /another_utility/ }));
+    fireEvent.change(screen.getByLabelText("1"), {
+      target: { value: "CASE-123" },
+    });
+    expect(screen.getByText("Case CASE-123")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send template" }));
+    expect(screen.getByRole("button", { name: "Confirm send" })).toBeTruthy();
+  });
+
+  it.each([
+    ["documents_uploaded", /already uploaded documents/i],
+    ["documents_unavailable", /document status could not be checked/i],
+    ["estimate_unavailable", /no refund estimate is available/i],
+  ])(
+    "explains %s and leaves reminder variables empty",
+    async (reason, expected) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+          url === "/api/admin/whatsapp/templates"
+            ? {
+                ok: true,
+                json: async () => ({
+                  templates: [
+                    {
+                      sid: "meta:calculator_estimate_reminder_v1:en_GB",
+                      name: "calculator_estimate_reminder_v1",
+                      language: "en_GB",
+                      body: "Hi {{1}}, {{2}} {{3}}",
+                      variables: { "1": "", "2": "", "3": "" },
+                    },
+                  ],
+                }),
+              }
+            : {
+                ok: true,
+                json: async () => ({
+                  kind: "unavailable",
+                  reason,
+                }),
+              },
+        ),
+      );
+      render(
+        <ChatThread
+          contact={CONTACT}
+          leadId="00000000-0000-4000-8000-000000000001"
+          leadName="Dave Smith"
+          initialMessages={[]}
+          windowOpen={false}
+        />,
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: /calculator_estimate_reminder_v1/,
+        }),
+      );
+      await waitFor(() => expect(screen.getByText(expected)).toBeTruthy());
+      expect(
+        screen
+          .getByRole("button", { name: "Send template" })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    },
+  );
+});
 
 describe("message channel picker", () => {
   it("lets staff select SMS in local development and explains when sending is not configured", () => {

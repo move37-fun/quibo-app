@@ -72,3 +72,25 @@ export const returningCaseWhatsAppTemplate = {
     },
   ],
 };
+
+/** Manual estimate follow-up; the URL precedes the paragraph that refers to it. */
+export const estimateReminderWhatsAppTemplate = {
+  name: "calculator_estimate_reminder_v1",
+  language: "en_GB",
+  category: "UTILITY",
+  components: [
+    {
+      type: "BODY",
+      text: "Your private upload link:\n{{3}}\n\nHi {{1}}, Quibo here. Just a reminder that we estimate you are owed {{2}} from HMRC. We are here to help you get this money back into your bank account! Just follow the link above, upload your bank statements, and we’ll guide you through the rest.",
+      example: {
+        body_text: [
+          [
+            "Dave",
+            "£1,200 - £1,800",
+            "https://quibo.co.uk/upload/exampletoken",
+          ],
+        ],
+      },
+    },
+  ],
+};

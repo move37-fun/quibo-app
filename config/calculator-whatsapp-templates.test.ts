@@ -2,7 +2,10 @@ import { expect, it } from "vitest";
 import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { metaTemplates } from "@/lib/whatsapp/meta";
 import { renderTemplateBody } from "@/lib/whatsapp/template-render";
-import { calculatorWhatsAppTemplates } from "./calculator-whatsapp-templates";
+import {
+  calculatorWhatsAppTemplates,
+  estimateReminderWhatsAppTemplate,
+} from "./calculator-whatsapp-templates";
 
 it("renders the approved calculator estimate payload with WhatsApp emphasis and the private link", () => {
   // Exercise the real transport's template parser, not a separate local renderer.
@@ -52,10 +55,50 @@ it("keeps every template body and sample free of long dashes", async () => {
   for (const template of [
     ...calculatorWhatsAppTemplates,
     returningCaseWhatsAppTemplate,
+    estimateReminderWhatsAppTemplate,
   ]) {
     expect(JSON.stringify(template)).not.toMatch(/[—–]/);
   }
   expect(returningCaseWhatsAppTemplate.components[0].text).toContain(
     "same email address associated with your case",
   );
+});
+it("places the private link above the requested reminder and quotes a full range", () => {
+  expect(estimateReminderWhatsAppTemplate).toMatchObject({
+    name: "calculator_estimate_reminder_v1",
+    language: "en_GB",
+    category: "UTILITY",
+    components: [
+      {
+        type: "BODY",
+        text: "Your private upload link:\n{{3}}\n\nHi {{1}}, Quibo here. Just a reminder that we estimate you are owed {{2}} from HMRC. We are here to help you get this money back into your bank account! Just follow the link above, upload your bank statements, and we’ll guide you through the rest.",
+        example: {
+          body_text: [
+            [
+              "Dave",
+              "£1,200 - £1,800",
+              "https://quibo.co.uk/upload/exampletoken",
+            ],
+          ],
+        },
+      },
+    ],
+  });
+});
+
+it("renders the approved reminder through the same Meta parser used for sending", () => {
+  const [template] = metaTemplates({
+    data: [{ ...estimateReminderWhatsAppTemplate, status: "APPROVED" }],
+  });
+  expect(template?.sid).toBe("meta:calculator_estimate_reminder_v1:en_GB");
+  const body = renderTemplateBody(template.body, {
+    "1": "Dave",
+    "2": "£1,200 - £1,800",
+    "3": "https://quibo.co.uk/upload/synthetic-token",
+  });
+  expect(body).toContain("we estimate you are owed £1,200 - £1,800 from HMRC");
+  expect(
+    body.indexOf("https://quibo.co.uk/upload/synthetic-token"),
+  ).toBeLessThan(body.indexOf("Hi Dave"));
+  expect(body).not.toContain("{{");
 });
