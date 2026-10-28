@@ -8,8 +8,8 @@ window and previews the complete rendered message before the separate **Confirm
 send** click. Other approved Utility text templates remain available. No
 follow-up is scheduled. The original `calculator_estimate_reminder_v1` does not
 appear in that picker because Meta classified it as Marketing. The revised
-`calculator_estimate_document_reminder_v2` will appear only if Meta approves it
-as Utility.
+`calculator_estimate_document_reminder_v2` is approved as Utility and appears in
+the staging picker.
 
 The revised reminder's preparation path fills the first name, low-to-high
 refund range, and private upload link for calculator signups with no CIS or
@@ -32,6 +32,17 @@ Marketing. The admin picker deliberately excludes Marketing templates because
 the current WhatsApp consent gate only covers Utility messages. This exact
 wording is not sendable through the current flow; a different approved Utility
 template or a separately reviewed Marketing-consent path is needed.
+
+The revised `calculator_estimate_document_reminder_v2` was submitted to the same
+Quibo WABA on 27 October 2026 as template ID `1102221802726626`. Meta returned
+`PENDING` and category `UTILITY` at submission. It was subsequently approved as
+Utility and appeared in the staging admin picker. An authenticated admin sent it
+once from the staging lead's Messages tab to the allowlisted test recipient after
+reviewing the filled preview and clicking **Confirm send**. The send API returned
+`200` with a persisted message, and the staging message record reached
+`delivered`. The stored body contained the first name, refund range, and private
+staging upload link; the audit row recorded a successful v2 template send. This
+proves staging provider delivery status, not handset viewing or production delivery.
 
 New calculator signups receive their private journey link through `sendIntakeLink`,
 using calculator-only wording. Facebook submissions retain their existing templates.
