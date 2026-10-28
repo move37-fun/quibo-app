@@ -27,6 +27,11 @@ the exact synthetic-sample payload with
 Submit only this trial with `--reminder-v3 --submit` after supplying the Quibo
 WABA credentials. The existing v2 remains the live picker template until v3
 receives Utility approval and the send-time document-state claim is verified.
+Submitted through WhatsApp Manager to Quibo direct Meta WABA `1140247398511626`
+on 28 October 2026. Meta assigned template ID `1082970977892612`; read-back
+showed category **Utility**, language **English (UK)**, and status **In review**.
+Only synthetic samples were supplied, and no customer message was sent. Check
+the provider status again before treating this trial as approved.
 
 The template source is `estimateReminderWhatsAppTemplate` in
 `config/calculator-whatsapp-templates.ts`. Preview it with
