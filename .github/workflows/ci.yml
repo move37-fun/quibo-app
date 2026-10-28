@@ -62,11 +62,10 @@ jobs:
     # browser run. Playwright boots its own `next dev` (no Supabase env → in-memory
     # stubs + config trades), so no secrets are needed.
     #
-    # A cold Playwright browser install took nearly ten minutes on 27 Oct 2026;
-    # all nine tests then passed in 29 seconds, but the old ten-minute job cap
-    # canceled cleanup and marked the gate failed. Keep a bounded allowance for
-    # cold installs while still retiring a hung browser or `next dev`.
-    timeout-minutes: 15
+    # ~4x the observed run (under 2.5 min). This is the likeliest job to hang
+    # rather than fail: a browser that never launches, or a `next dev` the tests
+    # wait on that never serves, both block forever with no error.
+    timeout-minutes: 10
 
     steps:
       - name: Checkout code

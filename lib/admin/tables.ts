@@ -88,6 +88,7 @@ export const TABLE_VIEWS: Record<string, TableView> = {
     columns: [
       { key: "created_at", label: "Captured", kind: "datetime" },
       { key: "name", label: "Name" },
+      { key: "journey_stage", label: "Journey stage" },
       { key: "assigned_to_label", label: "Owner" },
       { key: "email", label: "Email" },
       { key: "mobile", label: "Mobile" },
