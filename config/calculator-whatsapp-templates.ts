@@ -94,3 +94,25 @@ export const estimateReminderWhatsAppTemplate = {
     },
   ],
 };
+
+/** Approval trial for James's direct reminder; v2 remains the live picker template. */
+export const estimateDocumentReminderTrialTemplate = {
+  name: "calculator_estimate_document_reminder_v3",
+  language: "en_GB",
+  category: "UTILITY",
+  components: [
+    {
+      type: "BODY",
+      text: "Hi {{1}}, Quibo here about the CIS refund estimate you requested. The estimate shown when you signed up was {{2}}. It looks like you haven't uploaded your bank statements yet. Use your private link to continue your existing request: {{3}}. Your documents will help us check the figures.",
+      example: {
+        body_text: [
+          [
+            "Dave",
+            "£1,200 - £1,800",
+            "https://quibo.co.uk/upload/exampletoken",
+          ],
+        ],
+      },
+    },
+  ],
+};

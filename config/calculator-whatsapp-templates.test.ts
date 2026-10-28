@@ -4,6 +4,7 @@ import { metaTemplates } from "@/lib/whatsapp/meta";
 import { renderTemplateBody } from "@/lib/whatsapp/template-render";
 import {
   calculatorWhatsAppTemplates,
+  estimateDocumentReminderTrialTemplate,
   estimateReminderWhatsAppTemplate,
 } from "./calculator-whatsapp-templates";
 
@@ -56,11 +57,27 @@ it("keeps every template body and sample free of long dashes", async () => {
     ...calculatorWhatsAppTemplates,
     returningCaseWhatsAppTemplate,
     estimateReminderWhatsAppTemplate,
+    estimateDocumentReminderTrialTemplate,
   ]) {
     expect(JSON.stringify(template)).not.toMatch(/[—–]/);
   }
   expect(returningCaseWhatsAppTemplate.components[0].text).toContain(
     "same email address associated with your case",
+  );
+});
+
+it("keeps James's approval trial separate from the approved reminder", () => {
+  expect(estimateDocumentReminderTrialTemplate.name).toBe(
+    "calculator_estimate_document_reminder_v3",
+  );
+  expect(estimateDocumentReminderTrialTemplate.components[0].text).toContain(
+    "It looks like you haven't uploaded your bank statements yet. Use your private link to continue your existing request: {{3}}. Your documents will help us check the figures.",
+  );
+  expect(
+    estimateDocumentReminderTrialTemplate.components[0].text,
+  ).not.toContain("If you've already uploaded them, no action is needed.");
+  expect(estimateReminderWhatsAppTemplate.name).toBe(
+    "calculator_estimate_document_reminder_v2",
   );
 });
 it("uses the revised service reminder with a private link and refund range", () => {

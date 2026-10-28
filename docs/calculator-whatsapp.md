@@ -18,6 +18,31 @@ possible. If the state cannot be established, it leaves the fields blank for
 staff to check and enter manually. The send route still checks template
 approval, WhatsApp permission, STOP suppression, and test lead restrictions.
 
+James's proposed wording is held separately as
+`calculator_estimate_document_reminder_v3` for a Meta Utility approval trial. It
+replaces the conditional upload sentence with "It looks like you haven't
+uploaded your bank statements yet" and removes the no-action sentence. Preview
+the exact synthetic-sample payload with
+`node --import tsx scripts/submit-calculator-whatsapp-templates.mts --reminder-v3`.
+Submit only this trial with `--reminder-v3 --submit` after supplying the Quibo
+WABA credentials. The existing v2 remains approved. The picker reads approved
+Utility templates from Meta, so staff must verify the document-state claim
+before sending v3.
+Submitted through WhatsApp Manager to Quibo direct Meta WABA `1140247398511626`
+on 28 October 2026. Meta assigned template ID `1082970977892612`; read-back
+now shows category **Utility**, language **English (UK)**, and status
+**Active - Quality pending**. Only synthetic samples were supplied, and no
+customer message was sent.
+
+The admin composer now prepares v3 with the same three values as v2. On staging,
+an existing synthetic case with uploaded documents showed the warning and kept
+Send disabled. A new synthetic calculator capture with no documents filled the
+first name, positive estimate range, and private staging upload link. After
+reviewing that preview, an admin sent v3 to the configured allowlisted test
+handset on 28 October 2026. The send route returned `200`, and the stored
+WhatsApp message reached `delivered` with James's wording and the staging link.
+This verifies provider delivery status, not handset viewing or production use.
+
 The template source is `estimateReminderWhatsAppTemplate` in
 `config/calculator-whatsapp-templates.ts`. Preview it with
 `npx tsx scripts/submit-calculator-whatsapp-templates.mts --reminder` and submit
