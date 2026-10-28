@@ -62,6 +62,73 @@ afterEach(() => {
 });
 
 describe("manual Utility templates", () => {
+  it("fills the approved v3 reminder from the lead before staff confirms it", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url === "/api/admin/whatsapp/templates"
+        ? {
+            ok: true,
+            json: async () => ({
+              templates: [
+                {
+                  sid: "meta:calculator_estimate_document_reminder_v3:en_GB",
+                  name: "calculator_estimate_document_reminder_v3",
+                  language: "en_GB",
+                  body: "Hi {{1}}, your estimate was {{2}}. Continue here: {{3}}.",
+                  variables: { "1": "", "2": "", "3": "" },
+                },
+              ],
+            }),
+          }
+        : {
+            ok: true,
+            json: async () => ({
+              kind: "ready",
+              variables: {
+                "1": "Dave",
+                "2": "£1,200 - £1,800",
+                "3": "https://quibo.co.uk/upload/synthetic-token",
+              },
+            }),
+          },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    render(
+      <ChatThread
+        contact={CONTACT}
+        leadId="00000000-0000-4000-8000-000000000001"
+        leadName="Dave Smith"
+        initialMessages={[]}
+        windowOpen={false}
+      />,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /calculator_estimate_document_reminder_v3/,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          /Continue here: https:\/\/quibo.co.uk\/upload\/synthetic-token/,
+        ),
+      ).toBeTruthy(),
+    );
+    expect(screen.getByLabelText("First name")).toHaveProperty("value", "Dave");
+    expect(screen.getByLabelText("Estimated refund range")).toHaveProperty(
+      "value",
+      "£1,200 - £1,800",
+    );
+    expect(screen.getByLabelText("Private upload link")).toHaveProperty(
+      "value",
+      "https://quibo.co.uk/upload/synthetic-token",
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/admin/leads/00000000-0000-4000-8000-000000000001/estimate-reminder",
+      { method: "POST" },
+    );
+    expect(screen.queryByRole("button", { name: "Confirm send" })).toBeNull();
+  });
+
   it("offers approved templates during an open reply window and previews a prepared reminder before confirmation", async () => {
     const calls: string[] = [];
     vi.stubGlobal(
