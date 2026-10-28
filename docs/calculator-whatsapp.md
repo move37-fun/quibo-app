@@ -18,6 +18,16 @@ possible. If the state cannot be established, it leaves the fields blank for
 staff to check and enter manually. The send route still checks template
 approval, WhatsApp permission, STOP suppression, and test lead restrictions.
 
+James's proposed wording is held separately as
+`calculator_estimate_document_reminder_v3` for a Meta Utility approval trial. It
+replaces the conditional upload sentence with "It looks like you haven't
+uploaded your bank statements yet" and removes the no-action sentence. Preview
+the exact synthetic-sample payload with
+`node --import tsx scripts/submit-calculator-whatsapp-templates.mts --reminder-v3`.
+Submit only this trial with `--reminder-v3 --submit` after supplying the Quibo
+WABA credentials. The existing v2 remains the live picker template until v3
+receives Utility approval and the send-time document-state claim is verified.
+
 The template source is `estimateReminderWhatsAppTemplate` in
 `config/calculator-whatsapp-templates.ts`. Preview it with
 `npx tsx scripts/submit-calculator-whatsapp-templates.mts --reminder` and submit

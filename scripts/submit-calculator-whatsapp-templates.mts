@@ -1,6 +1,7 @@
 /** Preview by default; --submit creates the calculator templates for Meta review. */
 import {
   calculatorWhatsAppTemplates,
+  estimateDocumentReminderTrialTemplate,
   estimateReminderWhatsAppTemplate,
   returningCaseWhatsAppTemplate,
 } from "../config/calculator-whatsapp-templates";
@@ -8,20 +9,25 @@ import {
 const args = process.argv.slice(2);
 if (
   args.some(
-    (arg) => !["--submit", "--returning", "--reminder"].includes(arg),
+    (arg) =>
+      !["--submit", "--returning", "--reminder", "--reminder-v3"].includes(arg),
   ) ||
-  (args.includes("--returning") && args.includes("--reminder"))
+  ["--returning", "--reminder", "--reminder-v3"].filter((arg) =>
+    args.includes(arg),
+  ).length > 1
 ) {
   throw new Error(
-    "Usage: tsx scripts/submit-calculator-whatsapp-templates.mts [--submit] [--returning | --reminder]",
+    "Usage: tsx scripts/submit-calculator-whatsapp-templates.mts [--submit] [--returning | --reminder | --reminder-v3]",
   );
 }
 // Select returning wording explicitly so approval retries never recreate signup templates.
-const templates = args.includes("--reminder")
-  ? [estimateReminderWhatsAppTemplate]
-  : args.includes("--returning")
-    ? [returningCaseWhatsAppTemplate]
-    : calculatorWhatsAppTemplates;
+const templates = args.includes("--reminder-v3")
+  ? [estimateDocumentReminderTrialTemplate]
+  : args.includes("--reminder")
+    ? [estimateReminderWhatsAppTemplate]
+    : args.includes("--returning")
+      ? [returningCaseWhatsAppTemplate]
+      : calculatorWhatsAppTemplates;
 if (!args.includes("--submit")) {
   console.log(JSON.stringify(templates, null, 2));
 } else {
