@@ -34,6 +34,15 @@ now shows category **Utility**, language **English (UK)**, and status
 **Active - Quality pending**. Only synthetic samples were supplied, and no
 customer message was sent.
 
+The admin composer now prepares v3 with the same three values as v2. On staging,
+an existing synthetic case with uploaded documents showed the warning and kept
+Send disabled. A new synthetic calculator capture with no documents filled the
+first name, positive estimate range, and private staging upload link. After
+reviewing that preview, an admin sent v3 to the configured allowlisted test
+handset on 28 October 2026. The send route returned `200`, and the stored
+WhatsApp message reached `delivered` with James's wording and the staging link.
+This verifies provider delivery status, not handset viewing or production use.
+
 The template source is `estimateReminderWhatsAppTemplate` in
 `config/calculator-whatsapp-templates.ts`. Preview it with
 `npx tsx scripts/submit-calculator-whatsapp-templates.mts --reminder` and submit
