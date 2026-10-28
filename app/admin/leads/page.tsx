@@ -2,6 +2,7 @@ import { DataTableClient } from "@/components/admin/DataTableClient";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { listProfiles } from "@/lib/admin/admins";
 import { attachProfileLabels, profileNameMap } from "@/lib/admin/display-name";
+import { loadLeadJourneyStages } from "@/lib/admin/lead-journey-stage";
 import {
   LEADS_SORT_COLUMNS,
   parseLeadsQuery,
@@ -26,9 +27,10 @@ export default async function Page({
     queryLeads(query),
     listProfiles(),
   ]);
+  const stages = await loadLeadJourneyStages(rows.map((row) => row.id));
   const view = TABLE_VIEWS.leads;
   const displayRows = attachProfileLabels(
-    rows.map((row) => ({ ...row })),
+    rows.map((row) => ({ ...row, journey_stage: stages.get(row.id) ?? null })),
     { column: "assigned_to", as: "assigned_to_label" },
     profileNameMap(profiles),
   );
