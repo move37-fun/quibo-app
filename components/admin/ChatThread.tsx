@@ -62,6 +62,14 @@ const timeFmt = new Intl.DateTimeFormat("en-GB", {
 
 type Channel = "whatsapp" | "sms";
 
+/** Both approved document-reminder versions use the same three prepared values. */
+function isEstimateDocumentReminder(name: string): boolean {
+  return (
+    name === "calculator_estimate_document_reminder_v2" ||
+    name === "calculator_estimate_document_reminder_v3"
+  );
+}
+
 /** Explain why the reminder needs staff review without echoing any private data. */
 function reminderPreparationMessage(reason?: string): string {
   switch (reason) {
@@ -299,8 +307,7 @@ export function ChatThread({
     );
     setConfirming(false);
     setError(null);
-    if (t.name !== "calculator_estimate_document_reminder_v2" || !leadId)
-      return;
+    if (!isEstimateDocumentReminder(t.name) || !leadId) return;
     setTemplateVars({ "1": "", "2": "", "3": "" });
     setPreparationStatus("Loading this lead's estimate and upload link…");
     try {
@@ -957,7 +964,7 @@ function TemplateComposer({
               keys for every other template rather than guessing their semantics. */}
           {Object.keys(selected.variables).map((key) => (
             <label key={key} className="block text-xs text-muted-foreground">
-              {selected.name === "calculator_estimate_document_reminder_v2"
+              {isEstimateDocumentReminder(selected.name)
                 ? ((
                     {
                       "1": "First name",
