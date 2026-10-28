@@ -2,6 +2,24 @@ import { describe, expect, it } from "vitest";
 import { buildLeadActivity } from "@/lib/admin/lead-activity";
 
 describe("buildLeadActivity", () => {
+  it("describes a reused reminder link as reused, not newly created", () => {
+    const items = buildLeadActivity("lead-1", {
+      notes: [],
+      events: [],
+      submissions: [],
+      auditTrail: [
+        {
+          id: "reused",
+          action: "upload_link_generated",
+          outcome: "success",
+          actorName: "Sam",
+          createdAt: "2026-10-27T10:00:00Z",
+          metadata: { via: "estimate_reminder", reused: true },
+        },
+      ],
+    });
+    expect(items[0].title).toBe("Reused an upload link");
+  });
   it("shows only important actions and submissions in newest-first order", () => {
     const items = buildLeadActivity("lead-1", {
       notes: [

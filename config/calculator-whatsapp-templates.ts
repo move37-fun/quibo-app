@@ -72,3 +72,25 @@ export const returningCaseWhatsAppTemplate = {
     },
   ],
 };
+
+/** Manual follow-up on the customer's existing estimate and document upload. */
+export const estimateReminderWhatsAppTemplate = {
+  name: "calculator_estimate_document_reminder_v2",
+  language: "en_GB",
+  category: "UTILITY",
+  components: [
+    {
+      type: "BODY",
+      text: "Hi {{1}}, Quibo here about the CIS refund estimate you requested. The estimate shown when you signed up was {{2}}. If you still need to upload your bank statements, use your private link to continue your existing request: {{3}}. Your documents will help us check the figures. If you've already uploaded them, no action is needed.",
+      example: {
+        body_text: [
+          [
+            "Dave",
+            "£1,200 - £1,800",
+            "https://quibo.co.uk/upload/exampletoken",
+          ],
+        ],
+      },
+    },
+  ],
+};

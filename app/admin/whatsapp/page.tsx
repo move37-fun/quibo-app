@@ -38,7 +38,7 @@ export default async function WhatsAppPage({
           page, not part of the title. */}
       <PageHeader
         title="WhatsApp"
-        description="Inbound and outbound customer messages. Replies are limited to Twilio's 24-hour window."
+        description="Inbound and outbound customer messages. Free-form WhatsApp replies are limited to the 24-hour window; approved Utility templates can be sent at any time."
         icon={MessageCircle}
         actions={<AutoRefresh />}
       />
