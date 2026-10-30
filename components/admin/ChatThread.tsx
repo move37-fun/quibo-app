@@ -48,6 +48,13 @@ export interface ChatMessage {
   sent_at: string | null;
   /** Set when staff marked this inbound message as needing no reply (see the header). */
   handled_at: string | null;
+  /** Separate from provider delivery/read receipts; old rows are not tracked. */
+  linkClickStatus?:
+    | "not_tracked"
+    | "no_click_recorded"
+    | "click_recorded"
+    | "unavailable";
+  firstClickedAt?: string | null;
 }
 
 // Pin the timezone so server (UTC) and client (local) render the same time —
@@ -223,6 +230,8 @@ export function ChatThread({
         ok?: boolean;
         message?: ChatMessage;
         error?: string;
+        sentBody?: string;
+        linkClickStatus?: ChatMessage["linkClickStatus"];
       } | null;
       if (res.ok && data?.ok) {
         // No `message` means the send succeeded but the row didn't persist, so this
@@ -233,9 +242,11 @@ export function ChatThread({
           id: `${LOCAL_ID_PREFIX}${crypto.randomUUID()}`,
           direction: "outbound",
           channel,
-          body: value,
+          body: data.sentBody ?? value,
           status: "sent",
           sent_at: new Date().toISOString(),
+          linkClickStatus: data.linkClickStatus,
+          firstClickedAt: null,
           // Meaningless on an outbound row (see the ChatMessage doc comment) but the
           // field is required, so this optimistic literal carries it as null.
           handled_at: null,
@@ -357,6 +368,8 @@ export function ChatThread({
         ok?: boolean;
         message?: ChatMessage;
         error?: string;
+        sentBody?: string;
+        linkClickStatus?: ChatMessage["linkClickStatus"];
       } | null;
       if (res.ok && data?.ok) {
         const appended: ChatMessage = data.message ?? {
@@ -366,9 +379,12 @@ export function ChatThread({
           // Rendered locally ONLY for the send-succeeded-but-row-unpersisted case. The
           // server's row carries Twilio's own rendering, which is authoritative; this
           // shares one substitution function with it so the two cannot disagree.
-          body: renderTemplateBody(template.body, templateVars),
+          body:
+            data.sentBody ?? renderTemplateBody(template.body, templateVars),
           status: "sent",
           sent_at: new Date().toISOString(),
+          linkClickStatus: data.linkClickStatus,
+          firstClickedAt: null,
           handled_at: null,
         };
         setMessages((m) => [...m, appended]);
@@ -548,6 +564,28 @@ export function ChatThread({
                       </span>
                     ) : null}
                   </div>
+                  {outbound && m.channel === "whatsapp" && m.linkClickStatus ? (
+                    <div
+                      className="text-xs text-muted-foreground"
+                      title="A recorded click means the link was followed. Previews may be filtered, but no click record does not prove the recipient never opened it."
+                    >
+                      <span>
+                        {m.linkClickStatus === "click_recorded"
+                          ? "Click recorded"
+                          : m.linkClickStatus === "no_click_recorded"
+                            ? "No click recorded"
+                            : m.linkClickStatus === "unavailable"
+                              ? "Click status unavailable"
+                              : "Not tracked"}
+                      </span>
+                      {m.firstClickedAt ? (
+                        <span className="tabular-nums">
+                          {" "}
+                          · {timeFmt.format(new Date(m.firstClickedAt))}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
               </React.Fragment>
             );

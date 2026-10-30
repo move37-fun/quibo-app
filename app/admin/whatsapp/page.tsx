@@ -14,6 +14,7 @@ import { AutoRefresh } from "@/components/admin/AutoRefresh";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { ConversationList } from "@/components/admin/ConversationList";
 import { PageHeader } from "@/components/admin/PageHeader";
+import { loadClickStatuses } from "@/lib/whatsapp/click-status";
 import { getInbox, threadFor } from "@/lib/whatsapp/conversations";
 import { isSmsConfigured } from "@/lib/whatsapp/send";
 
@@ -31,6 +32,7 @@ export default async function WhatsAppPage({
   const selected = sp.c ?? conversations[0]?.contact ?? null;
   const active = conversations.find((c) => c.contact === selected) ?? null;
   const thread = selected ? threadFor(all, selected) : [];
+  const clickStatuses = await loadClickStatuses(thread);
 
   return (
     <div className="space-y-4">
@@ -82,6 +84,8 @@ export default async function WhatsAppPage({
                 status: m.status,
                 sent_at: m.sent_at,
                 handled_at: m.handled_at,
+                linkClickStatus: clickStatuses[m.id]?.status,
+                firstClickedAt: clickStatuses[m.id]?.firstClickedAt,
               }))}
             />
           ) : (

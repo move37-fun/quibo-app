@@ -1,8 +1,34 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  fetchTwilioTemplateBody,
   renderTemplateBody,
   sendableTemplates,
 } from "@/lib/whatsapp/templates";
+
+it("reads approved media-template wording before an automated send", async () => {
+  vi.stubEnv("TWILIO_ACCOUNT_SID", "AC1");
+  vi.stubEnv("TWILIO_AUTH_TOKEN", "secret");
+  const fetcher = vi.fn().mockResolvedValue(
+    Response.json({
+      contents: [
+        content({
+          sid: "HX_media",
+          types: {
+            "twilio/media": { body: "Open {{1}}", media: ["image"] },
+          },
+        }),
+      ],
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    expect(await fetchTwilioTemplateBody("HX_media")).toBe("Open {{1}}");
+    expect(fetcher.mock.calls[0]?.[1]?.redirect).toBe("manual");
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+});
 
 /**
  * The payload shape and every excluded case here are taken from the REAL Twilio account

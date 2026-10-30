@@ -149,6 +149,27 @@ export async function POST(request: NextRequest) {
         { status: 400 },
       );
     }
+    // A URL baked into approved wording cannot be replaced through ContentVariables.
+    // Refuse it before contacting the provider so every sent Quibo link can receive
+    // the per-message redirect promised by the staff click status.
+    if (/https:\/\/(?:staging\.)?quibo\.co\.uk(?:\/|$)/i.test(template.body)) {
+      await logAdminAction({
+        action: "message_sent",
+        actor: profile,
+        subjectType: "message",
+        leadId,
+        outcome: "denied",
+        metadata: {
+          channel,
+          reason: "template_fixed_quibo_link_untrackable",
+          contentSid,
+        },
+      });
+      return NextResponse.json(
+        { error: "template_fixed_quibo_link_untrackable" },
+        { status: 400 },
+      );
+    }
   }
 
   // Set inside the consent gate below when the opt-in lookup's Supabase query itself
@@ -249,10 +270,15 @@ export async function POST(request: NextRequest) {
   // must never be null for a message a real person received.
   const storedBody = isTemplate
     ? (result.body ?? renderTemplateBody(template?.body ?? "", variables))
-    : text;
+    : channel === "whatsapp"
+      ? (result.body ?? text)
+      : text;
   const { data, error } = await getAdminSupabase()
     .from("whatsapp_messages")
     .insert({
+      ...(channel === "whatsapp" && result.trackingMessageId
+        ? { id: result.trackingMessageId }
+        : {}),
       lead_id: leadId,
       direction: "outbound",
       channel,
@@ -277,7 +303,9 @@ export async function POST(request: NextRequest) {
     action: "message_sent",
     actor: profile,
     subjectType: "message",
-    subjectId: persisted ? String(data?.id) : (result.sid ?? null),
+    subjectId: persisted
+      ? String(data?.id)
+      : (result.trackingMessageId ?? result.sid ?? null),
     leadId,
     metadata: {
       ...sendAuditMetadata({
@@ -293,6 +321,9 @@ export async function POST(request: NextRequest) {
       // the send went ahead — see the `optInLookupFailed` declaration above. Omitted
       // rather than `false` on the common path, so it doesn't clutter every ordinary row.
       ...(optInLookupFailed ? { optInLookupFailed: true } : {}),
+      ...(!persisted && result.trackingMessageId
+        ? { trackingMessageId: result.trackingMessageId }
+        : {}),
       // WHICH template, recorded because sendAuditMetadata deliberately stores only the
       // body's LENGTH and not its text. Without the name and sid, a template send would
       // be indistinguishable from any other message in the trail — and the template's
@@ -315,9 +346,32 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { ok: true, persisted: false, sid: result.sid, sentAt },
+      {
+        ok: true,
+        persisted: false,
+        sid: result.sid,
+        sentAt,
+        sentBody: storedBody,
+        linkClickStatus: result.trackingMessageId
+          ? "no_click_recorded"
+          : "not_tracked",
+      },
       { status: 200 },
     );
   }
-  return NextResponse.json({ ok: true, persisted: true, message: data });
+  return NextResponse.json({
+    ok: true,
+    persisted: true,
+    message: {
+      ...data,
+      ...(channel === "whatsapp"
+        ? {
+            linkClickStatus: result.trackingMessageId
+              ? "no_click_recorded"
+              : "not_tracked",
+            firstClickedAt: null,
+          }
+        : {}),
+    },
+  });
 }

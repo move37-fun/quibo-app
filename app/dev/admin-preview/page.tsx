@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { ChatThread } from "@/components/admin/ChatThread";
 import {
   type DocumentBatch,
   DocumentsTable,
@@ -178,6 +179,42 @@ export default function AdminPreviewPage() {
         />
       </div>
       <div className="min-w-0 space-y-4">
+        <Card>
+          <CardHeader>
+            <CardTitle>WhatsApp link click status preview</CardTitle>
+          </CardHeader>
+          <CardContent className="h-72">
+            <ChatThread
+              contact={null}
+              initialMessages={[
+                {
+                  id: "preview-whatsapp-unclicked",
+                  direction: "outbound",
+                  channel: "whatsapp",
+                  body: "Your Quibo link has been sent.",
+                  status: "delivered",
+                  sent_at: "2026-10-30T10:00:00Z",
+                  handled_at: null,
+                  linkClickStatus: "no_click_recorded",
+                  firstClickedAt: null,
+                },
+                {
+                  id: "preview-whatsapp-clicked",
+                  direction: "outbound",
+                  channel: "whatsapp",
+                  body: "Here is your Quibo link again.",
+                  status: "delivered",
+                  sent_at: "2026-10-30T10:10:00Z",
+                  handled_at: null,
+                  linkClickStatus: "click_recorded",
+                  firstClickedAt: "2026-10-30T10:12:00Z",
+                },
+              ]}
+              windowOpen={false}
+              canReply={false}
+            />
+          </CardContent>
+        </Card>
         <Card>
           <CardHeader>
             <CardTitle>Documents</CardTitle>

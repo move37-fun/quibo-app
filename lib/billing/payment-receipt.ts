@@ -164,6 +164,7 @@ function defaultDependencies(): ReceiptDependencies | null {
       const { data, error } = await db
         .from("whatsapp_messages")
         .insert({
+          ...(sent.trackingMessageId ? { id: sent.trackingMessageId } : {}),
           lead_id: leadId,
           direction: "outbound",
           channel: "whatsapp",
@@ -182,7 +183,7 @@ function defaultDependencies(): ReceiptDependencies | null {
         actor: null,
         systemActor: true,
         subjectType: "message",
-        subjectId: data?.id ?? sent.sid ?? null,
+        subjectId: data?.id ?? sent.trackingMessageId ?? sent.sid ?? null,
         leadId,
         metadata: {
           ...sendAuditMetadata({
