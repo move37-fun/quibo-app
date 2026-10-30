@@ -303,7 +303,9 @@ export async function POST(request: NextRequest) {
     action: "message_sent",
     actor: profile,
     subjectType: "message",
-    subjectId: persisted ? String(data?.id) : (result.sid ?? null),
+    subjectId: persisted
+      ? String(data?.id)
+      : (result.trackingMessageId ?? result.sid ?? null),
     leadId,
     metadata: {
       ...sendAuditMetadata({
@@ -319,6 +321,9 @@ export async function POST(request: NextRequest) {
       // the send went ahead — see the `optInLookupFailed` declaration above. Omitted
       // rather than `false` on the common path, so it doesn't clutter every ordinary row.
       ...(optInLookupFailed ? { optInLookupFailed: true } : {}),
+      ...(!persisted && result.trackingMessageId
+        ? { trackingMessageId: result.trackingMessageId }
+        : {}),
       // WHICH template, recorded because sendAuditMetadata deliberately stores only the
       // body's LENGTH and not its text. Without the name and sid, a template send would
       // be indistinguishable from any other message in the trail — and the template's

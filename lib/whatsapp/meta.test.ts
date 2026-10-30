@@ -104,6 +104,24 @@ it("sends an approved Meta utility template and preserves rendered history", asy
   expect(init.headers.Authorization).toBe("Bearer test-secret");
 });
 
+it("refuses an automated Meta template with a fixed Quibo URL", async () => {
+  const fixed = {
+    ...template,
+    components: [
+      { type: "BODY", text: "Open https://quibo.co.uk/upload/fixed" },
+    ],
+  };
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ data: [fixed] }));
+  vi.stubGlobal("fetch", fetcher);
+  const result = await sendWhatsAppTemplate(
+    "+33695409569",
+    "meta:intake:en_GB",
+    {},
+  );
+  expect(result).toMatchObject({ ok: false, submission: "not_submitted" });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it("refuses a send without an explicit messaging account before contacting Meta", async () => {
   delete state.env.META_WHATSAPP_BUSINESS_ACCOUNT_ID;
   // An open service window would otherwise allow text without fetching templates.

@@ -13,6 +13,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
   trackedRows: [] as Record<string, string>[],
+  templateBody: "Hi {{1}}, your link is ready.",
+}));
+
+vi.mock("@/lib/whatsapp/templates", () => ({
+  fetchTwilioTemplateBody: async () => state.templateBody,
 }));
 
 vi.mock("@/lib/env", () => ({
@@ -54,6 +59,7 @@ function stubTwilio(json: Record<string, unknown> = {}) {
 beforeEach(() => {
   vi.unstubAllGlobals();
   state.trackedRows = [];
+  state.templateBody = "Hi {{1}}, your link is ready.";
   state.env = {
     TWILIO_ACCOUNT_SID: "AC1",
     TWILIO_AUTH_TOKEN: "tok",
@@ -64,6 +70,14 @@ beforeEach(() => {
 });
 
 describe("sendWhatsAppTemplate", () => {
+  it("refuses an automated template with a fixed Quibo URL before provider submission", async () => {
+    state.templateBody = "Visit https://quibo.co.uk/upload/fixed";
+    const fetchMock = stubTwilio();
+    const result = await sendWhatsAppTemplate("+33695409569", "HXabc", {});
+    expect(result).toMatchObject({ ok: false, submission: "not_submitted" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(state.trackedRows).toHaveLength(0);
+  });
   it("replaces a Quibo link variable before Twilio sends and returns its message id", async () => {
     const fetchMock = stubTwilio();
     const result = await sendWhatsAppTemplate("+33695409569", "HXabc", {

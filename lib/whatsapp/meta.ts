@@ -5,6 +5,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import { metaRecipientAllowed, whatsappProvider } from "./provider";
 import type { SendPayload, SendResult } from "./send";
 import { renderTemplateBody, type WhatsAppTemplate } from "./template-render";
+import { hasFixedQuiboLink } from "./tracked-links";
 
 function graphBase(): string | null {
   const version = readEnv("META_WHATSAPP_GRAPH_VERSION");
@@ -213,6 +214,12 @@ export async function sendMetaMessage(
           ok: false,
           submission: "not_submitted",
           error: "Meta utility template is unavailable.",
+        };
+      if (hasFixedQuiboLink(template.body))
+        return {
+          ok: false,
+          submission: "not_submitted",
+          error: "WhatsApp template has an untrackable fixed Quibo link.",
         };
       const keys = Object.keys(template.variables);
       if (

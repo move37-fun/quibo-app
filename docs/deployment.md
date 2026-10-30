@@ -325,6 +325,10 @@ non-cacheable redirect; recognised previews and HEAD probes do not mark a click.
 Staff see **Click recorded**, **No click recorded**, or **Not tracked** beside each
 outbound WhatsApp message. This measures link visits, not document submission,
 page reading, or who held the phone. Old messages and SMS remain untracked.
+Approved templates must put Quibo links in variables. A fixed Quibo link in
+template wording is refused before sending; Twilio also refuses a template send
+if its approved wording cannot be verified through the Content API. Review any
+new or edited template before enabling its automation.
 
 Deploy migration `20261030120000_whatsapp_tracked_links.sql` before the Worker
 code. The automated integration deployment already applies migrations first.

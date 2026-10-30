@@ -11,7 +11,11 @@ import { readEnv } from "@/lib/env";
 import { twilioWebhookUrl } from "@/lib/whatsapp/webhook-url";
 import { sendMetaMessage } from "./meta";
 import { whatsappProvider } from "./provider";
-import { prepareTrackedWhatsAppPayload } from "./tracked-links";
+import { fetchTwilioTemplateBody } from "./templates";
+import {
+  hasFixedQuiboLink,
+  prepareTrackedWhatsAppPayload,
+} from "./tracked-links";
 
 export interface SendResult {
   ok: boolean;
@@ -217,6 +221,23 @@ export async function sendWhatsAppTemplate(
       submission: "not_submitted",
       error: "WhatsApp sending is not configured.",
     };
+  }
+  if (provider === "twilio") {
+    // Twilio renders fixed template wording remotely; inspect the approved body
+    // before sending so automation cannot bypass the staff-composer guard.
+    const approvedBody = await fetchTwilioTemplateBody(contentSid);
+    if (!approvedBody)
+      return {
+        ok: false,
+        submission: "not_submitted",
+        error: "WhatsApp template could not be verified.",
+      };
+    if (hasFixedQuiboLink(approvedBody))
+      return {
+        ok: false,
+        submission: "not_submitted",
+        error: "WhatsApp template has an untrackable fixed Quibo link.",
+      };
   }
   let prepared: Awaited<ReturnType<typeof prepareTrackedWhatsAppPayload>>;
   try {

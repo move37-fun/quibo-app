@@ -48,6 +48,30 @@ it("replaces a private Quibo URL and preserves punctuation and destination", asy
   ]);
 });
 
+it.each(["*", "_", "~", "`"])(
+  "preserves WhatsApp %s formatting around a private link",
+  async (marker) => {
+    const result = await prepareTrackedWhatsAppPayload(
+      {
+        kind: "text",
+        body: `Open ${marker}https://quibo.co.uk/upload/secret${marker}.`,
+      },
+      "https://quibo.co.uk",
+    );
+    expect(result.payload).toEqual({
+      kind: "text",
+      body: expect.stringMatching(
+        new RegExp(
+          `^Open \\${marker}https://quibo\\.co\\.uk/go/[a-f0-9]{48}\\${marker}\\.$`,
+        ),
+      ),
+    });
+    expect(h.rows[0]?.destination_url).toBe(
+      "https://quibo.co.uk/upload/secret",
+    );
+  },
+);
+
 it("gives repeat messages independent ids for the same destination", async () => {
   const payload = {
     kind: "template" as const,

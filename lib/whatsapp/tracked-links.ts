@@ -5,6 +5,11 @@ import type { SendPayload } from "./send";
 
 type LinkRow = { id: string; message_id: string; destination_url: string };
 
+/** Literal links in approved template wording cannot be replaced via variables. */
+export function hasFixedQuiboLink(body: string): boolean {
+  return /https:\/\/(?:staging\.)?quibo\.co\.uk(?=$|[^a-z0-9.-])/i.test(body);
+}
+
 /** A URL-safe 192-bit identifier, independent of the private case token. */
 function newLinkId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(24));
@@ -42,27 +47,35 @@ export async function prepareTrackedWhatsAppPayload(
   let messageId: string | null = null;
 
   function rewrite(text: string): string {
-    return text.replace(/https:\/\/[^\s<>"']+/g, (candidate) => {
-      const [rawUrl, punctuation] = splitTrailingPunctuation(candidate);
-      let url: URL;
-      try {
-        url = new URL(rawUrl);
-      } catch {
-        return candidate;
-      }
-      if (
-        url.origin !== canonical ||
-        url.username ||
-        url.password ||
-        url.pathname === "/go" ||
-        url.pathname.startsWith("/go/")
-      )
-        return candidate;
-      messageId ??= crypto.randomUUID();
-      const id = newLinkId();
-      rows.push({ id, message_id: messageId, destination_url: rawUrl });
-      return `${canonical}/go/${id}${punctuation}`;
-    });
+    return text.replace(
+      /https:\/\/[^\s<>"']+/g,
+      (candidate, offset: number) => {
+        let [rawUrl, punctuation] = splitTrailingPunctuation(candidate);
+        const marker = rawUrl.at(-1);
+        if (marker && "*_~`".includes(marker) && text[offset - 1] === marker) {
+          rawUrl = rawUrl.slice(0, -1);
+          punctuation = marker + punctuation;
+        }
+        let url: URL;
+        try {
+          url = new URL(rawUrl);
+        } catch {
+          return candidate;
+        }
+        if (
+          url.origin !== canonical ||
+          url.username ||
+          url.password ||
+          url.pathname === "/go" ||
+          url.pathname.startsWith("/go/")
+        )
+          return candidate;
+        messageId ??= crypto.randomUUID();
+        const id = newLinkId();
+        rows.push({ id, message_id: messageId, destination_url: rawUrl });
+        return `${canonical}/go/${id}${punctuation}`;
+      },
+    );
   }
 
   const prepared: SendPayload =

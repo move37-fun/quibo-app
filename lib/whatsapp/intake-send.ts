@@ -171,7 +171,9 @@ async function recordOutboundTemplate(input: {
     // a member of staff sent the message.
     actor: null,
     subjectType: "message",
-    subjectId: persisted ? String(written.data?.id) : twilioSid,
+    subjectId: persisted
+      ? String(written.data?.id)
+      : (sent.trackingMessageId ?? twilioSid),
     leadId,
     metadata: {
       ...sendAuditMetadata({
@@ -187,6 +189,9 @@ async function recordOutboundTemplate(input: {
       // (and so whether a figure) this subbie was sent.
       templateSid: contentSid,
       via: AUDIT_VIA[source],
+      ...(!persisted && sent.trackingMessageId
+        ? { trackingMessageId: sent.trackingMessageId }
+        : {}),
     },
   });
 
