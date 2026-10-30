@@ -1,6 +1,6 @@
 # WhatsApp link click tracking
 
-**Status:** Draft for Gabriel's review, 30 October 2026. No implementation is authorized by this document.
+**Status:** Approved by Gabriel, 30 October 2026.
 
 ## Intent
 
