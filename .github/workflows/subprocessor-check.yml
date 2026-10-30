@@ -1,5 +1,7 @@
 name: Anthropic sub-processor check
 
+# Avoid setup-node's cache restore while GitHub cache egress is quota-limited.
+
 # Watches Anthropic's published sub-processor list for changes.
 #
 # WHY THIS IS A CRON AND NOT A REMINDER. Anthropic's DPA (§C.1/§C.3) runs a general
@@ -40,7 +42,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
-          cache: 'npm'
+          package-manager-cache: false
 
       - name: Install dependencies
         run: npm ci
