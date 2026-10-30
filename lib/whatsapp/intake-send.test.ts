@@ -181,6 +181,22 @@ it("sends returning customers the dedicated template and records the message", a
     }),
   );
 });
+
+it("stores the preassigned tracking message id for an automated link", async () => {
+  h.send.mockResolvedValueOnce({
+    ok: true,
+    sid: "SM-tracked",
+    body: "Continue: https://quibo.co.uk/go/opaque",
+    trackingMessageId: "11111111-1111-4111-8111-111111111111",
+  });
+  await sendIntakeLink(input);
+  expect(h.insert).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: "11111111-1111-4111-8111-111111111111",
+      body: "Continue: https://quibo.co.uk/go/opaque",
+    }),
+  );
+});
 it("honours STOP for returning customers", async () => {
   h.env.RETURN_LINK_TEMPLATE_SID = "HX_return";
   h.allowed = false;

@@ -210,6 +210,13 @@ it.each([
       META_WHATSAPP_BUSINESS_ACCOUNT_ID: "1140247398511626",
       META_WHATSAPP_INTAKE_TEMPLATE: "meta:intake:en_GB",
     });
+    // A same-origin private link must be stored before either provider sends it.
+    state.client = {
+      from: (table: string) => {
+        if (table !== "whatsapp_tracked_links") throw new Error("wrong table");
+        return { insert: async () => ({ error: null }) };
+      },
+    };
     const media = {
       ...template,
       components: [{ type: "HEADER", format: "IMAGE" }, ...template.components],
@@ -248,7 +255,7 @@ it.each([
         type: "body",
         parameters: [
           { type: "text", text: "Test" },
-          { type: "text", text: `${origin}/upload/token` },
+          { type: "text", text: expect.stringMatching(/\/go\/[a-f0-9]{48}$/) },
         ],
       },
     ]);

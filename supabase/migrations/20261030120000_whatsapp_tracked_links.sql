@@ -19,3 +19,21 @@ revoke all on table public.whatsapp_tracked_links from anon, authenticated;
 
 comment on table public.whatsapp_tracked_links is
   'Private redirect mappings for outbound WhatsApp links. destination_url may contain a case access token; service role only.';
+
+-- The mapping cannot have an FK because it is created before the message row, so
+-- delete it explicitly when the associated contact history is removed.
+create function public.delete_whatsapp_tracked_links_with_message()
+returns trigger language plpgsql security definer
+set search_path = public
+as $$
+begin
+  delete from public.whatsapp_tracked_links where message_id = old.id;
+  return old;
+end;
+$$;
+revoke all on function public.delete_whatsapp_tracked_links_with_message()
+  from public, anon, authenticated;
+
+create trigger delete_whatsapp_tracked_links_with_message
+after delete on public.whatsapp_messages
+for each row execute function public.delete_whatsapp_tracked_links_with_message();

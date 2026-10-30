@@ -12,10 +12,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const state = vi.hoisted(() => ({
   env: {} as Record<string, string | undefined>,
+  trackedRows: [] as Record<string, string>[],
 }));
 
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => state.env[key],
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  getServiceSupabase: () => ({
+    from: () => ({
+      insert: async (rows: Record<string, string>[]) => {
+        state.trackedRows.push(...rows);
+        return { error: null };
+      },
+    }),
+  }),
 }));
 
 import {
@@ -42,6 +53,7 @@ function stubTwilio(json: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   vi.unstubAllGlobals();
+  state.trackedRows = [];
   state.env = {
     TWILIO_ACCOUNT_SID: "AC1",
     TWILIO_AUTH_TOKEN: "tok",
@@ -52,6 +64,20 @@ beforeEach(() => {
 });
 
 describe("sendWhatsAppTemplate", () => {
+  it("replaces a Quibo link variable before Twilio sends and returns its message id", async () => {
+    const fetchMock = stubTwilio();
+    const result = await sendWhatsAppTemplate("+33695409569", "HXabc", {
+      "1": "https://quibo.co.uk/upload/private-token",
+    });
+    const variables = JSON.parse(capturedForm(fetchMock).ContentVariables);
+    expect(variables["1"]).toMatch(
+      /^https:\/\/quibo\.co\.uk\/go\/[a-f0-9]{48}$/,
+    );
+    expect(result.trackingMessageId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(state.trackedRows[0].destination_url).toBe(
+      "https://quibo.co.uk/upload/private-token",
+    );
+  });
   it("sends ContentSid and ContentVariables, and NO Body", () => {
     const fetchMock = stubTwilio();
     return sendWhatsAppTemplate("+33695409569", "HXabc", { "1": "Dave" }).then(
@@ -106,6 +132,24 @@ describe("sendWhatsAppTemplate", () => {
 });
 
 describe("free-form sends still build the old payload", () => {
+  it("still sends a link-free reply when BASE_URL is absent", async () => {
+    state.env.BASE_URL = undefined;
+    const fetchMock = stubTwilio();
+    const result = await sendWhatsAppMessage("+33695409569", "hello");
+    expect(result.ok).toBe(true);
+    expect(capturedForm(fetchMock).Body).toBe("hello");
+  });
+  it("returns the tracked body actually sent to Twilio", async () => {
+    const fetchMock = stubTwilio();
+    const result = await sendWhatsAppMessage(
+      "+33695409569",
+      "Visit https://quibo.co.uk/guide",
+    );
+    expect(capturedForm(fetchMock).Body).toMatch(
+      /^Visit https:\/\/quibo\.co\.uk\/go\/[a-f0-9]{48}$/,
+    );
+    expect(result.body).toBe(capturedForm(fetchMock).Body);
+  });
   it("sends Body and no ContentSid over WhatsApp", async () => {
     const fetchMock = stubTwilio();
     await sendWhatsAppMessage("+33695409569", "hello");

@@ -137,6 +137,7 @@ async function recordOutboundTemplate(input: {
     ? await svc
         .from("whatsapp_messages")
         .insert({
+          ...(sent.trackingMessageId ? { id: sent.trackingMessageId } : {}),
           lead_id: leadId,
           direction: "outbound",
           channel: "whatsapp",

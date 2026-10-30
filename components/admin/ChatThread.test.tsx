@@ -61,6 +61,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("outbound link click status", () => {
+  it("shows a separate status for each WhatsApp message", () => {
+    renderThread([
+      Object.assign(
+        msg({ id: "sent-a", direction: "outbound", body: "first link" }),
+        {
+          linkClickStatus: "click_recorded",
+          firstClickedAt: "2026-10-30T12:00:00Z",
+        },
+      ),
+      Object.assign(
+        msg({ id: "sent-b", direction: "outbound", body: "second link" }),
+        {
+          linkClickStatus: "no_click_recorded",
+          firstClickedAt: null,
+        },
+      ),
+    ]);
+    expect(screen.getByText("Click recorded")).not.toBeNull();
+    expect(screen.getByText("No click recorded")).not.toBeNull();
+  });
+});
+
 describe("manual Utility templates", () => {
   it("fills the approved v3 reminder from the lead before staff confirms it", async () => {
     const fetchMock = vi.fn(async (url: string) =>
@@ -353,6 +376,30 @@ describe("live re-sync", () => {
 });
 
 describe("optimistic rows the server will never have", () => {
+  it("shows the tracked link and click status even when message persistence failed", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          ok: true,
+          persisted: false,
+          sentBody: "Visit https://quibo.co.uk/go/opaque",
+          linkClickStatus: "no_click_recorded",
+        }),
+      })),
+    );
+    renderThread([msg({ id: "inbound" })]);
+    fireEvent.change(screen.getByPlaceholderText(/Reply to .* by WhatsApp/), {
+      target: { value: "Visit https://quibo.co.uk/upload/private" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm send" }));
+    expect(
+      await screen.findByText("Visit https://quibo.co.uk/go/opaque"),
+    ).toBeTruthy();
+    expect(screen.getByText("No click recorded")).toBeTruthy();
+  });
   it("keeps a local-only message across a re-sync", () => {
     // Stands in for the send route's `persisted: false` branch: Twilio delivered it, the
     // INSERT failed, so no server render will ever include this row.
