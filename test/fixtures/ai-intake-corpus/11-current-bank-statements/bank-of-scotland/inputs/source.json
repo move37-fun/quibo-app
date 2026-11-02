@@ -1,0 +1,95 @@
+{
+  "accountLabel": "Synthetic GBP current account",
+  "accountNumberLast4": "0101",
+  "periodStart": "2026-05-01",
+  "periodEnd": "2026-05-31",
+  "openingBalancePence": 120000,
+  "closingBalancePence": 522792,
+  "transactions": [
+    {
+      "date": "2026-05-01",
+      "description": "FABLE BUILD CONTRACTOR",
+      "moneyInPence": 240000,
+      "moneyOutPence": null,
+      "runningBalancePence": 360000
+    },
+    {
+      "date": "2026-05-03",
+      "description": "ROOKVALE POWER TOOLS",
+      "moneyInPence": null,
+      "moneyOutPence": 12996,
+      "runningBalancePence": 347004
+    },
+    {
+      "date": "2026-05-06",
+      "description": "FABLE TIMBER SUPPLIES",
+      "moneyInPence": null,
+      "moneyOutPence": 8672,
+      "runningBalancePence": 338332
+    },
+    {
+      "date": "2026-05-08",
+      "description": "MEREVALE DIESEL FUEL",
+      "moneyInPence": null,
+      "moneyOutPence": 6853,
+      "runningBalancePence": 331479
+    },
+    {
+      "date": "2026-05-11",
+      "description": "FABLE SAFETY BOOTS",
+      "moneyInPence": null,
+      "moneyOutPence": 4803,
+      "runningBalancePence": 326676
+    },
+    {
+      "date": "2026-05-14",
+      "description": "ROOKVALE ACCOUNTANTS",
+      "moneyInPence": null,
+      "moneyOutPence": 7505,
+      "runningBalancePence": 319171
+    },
+    {
+      "date": "2026-05-16",
+      "description": "MEREVALE HOME CINEMA",
+      "moneyInPence": null,
+      "moneyOutPence": 1505,
+      "runningBalancePence": 317666
+    },
+    {
+      "date": "2026-05-19",
+      "description": "FABLE FAMILY GROCERIES",
+      "moneyInPence": null,
+      "moneyOutPence": 6385,
+      "runningBalancePence": 311281
+    },
+    {
+      "date": "2026-05-22",
+      "description": "FABLE BUILD CONTRACTOR",
+      "moneyInPence": 240056,
+      "moneyOutPence": null,
+      "runningBalancePence": 551337
+    },
+    {
+      "date": "2026-05-24",
+      "description": "ROOKVALE POWER TOOLS",
+      "moneyInPence": null,
+      "moneyOutPence": 13004,
+      "runningBalancePence": 538333
+    },
+    {
+      "date": "2026-05-27",
+      "description": "FABLE TIMBER SUPPLIES",
+      "moneyInPence": null,
+      "moneyOutPence": 8680,
+      "runningBalancePence": 529653
+    },
+    {
+      "date": "2026-05-30",
+      "description": "MEREVALE DIESEL FUEL",
+      "moneyInPence": null,
+      "moneyOutPence": 6861,
+      "runningBalancePence": 522792
+    }
+  ],
+  "unreadable": []
+}

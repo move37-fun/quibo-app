@@ -1,0 +1,37 @@
+{
+  "sourceSha256": "98067ea02eef7852c323f916ae9b943146ef44c291540ed2f4e8e6385e8240de",
+  "sourcePages": 4,
+  "transactionPages": [
+    2
+  ],
+  "rowsPerPage": [
+    20
+  ],
+  "profile": [
+    280,
+    280,
+    [
+      1
+    ],
+    "inout",
+    39,
+    556,
+    115,
+    340,
+    410,
+    485
+  ],
+  "reverseOrder": false,
+  "logoCrop": [
+    25,
+    20,
+    160,
+    85
+  ],
+  "deviations": [
+    "All original text/images removed; reviewed brand crop and vector decoration retained",
+    "Headers and transaction tables reconstructed at source-aligned coordinates",
+    "Fictional GBP ledger replaces missing, inconsistent or foreign-currency content",
+    "Information pages replaced with internal synthetic-document information"
+  ]
+}

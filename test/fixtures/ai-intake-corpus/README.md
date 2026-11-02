@@ -1,10 +1,12 @@
 # AI intake specimen corpus
 
-This directory holds fictional test documents and reviewed expected results. It has **63 registered scenarios and 161 PDFs**. The PDF bytes, source facts, scripted customer answers, and per-scenario `assertions.json` files are versioned together. The original Downloads folder is not needed at runtime.
+This directory holds fictional test documents and reviewed expected results. It has **85 registered scenarios and 183 PDFs**. The PDF bytes, source facts, scripted customer answers, and per-scenario `assertions.json` files are versioned together. The original Downloads folder is not needed at runtime.
 
 `10-uk-bank-statements/` contains 22 user-supplied synthetic bank-layout PDFs. They are fake specimens, not authentic statements from the named providers. Their live staging runs are model probes; review parsed periods, balances, transaction rows, currency, and category proposals against each PDF before marking a provider case verified. Four known non-GBP or mixed-currency samples explicitly assert safe currency rejection.
 
 For staging credentials, migration verification, and the first live run, see [the staging setup guide](../../../docs/ai-corpus-staging-setup.md).
+
+`11-current-bank-statements/` adds 22 marked 2026/27 GBP fixtures (60 pages), one per historical layout. Their independent ledgers and exact transaction/category assertions require successful reconciliation and seven merchant proposals. Historical rejection probes are unchanged. Generate with `python scripts/ai-corpus/build-current-bank-fixtures.py` in an environment containing PyMuPDF 2.1. The generator uses only committed historical PDFs; Downloads originals are never modified. Every generated page is prominently marked and all account data is fictional. Per-layout reconstruction deviations are recorded in `layout.json`. Bank names identify tested specimen layouts, not universal format support.
 
 ## Commands
 

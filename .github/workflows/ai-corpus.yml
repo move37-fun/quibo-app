@@ -115,7 +115,7 @@ jobs:
             selection=()
             while IFS= read -r scenario_id; do
               [ -z "$scenario_id" ] || selection+=(--id "$scenario_id")
-            done < <(printf '%s' "$SCENARIO_IDS" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+            done < <(printf '%s\n' "$SCENARIO_IDS" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
             if [ "${#selection[@]}" -eq 0 ]; then
               echo 'SCENARIO_IDS did not include any scenario IDs.' >&2
               exit 1

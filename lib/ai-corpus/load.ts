@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { isTaxYearOption } from "@/config/tax-rates";
+import { isAiTestTaxYear } from "@/lib/ai-testing/tax-year";
 import type {
   CorpusAssertion,
   CorpusExecutor,
@@ -78,7 +78,7 @@ export function loadCorpusScenario(root: string, id: string): CorpusScenario {
   if (descriptor.path !== descriptor.id)
     throw new Error(`Scenario path differs from ID: ${id}`);
   const taxYear = descriptor.tax_year ?? manifest.tax_year;
-  if (!isTaxYearOption(taxYear))
+  if (!isAiTestTaxYear(taxYear))
     throw new Error(`Unsupported tax year: ${taxYear}`);
   const expected = readJson<ExpectedFile>(within(root, `${id}/expected.json`));
   const oracle = readJson<AssertionFile>(within(root, `${id}/assertions.json`));

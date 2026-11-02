@@ -2,8 +2,8 @@ import { parseListSort } from "@/lib/admin/list-sort";
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ADMIN_ROLE } from "@/config/admin";
-import { isTaxYearOption } from "@/config/tax-rates";
 import type { Profile } from "@/lib/admin/session";
+import { isAiTestTaxYear } from "@/lib/ai-testing/tax-year";
 import { prepareUniqueFiles } from "@/lib/uploads/duplicates";
 import { sanitizeFilename, type UploadFile } from "@/lib/uploads/files";
 import { validateTestUploadFiles } from "./upload-validation";
@@ -35,7 +35,7 @@ export async function createTestCase(
 ) {
   requireActor(input.actor);
   const name = input.name.trim();
-  if (name.length < 3 || name.length > 80 || !isTaxYearOption(input.taxYear))
+  if (name.length < 3 || name.length > 80 || !isAiTestTaxYear(input.taxYear))
     throw new TestCaseError("invalid");
   const id = crypto.randomUUID();
   const { data, error } = await client

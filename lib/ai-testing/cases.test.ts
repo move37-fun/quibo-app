@@ -31,47 +31,50 @@ const pdf = (documentType: "bank" | "credit_card" | "cis", name: string) => ({
 
 beforeEach(() => mocks.prepareUniqueFiles.mockReset());
 
-it("creates an isolated non-deliverable test lead and refuses a non-admin", async () => {
-  const inserted: Record<string, unknown>[] = [];
-  const client = {
-    from: () => ({
-      insert: (row: Record<string, unknown>) => {
-        inserted.push(row);
-        return {
-          select: () => ({
-            single: async () => ({
-              data: { ...row, created_at: "now" },
-              error: null,
+it.each(["2025/26", "2026/27"])(
+  "creates an isolated %s test lead and refuses a non-admin",
+  async (taxYear) => {
+    const inserted: Record<string, unknown>[] = [];
+    const client = {
+      from: () => ({
+        insert: (row: Record<string, unknown>) => {
+          inserted.push(row);
+          return {
+            select: () => ({
+              single: async () => ({
+                data: { ...row, created_at: "now" },
+                error: null,
+              }),
             }),
-          }),
-        };
-      },
-    }),
-  } as unknown as SupabaseClient;
-  await expect(
-    createTestCase(client, {
+          };
+        },
+      }),
+    } as unknown as SupabaseClient;
+    await expect(
+      createTestCase(client, {
+        name: "Case",
+        taxYear,
+        actor: customer,
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await createTestCase(client, {
+      name: " Case ",
+      taxYear,
+      actor: admin,
+    });
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({
       name: "Case",
-      taxYear: "2025/26",
-      actor: customer,
-    }),
-  ).rejects.toMatchObject({ code: "forbidden" });
-  await createTestCase(client, {
-    name: " Case ",
-    taxYear: "2025/26",
-    actor: admin,
-  });
-  expect(inserted).toHaveLength(1);
-  expect(inserted[0]).toMatchObject({
-    name: "Case",
-    is_test: true,
-    consent: false,
-    consent_method: "admin_test",
-    source: "admin_test",
-  });
-  expect(inserted[0].email).toMatch(/@example\.invalid$/);
-  expect(inserted[0].mobile).toMatch(/^test-/);
-  expect(inserted[0]).not.toHaveProperty("session_id");
-});
+      is_test: true,
+      consent: false,
+      consent_method: "admin_test",
+      source: "admin_test",
+    });
+    expect(inserted[0].email).toMatch(/@example\.invalid$/);
+    expect(inserted[0].mobile).toMatch(/^test-/);
+    expect(inserted[0]).not.toHaveProperty("session_id");
+  },
+);
 
 it("filters and pages test cases in the database", async () => {
   const calls: unknown[][] = [];
