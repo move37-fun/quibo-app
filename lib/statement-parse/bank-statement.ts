@@ -368,15 +368,8 @@ export function reconcileBankStatement(
     });
   }
 
-  let opening = statement.openingBalancePence;
+  const opening = statement.openingBalancePence;
   const closing = statement.closingBalancePence;
-  const orderedTransactions = transactionsInDateOrder(statement.transactions);
-  const terminalRunningBalance =
-    statement.periodEnd !== null &&
-    orderedTransactions?.at(-1)?.date === statement.periodEnd &&
-    orderedTransactions.at(-1)?.runningBalancePence !== null &&
-    orderedTransactions.at(-1)?.runningBalancePence !== undefined;
-
   // Row-level balances are additional evidence, not a required field on every
   // payment. Validate each printed anchor against the transcribed movements and
   // the statement endpoints; a missing row anchor alone is not a failure.
@@ -387,34 +380,22 @@ export function reconcileBankStatement(
     (value) => value !== null,
   ).length;
 
-  if (runningBalanceCount > 0 && statement.transactions.length > 0) {
-    if (closing === null && !terminalRunningBalance) {
+  if (runningBalanceCount > 0 && opening !== null && closing !== null) {
+    const rowCheck = reconcileRunningBalanceRows(
+      statement.transactions,
+      closing,
+      opening,
+    );
+    if (!rowCheck.ok) {
       issues.push({
-        code: "missing_balances",
-        detail:
-          "transaction running balances cannot anchor the statement without a printed period-end balance",
-        discrepancyPence: null,
+        code: "balance_mismatch",
+        detail: rowCheck.detail,
+        discrepancyPence: rowCheck.discrepancyPence,
       });
-    } else {
-      const rowCheck = reconcileRunningBalanceRows(
-        statement.transactions,
-        closing,
-        opening,
-        statement.periodStart,
-      );
-      if (!rowCheck.ok) {
-        issues.push({
-          code: "balance_mismatch",
-          detail: rowCheck.detail,
-          discrepancyPence: rowCheck.discrepancyPence,
-        });
-      } else {
-        opening = rowCheck.openingBalancePence;
-      }
     }
   }
 
-  if (opening === null || (closing === null && !terminalRunningBalance)) {
+  if (opening === null || closing === null) {
     // Distinct from a mismatch on purpose: a photo of a middle page is a
     // user-side problem with a different remedy (ask for the full page), not a
     // sign that the model got anything wrong. The two must not share a code.
@@ -424,7 +405,7 @@ export function reconcileBankStatement(
         "the statement did not show both an opening and a closing balance, so it cannot be reconciled",
       discrepancyPence: null,
     });
-  } else if (closing !== null) {
+  } else {
     const moneyIn = sumPence(
       statement.transactions.map((line) => line.moneyInPence ?? 0),
     );
@@ -452,123 +433,60 @@ export function reconcileBankStatement(
   // demand a gated statement and be unable to receive an ungated one.
   return {
     status: "reconciled",
-    statement: (opening === statement.openingBalancePence
-      ? statement
-      : {
-          ...statement,
-          openingBalancePence: opening,
-        }) as Reconciled<ParsedBankStatement>,
+    statement: statement as Reconciled<ParsedBankStatement>,
     issues: [],
   };
 }
 
 function reconcileRunningBalanceRows(
   transactions: readonly ParsedBankTransaction[],
-  closingBalancePence: Pence | null,
-  printedOpeningBalancePence: Pence | null,
-  periodStart: string | null,
+  closingBalancePence: Pence,
+  openingBalancePence: Pence,
 ):
-  | { ok: true; openingBalancePence: Pence }
+  | { ok: true }
   | { ok: false; detail: string; discrepancyPence: Pence | null } {
-  const ascending = transactions.every((line, index) => {
-    const previous = transactions[index - 1];
-    return previous === undefined || previous.date <= line.date;
-  });
-  const descending = transactions.every((line, index) => {
-    const previous = transactions[index - 1];
-    return previous === undefined || previous.date >= line.date;
-  });
-  if (!ascending && !descending) {
+  const ascending = transactions.every(
+    (line, index) => index === 0 || transactions[index - 1].date <= line.date,
+  );
+  const descending = transactions.every(
+    (line, index) => index === 0 || transactions[index - 1].date >= line.date,
+  );
+  if (!ascending && !descending)
     return {
       ok: false,
       detail: "transaction rows did not retain a consistent date order",
       discrepancyPence: null,
     };
-  }
-
-  const chronologicalTransactions = ascending
-    ? transactions
-    : [...transactions].reverse();
-  let openingBalancePence = printedOpeningBalancePence;
-
-  const firstTransaction = chronologicalTransactions[0];
-  if (
-    openingBalancePence !== null &&
-    periodStart !== null &&
-    firstTransaction?.date === periodStart &&
-    firstTransaction.runningBalancePence === openingBalancePence
-  ) {
-    // Some statements label the end-of-day balance on the first covered date as
-    // the opening figure. When it exactly matches that day's first printed row
-    // balance, use the row's movement to recover the preceding balance and let
-    // every subsequent anchor and the period-end total verify it.
-    openingBalancePence -=
-      (firstTransaction.moneyInPence ?? 0) -
-      (firstTransaction.moneyOutPence ?? 0);
-  }
-
-  if (openingBalancePence === null) {
-    let movementToAnchor = 0;
-    for (const line of chronologicalTransactions) {
-      movementToAnchor += (line.moneyInPence ?? 0) - (line.moneyOutPence ?? 0);
-      if (line.runningBalancePence != null) {
-        openingBalancePence = line.runningBalancePence - movementToAnchor;
+  // A same-date ledger has no date-based direction. Either printed orientation
+  // must independently satisfy the fixed endpoints AND every supplied anchor.
+  const candidates =
+    ascending && descending
+      ? [transactions, [...transactions].reverse()]
+      : [ascending ? transactions : [...transactions].reverse()];
+  let discrepancy: Pence | null = null;
+  for (const rows of candidates) {
+    let balance = openingBalancePence;
+    let matches = true;
+    for (const line of rows) {
+      balance += (line.moneyInPence ?? 0) - (line.moneyOutPence ?? 0);
+      if (
+        line.runningBalancePence != null &&
+        balance !== line.runningBalancePence
+      ) {
+        discrepancy = line.runningBalancePence - balance;
+        matches = false;
         break;
       }
     }
+    if (matches && balance === closingBalancePence) return { ok: true };
+    if (matches) discrepancy = closingBalancePence - balance;
   }
-
-  if (openingBalancePence === null) {
-    return {
-      ok: false,
-      detail:
-        "transaction rows did not include a usable running-balance anchor",
-      discrepancyPence: null,
-    };
-  }
-
-  let expectedBalance = openingBalancePence;
-  for (const line of chronologicalTransactions) {
-    expectedBalance += (line.moneyInPence ?? 0) - (line.moneyOutPence ?? 0);
-    if (
-      line.runningBalancePence != null &&
-      expectedBalance !== line.runningBalancePence
-    ) {
-      return {
-        ok: false,
-        detail:
-          "a printed transaction running balance does not match the transcribed lines",
-        discrepancyPence: line.runningBalancePence - expectedBalance,
-      };
-    }
-  }
-
-  if (closingBalancePence !== null && expectedBalance !== closingBalancePence) {
-    return {
-      ok: false,
-      detail:
-        "transaction running balances and lines did not reconcile to the printed period-end balance",
-      discrepancyPence: closingBalancePence - expectedBalance,
-    };
-  }
-
-  return { ok: true, openingBalancePence };
-}
-
-/** Returns chronological order only when every printed row follows one direction. */
-function transactionsInDateOrder(
-  transactions: readonly ParsedBankTransaction[],
-): readonly ParsedBankTransaction[] | null {
-  const ascending = transactions.every((line, index) => {
-    const previous = transactions[index - 1];
-    return previous === undefined || previous.date <= line.date;
-  });
-  const descending = transactions.every((line, index) => {
-    const previous = transactions[index - 1];
-    return previous === undefined || previous.date >= line.date;
-  });
-  if (!ascending && !descending) return null;
-  return ascending ? transactions : [...transactions].reverse();
+  return {
+    ok: false,
+    detail:
+      "printed transaction running balances do not match the transcribed lines and statement endpoints",
+    discrepancyPence: discrepancy,
+  };
 }
 
 /**
