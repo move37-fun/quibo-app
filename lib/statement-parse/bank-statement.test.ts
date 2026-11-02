@@ -821,17 +821,13 @@ describe("reconcileBankBatch", () => {
     ]);
   });
 
-  it("catches a missing month whose balances give it away", () => {
+  it("allows a date gap even when the balances differ across the unseen period", () => {
     const outcome = reconcileBankBatch([april, june]);
-    expect(outcome.status).toBe("unreconciled");
-    expect(codes(outcome)).toContain("chain_break");
-    expect(issueFor(outcome, "chain_break")?.discrepancyPence).toBe(-5_000);
+    expect(outcome.status).toBe("reconciled");
+    expect(outcome.issues).toEqual([]);
   });
 
-  it("catches a missing month that NETS TO ZERO, which the balances cannot", () => {
-    // This is why the calendar check is not redundant with the balance check. A
-    // skipped month whose money in and out cancel leaves the balances joining up
-    // perfectly; only the dates reveal that a month of trading is absent.
+  it("allows a date gap when balances happen to join across the unseen period", () => {
     const netZeroGap = statement({
       periodStart: "2025-06-06",
       periodEnd: "2025-07-05",
@@ -840,9 +836,21 @@ describe("reconcileBankBatch", () => {
     });
 
     const outcome = reconcileBankBatch([april, netZeroGap]);
+    expect(outcome.status).toBe("reconciled");
+    expect(outcome.issues).toEqual([]);
+  });
+
+  it("still checks balance joins for adjacent periods", () => {
+    const adjacentButBroken = statement({
+      periodStart: "2025-05-06",
+      periodEnd: "2025-06-05",
+      openingBalancePence: 100_000,
+      closingBalancePence: 100_000,
+    });
+
+    const outcome = reconcileBankBatch([april, adjacentButBroken]);
     expect(outcome.status).toBe("unreconciled");
-    expect(codes(outcome)).toEqual(["period_gap"]);
-    expect(codes(outcome)).not.toContain("chain_break");
+    expect(codes(outcome)).toContain("chain_break");
   });
 
   it("catches overlapping periods, which would double-count lines", () => {

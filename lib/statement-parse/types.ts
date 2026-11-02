@@ -206,10 +206,8 @@ export type BatchReconCode =
   | "statement_unreconciled"
   /** A statement lacks the period dates needed to order and chain it. */
   | "missing_period"
-  /** One statement's closing balance ≠ the next one's opening balance. */
+  /** Adjacent statements' closing and opening balances do not match. */
   | "chain_break"
-  /** Calendar days are missing between two statements — the missing-month case. */
-  | "period_gap"
   /** Two statements cover overlapping days, so transactions may be double-counted. */
   | "period_overlap";
 

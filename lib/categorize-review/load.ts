@@ -52,7 +52,7 @@ function reasonFor(kind: string, detail?: string): string {
     case "unchained":
       return detail === "period_unreadable"
         ? "The statement's period dates could not be read, so nothing proves it covers the year."
-        : "The statements do not join up: a month is missing, or one is here twice.";
+        : "The statements overlap or adjacent balances do not match.";
     default:
       return "This batch is not ready to group yet.";
   }

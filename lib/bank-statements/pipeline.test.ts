@@ -1537,6 +1537,29 @@ describe("runCategorize", () => {
     expect(sendGroupsForCategorize).not.toHaveBeenCalled();
   });
 
+  it("categorises reconciled bank statements across an uncovered date gap", async () => {
+    const first = modelResponse({
+      periodStart: "2025-04-06",
+      periodEnd: "2025-05-05",
+    });
+    const second = modelResponse({
+      periodStart: "2025-06-06",
+      periodEnd: "2025-07-05",
+      openingBalance: "1150.00",
+      closingBalance: "1150.00",
+      transactions: [],
+    });
+    getParsedStatementsForBatch.mockResolvedValue([
+      reconciledRowFor(FILE_PATH, first),
+      reconciledRowFor(FILE_B, second),
+    ]);
+
+    await expect(
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
+    ).resolves.toMatchObject({ kind: "ok" });
+    expect(sendGroupsForCategorize).toHaveBeenCalledTimes(1);
+  });
+
   it("refuses a lone undated statement as batch_period_unreadable, NOT unchained", async () => {
     // One statement has no neighbour, so no join could have failed — telling an
     // operator the statements do not join up would send them hunting a missing month

@@ -548,23 +548,10 @@ function reconcileRunningBalanceRows(
 }
 
 /**
- * Prove a batch of statements forms one continuous, gap-free run.
- *
- * A batch is up to a full tax year of monthly statements for one account
- * (`MAX_BANK_STATEMENT_FILES` is 13 for exactly that reason: the year touches April
- * twice), which creates an
- * invariant no single statement can show: each statement's closing balance must
- * be the next one's opening balance, and their periods must join up.
- *
- * THIS IS THE CHECK THAT CATCHES A MISSING MONTH. A subbie who uploads
- * April–June and August–March passes every individual gate and silently
- * understates a year of trading. It costs no extra model calls — it is
- * arithmetic over data already parsed.
- *
- * The two checks are complementary, not redundant:
- *   - the BALANCE join catches a missing month that had transactions;
- *   - the CALENDAR join catches a missing month whose transactions happened to
- *     net to zero, where the balances would still line up.
+ * Prove each statement reconciles and that overlapping statements do not
+ * double-count transactions. Compare balances only where two statement periods
+ * touch; across a genuine date gap, the missing transactions make a balance join
+ * meaningless. Callers derive and disclose the uncovered tax-year periods.
  */
 export function reconcileBankBatch(
   statements: readonly ParsedBankStatement[],
@@ -656,35 +643,25 @@ export function reconcileBankBatch(
     const current = dated[index];
     const next = dated[index + 1];
 
-    if (current.closing !== next.opening) {
-      issues.push({
-        code: "chain_break",
-        detail: `statement ${index + 1}'s closing balance is not statement ${
-          index + 2
-        }'s opening balance: a statement is missing between them, or one was misread`,
-        discrepancyPence: next.opening - current.closing,
-      });
-    }
-
     // 1 day apart is the normal join (a period ends the 5th, the next starts the
     // 6th). 0 is tolerated because some banks print the new period as starting
-    // on the previous closing date. Anything else is a real gap or overlap.
+    // on the previous closing date. Never join balances across a larger gap.
     const gapDays = next.start - current.end;
-    if (gapDays > 1) {
-      issues.push({
-        code: "period_gap",
-        detail: `${gapDays - 1} day(s) between statement ${index + 1} and ${
-          index + 2
-        } are not covered by any statement`,
-        discrepancyPence: null,
-      });
-    } else if (gapDays < 0) {
+    if (gapDays < 0) {
       issues.push({
         code: "period_overlap",
         detail: `statement ${index + 2} starts before statement ${
           index + 1
         } ends, so some lines may be counted twice`,
         discrepancyPence: null,
+      });
+    } else if (gapDays <= 1 && current.closing !== next.opening) {
+      issues.push({
+        code: "chain_break",
+        detail: `statement ${index + 1}'s closing balance is not statement ${
+          index + 2
+        }'s opening balance across an adjacent period`,
+        discrepancyPence: next.opening - current.closing,
       });
     }
   }

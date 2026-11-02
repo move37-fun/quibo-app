@@ -2,10 +2,9 @@
  * Bank- and card-statement parse-status helpers. The per-file summariser itself
  * lives in lib/statement-parse/file-status.ts, shared with the CIS side — see that
  * module's doc for the full rationale (re-derivation, the two-map dedup, the
- * `no_file` index guard). `assessBatchForGrouping` below is now CHAIN-AWARE: it
- * runs bank and credit-card statements through their own gates and their own
- * chain, because the two families can never be joined into one run — see
- * `ReconciledChain`.
+ * `no_file` index guard). `assessBatchForGrouping` runs bank and credit-card
+ * statements through their own evidence gates; bank date gaps are allowed and
+ * surfaced as coverage, while credit-card chain rules remain unchanged.
  */
 
 import type {
@@ -194,7 +193,7 @@ export function summarizeParsedFiles(
 }
 
 /**
- * One continuous run of statements from ONE source, ready to be normalised.
+ * A set of reconciled statements from ONE source, ready to be normalised.
  *
  * A chain rather than a flat list because two document families cannot be
  * chained together: a card's new balance has nothing to do with a current
@@ -209,17 +208,13 @@ export type ReconciledChain =
     };
 
 /**
- * Whether a batch may be GROUPED — i.e. whether its spend lines can honestly
- * be treated as one continuous run of trading.
+ * Whether the reconciled statement lines in a batch may be grouped safely.
  *
- * ⚠️ "EVERY FILE RECONCILED" IS NOT SUFFICIENT, AND THAT IS THE WHOLE POINT OF
- * THIS FUNCTION. `reconcileBankBatch`/`reconcileCardBatch` exist because a
- * subbie who uploads April–June and August–March passes every individual
- * file's balance gate while silently understating a year of trading, and
- * because the same statement uploaded twice under two filenames reconciles
- * twice over — `groupCandidates` has no dedup, so those lines are counted
- * twice. One is an UNDER-claim, the other an OVER-claim, and neither leaves
- * anything on screen looking wrong.
+ * "EVERY FILE RECONCILED" is not sufficient: the same statement uploaded twice
+ * under two filenames reconciles twice over, and `groupCandidates` has no dedup.
+ * Overlaps remain blocked. A gap between valid bank statements is allowed here;
+ * customer Questions must disclose and record acknowledgement of the uncovered
+ * tax-year periods before the customer can continue.
  *
  * Shared for the same reason `summarizeParsedFiles` above is shared: FIVE
  * surfaces must reach the same verdict — the admin categorise route (which
@@ -282,7 +277,8 @@ export interface BlockedFamily {
  *
  * The distinction exists because the two send an operator to do different
  * things, and one of them used to be reported as the other. `broken` means go
- * and find the statement that is missing, duplicated or misread.
+ * and resolve an overlap or an adjacent balance mismatch; a date gap alone is
+ * valid partial coverage and is not a grouping failure.
  * `period_unreadable` means the statements we hold may well be complete — we
  * simply could not read the period line off the one we have, so we cannot
  * prove it covers the year.
@@ -291,11 +287,10 @@ export interface BlockedFamily {
  * BATCH of one. A batch of one bank statement plus one card statement is a
  * batch of TWO and two chains of ONE, and neither chain has a neighbour to gap
  * against — so the "no join to fail" argument is about a chain's own member
- * count, not the batch's. With two or more members IN THE SAME CHAIN an
- * unreadable period also means an ADJACENT PAIR went unchecked, which is the
- * missing-month case again — so that chain reports `broken`, the more serious
- * reading. Widening this to "every issue is missing_period" would quietly
- * downgrade that.
+ * count, not the batch's. With two or more members in the same family, an
+ * unreadable period prevents us from ruling out overlap, so that family reports
+ * `broken`, the more serious reading. Widening this to "every issue is
+ * missing_period" would quietly downgrade that.
  */
 export type BatchUnchainedReason = "broken" | "period_unreadable";
 
