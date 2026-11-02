@@ -100,6 +100,16 @@ describe("buildBankStatementPrompt", () => {
     expect(prompt).toContain("a trailing '-' means negative");
   });
 
+  it("keeps separate transaction-type columns out of merchant narratives", () => {
+    // The current-year First Direct PDF reconciled, but a prefixed CARD/BGC
+    // type split its merchant keys from identical narratives in other layouts.
+    expect(prompt).toContain("Do not prepend or append a separate Type column");
+    expect(prompt).toContain("including its continuation/reference lines");
+    expect(prompt).toContain(
+      "Preserve those words when they are part of the narrative itself",
+    );
+  });
+
   it("uses the printed column when a payment description suggests the opposite direction", () => {
     expect(prompt).toContain(
       "A description such as 'refund' does not determine direction",

@@ -48,337 +48,337 @@
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-01|240707|fable build contractor|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-01|240707|fable build contractor|1/date",
       "operator": "eq",
       "expected": "2026-05-01",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-01|240707|fable build contractor|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-01|240707|fable build contractor|1/moneyInPence",
       "operator": "eq",
       "expected": 240707,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-01|240707|fable build contractor|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-01|240707|fable build contractor|1/moneyOutPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-01|240707|fable build contractor|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-01|240707|fable build contractor|1/runningBalancePence",
       "operator": "eq",
       "expected": 361666,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-03|-13017|rookvale power tools|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-03|-13017|rookvale power tools|1/date",
       "operator": "eq",
       "expected": "2026-05-03",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-03|-13017|rookvale power tools|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-03|-13017|rookvale power tools|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-03|-13017|rookvale power tools|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-03|-13017|rookvale power tools|1/moneyOutPence",
       "operator": "eq",
       "expected": 13017,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-03|-13017|rookvale power tools|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-03|-13017|rookvale power tools|1/runningBalancePence",
       "operator": "eq",
       "expected": 348649,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-05|-8693|fable timber supplies|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-05|-8693|fable timber supplies|1/date",
       "operator": "eq",
       "expected": "2026-05-05",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-05|-8693|fable timber supplies|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-05|-8693|fable timber supplies|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-05|-8693|fable timber supplies|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-05|-8693|fable timber supplies|1/moneyOutPence",
       "operator": "eq",
       "expected": 8693,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-05|-8693|fable timber supplies|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-05|-8693|fable timber supplies|1/runningBalancePence",
       "operator": "eq",
       "expected": 339956,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-07|-6874|merevale diesel fuel|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-07|-6874|merevale diesel fuel|1/date",
       "operator": "eq",
       "expected": "2026-05-07",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-07|-6874|merevale diesel fuel|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-07|-6874|merevale diesel fuel|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-07|-6874|merevale diesel fuel|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-07|-6874|merevale diesel fuel|1/moneyOutPence",
       "operator": "eq",
       "expected": 6874,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-07|-6874|merevale diesel fuel|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-07|-6874|merevale diesel fuel|1/runningBalancePence",
       "operator": "eq",
       "expected": 333082,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-09|-4824|fable safety boots|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-09|-4824|fable safety boots|1/date",
       "operator": "eq",
       "expected": "2026-05-09",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-09|-4824|fable safety boots|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-09|-4824|fable safety boots|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-09|-4824|fable safety boots|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-09|-4824|fable safety boots|1/moneyOutPence",
       "operator": "eq",
       "expected": 4824,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-09|-4824|fable safety boots|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-09|-4824|fable safety boots|1/runningBalancePence",
       "operator": "eq",
       "expected": 328258,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-12|-7526|rookvale accountants|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-12|-7526|rookvale accountants|1/date",
       "operator": "eq",
       "expected": "2026-05-12",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-12|-7526|rookvale accountants|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-12|-7526|rookvale accountants|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-12|-7526|rookvale accountants|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-12|-7526|rookvale accountants|1/moneyOutPence",
       "operator": "eq",
       "expected": 7526,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-12|-7526|rookvale accountants|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-12|-7526|rookvale accountants|1/runningBalancePence",
       "operator": "eq",
       "expected": 320732,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-14|-1526|merevale home cinema|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-14|-1526|merevale home cinema|1/date",
       "operator": "eq",
       "expected": "2026-05-14",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-14|-1526|merevale home cinema|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-14|-1526|merevale home cinema|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-14|-1526|merevale home cinema|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-14|-1526|merevale home cinema|1/moneyOutPence",
       "operator": "eq",
       "expected": 1526,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-14|-1526|merevale home cinema|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-14|-1526|merevale home cinema|1/runningBalancePence",
       "operator": "eq",
       "expected": 319206,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-16|-6406|fable family groceries|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-16|-6406|fable family groceries|1/date",
       "operator": "eq",
       "expected": "2026-05-16",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-16|-6406|fable family groceries|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-16|-6406|fable family groceries|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-16|-6406|fable family groceries|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-16|-6406|fable family groceries|1/moneyOutPence",
       "operator": "eq",
       "expected": 6406,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-16|-6406|fable family groceries|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-16|-6406|fable family groceries|1/runningBalancePence",
       "operator": "eq",
       "expected": 312800,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-18|240763|fable build contractor|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-18|240763|fable build contractor|1/date",
       "operator": "eq",
       "expected": "2026-05-18",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-18|240763|fable build contractor|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-18|240763|fable build contractor|1/moneyInPence",
       "operator": "eq",
       "expected": 240763,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-18|240763|fable build contractor|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-18|240763|fable build contractor|1/moneyOutPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-18|240763|fable build contractor|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-18|240763|fable build contractor|1/runningBalancePence",
       "operator": "eq",
       "expected": 553563,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-21|-13025|rookvale power tools|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-21|-13025|rookvale power tools|1/date",
       "operator": "eq",
       "expected": "2026-05-21",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-21|-13025|rookvale power tools|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-21|-13025|rookvale power tools|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-21|-13025|rookvale power tools|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-21|-13025|rookvale power tools|1/moneyOutPence",
       "operator": "eq",
       "expected": 13025,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-21|-13025|rookvale power tools|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-21|-13025|rookvale power tools|1/runningBalancePence",
       "operator": "eq",
       "expected": 540538,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-23|-8701|fable timber supplies|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-23|-8701|fable timber supplies|1/date",
       "operator": "eq",
       "expected": "2026-05-23",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-23|-8701|fable timber supplies|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-23|-8701|fable timber supplies|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-23|-8701|fable timber supplies|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-23|-8701|fable timber supplies|1/moneyOutPence",
       "operator": "eq",
       "expected": 8701,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-23|-8701|fable timber supplies|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-23|-8701|fable timber supplies|1/runningBalancePence",
       "operator": "eq",
       "expected": 531837,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-25|-6882|merevale diesel fuel|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-25|-6882|merevale diesel fuel|1/date",
       "operator": "eq",
       "expected": "2026-05-25",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-25|-6882|merevale diesel fuel|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-25|-6882|merevale diesel fuel|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-25|-6882|merevale diesel fuel|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-25|-6882|merevale diesel fuel|1/moneyOutPence",
       "operator": "eq",
       "expected": 6882,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-25|-6882|merevale diesel fuel|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-25|-6882|merevale diesel fuel|1/runningBalancePence",
       "operator": "eq",
       "expected": 524955,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-27|-4832|fable safety boots|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-27|-4832|fable safety boots|1/date",
       "operator": "eq",
       "expected": "2026-05-27",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-27|-4832|fable safety boots|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-27|-4832|fable safety boots|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-27|-4832|fable safety boots|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-27|-4832|fable safety boots|1/moneyOutPence",
       "operator": "eq",
       "expected": 4832,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-27|-4832|fable safety boots|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-27|-4832|fable safety boots|1/runningBalancePence",
       "operator": "eq",
       "expected": 520123,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-30|-7534|rookvale accountants|1/date",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-30|-7534|rookvale accountants|1/date",
       "operator": "eq",
       "expected": "2026-05-30",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-30|-7534|rookvale accountants|1/moneyInPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-30|-7534|rookvale accountants|1/moneyInPence",
       "operator": "eq",
       "expected": null,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-30|-7534|rookvale accountants|1/moneyOutPence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-30|-7534|rookvale accountants|1/moneyOutPence",
       "operator": "eq",
       "expected": 7534,
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/transactionsByKey/fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179|2026-05-30|-7534|rookvale accountants|1/runningBalancePence",
+      "path": "/transactionsByKey/e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd|2026-05-30|-7534|rookvale accountants|1/runningBalancePence",
       "operator": "eq",
       "expected": 512589,
       "sourcePath": "expected.json#/source_ground_truth"
