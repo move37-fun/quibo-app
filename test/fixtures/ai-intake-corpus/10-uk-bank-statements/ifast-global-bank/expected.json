@@ -1,0 +1,20 @@
+{
+  "scenario_id": "10-uk-bank-statements/ifast-global-bank",
+  "title": "Synthetic ifast global bank statement",
+  "source_ground_truth": {
+    "specimen": true,
+    "source": "User-supplied synthetic PDF; not an authentic bank statement.",
+    "provider": "ifast-global-bank",
+    "expected_currency": "non-GBP-or-mixed",
+    "review_note": "Live parser and categorizer result must be reviewed against the printed PDF before this scenario is considered verified."
+  },
+  "acceptable_output": {
+    "parser_must_not_silently_convert_foreign_currency_to_gbp": true,
+    "transaction_proposals_are_not_tax_claims": true
+  },
+  "input_files": [
+    "inputs/bank.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "Synthetic provider-layout regression case. A model run is evidence for human review, not the source oracle."
+}

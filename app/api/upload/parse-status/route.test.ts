@@ -480,6 +480,7 @@ describe("POST /api/upload/parse-status", () => {
       async ({ count, state, complete }) => {
         const parsed = parseBankStatementResponse(
           JSON.stringify({
+            statementCurrency: "GBP",
             accountLabel: "Bank",
             accountNumberLast4: "1234",
             periodStart: "2025-04-01",

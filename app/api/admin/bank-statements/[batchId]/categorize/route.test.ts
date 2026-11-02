@@ -439,14 +439,11 @@ describe("POST /api/admin/bank-statements/[batchId]/categorize", () => {
   });
 
   it("409s batch_unchained when every file reconciled but the batch does not join up", async () => {
-    // A MISSING MONTH (April–June plus August–March passes every individual
-    // balance gate while silently understating a year of trading) and an OVERLAP
-    // (the same statement under two filenames, whose lines groupCandidates counts
-    // twice) reach this route as the SAME `unchained` verdict — one under-claims,
-    // one over-claims, and neither is safe to group. The two are told apart with
-    // real statements where the rule lives, lib/bank-statements/parsed-status.test.ts;
-    // what is pinned here is that this route refuses on the verdict rather than
-    // re-implementing the weaker per-file half of it.
+    // An OVERLAP (the same statement under two filenames, whose lines
+    // groupCandidates counts twice) and an adjacent balance mismatch reach this
+    // route as the same `unchained` verdict. Date gaps are allowed as partial
+    // coverage. What is pinned here is that this route refuses on the shared
+    // verdict rather than re-implementing the weaker per-file check.
     assessBatchForGrouping.mockReturnValue({
       kind: "unchained",
       reason: "broken",

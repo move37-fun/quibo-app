@@ -143,7 +143,7 @@ async function progress() {
   });
 }
 
-it("restores a deleted September into the full chain, coverage and all payments", async () => {
+it("restores a deleted September into coverage and all payments", async () => {
   await upload(original);
   for (let index = 0; index < files.length; index++)
     await read(original, index, files[index].path);
@@ -152,8 +152,8 @@ it("restores a deleted September into the full chain, coverage and all payments"
     "select remove_canonical_customer_document($1,'bank-statements',$2,$3)",
     [lead, original, files[5].path],
   );
-  expect((await progress()).categorised).toBe("unchained");
-  expect(isAiReviewComplete(await progress())).toBe(false);
+  expect((await progress()).categorised).toBe("done");
+  expect(isAiReviewComplete(await progress())).toBe(true);
   expect(
     await upload(restored, [
       { ...files[5], path: "lead/restored-september.pdf" },

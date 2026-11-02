@@ -99,17 +99,13 @@ describe("specimen statements — the batch", () => {
     ).toBe("reconciled");
   });
 
-  it("a NON-contiguous subset is correctly refused", () => {
-    // The trap worth proving, because it is the one a tester falls into: dropping
-    // a middle statement leaves each file individually valid, so only the batch
-    // check catches it. If this ever passed, the fixture set would be useless as
-    // a test of the chain.
+  it("accepts a NON-contiguous subset as partial coverage", () => {
+    // A date gap does not invalidate individually reconciled statements. The
+    // caller reports uncovered tax-year periods; this helper checks overlaps and
+    // balance joins only where adjacent statements touch.
     const holed = [expected[0], expected[1], expected[3]].map(asStatement);
     const outcome = reconcileBankBatch(holed);
-    expect(outcome.status).toBe("unreconciled");
-    if (outcome.status === "unreconciled") {
-      expect(outcome.issues.map((i) => i.code)).toContain("chain_break");
-    }
+    expect(outcome.status).toBe("reconciled");
   });
 });
 

@@ -17,8 +17,8 @@ afterEach(async () => {
 
 it("registers every imported scenario with an executor and a checked assertion", () => {
   const scenarios = listCorpusScenarios(root);
-  expect(scenarios).toHaveLength(41);
-  expect(new Set(scenarios.map((scenario) => scenario.id)).size).toBe(41);
+  expect(scenarios).toHaveLength(63);
+  expect(new Set(scenarios.map((scenario) => scenario.id)).size).toBe(63);
   expect(scenarios.every((scenario) => scenario.assertions.length > 0)).toBe(
     true,
   );
@@ -42,6 +42,79 @@ it("pins the corrected 13-bank and renamed-DOCX upload behavior", () => {
   );
 });
 
+it("registers every synthetic UK provider statement and explicitly rejects non-GBP samples", () => {
+  const providers = [
+    "bank-of-scotland",
+    "barclays",
+    "first-direct",
+    "halifax",
+    "handelsbanken",
+    "hsbc",
+    "ifast-global-bank",
+    "kroo-bank",
+    "lloyds",
+    "metro-bank",
+    "monzo",
+    "nationwide",
+    "natwest",
+    "revolut",
+    "royal-bank-of-scotland",
+    "skrill",
+    "standard-chartered",
+    "starling-bank",
+    "the-co-operative-bank",
+    "ulster-bank",
+    "virgin-money",
+    "wise",
+  ];
+  for (const provider of providers) {
+    const scenario = loadCorpusScenario(
+      root,
+      `10-uk-bank-statements/${provider}`,
+    );
+    expect(scenario.executor).toBe("live");
+    expect(scenario.inputs).toHaveLength(1);
+    expect(scenario.inputs[0]?.documentType).toBe("bank");
+  }
+  for (const provider of [
+    "ifast-global-bank",
+    "skrill",
+    "standard-chartered",
+    "wise",
+  ]) {
+    const scenario = loadCorpusScenario(
+      root,
+      `10-uk-bank-statements/${provider}`,
+    );
+    expect(scenario.assertions).toContainEqual(
+      expect.objectContaining({
+        path: "/documents/0/code",
+        operator: "eq",
+        expected: "unsupported_currency",
+      }),
+    );
+  }
+});
+
+it("uses a scenario-specific tax year when a statement belongs to another offered year", async () => {
+  const temporary = await mkdtemp(join(tmpdir(), "quibo-oracle-tax-year-"));
+  temporaryRoots.push(temporary);
+  await cp(root, temporary, { recursive: true });
+  const manifestPath = join(temporary, "00-manifest/scenarios.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.scenarios[0].tax_year = "2024/25";
+  await writeFile(manifestPath, JSON.stringify(manifest));
+
+  expect(
+    loadCorpusScenario(temporary, "01-full-journey/01-twelve-month-extraction")
+      .taxYear,
+  ).toBe("2024/25");
+  expect(
+    loadCorpusScenario(temporary, "02-parser-formats/01-clean-bank-card-cis")
+      .taxYear,
+  ).toBe("2025/26");
+});
+
 it("labels the known wrong-year coverage gap instead of counting it as a pass", () => {
   const scenario = loadCorpusScenario(root, "03-reconciliation/wrong-year-set");
   expect(scenario.knownDefect).toBe(true);
@@ -54,7 +127,7 @@ it("gives every model probe an assertion tied to a human source, not model outpu
   const probes = listCorpusScenarios(root).filter(
     (scenario) => scenario.resultType === "live_model_probe",
   );
-  expect(probes).toHaveLength(8);
+  expect(probes).toHaveLength(30);
   for (const probe of probes) {
     expect(
       probe.assertions.some(

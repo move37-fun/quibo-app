@@ -16,17 +16,17 @@ afterEach(async () => {
   );
 });
 
-it("registers all 41 scenarios and verifies every source or generated PDF", async () => {
+it("registers all 63 scenarios and verifies every source or generated PDF", async () => {
   const result = await validateCorpus(source);
   expect(result.errors).toEqual([]);
-  expect(new Set(result.scenarioIds).size).toBe(41);
+  expect(new Set(result.scenarioIds).size).toBe(63);
   const inventory = JSON.parse(
     await readFile(join(source, "00-manifest/hashes.json"), "utf8"),
   ) as { files: Record<string, { sha256: string; generated?: boolean }> };
   const pdfs = Object.keys(inventory.files).filter(
     (path) => path.endsWith(".pdf") && !path.startsWith("00-manifest/recipes/"),
   );
-  expect(pdfs).toHaveLength(139);
+  expect(pdfs).toHaveLength(161);
   expect(
     Object.keys(inventory.files).filter((path) => path.endsWith(".jpg")),
   ).toHaveLength(1);
