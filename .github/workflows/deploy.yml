@@ -126,11 +126,10 @@ jobs:
           fi
 
       - name: Setup Supabase CLI
-        # Pin to an exact version once the flow is validated (avoids a CLI release
-        # silently changing `db push` prompt/flag behaviour).
+        # Pin the version: newer CLI releases can change database-command target defaults.
         uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 2.84.2
 
       # Apply migrations BEFORE deploying the worker: new code may depend on new
       # schema, so the schema must exist first. `db push` is forward-only and a
@@ -150,7 +149,7 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
         run: |
           supabase link --project-ref "${{ steps.target.outputs.supabase_ref }}"
-          supabase db push --include-all
+          supabase db push --include-all --linked
 
       # Renderer changes ship after the additive migration and before caller code.
       # Unrelated app changes leave the historical renderer/image untouched.
