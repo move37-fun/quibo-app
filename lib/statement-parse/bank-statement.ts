@@ -65,8 +65,9 @@ const BANK_SHAPE = `{
  * `BankTransaction` in lib/bank-feed/types.ts, where a copied Plaid payload
  * would have flipped every expense on a tax return.
  *
- * Overdrawn balances are the one place a negative figure is legitimate, hence
- * the parenthesis rule scoped explicitly to the two balance fields.
+ * Overdrawn balances are legitimate in statement-level and per-row balances,
+ * so preserve their printed sign while keeping payment direction in its own
+ * labelled money-in / money-out field.
  *
  * "documentKind" is OPTIONAL here, unlike the card family's own required field
  * (card-statement.ts) — see the asymmetric-tolerance comment on the schema field
@@ -81,7 +82,7 @@ const BANK_RULES = `Bank statement rules:
 - Decide payment direction only from the printed IN or OUT column. A description such as 'refund' does not determine direction; a refund-labelled payment may be in OUT. Use any printed running balances to resolve column alignment. If the column is unclear, report the row in unreadable. Never change a printed figure or omit a payment.
 - A balance-only row at the start or end of the transaction table shows a running balance but no figure in either payment column. It is the exception to the printed-line rule above, even if it has a date or uses different wording. Put its printed figure in openingBalance or closingBalance and omit the row from transactions. Examples include "Opening balance", "Closing balance", "BALANCE BROUGHT FORWARD" and "BALANCE CARRIED FORWARD". Include every actual payment line, even if its description mentions a balance. If a row is ambiguous, mark it unreadable rather than omitting it.
 - When each payment row has a printed running balance, include that exact figure in its runningBalance field; set it to null only when that row has no printed running balance. Keep transaction rows in the order they appear in the statement. A statement-level account balance may be closingBalance only when the document identifies it as the balance at the end of this statement period. If the first transaction is on the period start date and its printed running figure is the displayed balance for that date, set openingBalance to null; that displayed figure already includes the transaction. Do not calculate openingBalance or closingBalance.
-- Only "openingBalance" and "closingBalance" may be negative. If a balance is overdrawn, write it in parentheses, e.g. "(120.45)".
+- Only balance fields ("openingBalance", "closingBalance", and "runningBalance") may be negative. Preserve the printed polarity: a trailing '-' means negative and a trailing '+' means positive. For example, transcribe "£67.39-" as "(67.39)" and "£2.61+" as "2.61". Apply equivalent printed CR/DR markers according to their meaning. Do not omit a printed negative sign.
 - If the opening or closing balance is not printed on the document, set that field to null rather than supplying a figure that is not printed.
 - Record the account number as its last four digits only. Never write the full account number or the sort code.
 - "documentKind": if you can tell what this document actually is, say so: "bank_statement" for a current/savings account statement, "credit_card_statement" for a credit card statement, or "other" for anything else. If you are not sure, leave this field out rather than guessing.`;

@@ -93,6 +93,11 @@ describe("buildBankStatementPrompt", () => {
     expect(prompt).toContain("Never use a minus sign");
   });
 
+  it("preserves negative signs on overdrawn running balances", () => {
+    expect(prompt).toContain('"openingBalance", "closingBalance", and "runningBalance"');
+    expect(prompt).toContain("a trailing '-' means negative");
+  });
+
   it("uses the printed column when a payment description suggests the opposite direction", () => {
     expect(prompt).toContain(
       "A description such as 'refund' does not determine direction",
