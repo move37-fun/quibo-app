@@ -198,13 +198,6 @@ export function parseBankStatementResponse(
   }
   const body = validated.data;
 
-  if (body.statementCurrency !== "GBP") {
-    return {
-      ok: false,
-      error: `unsupported_currency: the statement currency is ${body.statementCurrency ?? "unknown"}, not GBP`,
-    };
-  }
-
   // ASYMMETRIC TOLERANCE, DELIBERATE. Unlike the card side's `documentKind` (which
   // is REQUIRED and refuses on ANY value other than "credit_card_statement"), this
   // refuses ONLY when the model POSITIVELY reports a kind other than
@@ -225,6 +218,13 @@ export function parseBankStatementResponse(
     return {
       ok: false,
       error: `source_mismatch: the model read this as "${body.documentKind}", not a bank statement`,
+    };
+  }
+
+  if (body.statementCurrency !== "GBP") {
+    return {
+      ok: false,
+      error: `unsupported_currency: the statement currency is ${body.statementCurrency ?? "unknown"}, not GBP`,
     };
   }
 

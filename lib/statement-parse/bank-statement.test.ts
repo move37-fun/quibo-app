@@ -470,6 +470,15 @@ describe("parseBankStatementResponse", () => {
       expect(result.error).toContain("source_mismatch");
     });
 
+    it("reports a wrong document before the currency is unknown", () => {
+      const result = parseBankStatementResponse(
+        response({ documentKind: "other", statementCurrency: null }),
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toContain("source_mismatch");
+    });
+
     it("REFUSES a non-GBP statement before its reconciled numbers can be treated as pounds", () => {
       const result = parseBankStatementResponse(
         response({ statementCurrency: "other" }),
