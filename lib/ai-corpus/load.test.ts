@@ -148,7 +148,8 @@ it("registers every synthetic UK provider statement and explicitly rejects non-G
         path: "/runStatus",
         operator: "eq",
         expected: "completed",
-        sourcePath: "expected.json#/source_ground_truth/expected_processability",
+        sourcePath:
+          "expected.json#/source_ground_truth/expected_processability",
       }),
     );
   }

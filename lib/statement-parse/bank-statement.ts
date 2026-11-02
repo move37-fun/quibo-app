@@ -502,8 +502,7 @@ function reconcileRunningBalanceRows(
   if (openingBalancePence === null) {
     let movementToAnchor = 0;
     for (const line of chronologicalTransactions) {
-      movementToAnchor +=
-        (line.moneyInPence ?? 0) - (line.moneyOutPence ?? 0);
+      movementToAnchor += (line.moneyInPence ?? 0) - (line.moneyOutPence ?? 0);
       if (line.runningBalancePence != null) {
         openingBalancePence = line.runningBalancePence - movementToAnchor;
         break;
@@ -514,15 +513,15 @@ function reconcileRunningBalanceRows(
   if (openingBalancePence === null) {
     return {
       ok: false,
-      detail: "transaction rows did not include a usable running-balance anchor",
+      detail:
+        "transaction rows did not include a usable running-balance anchor",
       discrepancyPence: null,
     };
   }
 
   let expectedBalance = openingBalancePence;
   for (const line of chronologicalTransactions) {
-    expectedBalance +=
-      (line.moneyInPence ?? 0) - (line.moneyOutPence ?? 0);
+    expectedBalance += (line.moneyInPence ?? 0) - (line.moneyOutPence ?? 0);
     if (
       line.runningBalancePence != null &&
       expectedBalance !== line.runningBalancePence
