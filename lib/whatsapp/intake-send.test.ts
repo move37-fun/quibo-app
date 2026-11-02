@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   allowed: true,
   send: vi.fn(),
   insert: vi.fn(),
+  insertFails: false,
   audit: vi.fn(),
 }));
 vi.mock("@/lib/env", () => ({ readEnv: (key: string) => h.env[key] }));
@@ -26,7 +27,10 @@ vi.mock("@/lib/supabase/server", () => ({
         h.insert(row);
         return {
           select: () => ({
-            single: async () => ({ data: { id: "msg-1" }, error: null }),
+            single: async () =>
+              h.insertFails
+                ? { data: null, error: { message: "offline" } }
+                : { data: { id: "msg-1" }, error: null },
           }),
         };
       },
@@ -49,6 +53,7 @@ const input = {
 beforeEach(() => {
   vi.clearAllMocks();
   h.allowed = true;
+  h.insertFails = false;
   h.env = {
     LEAD_FORM_TEMPLATE_SID: "HX_facebook",
     LEAD_FORM_ESTIMATE_TEMPLATE_SID: "HX_facebook_estimate",
@@ -177,6 +182,42 @@ it("sends returning customers the dedicated template and records the message", a
       metadata: expect.objectContaining({
         via: "return_link_automation",
         templateSid: "HX_return",
+      }),
+    }),
+  );
+});
+
+it("stores the preassigned tracking message id for an automated link", async () => {
+  h.send.mockResolvedValueOnce({
+    ok: true,
+    sid: "SM-tracked",
+    body: "Continue: https://quibo.co.uk/go/opaque",
+    trackingMessageId: "11111111-1111-4111-8111-111111111111",
+  });
+  await sendIntakeLink(input);
+  expect(h.insert).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: "11111111-1111-4111-8111-111111111111",
+      body: "Continue: https://quibo.co.uk/go/opaque",
+    }),
+  );
+});
+it("keeps the tracking UUID in the audit trail if automated history insert fails", async () => {
+  h.insertFails = true;
+  h.send.mockResolvedValueOnce({
+    ok: true,
+    sid: "SM-tracked",
+    body: "Tracked link",
+    trackingMessageId: "11111111-1111-4111-8111-111111111111",
+  });
+  await sendIntakeLink(input);
+  expect(h.audit).toHaveBeenCalledWith(
+    expect.objectContaining({
+      subjectId: "11111111-1111-4111-8111-111111111111",
+      metadata: expect.objectContaining({
+        trackingMessageId: "11111111-1111-4111-8111-111111111111",
+        twilioSid: "SM-tracked",
+        persisted: false,
       }),
     }),
   );

@@ -44,7 +44,7 @@ export const metadata: Metadata = {
  * on every deploy with no policy change. On a legal page that date is the
  * evidence of when a disclosure was published, so it has to be a decision.
  */
-const LAST_UPDATED = "19 October 2026";
+const LAST_UPDATED = "30 October 2026";
 
 /**
  * One sub-processor as a list item: who, what for, where, and — for a
@@ -168,6 +168,13 @@ export default function Privacy() {
           <p className="text-muted-foreground mt-4 max-w-xl">
             If you go on to become a customer and ask us to prepare a refund
             claim, we also process the information needed to do that work:
+          </p>
+          <p className="text-muted-foreground mt-4 max-w-xl">
+            When we send you a Quibo link on WhatsApp, we may record whether the
+            link was followed and when. This helps us see where someone may need
+            help completing their request. Automatic link previews are excluded
+            where we can identify them, so a click record is not proof of who
+            opened the link.
           </p>
           <ul className="text-muted-foreground mt-4 max-w-xl list-disc space-y-2 pl-5">
             <li>
@@ -373,6 +380,12 @@ export default function Privacy() {
               above. We do not undertake to hold them for you, so keep your own
               copies: if HMRC asks to see them, it asks you, not us. You can ask
               us to delete anything you have uploaded at any time.
+            </li>
+            <li>
+              <strong>WhatsApp link activity</strong>: we keep the link and any
+              recorded click with the related message while managing your
+              enquiry. When that message history is deleted, we delete its link
+              activity too.
             </li>
           </ul>
           <p className="text-muted-foreground mt-4 max-w-xl">

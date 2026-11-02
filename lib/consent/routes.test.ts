@@ -57,6 +57,7 @@ describe("isCredentialBearingRoute", () => {
     expect(isCredentialBearingRoute("/upload/tok_abcdef")).toBe(true);
     expect(isCredentialBearingRoute("/estimate/tok_abcdef")).toBe(true);
     expect(isCredentialBearingRoute("/connect/tok_abcdef")).toBe(true);
+    expect(isCredentialBearingRoute("/go/opaque-message-link")).toBe(true);
     expect(isCredentialBearingRoute("/upload")).toBe(true);
   });
 
@@ -76,6 +77,7 @@ describe("isCredentialBearingRoute", () => {
     expect(isCredentialBearingRoute("/uploads-guide")).toBe(false);
     expect(isCredentialBearingRoute("/estimates-explained")).toBe(false);
     expect(isCredentialBearingRoute("/connections")).toBe(false);
+    expect(isCredentialBearingRoute("/going-public")).toBe(false);
   });
 
   // ⚠️ THE TWO LISTS ANSWER DIFFERENT QUESTIONS and must never be merged: the

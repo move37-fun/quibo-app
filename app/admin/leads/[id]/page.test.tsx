@@ -18,6 +18,18 @@ import LeadDetailTabs from "@/components/admin/LeadDetailTabs";
 import type { LeadDetail } from "@/lib/admin/lead-detail";
 import LeadDetailPage from "./page";
 
+const messageState = vi.hoisted(() => ({
+  messages: [] as LeadDetail["messages"],
+}));
+vi.mock("@/lib/whatsapp/click-status", () => ({
+  loadClickStatuses: async () => ({
+    "tracked-message": {
+      status: "click_recorded",
+      firstClickedAt: "2026-10-30T12:00:00Z",
+    },
+  }),
+}));
+
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
   notFound: () => {
@@ -116,10 +128,10 @@ vi.mock("@/lib/admin/lead-detail", async (importOriginal) => ({
         ],
       },
     ],
-    messages: [],
+    messages: messageState.messages,
     notes: [],
     auditTrail: [],
-    waContact: null,
+    waContact: messageState.messages.length ? "+447911123456" : null,
     waWindowOpen: false,
     importBatch: null,
     artifacts: null,
@@ -152,6 +164,27 @@ vi.mock("@/lib/admin/ai-admission-status", () => ({
 afterEach(() => {
   cleanup();
   costState.available = false;
+  messageState.messages = [];
+});
+
+it("shows a clicked WhatsApp message on the lead's Messages tab", async () => {
+  messageState.messages = [
+    {
+      id: "tracked-message",
+      direction: "outbound",
+      channel: "whatsapp",
+      body: "Continue here",
+      status: "delivered",
+      sent_at: "2026-10-30T11:00:00Z",
+      handled_at: null,
+    },
+  ] as LeadDetail["messages"];
+  const tree = await LeadDetailPage({
+    params: Promise.resolve({ id: "lead-1" }),
+    searchParams: Promise.resolve({ tab: "messages" }),
+  });
+  render(findTabs(tree));
+  expect(screen.getByText("Click recorded")).toBeTruthy();
 });
 
 /** Render the real tabs returned by the server page, excluding unrelated sidebar controls. */

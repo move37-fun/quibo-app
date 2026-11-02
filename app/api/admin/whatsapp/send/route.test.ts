@@ -21,11 +21,12 @@ const state = vi.hoisted(() => ({
       name: "statements_reminder_day2",
       language: "en_GB",
       body: "Hi {{1}}, it's Gabriel at Quibo.",
-      variables: { "1": "Dave" },
+      variables: { "1": "Dave" } as Record<string, string>,
     },
   ],
   templatesOk: true,
   inserted: null as Record<string, unknown> | null,
+  insertFails: false,
   /** Rows the mocked `leads` select returns — the opt-in lookup reads these. */
   leadRows: [] as {
     id: string;
@@ -103,7 +104,10 @@ vi.mock("@/lib/admin/data", () => ({
           state.inserted = row;
           return {
             select: () => ({
-              single: async () => ({ data: { id: "m1", ...row }, error: null }),
+              single: async () =>
+                state.insertFails
+                  ? { data: null, error: { message: "offline" } }
+                  : { data: { id: "m1", ...row }, error: null },
             }),
           };
         },
@@ -165,8 +169,18 @@ function req(body: unknown) {
 
 beforeEach(() => {
   state.windowOpen = true;
+  state.templates = [
+    {
+      sid: SID,
+      name: "statements_reminder_day2",
+      language: "en_GB",
+      body: "Hi {{1}}, it's Gabriel at Quibo.",
+      variables: { "1": "Dave" },
+    },
+  ];
   state.templatesOk = true;
   state.inserted = null;
+  state.insertFails = false;
   state.leadRows = [];
   state.leadsError = null;
   state.isTestLead = false;
@@ -177,6 +191,22 @@ beforeEach(() => {
 });
 
 describe("template sends and the 24h window", () => {
+  it("refuses an approved template with a fixed Quibo URL that cannot be tracked", async () => {
+    state.templates = [
+      {
+        sid: SID,
+        name: "fixed_link",
+        language: "en_GB",
+        body: "Continue at https://quibo.co.uk/upload/private",
+        variables: {},
+      },
+    ];
+    const res = await POST(
+      req({ to: CONTACT, contentSid: SID, variables: {} }),
+    );
+    expect(res.status).toBe(400);
+    expect(sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
   it("SENDS A TEMPLATE WITH THE WINDOW CLOSED — the whole point", async () => {
     state.windowOpen = false;
     const res = await POST(
@@ -259,6 +289,51 @@ describe("server-side re-validation of the template", () => {
 });
 
 describe("what gets recorded", () => {
+  it("stores the tracked body and preassigned id for a staff WhatsApp link", async () => {
+    sendWhatsAppMessage.mockResolvedValueOnce({
+      ok: true,
+      sid: "SM-tracked",
+      status: "queued",
+      body: "Visit https://quibo.co.uk/go/opaque",
+      trackingMessageId: "22222222-2222-4222-8222-222222222222",
+    } as never);
+    const response = await POST(
+      req({ to: CONTACT, body: "Visit https://quibo.co.uk/upload/private" }),
+    );
+    expect(state.inserted).toEqual(
+      expect.objectContaining({
+        id: "22222222-2222-4222-8222-222222222222",
+        body: "Visit https://quibo.co.uk/go/opaque",
+      }),
+    );
+    expect((await response.json()).message.linkClickStatus).toBe(
+      "no_click_recorded",
+    );
+  });
+  it("audits the tracking UUID when staff history persistence fails", async () => {
+    state.insertFails = true;
+    sendWhatsAppMessage.mockResolvedValueOnce({
+      ok: true,
+      sid: "SM-tracked",
+      status: "queued",
+      body: "Visit https://quibo.co.uk/go/opaque",
+      trackingMessageId: "22222222-2222-4222-8222-222222222222",
+    } as never);
+    const response = await POST(
+      req({ to: CONTACT, body: "Visit https://quibo.co.uk/upload/private" }),
+    );
+    expect(response.status).toBe(200);
+    expect(logAdminAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subjectId: "22222222-2222-4222-8222-222222222222",
+        metadata: expect.objectContaining({
+          trackingMessageId: "22222222-2222-4222-8222-222222222222",
+          twilioSid: "SM-tracked",
+          persisted: false,
+        }),
+      }),
+    );
+  });
   it("stores the body Twilio rendered, not an empty string", async () => {
     state.windowOpen = false;
     await POST(

@@ -1,5 +1,7 @@
 name: AI intake corpus
 
+# Avoid setup-node's cache restore while GitHub cache egress is quota-limited.
+
 on:
   pull_request:
     branches: [develop, main]
@@ -28,7 +30,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       - name: Generate calculation candidates
         run: npm run corpus:update-derived -- test/fixtures/ai-intake-corpus "$RUNNER_TEMP/ai-corpus-derived"
@@ -53,7 +55,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       - name: Generate reviewed candidate
         run: npm run corpus:update-derived -- test/fixtures/ai-intake-corpus "$RUNNER_TEMP/ai-corpus-derived"
@@ -91,7 +93,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
-          cache: npm
+          package-manager-cache: false
       - run: npm ci
       - name: Refuse missing staging capability
         run: test -n "$AI_CORPUS_RUN_TOKEN"
