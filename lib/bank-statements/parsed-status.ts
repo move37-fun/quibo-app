@@ -212,9 +212,9 @@ export type ReconciledChain =
  *
  * "EVERY FILE RECONCILED" is not sufficient: the same statement uploaded twice
  * under two filenames reconciles twice over, and `groupCandidates` has no dedup.
- * Overlaps remain blocked. A gap between valid bank statements is allowed here;
- * customer Questions must disclose and record acknowledgement of the uncovered
- * tax-year periods before the customer can continue.
+ * Overlaps remain blocked. A gap between valid bank statements is allowed here
+ * and represents partial coverage, not an integrity failure. Coverage surfaces
+ * must keep the uncovered tax-year periods visible.
  *
  * Shared for the same reason `summarizeParsedFiles` above is shared: FIVE
  * surfaces must reach the same verdict — the admin categorise route (which

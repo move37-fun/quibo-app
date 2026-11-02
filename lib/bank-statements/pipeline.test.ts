@@ -262,8 +262,8 @@ function failedCardRowFor(filePath: string) {
  * Two files whose statements each reconcile on their own but do NOT form a run: the
  * SAME period under two filenames — the same statement uploaded twice, which
  * `groupMoneyOut` has no dedup for, so its lines would be counted twice. That is the
- * over-claim half of the `unchained` verdict; the under-claim half (a missing month)
- * is told apart from it where the rule lives, in parsed-status.test.ts.
+ * over-claim half of the `unchained` verdict. Date gaps are now allowed as partial
+ * coverage; parsed-status.test.ts pins that rule and continues to reject overlaps.
  */
 function brokenChainRows() {
   return [reconciledRowFor(FILE_PATH), reconciledRowFor(FILE_B)];
