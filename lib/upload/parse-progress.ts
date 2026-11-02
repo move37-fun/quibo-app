@@ -634,9 +634,9 @@ export function buildMergedParseProgress(
   const views = uploads.flatMap((upload) => upload.files);
 
   // Costs no model call and no read — arithmetic over statements already in memory
-  // (see assessBatchForGrouping's own note). `ready` now requires only at least
-  // ONE family's chain to join up (Task 2, 15 Sep 2026: a family's failure no
-  // longer blocks another family's), so these counts reflect the USABLE families
+  // (see assessBatchForGrouping's own note). `ready` requires at least
+  // ONE family to have usable reconciled statements (Task 2, 15 Sep 2026: a
+  // family's failure no longer blocks another family's), so these counts reflect the USABLE families
   // only — a batch with a blocked card family still shows the bank family's spend,
   // and grows again once the card family also clears. Both counts still stay 0
   // while NO family is usable yet, which reads as a total being reached rather

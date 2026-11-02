@@ -179,6 +179,13 @@ saved attempt's prompt hash with the active published hash and the batch pin
 before retrying. An exceptional one-batch repin needs an exact manifest check
 and audit entry, or a retry may resend the file under the same faulty prompt.
 
+**Bank amounts are GBP-only pence.** The parser must classify the statement's
+currency before returning numeric balances or transactions. Reject non-GBP,
+mixed-currency, or unknown-currency statements with `unsupported_currency`; do
+not transcribe foreign amounts as pounds or combine currencies. The
+`10-uk-bank-statements` corpus includes synthetic non-GBP and mixed-currency
+specimens to keep that boundary covered.
+
 **Assuming balance-only rows use one bank's labels** leaves dated opening and
 closing rows in `transactions`. The prompt must describe them by position and
 empty payment columns, regardless of wording or date. The parser may tolerate

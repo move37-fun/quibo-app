@@ -9,6 +9,7 @@ describe("failureReasonFor", () => {
     ["invalid_response", "ai_response"],
     ["file_unavailable", "generic"],
     ["transport_failed", "generic"],
+    ["unsupported_currency", "unsupported_currency"],
   ])("maps %s to %s", (code, expected) => {
     expect(failureReasonFor(code)).toBe(expected);
   });

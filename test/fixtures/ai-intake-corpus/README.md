@@ -1,6 +1,8 @@
 # AI intake specimen corpus
 
-This directory holds fictional test documents and reviewed expected results. It has **41 registered scenarios and 139 PDFs**. The PDF bytes, source facts, scripted customer answers, and per-scenario `assertions.json` files are versioned together. The original Downloads folder is not needed at runtime.
+This directory holds fictional test documents and reviewed expected results. It has **63 registered scenarios and 161 PDFs**. The PDF bytes, source facts, scripted customer answers, and per-scenario `assertions.json` files are versioned together. The original Downloads folder is not needed at runtime.
+
+`10-uk-bank-statements/` contains 22 user-supplied synthetic bank-layout PDFs. They are fake specimens, not authentic statements from the named providers. Their live staging runs are model probes; review parsed periods, balances, transaction rows, currency, and category proposals against each PDF before marking a provider case verified. Four known non-GBP or mixed-currency samples explicitly assert safe currency rejection.
 
 For staging credentials, migration verification, and the first live run, see [the staging setup guide](../../../docs/ai-corpus-staging-setup.md).
 

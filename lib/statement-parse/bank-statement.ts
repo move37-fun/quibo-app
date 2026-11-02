@@ -43,6 +43,7 @@ import type {
 
 const BANK_SHAPE = `{
   "documentKind": "bank_statement" | "credit_card_statement" | "other" | null,
+  "statementCurrency": "GBP" | "other" | "mixed" | null,
   "accountLabel": string | null,
   "accountNumberLast4": string | null,
   "periodStart": "YYYY-MM-DD" | null,
@@ -50,7 +51,7 @@ const BANK_SHAPE = `{
   "openingBalance": string | null,
   "closingBalance": string | null,
   "transactions": [
-    { "date": "YYYY-MM-DD", "description": string, "moneyIn": string | null, "moneyOut": string | null }
+    { "date": "YYYY-MM-DD", "description": string, "moneyIn": string | null, "moneyOut": string | null, "runningBalance": string | null }
   ],
   "unreadable": [ { "where": string, "reason": string } ]
 }`;
@@ -72,9 +73,11 @@ const BANK_SHAPE = `{
  * and on the refusal check in parseBankStatementResponse below for why.
  */
 const BANK_RULES = `Bank statement rules:
+- Report the currency used by the statement's transaction and balance columns. Use "GBP" only when all returned figures are pounds sterling. Use "other" for a single non-GBP currency, "mixed" when the document combines currencies, and null when the currency cannot be identified. Do not transcribe non-GBP amounts as pounds. For a mixed-currency document, do not combine its sections into one transaction list.
 - Every transaction line is money in OR money out, never both. Put the figure in the field matching the column it is printed in and set the other field to null. Never use a minus sign to show money out.
 - Decide payment direction only from the printed IN or OUT column. A description such as 'refund' does not determine direction; a refund-labelled payment may be in OUT. Use any printed running balances to resolve column alignment. If the column is unclear, report the row in unreadable. Never change a printed figure or omit a payment.
 - A balance-only row at the start or end of the transaction table shows a running balance but no figure in either payment column. It is the exception to the printed-line rule above, even if it has a date or uses different wording. Put its printed figure in openingBalance or closingBalance and omit the row from transactions. Examples include "Opening balance", "Closing balance", "BALANCE BROUGHT FORWARD" and "BALANCE CARRIED FORWARD". Include every actual payment line, even if its description mentions a balance. If a row is ambiguous, mark it unreadable rather than omitting it.
+- When each payment row has a printed running balance, include that exact figure in its runningBalance field; set it to null only when that row has no printed running balance. Keep transaction rows in the order they appear in the statement. A statement-level account balance may be closingBalance only when the document identifies it as the balance at the end of this statement period. Do not calculate openingBalance or closingBalance.
 - Only "openingBalance" and "closingBalance" may be negative. If a balance is overdrawn, write it in parentheses, e.g. "(120.45)".
 - If the opening or closing balance is not printed on the document, set that field to null rather than supplying a figure that is not printed.
 - Record the account number as its last four digits only. Never write the full account number or the sort code.
@@ -112,6 +115,9 @@ export const bankResponseSchema = z.object({
   documentKind: z
     .enum(["bank_statement", "credit_card_statement", "other"])
     .nullish(),
+  // Required so a non-GBP balance cannot pass the GBP arithmetic gate and be
+  // recorded as pounds. Only GBP statements are eligible for this pipeline.
+  statementCurrency: z.enum(["GBP", "other", "mixed"]).nullable(),
   accountLabel: z.string().nullish(),
   accountNumberLast4: z.string().nullish(),
   periodStart: z.string().nullish(),
@@ -124,6 +130,7 @@ export const bankResponseSchema = z.object({
       description: z.string(),
       moneyIn: z.string().nullish(),
       moneyOut: z.string().nullish(),
+      runningBalance: z.string().nullish(),
     }),
   ),
   // REQUIRED, not defaulted to []. If the key is absent we cannot distinguish
@@ -214,6 +221,13 @@ export function parseBankStatementResponse(
     };
   }
 
+  if (body.statementCurrency !== "GBP") {
+    return {
+      ok: false,
+      error: `unsupported_currency: the statement currency is ${body.statementCurrency ?? "unknown"}, not GBP`,
+    };
+  }
+
   const periodStart = optionalIsoDate(body.periodStart, "periodStart");
   if (!periodStart.ok) return { ok: false, error: periodStart.error };
   const periodEnd = optionalIsoDate(body.periodEnd, "periodEnd");
@@ -236,6 +250,11 @@ export function parseBankStatementResponse(
     if (!moneyIn.ok) return { ok: false, error: moneyIn.error };
     const moneyOut = optionalAmount(line.moneyOut, `${where}.moneyOut`);
     if (!moneyOut.ok) return { ok: false, error: moneyOut.error };
+    const runningBalance = optionalAmount(
+      line.runningBalance,
+      `${where}.runningBalance`,
+    );
+    if (!runningBalance.ok) return { ok: false, error: runningBalance.error };
 
     // A model may include a balance-only edge row despite the prompt's exception.
     // Accept recognised balance wording only; an unknown no-amount line stays
@@ -293,6 +312,7 @@ export function parseBankStatementResponse(
       description: line.description,
       moneyInPence: moneyIn.value,
       moneyOutPence: moneyOut.value,
+      runningBalancePence: runningBalance.value,
     });
   }
 
@@ -343,8 +363,54 @@ export function reconcileBankStatement(
     });
   }
 
-  const opening = statement.openingBalancePence;
+  let opening = statement.openingBalancePence;
   const closing = statement.closingBalancePence;
+
+  const runningBalanceValues = statement.transactions.map(
+    (line) => line.runningBalancePence ?? null,
+  );
+  const runningBalanceCount = runningBalanceValues.filter(
+    (value) => value !== null,
+  ).length;
+
+  if (
+    runningBalanceCount > 0 &&
+    runningBalanceCount < statement.transactions.length
+  ) {
+    issues.push({
+      code: "missing_balances",
+      detail:
+        "the statement showed running balances for only some transaction rows",
+      discrepancyPence: null,
+    });
+  } else if (
+    runningBalanceCount === statement.transactions.length &&
+    statement.transactions.length > 0
+  ) {
+    if (closing === null) {
+      issues.push({
+        code: "missing_balances",
+        detail:
+          "transaction running balances cannot anchor the statement without a printed period-end balance",
+        discrepancyPence: null,
+      });
+    } else {
+      const rowCheck = reconcileRunningBalanceRows(
+        statement.transactions,
+        closing,
+        opening,
+      );
+      if (!rowCheck.ok) {
+        issues.push({
+          code: "balance_mismatch",
+          detail: rowCheck.detail,
+          discrepancyPence: rowCheck.discrepancyPence,
+        });
+      } else if (opening === null) {
+        opening = rowCheck.openingBalancePence;
+      }
+    }
+  }
 
   if (opening === null || closing === null) {
     // Distinct from a mismatch on purpose: a photo of a middle page is a
@@ -384,29 +450,120 @@ export function reconcileBankStatement(
   // demand a gated statement and be unable to receive an ungated one.
   return {
     status: "reconciled",
-    statement: statement as Reconciled<ParsedBankStatement>,
+    statement: (opening === statement.openingBalancePence
+      ? statement
+      : {
+          ...statement,
+          openingBalancePence: opening,
+        }) as Reconciled<ParsedBankStatement>,
     issues: [],
   };
 }
 
+function reconcileRunningBalanceRows(
+  transactions: readonly ParsedBankTransaction[],
+  closingBalancePence: Pence,
+  printedOpeningBalancePence: Pence | null,
+):
+  | { ok: true; openingBalancePence: Pence }
+  | { ok: false; detail: string; discrepancyPence: Pence | null } {
+  const chronological = transactions.every(
+    (line) =>
+      line.runningBalancePence !== null &&
+      line.runningBalancePence !== undefined,
+  );
+  if (!chronological) {
+    return {
+      ok: false,
+      detail: "a transaction row was missing its printed running balance",
+      discrepancyPence: null,
+    };
+  }
+
+  const ascending = transactions.every((line, index) => {
+    const previous = transactions[index - 1];
+    return previous === undefined || previous.date <= line.date;
+  });
+  const descending = transactions.every((line, index) => {
+    const previous = transactions[index - 1];
+    return previous === undefined || previous.date >= line.date;
+  });
+  const orders: readonly (readonly ParsedBankTransaction[])[] = ascending
+    ? [transactions]
+    : descending
+      ? [[...transactions].reverse()]
+      : [];
+
+  if (orders.length === 0) {
+    return {
+      ok: false,
+      detail: "transaction rows did not retain a consistent date order",
+      discrepancyPence: null,
+    };
+  }
+
+  const candidates: Pence[] = [];
+  let lastDiscrepancy: Pence | null = null;
+  for (const order of orders) {
+    const first = order[0];
+    if (!first || first.runningBalancePence == null) continue;
+    const firstFlow = (first.moneyInPence ?? 0) - (first.moneyOutPence ?? 0);
+    const inferredOpening = first.runningBalancePence - firstFlow;
+    if (
+      printedOpeningBalancePence !== null &&
+      inferredOpening !== printedOpeningBalancePence
+    ) {
+      lastDiscrepancy = inferredOpening - printedOpeningBalancePence;
+      continue;
+    }
+
+    let previousBalance = first.runningBalancePence;
+    let valid = true;
+    for (const line of order.slice(1)) {
+      if (line.runningBalancePence == null) {
+        valid = false;
+        break;
+      }
+      const expected =
+        previousBalance + (line.moneyInPence ?? 0) - (line.moneyOutPence ?? 0);
+      if (expected !== line.runningBalancePence) {
+        lastDiscrepancy = line.runningBalancePence - expected;
+        valid = false;
+        break;
+      }
+      previousBalance = line.runningBalancePence;
+    }
+    if (!valid) continue;
+
+    if (previousBalance !== closingBalancePence) {
+      lastDiscrepancy = closingBalancePence - previousBalance;
+      continue;
+    }
+    candidates.push(inferredOpening);
+  }
+
+  const distinctCandidates = [...new Set(candidates)];
+  if (distinctCandidates.length === 1) {
+    const openingBalancePence = distinctCandidates[0];
+    if (openingBalancePence !== undefined) {
+      return { ok: true, openingBalancePence };
+    }
+  }
+  return {
+    ok: false,
+    detail:
+      distinctCandidates.length > 1
+        ? "transaction running balances did not establish one unambiguous opening balance"
+        : "transaction running balances did not reconcile to the printed period-end balance",
+    discrepancyPence: lastDiscrepancy,
+  };
+}
+
 /**
- * Prove a batch of statements forms one continuous, gap-free run.
- *
- * A batch is up to a full tax year of monthly statements for one account
- * (`MAX_BANK_STATEMENT_FILES` is 13 for exactly that reason: the year touches April
- * twice), which creates an
- * invariant no single statement can show: each statement's closing balance must
- * be the next one's opening balance, and their periods must join up.
- *
- * THIS IS THE CHECK THAT CATCHES A MISSING MONTH. A subbie who uploads
- * April–June and August–March passes every individual gate and silently
- * understates a year of trading. It costs no extra model calls — it is
- * arithmetic over data already parsed.
- *
- * The two checks are complementary, not redundant:
- *   - the BALANCE join catches a missing month that had transactions;
- *   - the CALENDAR join catches a missing month whose transactions happened to
- *     net to zero, where the balances would still line up.
+ * Prove each statement reconciles and that overlapping statements do not
+ * double-count transactions. Compare balances only where two statement periods
+ * touch; across a genuine date gap, the missing transactions make a balance join
+ * meaningless. Callers derive and disclose the uncovered tax-year periods.
  */
 export function reconcileBankBatch(
   statements: readonly ParsedBankStatement[],
@@ -498,35 +655,25 @@ export function reconcileBankBatch(
     const current = dated[index];
     const next = dated[index + 1];
 
-    if (current.closing !== next.opening) {
-      issues.push({
-        code: "chain_break",
-        detail: `statement ${index + 1}'s closing balance is not statement ${
-          index + 2
-        }'s opening balance: a statement is missing between them, or one was misread`,
-        discrepancyPence: next.opening - current.closing,
-      });
-    }
-
     // 1 day apart is the normal join (a period ends the 5th, the next starts the
     // 6th). 0 is tolerated because some banks print the new period as starting
-    // on the previous closing date. Anything else is a real gap or overlap.
+    // on the previous closing date. Never join balances across a larger gap.
     const gapDays = next.start - current.end;
-    if (gapDays > 1) {
-      issues.push({
-        code: "period_gap",
-        detail: `${gapDays - 1} day(s) between statement ${index + 1} and ${
-          index + 2
-        } are not covered by any statement`,
-        discrepancyPence: null,
-      });
-    } else if (gapDays < 0) {
+    if (gapDays < 0) {
       issues.push({
         code: "period_overlap",
         detail: `statement ${index + 2} starts before statement ${
           index + 1
         } ends, so some lines may be counted twice`,
         discrepancyPence: null,
+      });
+    } else if (gapDays <= 1 && current.closing !== next.opening) {
+      issues.push({
+        code: "chain_break",
+        detail: `statement ${index + 1}'s closing balance is not statement ${
+          index + 2
+        }'s opening balance across an adjacent period`,
+        discrepancyPence: next.opening - current.closing,
       });
     }
   }
