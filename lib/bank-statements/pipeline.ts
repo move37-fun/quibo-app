@@ -197,12 +197,12 @@ async function parseAndReconcile<
 }): Promise<FileReport> {
   const parsed = args.parse(args.raw);
   if (!parsed.ok) {
-    return args.fail(
-      parsed.error.startsWith("source_mismatch:")
-        ? "source_mismatch"
-        : "invalid_response",
-      parsed.error,
-    );
+    const reconCode = parsed.error.startsWith("source_mismatch:")
+      ? "source_mismatch"
+      : parsed.error.startsWith("unsupported_currency:")
+        ? "unsupported_currency"
+        : "invalid_response";
+    return args.fail(reconCode, parsed.error);
   }
 
   const outcome = args.reconcile(parsed.value);

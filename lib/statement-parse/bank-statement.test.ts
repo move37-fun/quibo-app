@@ -18,6 +18,7 @@ function response(over: Record<string, unknown> = {}): string {
   return JSON.stringify({
     accountLabel: "Current Account",
     accountNumberLast4: "1234",
+    statementCurrency: "GBP",
     periodStart: "2025-04-06",
     periodEnd: "2025-05-05",
     openingBalance: "1000.00",
@@ -131,6 +132,13 @@ describe("buildBankStatementPrompt", () => {
 
   it("does not ask for the full account number or sort code", () => {
     expect(prompt).toContain("last four digits");
+  });
+
+  it("requires one explicit currency and refuses mixed or non-GBP amounts", () => {
+    expect(prompt).toContain(
+      '"statementCurrency": "GBP" | "other" | "mixed" | null',
+    );
+    expect(prompt).toContain("Do not transcribe non-GBP amounts as pounds");
   });
 });
 
@@ -460,6 +468,34 @@ describe("parseBankStatementResponse", () => {
       expect(result.ok).toBe(false);
       if (result.ok) return;
       expect(result.error).toContain("source_mismatch");
+    });
+
+    it("REFUSES a non-GBP statement before its reconciled numbers can be treated as pounds", () => {
+      const result = parseBankStatementResponse(
+        response({ statementCurrency: "other" }),
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toContain("unsupported_currency");
+    });
+
+    it("REFUSES a multi-currency statement instead of combining unlike balances", () => {
+      const result = parseBankStatementResponse(
+        response({ statementCurrency: "mixed" }),
+      );
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toContain("unsupported_currency");
+    });
+
+    it("REFUSES a response that omits its currency classification", () => {
+      const { statementCurrency: _currency, ...legacy } = JSON.parse(
+        response(),
+      ) as Record<string, unknown>;
+      const result = parseBankStatementResponse(JSON.stringify(legacy));
+      expect(result.ok).toBe(false);
+      if (result.ok) return;
+      expect(result.error).toContain("statementCurrency");
     });
   });
 });

@@ -155,6 +155,7 @@ function modelResponse(over: Record<string, unknown> = {}): string {
   return JSON.stringify({
     accountLabel: "Current Account",
     accountNumberLast4: "1234",
+    statementCurrency: "GBP",
     periodStart: "2025-04-06",
     periodEnd: "2025-05-05",
     openingBalance: "1000.00",
@@ -1185,6 +1186,33 @@ describe("runParseFile", () => {
       expect(sendCardStatementForParse).not.toHaveBeenCalled();
       expect(recordParsedStatement).toHaveBeenCalledWith(
         expect.objectContaining({ sourceType: "bank", outcome: "failed" }),
+      );
+    });
+
+    it("stores an unsupported-currency refusal with its own code", async () => {
+      sendStatementForParse.mockResolvedValue({
+        ok: true,
+        text: modelResponse({ statementCurrency: "other" }),
+        usage: null,
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "failed", reconCode: "unsupported_currency" },
+      });
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: "bank",
+          outcome: "failed",
+          reconCode: "unsupported_currency",
+        }),
       );
     });
   });

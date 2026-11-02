@@ -43,6 +43,7 @@ import type {
 
 const BANK_SHAPE = `{
   "documentKind": "bank_statement" | "credit_card_statement" | "other" | null,
+  "statementCurrency": "GBP" | "other" | "mixed" | null,
   "accountLabel": string | null,
   "accountNumberLast4": string | null,
   "periodStart": "YYYY-MM-DD" | null,
@@ -72,6 +73,7 @@ const BANK_SHAPE = `{
  * and on the refusal check in parseBankStatementResponse below for why.
  */
 const BANK_RULES = `Bank statement rules:
+- Report the currency used by the statement's transaction and balance columns. Use "GBP" only when all returned figures are pounds sterling. Use "other" for a single non-GBP currency, "mixed" when the document combines currencies, and null when the currency cannot be identified. Do not transcribe non-GBP amounts as pounds. For a mixed-currency document, do not combine its sections into one transaction list.
 - Every transaction line is money in OR money out, never both. Put the figure in the field matching the column it is printed in and set the other field to null. Never use a minus sign to show money out.
 - Decide payment direction only from the printed IN or OUT column. A description such as 'refund' does not determine direction; a refund-labelled payment may be in OUT. Use any printed running balances to resolve column alignment. If the column is unclear, report the row in unreadable. Never change a printed figure or omit a payment.
 - A balance-only row at the start or end of the transaction table shows a running balance but no figure in either payment column. It is the exception to the printed-line rule above, even if it has a date or uses different wording. Put its printed figure in openingBalance or closingBalance and omit the row from transactions. Examples include "Opening balance", "Closing balance", "BALANCE BROUGHT FORWARD" and "BALANCE CARRIED FORWARD". Include every actual payment line, even if its description mentions a balance. If a row is ambiguous, mark it unreadable rather than omitting it.
@@ -113,6 +115,9 @@ export const bankResponseSchema = z.object({
   documentKind: z
     .enum(["bank_statement", "credit_card_statement", "other"])
     .nullish(),
+  // Required so a non-GBP balance cannot pass the GBP arithmetic gate and be
+  // recorded as pounds. Only GBP statements are eligible for this pipeline.
+  statementCurrency: z.enum(["GBP", "other", "mixed"]).nullable(),
   accountLabel: z.string().nullish(),
   accountNumberLast4: z.string().nullish(),
   periodStart: z.string().nullish(),
@@ -192,6 +197,13 @@ export function parseBankStatementResponse(
     return { ok: false, error: describeSchemaError(validated.error) };
   }
   const body = validated.data;
+
+  if (body.statementCurrency !== "GBP") {
+    return {
+      ok: false,
+      error: `unsupported_currency: the statement currency is ${body.statementCurrency ?? "unknown"}, not GBP`,
+    };
+  }
 
   // ASYMMETRIC TOLERANCE, DELIBERATE. Unlike the card side's `documentKind` (which
   // is REQUIRED and refuses on ANY value other than "credit_card_statement"), this

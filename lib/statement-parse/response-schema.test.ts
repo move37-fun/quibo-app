@@ -33,6 +33,7 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     >;
     expect(props).toHaveProperty("transactions");
     expect(props).toHaveProperty("unreadable");
+    expect(props).toHaveProperty("statementCurrency");
   });
 
   it("types EVERY amount field as string, never number", () => {
@@ -65,6 +66,7 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
     const required = BANK_RESPONSE_JSON_SCHEMA.required as string[];
     expect(required).toContain("unreadable");
     expect(required).toContain("transactions");
+    expect(required).toContain("statementCurrency");
   });
 
   it("never requires documentKind — the bank/card asymmetry is deliberate", () => {

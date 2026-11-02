@@ -1,0 +1,21 @@
+{
+  "executor": "live",
+  "runModel": true,
+  "documentTypes": {
+    "inputs/bank.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/runStatus",
+      "operator": "eq",
+      "expected": "completed",
+      "sourcePath": "expected.json#/result_type"
+    },
+    {
+      "path": "/documents/0/code",
+      "operator": "eq",
+      "expected": "unsupported_currency",
+      "sourcePath": "expected.json#/source_ground_truth/expected_currency"
+    }
+  ]
+}

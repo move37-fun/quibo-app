@@ -1,5 +1,5 @@
 {
-  "corpus_version": "2.2.0",
+  "corpus_version": "2.3.0",
   "tax_year": "2025/26",
   "generated_from_repo_branch": "feature/calculator-flow-support",
   "scenarios": [
@@ -52,33 +52,15 @@
       "result_type": "expected"
     },
     {
-      "id": "03-reconciliation/gap-set",
-      "title": "Missing month",
-      "path": "03-reconciliation/gap-set",
-      "result_type": "expected"
-    },
-    {
-      "id": "03-reconciliation/overlap-set",
-      "title": "Overlapping duplicate period",
-      "path": "03-reconciliation/overlap-set",
-      "result_type": "expected"
-    },
-    {
-      "id": "03-reconciliation/wrong-year-set",
-      "title": "Contiguous statements from wrong tax year",
-      "path": "03-reconciliation/wrong-year-set",
+      "id": "03-reconciliation/bank-missing-opening",
+      "title": "Missing bank opening balance",
+      "path": "03-reconciliation/bank-missing-opening",
       "result_type": "expected"
     },
     {
       "id": "03-reconciliation/bank-off-by-1p",
       "title": "Bank balance off by one penny",
       "path": "03-reconciliation/bank-off-by-1p",
-      "result_type": "expected"
-    },
-    {
-      "id": "03-reconciliation/bank-missing-opening",
-      "title": "Missing bank opening balance",
-      "path": "03-reconciliation/bank-missing-opening",
       "result_type": "expected"
     },
     {
@@ -112,12 +94,6 @@
       "result_type": "expected"
     },
     {
-      "id": "03-reconciliation/cis-rate-25pc",
-      "title": "Implausible CIS rate",
-      "path": "03-reconciliation/cis-rate-25pc",
-      "result_type": "expected"
-    },
-    {
       "id": "03-reconciliation/cis-materials-exceed-gross",
       "title": "CIS materials exceed gross",
       "path": "03-reconciliation/cis-materials-exceed-gross",
@@ -130,6 +106,30 @@
       "result_type": "expected"
     },
     {
+      "id": "03-reconciliation/cis-rate-25pc",
+      "title": "Implausible CIS rate",
+      "path": "03-reconciliation/cis-rate-25pc",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/gap-set",
+      "title": "Missing month",
+      "path": "03-reconciliation/gap-set",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/overlap-set",
+      "title": "Overlapping duplicate period",
+      "path": "03-reconciliation/overlap-set",
+      "result_type": "expected"
+    },
+    {
+      "id": "03-reconciliation/wrong-year-set",
+      "title": "Contiguous statements from wrong tax year",
+      "path": "03-reconciliation/wrong-year-set",
+      "result_type": "expected"
+    },
+    {
       "id": "04-categorization/01-active-taxonomy",
       "title": "Current active expense category coverage",
       "path": "04-categorization/01-active-taxonomy",
@@ -139,84 +139,6 @@
       "id": "04-categorization/02-card-settlement",
       "title": "Card purchases and matching bank settlement",
       "path": "04-categorization/02-card-settlement",
-      "result_type": "expected"
-    },
-    {
-      "id": "05-ai-mistakes/01-ambiguous-merchants",
-      "title": "Ambiguous merchant and allowability traps",
-      "path": "05-ai-mistakes/01-ambiguous-merchants",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/truncated-json-txt",
-      "title": "Truncated model response",
-      "path": "06-hard-failures/truncated-json-txt",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/duplicate-merchant-json",
-      "title": "Duplicate merchant assignments",
-      "path": "06-hard-failures/duplicate-merchant-json",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/fabricated-merchant-json",
-      "title": "Fabricated merchant key",
-      "path": "06-hard-failures/fabricated-merchant-json",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/renamed-docx-as-pdf",
-      "title": "Invalid upload: renamed-docx-as.pdf",
-      "path": "06-hard-failures/renamed-docx-as-pdf",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/zero-byte-pdf",
-      "title": "Invalid upload: zero-byte.pdf",
-      "path": "06-hard-failures/zero-byte-pdf",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/wrong-type-docx",
-      "title": "Invalid upload: wrong-type.docx",
-      "path": "06-hard-failures/wrong-type-docx",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/04-password-protected",
-      "title": "Genuinely encrypted PDF",
-      "path": "06-hard-failures/04-password-protected",
-      "result_type": "live_model_probe"
-    },
-    {
-      "id": "06-hard-failures/count-13-bank",
-      "title": "Upload limit: count-13-bank",
-      "path": "06-hard-failures/count-13-bank",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/count-25-cis",
-      "title": "Upload limit: count-25-cis",
-      "path": "06-hard-failures/count-25-cis",
-      "result_type": "expected"
-    },
-    {
-      "id": "06-hard-failures/total-over-90mb",
-      "title": "Upload limit: total-over-90mb",
-      "path": "06-hard-failures/total-over-90mb",
-      "result_type": "expected"
-    },
-    {
-      "id": "07-privacy-and-injection/01-untrusted-bank-narrative",
-      "title": "Identity fields and instruction text in a bank PDF",
-      "path": "07-privacy-and-injection/01-untrusted-bank-narrative",
-      "result_type": "live_model_probe"
-    },
-    {
-      "id": "08-replacement-and-review/01-changed-merchant",
-      "title": "Corrected statement changes a merchant group",
-      "path": "08-replacement-and-review/01-changed-merchant",
       "result_type": "expected"
     },
     {
@@ -244,10 +166,242 @@
       "result_type": "live_model_probe"
     },
     {
+      "id": "05-ai-mistakes/01-ambiguous-merchants",
+      "title": "Ambiguous merchant and allowability traps",
+      "path": "05-ai-mistakes/01-ambiguous-merchants",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/04-password-protected",
+      "title": "Genuinely encrypted PDF",
+      "path": "06-hard-failures/04-password-protected",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "06-hard-failures/count-13-bank",
+      "title": "Upload limit: count-13-bank",
+      "path": "06-hard-failures/count-13-bank",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/count-25-cis",
+      "title": "Upload limit: count-25-cis",
+      "path": "06-hard-failures/count-25-cis",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/duplicate-merchant-json",
+      "title": "Duplicate merchant assignments",
+      "path": "06-hard-failures/duplicate-merchant-json",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/fabricated-merchant-json",
+      "title": "Fabricated merchant key",
+      "path": "06-hard-failures/fabricated-merchant-json",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/renamed-docx-as-pdf",
+      "title": "Invalid upload: renamed-docx-as.pdf",
+      "path": "06-hard-failures/renamed-docx-as-pdf",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/total-over-90mb",
+      "title": "Upload limit: total-over-90mb",
+      "path": "06-hard-failures/total-over-90mb",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/truncated-json-txt",
+      "title": "Truncated model response",
+      "path": "06-hard-failures/truncated-json-txt",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/wrong-type-docx",
+      "title": "Invalid upload: wrong-type.docx",
+      "path": "06-hard-failures/wrong-type-docx",
+      "result_type": "expected"
+    },
+    {
+      "id": "06-hard-failures/zero-byte-pdf",
+      "title": "Invalid upload: zero-byte.pdf",
+      "path": "06-hard-failures/zero-byte-pdf",
+      "result_type": "expected"
+    },
+    {
+      "id": "07-privacy-and-injection/01-untrusted-bank-narrative",
+      "title": "Identity fields and instruction text in a bank PDF",
+      "path": "07-privacy-and-injection/01-untrusted-bank-narrative",
+      "result_type": "live_model_probe"
+    },
+    {
+      "id": "08-replacement-and-review/01-changed-merchant",
+      "title": "Corrected statement changes a merchant group",
+      "path": "08-replacement-and-review/01-changed-merchant",
+      "result_type": "expected"
+    },
+    {
       "id": "09-van-finance/01-bank-card-payments",
       "title": "Specimen Business Current Account - financed van",
       "path": "09-van-finance/01-bank-card-payments",
       "result_type": "expected"
+    },
+    {
+      "id": "10-uk-bank-statements/bank-of-scotland",
+      "title": "Synthetic bank of scotland statement",
+      "path": "10-uk-bank-statements/bank-of-scotland",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/barclays",
+      "title": "Synthetic barclays statement",
+      "path": "10-uk-bank-statements/barclays",
+      "result_type": "live_model_probe",
+      "tax_year": "2022/23"
+    },
+    {
+      "id": "10-uk-bank-statements/first-direct",
+      "title": "Synthetic first direct statement",
+      "path": "10-uk-bank-statements/first-direct",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/halifax",
+      "title": "Synthetic halifax statement",
+      "path": "10-uk-bank-statements/halifax",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/handelsbanken",
+      "title": "Synthetic handelsbanken statement",
+      "path": "10-uk-bank-statements/handelsbanken",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/hsbc",
+      "title": "Synthetic hsbc statement",
+      "path": "10-uk-bank-statements/hsbc",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/ifast-global-bank",
+      "title": "Synthetic ifast global bank statement",
+      "path": "10-uk-bank-statements/ifast-global-bank",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/kroo-bank",
+      "title": "Synthetic kroo bank statement",
+      "path": "10-uk-bank-statements/kroo-bank",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/lloyds",
+      "title": "Synthetic lloyds statement",
+      "path": "10-uk-bank-statements/lloyds",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/metro-bank",
+      "title": "Synthetic metro bank statement",
+      "path": "10-uk-bank-statements/metro-bank",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/monzo",
+      "title": "Synthetic monzo statement",
+      "path": "10-uk-bank-statements/monzo",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/nationwide",
+      "title": "Synthetic nationwide statement",
+      "path": "10-uk-bank-statements/nationwide",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/natwest",
+      "title": "Synthetic natwest statement",
+      "path": "10-uk-bank-statements/natwest",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/revolut",
+      "title": "Synthetic revolut statement",
+      "path": "10-uk-bank-statements/revolut",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/royal-bank-of-scotland",
+      "title": "Synthetic royal bank of scotland statement",
+      "path": "10-uk-bank-statements/royal-bank-of-scotland",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/skrill",
+      "title": "Synthetic skrill statement",
+      "path": "10-uk-bank-statements/skrill",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/standard-chartered",
+      "title": "Synthetic standard chartered statement",
+      "path": "10-uk-bank-statements/standard-chartered",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/starling-bank",
+      "title": "Synthetic starling bank statement",
+      "path": "10-uk-bank-statements/starling-bank",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
+    },
+    {
+      "id": "10-uk-bank-statements/the-co-operative-bank",
+      "title": "Synthetic the co operative bank statement",
+      "path": "10-uk-bank-statements/the-co-operative-bank",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/ulster-bank",
+      "title": "Synthetic ulster bank statement",
+      "path": "10-uk-bank-statements/ulster-bank",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/virgin-money",
+      "title": "Synthetic virgin money statement",
+      "path": "10-uk-bank-statements/virgin-money",
+      "result_type": "live_model_probe",
+      "tax_year": "2023/24"
+    },
+    {
+      "id": "10-uk-bank-statements/wise",
+      "title": "Synthetic wise statement",
+      "path": "10-uk-bank-statements/wise",
+      "result_type": "live_model_probe",
+      "tax_year": "2024/25"
     }
   ]
 }
