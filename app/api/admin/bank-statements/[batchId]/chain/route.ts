@@ -25,9 +25,8 @@
  * stored, that is a real finding surfaced through the ordinary "unreconciled" path —
  * not swallowed, and not up-cast to make the batch look healthier than it is.
  *
- * A batch is 'reconciled' only when every file in it reconciles AND the chain (each
- * statement's closing balance joins the next one's opening balance, with no calendar
- * gap) holds — see classifyBatch below, carried over unchanged from the combined route.
+ * A batch is 'reconciled' only when every file in it reconciles and no statements
+ * overlap or break an adjacent balance join. Date gaps are allowed as partial coverage.
  *
  * ---------------------------------------------------------------------------
  * TWO MORE TRAPS IN THE STORED-ROW SHAPE, BOTH FOUND IN REVIEW.
@@ -63,11 +62,9 @@ export type BatchOutcome = "reconciled" | "partial" | "failed";
  * Classify a batch from its per-file tallies.
  *
  * Exported so the rule is unit-testable without a database. Note "every file
- * reconciled" is NOT sufficient: the chain below joins each statement's closing
- * balance to the next one's opening balance and checks the periods join up, so a
- * missing month leaves every individual statement valid while the run has a hole in
- * it. That case must not read as reconciled, or a year with a gap flows onward and
- * silently under-claims.
+ * reconciled" is NOT sufficient: the check below rejects overlaps and adjacent
+ * balance mismatches. A date gap alone is valid partial coverage and does not
+ * prevent the reconciled statements from being categorized.
  */
 export function classifyBatch(counts: {
   total: number;

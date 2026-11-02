@@ -843,9 +843,9 @@ export type CategorizeResult =
  * PARTIAL BANK BATCH CAN BE CATEGORISED.
  * ---------------------------------------------------------------------------
  * Categorisation uses the lines that were read and reconciled. A gap between bank
- * statement periods is partial coverage, not an arithmetic failure; the shared
- * journey must show those uncovered tax-year periods and record the customer's
- * acknowledgement before Questions. A read FAILURE is still 503 read_failed —
+ * statement periods is partial coverage, not an arithmetic failure; coverage
+ * surfaces must keep the uncovered tax-year periods visible. A read FAILURE is
+ * still 503 read_failed —
  * distinct from "no rows yet", because collapsing the two could let a transient
  * blip authorise re-transmitting data already stored.
  *

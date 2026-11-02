@@ -126,8 +126,8 @@ describe("classifyBatch", () => {
   });
 
   it("is partial when every file reconciled but the batch chain broke", () => {
-    // A missing month leaves each statement individually valid while the run has a
-    // hole in it. Calling that "reconciled" would let a year with a gap flow onward.
+    // This represents an overlap or adjacent balance mismatch. Date gaps no
+    // longer make the shared bank-batch reconciliation fail.
     expect(classifyBatch({ total: 3, reconciled: 3, chainHeld: false })).toBe(
       "partial",
     );
