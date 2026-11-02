@@ -316,6 +316,33 @@ per-payment suffix instead. See [docs/stripe-go-live.md](stripe-go-live.md) §2 
 
 ## WhatsApp / SMS inbox (Twilio)
 
+### Per-message Quibo link clicks
+
+New outbound WhatsApp messages rewrite each Quibo URL to an opaque first-party
+`/go/<id>` URL. The private `whatsapp_tracked_links` table holds the destination
+and a preassigned message UUID. A normal GET records the first visit before a
+non-cacheable redirect; recognised previews and HEAD probes do not mark a click.
+Staff see **Click recorded**, **No click recorded**, or **Not tracked** beside each
+outbound WhatsApp message. This measures link visits, not document submission,
+page reading, or who held the phone. Old messages and SMS remain untracked.
+Approved templates must put Quibo links in variables. A fixed Quibo link in
+template wording is refused before sending; Twilio also refuses a template send
+if its approved wording cannot be verified through the Content API. Review any
+new or edited template before enabling its automation.
+
+Deploy migration `20261030120000_whatsapp_tracked_links.sql` before the Worker
+code. The automated integration deployment already applies migrations first.
+For staging proof, use a synthetic case and approved WhatsApp recipient: send
+the same private link twice, open only one tracked URL, and confirm the two
+message bubbles retain separate statuses. Also verify a preview/HEAD probe
+does not mark a click, and the redirect reaches the destination without a Meta
+Pixel request. Do not use a real customer's token in screenshots or logs.
+
+Rollback can leave this additive table in place while reverting the Worker;
+existing `/go` URLs must stay resolvable for messages already sent, so retain
+the redirect route until those links have expired or been replaced. Removing
+the route immediately would break links already delivered to customers.
+
 The admin WhatsApp inbox (`/admin/whatsapp`) reads the `whatsapp_messages` table.
 Rows arrive three ways:
 

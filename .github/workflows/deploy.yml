@@ -1,5 +1,8 @@
 name: Deploy
 
+# Keep setup-node's package-manager cache off: a GitHub cache egress quota
+# failure stopped staging before migration on 30 Oct 2026.
+
 # Fires when a PR is merged (or any push lands) into an integration branch:
 #   develop → staging.quibo.co.uk (test Supabase)   — automatic
 #   main    → quibo.co.uk         (live Supabase)    — gated by the `production`
@@ -34,7 +37,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
-          cache: 'npm'
+          package-manager-cache: false
 
       - name: Install dependencies
         run: npm ci
@@ -83,7 +86,7 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version-file: '.nvmrc'
-          cache: 'npm'
+          package-manager-cache: false
 
       - name: Install dependencies
         run: npm ci

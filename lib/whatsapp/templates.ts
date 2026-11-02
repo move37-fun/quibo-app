@@ -161,3 +161,42 @@ export async function fetchSendableTemplates(): Promise<
   const json = await res.json().catch(() => null);
   return { ok: true, templates: sendableTemplates(json) };
 }
+
+/** Inspect the approved wording for any Twilio template, including media intake. */
+export async function fetchTwilioTemplateBody(
+  contentSid: string,
+): Promise<string | null> {
+  const accountSid = readEnv("TWILIO_ACCOUNT_SID");
+  const authToken = readEnv("TWILIO_AUTH_TOKEN");
+  if (!accountSid || !authToken) return null;
+  try {
+    const response = await fetch(
+      "https://content.twilio.com/v2/ContentAndApprovals?PageSize=50",
+      {
+        redirect: "manual",
+        headers: {
+          Authorization: `Basic ${btoa(`${accountSid}:${authToken}`)}`,
+        },
+      },
+    );
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      contents?: Array<{
+        sid?: string;
+        approval_requests?: { status?: string };
+        types?: Record<string, { body?: unknown } | undefined>;
+      }>;
+    };
+    const template = payload.contents?.find(
+      (item) =>
+        item.sid === contentSid &&
+        item.approval_requests?.status === "approved",
+    );
+    const body =
+      template?.types?.["twilio/text"]?.body ??
+      template?.types?.["twilio/media"]?.body;
+    return typeof body === "string" ? body : null;
+  } catch {
+    return null;
+  }
+}

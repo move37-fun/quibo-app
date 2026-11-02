@@ -11,6 +11,11 @@ import { readEnv } from "@/lib/env";
 import { twilioWebhookUrl } from "@/lib/whatsapp/webhook-url";
 import { sendMetaMessage } from "./meta";
 import { whatsappProvider } from "./provider";
+import { fetchTwilioTemplateBody } from "./templates";
+import {
+  hasFixedQuiboLink,
+  prepareTrackedWhatsAppPayload,
+} from "./tracked-links";
 
 export interface SendResult {
   ok: boolean;
@@ -28,6 +33,9 @@ export interface SendResult {
    * whatsapp_messages.body exactly as it stores free-form text.
    */
   body?: string;
+  /** Preassigned message UUID for a send whose Quibo links were tracked. */
+  trackingMessageId?: string;
+  trackingIds?: string[];
 }
 
 /**
@@ -141,18 +149,46 @@ export async function sendWhatsAppMessage(
       submission: "not_submitted",
       error: "WhatsApp provider is unavailable.",
     };
-  if (provider === "meta")
-    return sendMetaMessage(toE164, { kind: "text", body });
-  const from = readEnv("TWILIO_WHATSAPP_FROM");
-  if (!from) {
+  const from = provider === "twilio" ? readEnv("TWILIO_WHATSAPP_FROM") : null;
+  if (provider === "twilio" && !from) {
     return {
       ok: false,
       submission: "not_submitted",
       error: "WhatsApp sending is not configured.",
     };
   }
-  const to = toE164.startsWith("whatsapp:") ? toE164 : `whatsapp:${toE164}`;
-  return postTwilioMessage(from, to, { kind: "text", body });
+  let prepared: Awaited<ReturnType<typeof prepareTrackedWhatsAppPayload>>;
+  try {
+    prepared = await prepareTrackedWhatsAppPayload(
+      { kind: "text", body },
+      readEnv("BASE_URL") ?? "",
+    );
+  } catch {
+    return {
+      ok: false,
+      submission: "not_submitted",
+      error: "Could not prepare tracked WhatsApp link.",
+    };
+  }
+  const sentBody = (prepared.payload as { kind: "text"; body: string }).body;
+  const result =
+    provider === "meta"
+      ? await sendMetaMessage(toE164, prepared.payload)
+      : await postTwilioMessage(
+          from as string,
+          toE164.startsWith("whatsapp:") ? toE164 : `whatsapp:${toE164}`,
+          prepared.payload,
+        );
+  return {
+    ...result,
+    ...(result.ok ? { body: result.body ?? sentBody } : {}),
+    ...(prepared.messageId
+      ? {
+          trackingMessageId: prepared.messageId,
+          trackingIds: prepared.trackingIds,
+        }
+      : {}),
+  };
 }
 
 /**
@@ -178,22 +214,61 @@ export async function sendWhatsAppTemplate(
       submission: "not_submitted",
       error: "WhatsApp provider is unavailable.",
     };
-  if (provider === "meta")
-    return sendMetaMessage(toE164, { kind: "template", contentSid, variables });
-  const from = readEnv("TWILIO_WHATSAPP_FROM");
-  if (!from) {
+  const from = provider === "twilio" ? readEnv("TWILIO_WHATSAPP_FROM") : null;
+  if (provider === "twilio" && !from) {
     return {
       ok: false,
       submission: "not_submitted",
       error: "WhatsApp sending is not configured.",
     };
   }
-  const to = toE164.startsWith("whatsapp:") ? toE164 : `whatsapp:${toE164}`;
-  return postTwilioMessage(from, to, {
-    kind: "template",
-    contentSid,
-    variables,
-  });
+  if (provider === "twilio") {
+    // Twilio renders fixed template wording remotely; inspect the approved body
+    // before sending so automation cannot bypass the staff-composer guard.
+    const approvedBody = await fetchTwilioTemplateBody(contentSid);
+    if (!approvedBody)
+      return {
+        ok: false,
+        submission: "not_submitted",
+        error: "WhatsApp template could not be verified.",
+      };
+    if (hasFixedQuiboLink(approvedBody))
+      return {
+        ok: false,
+        submission: "not_submitted",
+        error: "WhatsApp template has an untrackable fixed Quibo link.",
+      };
+  }
+  let prepared: Awaited<ReturnType<typeof prepareTrackedWhatsAppPayload>>;
+  try {
+    prepared = await prepareTrackedWhatsAppPayload(
+      { kind: "template", contentSid, variables },
+      readEnv("BASE_URL") ?? "",
+    );
+  } catch {
+    return {
+      ok: false,
+      submission: "not_submitted",
+      error: "Could not prepare tracked WhatsApp link.",
+    };
+  }
+  const result =
+    provider === "meta"
+      ? await sendMetaMessage(toE164, prepared.payload)
+      : await postTwilioMessage(
+          from as string,
+          toE164.startsWith("whatsapp:") ? toE164 : `whatsapp:${toE164}`,
+          prepared.payload,
+        );
+  return {
+    ...result,
+    ...(prepared.messageId
+      ? {
+          trackingMessageId: prepared.messageId,
+          trackingIds: prepared.trackingIds,
+        }
+      : {}),
+  };
 }
 
 /** Send `body` to `toE164` over SMS (plain +E164, no `whatsapp:` prefix). */

@@ -60,7 +60,8 @@ export const CONSENT = {
    * full document URL, and these paths ARE credentials: `/upload/<token>` opens
    * a subbie's case for 90 days, `/estimate/<token>` is deliberately THE SAME
    * token (one token, so revoking it shuts both doors), and `/connect/<token>`
-   * is the bank-feed link. None was on any suppression list, so every subbie who
+   * is the bank-feed link. `/go/<id>` is a first-party redirect credential
+   * that resolves to one of these links. None was on any suppression list, so every subbie who
    * granted analytics handed Meta a live credential to their own documents.
    *
    * ⚠️ SEPARATE FROM `INTERNAL_ROUTE_PREFIXES`, AND THE TWO MUST NEVER BE
@@ -76,7 +77,7 @@ export const CONSENT = {
    * test/no-soft-nav-into-internal-routes.test.ts is what stops a public page
    * carrying a resident pixel into one.
    */
-  CREDENTIAL_ROUTE_PREFIXES: ["/upload", "/estimate", "/connect"],
+  CREDENTIAL_ROUTE_PREFIXES: ["/upload", "/estimate", "/connect", "/go"],
 
   /**
    * Categories. `necessary` is always on and shown locked (no toggle);

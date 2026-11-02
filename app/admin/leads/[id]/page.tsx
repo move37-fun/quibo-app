@@ -58,6 +58,7 @@ import { listAdminProfiles, MAX_NOTE_LENGTH } from "@/lib/admin/lead-workflow";
 import { statusStyle } from "@/lib/admin/status";
 import { leadJourneyFrom } from "@/lib/journey/lead-journey";
 import { getReturnScopeStore } from "@/lib/return-scope/store";
+import { loadClickStatuses } from "@/lib/whatsapp/click-status";
 import { isSmsConfigured } from "@/lib/whatsapp/send";
 
 export const dynamic = "force-dynamic";
@@ -165,6 +166,13 @@ export default async function LeadDetailPage({
     importBatch,
     artifacts,
   } = detail;
+  const clickStatuses = await loadClickStatuses(
+    messages.map((message) => ({
+      id: String(message.id),
+      direction: String(message.direction),
+      channel: (message.channel as string) ?? null,
+    })),
+  );
 
   const trade = displayTradeFor(
     submissions,
@@ -575,6 +583,9 @@ export default async function LeadDetailPage({
                       status: (m.status as string) ?? null,
                       sent_at: (m.sent_at as string) ?? null,
                       handled_at: (m.handled_at as string) ?? null,
+                      linkClickStatus: clickStatuses[String(m.id)]?.status,
+                      firstClickedAt:
+                        clickStatuses[String(m.id)]?.firstClickedAt,
                     }))}
                   />
                 </div>

@@ -152,6 +152,22 @@ it("does not resend if the inbox write fails after provider acceptance", async (
   expect(send).toHaveBeenCalledTimes(1);
   expect(finish).toHaveBeenCalledWith(id, "accepted", "message-1");
 });
+it("passes the tracked payment-guide message ID through to history persistence", async () => {
+  send.mockResolvedValueOnce({
+    ok: true,
+    sid: "message-1",
+    body: "Guide https://quibo.co.uk/go/abc",
+    trackingMessageId: "f4fd263a-7d7b-4b57-ae53-a2446527945d",
+  });
+  expect(await sendPaymentReceipt(id, "pi_fixture", deps)).toBe("done");
+  expect(record).toHaveBeenCalledWith({
+    leadId: "lead-owner",
+    to: "+447911123456",
+    sent: expect.objectContaining({
+      trackingMessageId: "f4fd263a-7d7b-4b57-ae53-a2446527945d",
+    }),
+  });
+});
 it("retries a template lookup failure that definitely submitted no message", async () => {
   send.mockResolvedValueOnce({ ok: false, submission: "not_submitted" });
   expect(await sendPaymentReceipt(id, "pi_fixture", deps)).toBe("retry");
