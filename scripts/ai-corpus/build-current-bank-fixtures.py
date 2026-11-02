@@ -229,6 +229,7 @@ def build(provider, index):
             if provider == "monzo": period_y = 375
             if provider == "the-co-operative-bank": period_y = 180
             if provider == "virgin-money": period_y = 154
+            if provider == "skrill": period_y = top-22
             text(page, left, period_y, "01 May 2026 to 31 May 2026 | GBP current account", 9, font="hebo")
         else:
             text(page, left, 59, f"CASEY FABLE - FICTIONAL TEST HOLDER {index+1:02}", 8)

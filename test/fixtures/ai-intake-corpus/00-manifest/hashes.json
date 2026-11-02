@@ -1824,7 +1824,7 @@
       "sizeBytes": 513
     },
     "11-current-bank-statements/skrill/assertions.json": {
-      "sha256": "a5ebe1a9478a21c6965cb49038e9a9dc1d79b9891201a62f0f17490738fa907d",
+      "sha256": "2af4e296503a285062b389e8f0d1c1783719542cb1a87c0866bc1afd52ac3c5e",
       "sizeBytes": 12593
     },
     "11-current-bank-statements/skrill/expected.json": {
@@ -1832,8 +1832,8 @@
       "sizeBytes": 2207
     },
     "11-current-bank-statements/skrill/inputs/bank.pdf": {
-      "sha256": "cc2784ce2c49e721770cde1950bd191e0efede0eb62b4622cee27d44c0ed0a96",
-      "sizeBytes": 27658
+      "sha256": "24961d967bd87f2ef3df8fb9a51165bdcfbb79b26db0ca5eb47a00c7fcaefa53",
+      "sizeBytes": 27659
     },
     "11-current-bank-statements/skrill/inputs/source.json": {
       "sha256": "a705c2fbb5e9b8b9f86ebc2e0fbec843723cefe374cd0f4d865fad664f26f5b2",
