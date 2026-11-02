@@ -1039,6 +1039,72 @@ describe("reconcileBankBatch", () => {
     expect(outcome.statements[0]?.closingBalancePence).toBeNull();
   });
 
+  it("does not require a balance join across a genuine date gap", () => {
+    const first = parseBankStatementResponse(
+      response({
+        periodStart: "2025-05-06",
+        periodEnd: "2025-06-05",
+        openingBalance: "100.00",
+        closingBalance: null,
+        transactions: [
+          {
+            date: "2025-06-05",
+            description: "Payment",
+            moneyIn: "5.00",
+            moneyOut: null,
+            runningBalance: "105.00",
+          },
+        ],
+      }),
+    );
+    if (!first.ok) throw new Error("first statement should parse");
+
+    const outcome = reconcileBankBatch([
+      first.value,
+      statement({
+        periodStart: "2025-07-10",
+        periodEnd: "2025-08-09",
+      }),
+    ]);
+
+    expect(outcome.status).toBe("reconciled");
+    expect(outcome.issues).toEqual([]);
+  });
+
+  it("still requires printed balances to link adjacent statement periods", () => {
+    const first = parseBankStatementResponse(
+      response({
+        periodStart: "2025-05-06",
+        periodEnd: "2025-06-05",
+        openingBalance: "100.00",
+        closingBalance: null,
+        transactions: [
+          {
+            date: "2025-06-05",
+            description: "Payment",
+            moneyIn: "5.00",
+            moneyOut: null,
+            runningBalance: "105.00",
+          },
+        ],
+      }),
+    );
+    if (!first.ok) throw new Error("first statement should parse");
+
+    const outcome = reconcileBankBatch([
+      first.value,
+      statement({
+        periodStart: "2025-06-06",
+        periodEnd: "2025-07-05",
+        openingBalancePence: 10_500,
+        closingBalancePence: 10_500,
+      }),
+    ]);
+
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toContain("statement_unreconciled");
+  });
+
   it("passes a continuous run and returns it in period order", () => {
     // Deliberately supplied out of order — ordering is the gate's job.
     const outcome = reconcileBankBatch([june, april, may]);
