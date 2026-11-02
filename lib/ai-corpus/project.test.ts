@@ -94,6 +94,7 @@ it("keeps identical transaction occurrences distinct and preserves exact pence",
     `${hash}|2025-04-10|-5000|screwfix direct|1`,
     `${hash}|2025-04-10|-5000|screwfix direct|2`,
   ]);
+  expect(actual.documents[0]).toHaveProperty("transactionCount", 2);
   expect(actual.batchCodes).toEqual(["period_gap"]);
 });
 

@@ -245,6 +245,21 @@ export async function validateCorpus(
       errors.push(`Missing or unreadable: ${relative}`);
     }
   }
+  // Rehashing bytes accepts an edit, not its financial meaning. Keep generated
+  // current-year ledgers tied to independently reviewed expected source facts.
+  for (const scenario of manifest.scenarios.filter((s) =>
+    s.id.startsWith("11-current-bank-statements/"),
+  )) {
+    const bank = JSON.parse(
+      await readFile(join(root, scenario.path, "inputs/source.json"), "utf8"),
+    ) as BankTruth;
+    const expected = JSON.parse(
+      await readFile(join(root, scenario.path, "expected.json"), "utf8"),
+    );
+    checkBankArithmetic(bank, scenario.id, errors);
+    if (!isDeepStrictEqual(bank, expected.source_ground_truth))
+      errors.push(`${scenario.id} differs from reviewed ground truth`);
+  }
   await checkSourceArithmetic(root, errors);
   await checkCardSettlementSources(root, errors);
   return { scenarioIds, errors };

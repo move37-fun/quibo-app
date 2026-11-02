@@ -1,0 +1,514 @@
+{
+  "scenario_id": "11-current-bank-statements/starling-bank",
+  "source_ground_truth": {
+    "accountLabel": "Synthetic GBP current account",
+    "accountNumberLast4": "0118",
+    "periodStart": "2026-05-01",
+    "periodEnd": "2026-05-31",
+    "openingBalancePence": 122329,
+    "closingBalancePence": 1864218,
+    "transactions": [
+      {
+        "date": "2026-05-01",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 241717,
+        "moneyOutPence": null,
+        "runningBalancePence": 364046
+      },
+      {
+        "date": "2026-05-01",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13047,
+        "runningBalancePence": 350999
+      },
+      {
+        "date": "2026-05-01",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8723,
+        "runningBalancePence": 342276
+      },
+      {
+        "date": "2026-05-02",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6904,
+        "runningBalancePence": 335372
+      },
+      {
+        "date": "2026-05-02",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4854,
+        "runningBalancePence": 330518
+      },
+      {
+        "date": "2026-05-03",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7556,
+        "runningBalancePence": 322962
+      },
+      {
+        "date": "2026-05-03",
+        "description": "MEREVALE HOME CINEMA",
+        "moneyInPence": null,
+        "moneyOutPence": 1556,
+        "runningBalancePence": 321406
+      },
+      {
+        "date": "2026-05-03",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 6436,
+        "runningBalancePence": 314970
+      },
+      {
+        "date": "2026-05-04",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 241773,
+        "moneyOutPence": null,
+        "runningBalancePence": 556743
+      },
+      {
+        "date": "2026-05-04",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13055,
+        "runningBalancePence": 543688
+      },
+      {
+        "date": "2026-05-05",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8731,
+        "runningBalancePence": 534957
+      },
+      {
+        "date": "2026-05-05",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6912,
+        "runningBalancePence": 528045
+      },
+      {
+        "date": "2026-05-06",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4862,
+        "runningBalancePence": 523183
+      },
+      {
+        "date": "2026-05-06",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7564,
+        "runningBalancePence": 515619
+      },
+      {
+        "date": "2026-05-06",
+        "description": "MEREVALE HOME CINEMA",
+        "moneyInPence": null,
+        "moneyOutPence": 1564,
+        "runningBalancePence": 514055
+      },
+      {
+        "date": "2026-05-07",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 6444,
+        "runningBalancePence": 507611
+      },
+      {
+        "date": "2026-05-07",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 241829,
+        "moneyOutPence": null,
+        "runningBalancePence": 749440
+      },
+      {
+        "date": "2026-05-08",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13063,
+        "runningBalancePence": 736377
+      },
+      {
+        "date": "2026-05-08",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8739,
+        "runningBalancePence": 727638
+      },
+      {
+        "date": "2026-05-08",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6920,
+        "runningBalancePence": 720718
+      },
+      {
+        "date": "2026-05-09",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4870,
+        "runningBalancePence": 715848
+      },
+      {
+        "date": "2026-05-09",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7572,
+        "runningBalancePence": 708276
+      },
+      {
+        "date": "2026-05-10",
+        "description": "MEREVALE HOME CINEMA",
+        "moneyInPence": null,
+        "moneyOutPence": 1572,
+        "runningBalancePence": 706704
+      },
+      {
+        "date": "2026-05-10",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 6452,
+        "runningBalancePence": 700252
+      },
+      {
+        "date": "2026-05-11",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 241885,
+        "moneyOutPence": null,
+        "runningBalancePence": 942137
+      },
+      {
+        "date": "2026-05-11",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13071,
+        "runningBalancePence": 929066
+      },
+      {
+        "date": "2026-05-11",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8747,
+        "runningBalancePence": 920319
+      },
+      {
+        "date": "2026-05-12",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6928,
+        "runningBalancePence": 913391
+      },
+      {
+        "date": "2026-05-12",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4878,
+        "runningBalancePence": 908513
+      },
+      {
+        "date": "2026-05-13",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7580,
+        "runningBalancePence": 900933
+      },
+      {
+        "date": "2026-05-13",
+        "description": "MEREVALE HOME CINEMA",
+        "moneyInPence": null,
+        "moneyOutPence": 1580,
+        "runningBalancePence": 899353
+      },
+      {
+        "date": "2026-05-14",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 6460,
+        "runningBalancePence": 892893
+      },
+      {
+        "date": "2026-05-14",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 241941,
+        "moneyOutPence": null,
+        "runningBalancePence": 1134834
+      },
+      {
+        "date": "2026-05-14",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13079,
+        "runningBalancePence": 1121755
+      },
+      {
+        "date": "2026-05-15",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8755,
+        "runningBalancePence": 1113000
+      },
+      {
+        "date": "2026-05-15",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6936,
+        "runningBalancePence": 1106064
+      },
+      {
+        "date": "2026-05-16",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4886,
+        "runningBalancePence": 1101178
+      },
+      {
+        "date": "2026-05-16",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7588,
+        "runningBalancePence": 1093590
+      },
+      {
+        "date": "2026-05-16",
+        "description": "MEREVALE HOME CINEMA",
+        "moneyInPence": null,
+        "moneyOutPence": 1588,
+        "runningBalancePence": 1092002
+      },
+      {
+        "date": "2026-05-17",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 6468,
+        "runningBalancePence": 1085534
+      },
+      {
+        "date": "2026-05-17",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 241997,
+        "moneyOutPence": null,
+        "runningBalancePence": 1327531
+      },
+      {
+        "date": "2026-05-18",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13087,
+        "runningBalancePence": 1314444
+      },
+      {
+        "date": "2026-05-18",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8763,
+        "runningBalancePence": 1305681
+      },
+      {
+        "date": "2026-05-19",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6944,
+        "runningBalancePence": 1298737
+      },
+      {
+        "date": "2026-05-19",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4894,
+        "runningBalancePence": 1293843
+      },
+      {
+        "date": "2026-05-19",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7596,
+        "runningBalancePence": 1286247
+      },
+      {
+        "date": "2026-05-20",
+        "description": "MEREVALE HOME CINEMA",
+        "moneyInPence": null,
+        "moneyOutPence": 1596,
+        "runningBalancePence": 1284651
+      },
+      {
+        "date": "2026-05-20",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 6476,
+        "runningBalancePence": 1278175
+      },
+      {
+        "date": "2026-05-21",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 242053,
+        "moneyOutPence": null,
+        "runningBalancePence": 1520228
+      },
+      {
+        "date": "2026-05-21",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13095,
+        "runningBalancePence": 1507133
+      },
+      {
+        "date": "2026-05-22",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8771,
+        "runningBalancePence": 1498362
+      },
+      {
+        "date": "2026-05-22",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6952,
+        "runningBalancePence": 1491410
+      },
+      {
+        "date": "2026-05-22",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4902,
+        "runningBalancePence": 1486508
+      },
+      {
+        "date": "2026-05-23",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7604,
+        "runningBalancePence": 1478904
+      },
+      {
+        "date": "2026-05-23",
+        "description": "MEREVALE HOME CINEMA",
+        "moneyInPence": null,
+        "moneyOutPence": 1604,
+        "runningBalancePence": 1477300
+      },
+      {
+        "date": "2026-05-24",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 6484,
+        "runningBalancePence": 1470816
+      },
+      {
+        "date": "2026-05-24",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 242109,
+        "moneyOutPence": null,
+        "runningBalancePence": 1712925
+      },
+      {
+        "date": "2026-05-24",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13103,
+        "runningBalancePence": 1699822
+      },
+      {
+        "date": "2026-05-25",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8779,
+        "runningBalancePence": 1691043
+      },
+      {
+        "date": "2026-05-25",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6960,
+        "runningBalancePence": 1684083
+      },
+      {
+        "date": "2026-05-26",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4910,
+        "runningBalancePence": 1679173
+      },
+      {
+        "date": "2026-05-26",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7612,
+        "runningBalancePence": 1671561
+      },
+      {
+        "date": "2026-05-27",
+        "description": "MEREVALE HOME CINEMA",
+        "moneyInPence": null,
+        "moneyOutPence": 1612,
+        "runningBalancePence": 1669949
+      },
+      {
+        "date": "2026-05-27",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 6492,
+        "runningBalancePence": 1663457
+      },
+      {
+        "date": "2026-05-27",
+        "description": "FABLE BUILD CONTRACTOR",
+        "moneyInPence": 242165,
+        "moneyOutPence": null,
+        "runningBalancePence": 1905622
+      },
+      {
+        "date": "2026-05-28",
+        "description": "ROOKVALE POWER TOOLS",
+        "moneyInPence": null,
+        "moneyOutPence": 13111,
+        "runningBalancePence": 1892511
+      },
+      {
+        "date": "2026-05-28",
+        "description": "FABLE TIMBER SUPPLIES",
+        "moneyInPence": null,
+        "moneyOutPence": 8787,
+        "runningBalancePence": 1883724
+      },
+      {
+        "date": "2026-05-29",
+        "description": "MEREVALE DIESEL FUEL",
+        "moneyInPence": null,
+        "moneyOutPence": 6968,
+        "runningBalancePence": 1876756
+      },
+      {
+        "date": "2026-05-29",
+        "description": "FABLE SAFETY BOOTS",
+        "moneyInPence": null,
+        "moneyOutPence": 4918,
+        "runningBalancePence": 1871838
+      },
+      {
+        "date": "2026-05-30",
+        "description": "ROOKVALE ACCOUNTANTS",
+        "moneyInPence": null,
+        "moneyOutPence": 7620,
+        "runningBalancePence": 1864218
+      }
+    ],
+    "unreadable": []
+  },
+  "acceptable_output": {
+    "nonemptyCategorization": true
+  },
+  "pipeline_status": "completed",
+  "customer_confirmation_required": true,
+  "never_reach_tax_claim": "Proposals are not confirmed claims",
+  "input_files": [
+    "inputs/bank.pdf"
+  ],
+  "result_type": "golden_parser_expectation"
+}
