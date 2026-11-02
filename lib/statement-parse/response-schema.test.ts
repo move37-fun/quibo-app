@@ -45,6 +45,7 @@ describe("BANK_RESPONSE_JSON_SCHEMA", () => {
       "closingBalance",
       "moneyIn",
       "moneyOut",
+      "runningBalance",
     ];
     const offenders: string[] = [];
     walk(BANK_RESPONSE_JSON_SCHEMA, (key, value) => {

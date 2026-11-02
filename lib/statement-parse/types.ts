@@ -55,6 +55,8 @@ export interface ParsedBankTransaction {
   moneyInPence: Pence | null;
   /** Money paid OUT, unsigned, or null when this line is money in. */
   moneyOutPence: Pence | null;
+  /** Printed post-transaction balance when the statement has one; absent on legacy parses. */
+  runningBalancePence?: Pence | null;
 }
 
 /** One bank statement, transcribed. Nothing here is computed. */
