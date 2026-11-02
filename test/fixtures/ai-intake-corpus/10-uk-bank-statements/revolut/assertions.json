@@ -9,7 +9,7 @@
       "path": "/runStatus",
       "operator": "eq",
       "expected": "completed",
-      "sourcePath": "expected.json#/result_type"
+      "sourcePath": "expected.json#/source_ground_truth/expected_processability"
     }
   ]
 }

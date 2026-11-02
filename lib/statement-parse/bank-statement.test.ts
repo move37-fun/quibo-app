@@ -108,6 +108,25 @@ describe("buildBankStatementPrompt", () => {
     );
   });
 
+  it("reads every statement page and limits unreadable markers to payment rows", () => {
+    expect(prompt).toContain("Read every page of the statement");
+    expect(prompt).toContain(
+      "Do not report redacted identity or account fields as unreadable",
+    );
+  });
+
+  it("does not add separate reversed or pending lists to the posted ledger", () => {
+    expect(prompt).toContain(
+      "Do not treat separate Reverted, pending, declined, or cancelled lists as posted account transactions",
+    );
+  });
+
+  it("does not mistake an end-of-day balance on the first period date for opening balance", () => {
+    expect(prompt).toContain(
+      "If the first transaction is on the period start date and its printed running figure is the displayed balance for that date, set openingBalance to null",
+    );
+  });
+
   it("treats printed balance-forward rows as balance markers, not payments", () => {
     expect(prompt).toContain("BALANCE BROUGHT FORWARD");
     expect(prompt).toContain("BALANCE CARRIED FORWARD");
@@ -580,7 +599,7 @@ describe("reconcileBankStatement", () => {
     expect(codes(outcome)).toContain("balance_mismatch");
   });
 
-  it("refuses a missing running balance in an otherwise balance-bearing statement", () => {
+  it("accepts omitted row balances when the printed balance anchors still reconcile", () => {
     const parsed = parseBankStatementResponse(
       response({
         openingBalance: null,
@@ -607,8 +626,83 @@ describe("reconcileBankStatement", () => {
 
     expect(parsed.value.transactions[1]?.runningBalancePence).toBeNull();
     const outcome = reconcileBankStatement(parsed.value);
+    expect(outcome.status).toBe("reconciled");
+    if (outcome.status !== "reconciled") return;
+    expect(outcome.statement.openingBalancePence).toBe(10_000);
+    expect(outcome.statement.closingBalancePence).toBe(8_500);
+  });
+
+  it("rejects a conflicting printed balance even when another row balance is omitted", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        openingBalance: "100.00",
+        closingBalance: "80.00",
+        transactions: [
+          {
+            date: "2025-02-11",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "25.00",
+            runningBalance: "75.00",
+          },
+          {
+            date: "2025-02-12",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: null,
+          },
+          {
+            date: "2025-02-13",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "5.00",
+            runningBalance: "81.00",
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    const outcome = reconcileBankStatement(parsed.value);
+
     expect(outcome.status).toBe("unreconciled");
-    expect(codes(outcome)).toContain("missing_balances");
+    expect(codes(outcome)).toContain("balance_mismatch");
+  });
+
+  it("uses a same-day transaction balance when the printed opening includes that transaction", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        periodStart: "2023-12-01",
+        periodEnd: "2023-12-25",
+        openingBalance: "542.40",
+        closingBalance: "148.69",
+        transactions: [
+          {
+            date: "2023-12-01",
+            description: "Incoming payment",
+            moneyIn: "520.87",
+            moneyOut: null,
+            runningBalance: "542.40",
+          },
+          {
+            date: "2023-12-02",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "393.71",
+            runningBalance: "148.69",
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    const outcome = reconcileBankStatement(parsed.value);
+
+    expect(outcome.status).toBe("reconciled");
+    if (outcome.status !== "reconciled") return;
+    expect(outcome.statement.openingBalancePence).toBe(2_153);
+    expect(outcome.statement.closingBalancePence).toBe(14_869);
   });
 
   it("uses printed endpoints to catch an omitted first or last transaction row", () => {

@@ -1196,264 +1196,264 @@
       "sizeBytes": 4170
     },
     "10-uk-bank-statements/bank-of-scotland/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "431e3763d024c55167f798bb804746ec754efcedd7d139c8d040759a0d870db8",
+      "sizeBytes": 500
     },
     "10-uk-bank-statements/bank-of-scotland/expected.json": {
-      "sha256": "d26a707ec852406b19be0d60ef9da6ee3890c7e683afd9274d6123a1208b201d",
-      "sizeBytes": 813
+      "sha256": "d2360699f0345f16346430d7c6b404e8c7f9b39e06b260b597553d6a9c571a95",
+      "sizeBytes": 954
     },
     "10-uk-bank-statements/bank-of-scotland/inputs/bank.pdf": {
       "sha256": "f54fa10faa8c67aa58527e459f9d4e37cdde7700a69ee16ae8803266e2598d50",
       "sizeBytes": 176208
     },
     "10-uk-bank-statements/barclays/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/barclays/expected.json": {
-      "sha256": "4ce93406c93f03f525a140f7ad23887d324cac6e6086d411597db63f61794a94",
-      "sizeBytes": 789
+      "sha256": "5940ca8bf0329fc08e31363edc4cb8bee54b127bdc25aa47627a54180b05937d",
+      "sizeBytes": 863
     },
     "10-uk-bank-statements/barclays/inputs/bank.pdf": {
       "sha256": "6418e730287a61572f9b417ead30b4b357cf0a8fe6baed6b80763b7a54bc9447",
       "sizeBytes": 263623
     },
     "10-uk-bank-statements/first-direct/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/first-direct/expected.json": {
-      "sha256": "e139cf806eeb24f634760ae2181e09d8814c34b575b7faa65cc65a7361baf720",
-      "sizeBytes": 801
+      "sha256": "458cc6f1ed5f2a53319bd34d229fd156d21ba198415d7ba340dad47ebfc3cef7",
+      "sizeBytes": 875
     },
     "10-uk-bank-statements/first-direct/inputs/bank.pdf": {
       "sha256": "c179e4e313449b4e5a35e924f917cd9f499a076942a6aa0a2a7e617a9a0d9bb0",
       "sizeBytes": 122765
     },
     "10-uk-bank-statements/halifax/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/halifax/expected.json": {
-      "sha256": "415c7e9181c2d0e718f826f2c871532817abacce2fedda453693fb969237be20",
-      "sizeBytes": 786
+      "sha256": "6c369fed94663de5dcd29b7819d11d3ec09da213e9ae10314cba44ee38447324",
+      "sizeBytes": 860
     },
     "10-uk-bank-statements/halifax/inputs/bank.pdf": {
       "sha256": "67caf7d1af21c46ecebb6eabde2c5f4f6b68ab90bca7af8aed75530f4cee1225",
       "sizeBytes": 23290
     },
     "10-uk-bank-statements/handelsbanken/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "431e3763d024c55167f798bb804746ec754efcedd7d139c8d040759a0d870db8",
+      "sizeBytes": 500
     },
     "10-uk-bank-statements/handelsbanken/expected.json": {
-      "sha256": "bb29f4c2c57531a2f4eb8b69d9c2ce5aaa72db0e7e2df248024c0f76e084d388",
-      "sizeBytes": 804
+      "sha256": "f102b101b6a23137ffaf7103dc860cb93d1e9debc74126dbfeaceb12537f6943",
+      "sizeBytes": 937
     },
     "10-uk-bank-statements/handelsbanken/inputs/bank.pdf": {
       "sha256": "fd4efbc832bc16fd264d67ab67d824a03b3ae155cb0cf7f57539b470bdae059b",
       "sizeBytes": 999054
     },
     "10-uk-bank-statements/hsbc/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/hsbc/expected.json": {
-      "sha256": "8ddd54b5f4017cb1b923306d08796aa75a84ed8aaa4d2ed7bd11488da89e6e6e",
-      "sizeBytes": 777
+      "sha256": "3d54d7424152bb31e4686c2677cc4f86790ba1a99327815993537999da9c6aa8",
+      "sizeBytes": 851
     },
     "10-uk-bank-statements/hsbc/inputs/bank.pdf": {
       "sha256": "e8c1f6d70ad19707eff1169d84e57f585f708711bae2344649cdda26fa000788",
       "sizeBytes": 93409
     },
     "10-uk-bank-statements/ifast-global-bank/assertions.json": {
-      "sha256": "dd9a4f925315a3fdc7636efa1a7dcc75b3a211baa37d5533c3847d187c2c9130",
-      "sizeBytes": 457
+      "sha256": "4ccb8cce5db38fb088d6282e96e52f418fad3d8532032ceabe41a672e84be233",
+      "sizeBytes": 878
     },
     "10-uk-bank-statements/ifast-global-bank/expected.json": {
-      "sha256": "51071843696f5e1141e807104e25486985baae7a6a16d9bfc84eb7495720764d",
-      "sizeBytes": 829
+      "sha256": "e06fbcbdca0c91933b94fc23928fdf80a10a97a73be515bf76dab2b7e7994358",
+      "sizeBytes": 960
     },
     "10-uk-bank-statements/ifast-global-bank/inputs/bank.pdf": {
       "sha256": "98067ea02eef7852c323f916ae9b943146ef44c291540ed2f4e8e6385e8240de",
       "sizeBytes": 223011
     },
     "10-uk-bank-statements/kroo-bank/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "431e3763d024c55167f798bb804746ec754efcedd7d139c8d040759a0d870db8",
+      "sizeBytes": 500
     },
     "10-uk-bank-statements/kroo-bank/expected.json": {
-      "sha256": "3f42c4cdba7d3de886c279989d524a646c4609c29bf5cae8bd515e099f7fca1a",
-      "sizeBytes": 792
+      "sha256": "d3323a4af3e5815b08aca4bdf77f331ef0116ae2c48abc61ac60c082aa12feb8",
+      "sizeBytes": 933
     },
     "10-uk-bank-statements/kroo-bank/inputs/bank.pdf": {
       "sha256": "a5bae1bb15b2be0f051d85131836cc9d6c1e453db692d190564693c79d90420d",
       "sizeBytes": 22101
     },
     "10-uk-bank-statements/lloyds/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/lloyds/expected.json": {
-      "sha256": "f04416012ca9e99bcd1a61d7012fa666a5430385ae956c1392b0d9cc59d8127d",
-      "sizeBytes": 783
+      "sha256": "2a8ee6c70091d36d308c485fafa765ac1392d119f2f380d33ab38a63d306df43",
+      "sizeBytes": 857
     },
     "10-uk-bank-statements/lloyds/inputs/bank.pdf": {
       "sha256": "82a27ce51d1a656f9ce9914b8060b4d869c8c3d7201fc8b44cd6744f68ef26e0",
       "sizeBytes": 240570
     },
     "10-uk-bank-statements/metro-bank/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "431e3763d024c55167f798bb804746ec754efcedd7d139c8d040759a0d870db8",
+      "sizeBytes": 500
     },
     "10-uk-bank-statements/metro-bank/expected.json": {
-      "sha256": "925b64b3799e9cb3a72bd88b84ad94e11532f02e3a2322c6e3c6e0ce502aab7f",
-      "sizeBytes": 795
+      "sha256": "04a426b7783172f07a1dcc49c41cd7225611b3b7b13e561c8e90eb917deb3359",
+      "sizeBytes": 982
     },
     "10-uk-bank-statements/metro-bank/inputs/bank.pdf": {
       "sha256": "73f6ac31fa0305c73a0c16433a93580d9ad46520e12c56dd86ae0a28ab59c256",
       "sizeBytes": 78104
     },
     "10-uk-bank-statements/monzo/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "431e3763d024c55167f798bb804746ec754efcedd7d139c8d040759a0d870db8",
+      "sizeBytes": 500
     },
     "10-uk-bank-statements/monzo/expected.json": {
-      "sha256": "ee79302dc4f8dc5bb3eb22f0e96da5f55ea80c0caca9fdcd21728050de0a0cd6",
-      "sizeBytes": 780
+      "sha256": "d7c813c4a92cf7d795a9a9ce662eb585aa376003bd05ef7d902cba5c64c448ec",
+      "sizeBytes": 939
     },
     "10-uk-bank-statements/monzo/inputs/bank.pdf": {
       "sha256": "40ad08b49123405ac118c4c8776af99883ff501baf613ed06f38cb6a864b761b",
       "sizeBytes": 149793
     },
     "10-uk-bank-statements/nationwide/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "431e3763d024c55167f798bb804746ec754efcedd7d139c8d040759a0d870db8",
+      "sizeBytes": 500
     },
     "10-uk-bank-statements/nationwide/expected.json": {
-      "sha256": "0dcb755d39d382b8e244e133d39267e3439802bab408bd158bf3cf98ad701326",
-      "sizeBytes": 795
+      "sha256": "088d149d308ea1a7d008a013e8968da5f7a38adabaa2ba27156861d5e910f185",
+      "sizeBytes": 958
     },
     "10-uk-bank-statements/nationwide/inputs/bank.pdf": {
       "sha256": "6a45b1e0dcdce1436ecad4b032817dd136664719ea75653fae7e79e9e336c291",
       "sizeBytes": 59356
     },
     "10-uk-bank-statements/natwest/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/natwest/expected.json": {
-      "sha256": "ebe531ebf287e7f9a5626153bb50987ad4173d0b2aa90f8bf2e7818c345088dd",
-      "sizeBytes": 786
+      "sha256": "13a99f88061d1145e9eec4b8f872922859e1ac4734ea74766ad1c16617ce575e",
+      "sizeBytes": 860
     },
     "10-uk-bank-statements/natwest/inputs/bank.pdf": {
       "sha256": "0e073d49e631e312a769d48564c1a114b5f81d91bee6e22bf3b865ddd43af938",
       "sizeBytes": 289816
     },
     "10-uk-bank-statements/revolut/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/revolut/expected.json": {
-      "sha256": "bdc725951205de495390e3be582534ed8e9c28ad7dfb78a41bd3db39d25b2bb2",
-      "sizeBytes": 786
+      "sha256": "d31e5b0df0c0c0aa6260dfab3128c8f54677c7373bf5cf9526548a1c2461905c",
+      "sizeBytes": 860
     },
     "10-uk-bank-statements/revolut/inputs/bank.pdf": {
       "sha256": "639e4a5c4984c80db987037e04c48538edd2c68a92b567f16af36c86f48af792",
       "sizeBytes": 52564
     },
     "10-uk-bank-statements/royal-bank-of-scotland/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "431e3763d024c55167f798bb804746ec754efcedd7d139c8d040759a0d870db8",
+      "sizeBytes": 500
     },
     "10-uk-bank-statements/royal-bank-of-scotland/expected.json": {
-      "sha256": "15564086737e5ef0ba3d7321e9f8b05e976e1aee63bf34f8f02415a0b2f6499f",
-      "sizeBytes": 831
+      "sha256": "4db4565e1939b179d6fce943b3421c9a733f73f732d46c8838614d265a0483ec",
+      "sizeBytes": 1006
     },
     "10-uk-bank-statements/royal-bank-of-scotland/inputs/bank.pdf": {
       "sha256": "d3c83b1f459a3a41629af5317e98ba5d80686a5f5c112614dae792621ae21294",
       "sizeBytes": 94568
     },
     "10-uk-bank-statements/skrill/assertions.json": {
-      "sha256": "dd9a4f925315a3fdc7636efa1a7dcc75b3a211baa37d5533c3847d187c2c9130",
-      "sizeBytes": 457
+      "sha256": "4ccb8cce5db38fb088d6282e96e52f418fad3d8532032ceabe41a672e84be233",
+      "sizeBytes": 878
     },
     "10-uk-bank-statements/skrill/expected.json": {
-      "sha256": "07341e9a0d0e1e266350e1aad7a6c500cb8154288bd19b7e87cdc82d1968428a",
-      "sizeBytes": 796
+      "sha256": "f16d7a9a3e21059599d319d398f426e9ccc9361fb0396e6912bd9b7694899eb0",
+      "sizeBytes": 927
     },
     "10-uk-bank-statements/skrill/inputs/bank.pdf": {
       "sha256": "b5fbf7e004edc99fc3f7632ce194db98451dda91444afaf8c1c4166e319e20c3",
       "sizeBytes": 74903
     },
     "10-uk-bank-statements/standard-chartered/assertions.json": {
-      "sha256": "dd9a4f925315a3fdc7636efa1a7dcc75b3a211baa37d5533c3847d187c2c9130",
-      "sizeBytes": 457
+      "sha256": "4ccb8cce5db38fb088d6282e96e52f418fad3d8532032ceabe41a672e84be233",
+      "sizeBytes": 878
     },
     "10-uk-bank-statements/standard-chartered/expected.json": {
-      "sha256": "382c9e35aeb416bb0f16ec8b5892f69239dabe56ec0387de2430f089b358d08a",
-      "sizeBytes": 832
+      "sha256": "d0e864fe75d45a8df89b17aed02e6d10b4cdfdbda8e343fc203b162ccfc053f9",
+      "sizeBytes": 963
     },
     "10-uk-bank-statements/standard-chartered/inputs/bank.pdf": {
       "sha256": "1dd9d8b913b05b9be0258e076817f3acac9c09b4fc9e1833edcf8823b300d3ee",
       "sizeBytes": 37369
     },
     "10-uk-bank-statements/starling-bank/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/starling-bank/expected.json": {
-      "sha256": "31804d5db47735bd8c45b60faac466caa61a3a59d5c22f664a68c62ce6f3cd7b",
-      "sizeBytes": 804
+      "sha256": "1de54f51ed9a81cd6dcdeb8a0c4a5112a184493a4444e9da4cb93a8acf5578fe",
+      "sizeBytes": 878
     },
     "10-uk-bank-statements/starling-bank/inputs/bank.pdf": {
       "sha256": "9ee35aeb6349e227b5716a346e75ac522817bed2be2b64467fa4106c62464bbb",
       "sizeBytes": 141602
     },
     "10-uk-bank-statements/the-co-operative-bank/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/the-co-operative-bank/expected.json": {
-      "sha256": "2f5f94012685e56d888adefdbbc5c62d1353038a76226ae81d76c62d3d9a1e9f",
-      "sizeBytes": 828
+      "sha256": "a9fe598da065ef6e940bbb7010e79eccf3244a966f95d35d5cf2f068800c7ae1",
+      "sizeBytes": 902
     },
     "10-uk-bank-statements/the-co-operative-bank/inputs/bank.pdf": {
       "sha256": "7cc06f93312e2b697241a197fba5c2a3905ac80c63ed3558cae1d3fd85416463",
       "sizeBytes": 66259
     },
     "10-uk-bank-statements/ulster-bank/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/ulster-bank/expected.json": {
-      "sha256": "743312b5c5d736541174da286861499c11a4c017b191bd0109e064dff7c849bb",
-      "sizeBytes": 798
+      "sha256": "062c8607ecdbf19b15d2f83bf62a106bfa2dc74f2cd5dfa47bd293e587b61435",
+      "sizeBytes": 872
     },
     "10-uk-bank-statements/ulster-bank/inputs/bank.pdf": {
       "sha256": "38acaf8d35265a39d997c548ecc60c18ab8905875e5c942c39c6c845a455626c",
       "sizeBytes": 294189
     },
     "10-uk-bank-statements/virgin-money/assertions.json": {
-      "sha256": "15734fd100649ff84acc8aaa4837a26a47022e4811d2b4c0083ff410b035111b",
-      "sizeBytes": 268
+      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
+      "sizeBytes": 300
     },
     "10-uk-bank-statements/virgin-money/expected.json": {
-      "sha256": "c0c422bf3e1b74f04bad9bb87d838db151b46f21771f18a7fa436821bf08a845",
-      "sizeBytes": 801
+      "sha256": "32915caf2a156b0fafdcd3756d7cb29c9f497b15868f2b16bbf1019e18e98db7",
+      "sizeBytes": 875
     },
     "10-uk-bank-statements/virgin-money/inputs/bank.pdf": {
       "sha256": "0f43457783a6a72153a8f697283abc03c6d2d90480fb15e71820fd09286bd186",
       "sizeBytes": 234221
     },
     "10-uk-bank-statements/wise/assertions.json": {
-      "sha256": "dd9a4f925315a3fdc7636efa1a7dcc75b3a211baa37d5533c3847d187c2c9130",
-      "sizeBytes": 457
+      "sha256": "4ccb8cce5db38fb088d6282e96e52f418fad3d8532032ceabe41a672e84be233",
+      "sizeBytes": 878
     },
     "10-uk-bank-statements/wise/expected.json": {
-      "sha256": "2a6a4425773381cb76d984973c8cbf99aaf78b5d69baf28dc5c73c835e227003",
-      "sizeBytes": 790
+      "sha256": "725665eeb15001e00f1c1dcce91cef270ea9a13fe476a86074788775a7a8bd6d",
+      "sizeBytes": 921
     },
     "10-uk-bank-statements/wise/inputs/bank.pdf": {
       "sha256": "2e47e4f56ccf33161b1d3372ccfdaf384d0a2060db9eae0f1676d56fbf4ce602",

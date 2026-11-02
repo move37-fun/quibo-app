@@ -9,6 +9,11 @@ on:
     branches: [develop]
   workflow_dispatch:
     inputs:
+      scenario_ids:
+        description: Optional comma-separated scenario IDs; blank runs the full corpus
+        type: string
+        default: ''
+        required: false
       max_model_calls:
         description: Maximum model calls for the staging run
         type: number
@@ -97,12 +102,27 @@ jobs:
       - run: npm ci
       - name: Refuse missing staging capability
         run: test -n "$AI_CORPUS_RUN_TOKEN"
-      - name: Validate all 40 registered cases
+      - name: Validate corpus and local scenarios
         run: npm run corpus:validate && npm run corpus:local
       - name: Run staging parser and categorizer with an explicit budget
         env:
+          SCENARIO_IDS: ${{ inputs.scenario_ids || '' }}
           MAX_CALLS: ${{ inputs.max_model_calls || 300 }}
-        run: npm run corpus:run -- --all --max-model-calls "$MAX_CALLS"
+        run: |
+          if [ -z "$SCENARIO_IDS" ]; then
+            set -- --all
+          else
+            selection=()
+            while IFS= read -r scenario_id; do
+              [ -z "$scenario_id" ] || selection+=(--id "$scenario_id")
+            done < <(printf '%s' "$SCENARIO_IDS" | tr ',' '\n' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+            if [ "${#selection[@]}" -eq 0 ]; then
+              echo 'SCENARIO_IDS did not include any scenario IDs.' >&2
+              exit 1
+            fi
+            set -- "${selection[@]}"
+          fi
+          npm run corpus:run -- "$@" --max-model-calls "$MAX_CALLS"
       - name: Upload per-case actual JSON and differences
         if: always()
         uses: actions/upload-artifact@v7

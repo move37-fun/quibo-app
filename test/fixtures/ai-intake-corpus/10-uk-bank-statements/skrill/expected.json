@@ -6,11 +6,13 @@
     "source": "User-supplied synthetic PDF; not an authentic bank statement.",
     "provider": "skrill",
     "expected_currency": "non-GBP-or-mixed",
-    "review_note": "Live parser and categorizer result must be reviewed against the printed PDF before this scenario is considered verified."
+    "review_note": "Source review: the statement uses non-GBP or mixed currency; the bank pipeline must reject it without proposing transactions.",
+    "expected_processability": "unsupported_currency"
   },
   "acceptable_output": {
     "parser_must_not_silently_convert_foreign_currency_to_gbp": true,
-    "transaction_proposals_are_not_tax_claims": true
+    "transaction_proposals_are_not_tax_claims": true,
+    "must_not_create_tax_proposals_for_unprocessable_statement": true
   },
   "input_files": [
     "inputs/bank.pdf"
