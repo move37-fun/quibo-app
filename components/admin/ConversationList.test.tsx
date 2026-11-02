@@ -3,7 +3,7 @@
 /**
  * Covers the three pieces of user-facing logic this component grew that nothing
  * exercised: the search filter matching a lead's name (not just the number/preview),
- * the duplicate-number suppression on the secondary line, and the awaiting-reply dot.
+ * the duplicate-number suppression on the secondary line, and the reply queue label.
  * The label/initials helpers themselves are unit-tested in lib/whatsapp/labels.test.ts —
  * this file is about the branching ConversationList does with them, not the helpers.
  *
@@ -89,8 +89,8 @@ describe("duplicate-number suppression", () => {
   });
 });
 
-describe("awaiting-reply dot", () => {
-  it("renders only for the conversation where the customer spoke last", () => {
+describe("reply queue label", () => {
+  it("labels only the conversation where the customer spoke last", () => {
     const waiting = item({
       contact: "+447911123456",
       leadName: "Andrew Blake",
@@ -105,16 +105,15 @@ describe("awaiting-reply dot", () => {
       <ConversationList conversations={[waiting, answered]} selected={null} />,
     );
 
-    const dots = screen.getAllByRole("status", { name: "Awaiting a reply" });
-    expect(dots).toHaveLength(1);
+    expect(screen.getByText("1 need reply")).toBeTruthy();
+    expect(screen.getAllByText("Needs reply")).toHaveLength(1);
   });
 
-  it("renders no dot at all when nothing is awaiting a reply", () => {
+  it("shows an empty reply queue when nothing is awaiting a reply", () => {
     const answered = item({ awaitingReply: false });
     render(<ConversationList conversations={[answered]} selected={null} />);
 
-    expect(
-      screen.queryByRole("status", { name: "Awaiting a reply" }),
-    ).toBeNull();
+    expect(screen.getByText("0 need reply")).toBeTruthy();
+    expect(screen.queryByText("Needs reply")).toBeNull();
   });
 });
