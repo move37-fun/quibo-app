@@ -619,8 +619,8 @@ export function reconcileBankBatch(
     statement: Reconciled<ParsedBankStatement>;
     start: number;
     end: number;
-    opening: Pence;
-    closing: Pence;
+    opening: Pence | null;
+    closing: Pence | null;
   }[] = [];
 
   for (const statement of reconciled) {
@@ -633,22 +633,6 @@ export function reconcileBankBatch(
       });
       continue;
     }
-    // Unreachable in practice: every statement here cleared the member gate,
-    // which fails `missing_balances` when either balance is absent. Narrowed
-    // rather than asserted so the chain walk below cannot skip a pair silently.
-    if (
-      statement.openingBalancePence === null ||
-      statement.closingBalancePence === null
-    ) {
-      if (reconciled.length === 1) continue;
-      issues.push({
-        code: "statement_unreconciled",
-        detail: "a statement reached the chain check without both balances",
-        discrepancyPence: null,
-      });
-      continue;
-    }
-
     dated.push({
       statement,
       start: isoDateToUtcDays(statement.periodStart),
@@ -678,14 +662,23 @@ export function reconcileBankBatch(
         } ends, so some lines may be counted twice`,
         discrepancyPence: null,
       });
-    } else if (gapDays <= 1 && current.closing !== next.opening) {
-      issues.push({
-        code: "chain_break",
-        detail: `statement ${index + 1}'s closing balance is not statement ${
-          index + 2
-        }'s opening balance across an adjacent period`,
-        discrepancyPence: next.opening - current.closing,
-      });
+    } else if (gapDays <= 1) {
+      if (current.closing === null || next.opening === null) {
+        issues.push({
+          code: "statement_unreconciled",
+          detail:
+            "adjacent statements need printed closing and opening balances to verify the join",
+          discrepancyPence: null,
+        });
+      } else if (current.closing !== next.opening) {
+        issues.push({
+          code: "chain_break",
+          detail: `statement ${index + 1}'s closing balance is not statement ${
+            index + 2
+          }'s opening balance across an adjacent period`,
+          discrepancyPence: next.opening - current.closing,
+        });
+      }
     }
   }
 
@@ -693,10 +686,7 @@ export function reconcileBankBatch(
 
   return {
     status: "reconciled",
-    statements:
-      dated.length === 0 && reconciled.length === 1
-        ? [...reconciled]
-        : dated.map((entry) => entry.statement),
+    statements: dated.map((entry) => entry.statement),
     issues: [],
   };
 }
