@@ -94,7 +94,9 @@ describe("buildBankStatementPrompt", () => {
   });
 
   it("preserves negative signs on overdrawn running balances", () => {
-    expect(prompt).toContain('"openingBalance", "closingBalance", and "runningBalance"');
+    expect(prompt).toContain(
+      '"openingBalance", "closingBalance", and "runningBalance"',
+    );
     expect(prompt).toContain("a trailing '-' means negative");
   });
 
