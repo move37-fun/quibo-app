@@ -13,11 +13,10 @@
  * inbox update live (AutoRefresh re-renders the page on a timer). The re-sync goes through
  * mergeThreadMessages so a sent-but-unpersisted message isn't erased by the next tick.
  *
- * The header AND message-bubble treatment are both adapted from the AdminCN free
- * template's mail display (https://github.com/shadcnstudio/shadcn-nextjs-admincn-admin-template-free,
- * src/views/apps/mail/mail-display/index.tsx for the header, mail-display/mail-thread-message.tsx
- * for the bubble) — MIT licensed, Copyright (c) shadcn/studio. Full licence text:
- * THIRD-PARTY-NOTICES.md at the repo root.
+ * The header began as an adaptation of the AdminCN free template's mail display
+ * (see THIRD-PARTY-NOTICES.md). The inbox's list/thread surface and colored
+ * bubbles now follow the Shadcn Studio chat reference supplied for this project,
+ * using Quibo's existing admin theme tokens and operational controls.
  */
 
 import { UserRound } from "lucide-react";
@@ -502,7 +501,7 @@ export function ChatThread({
         />
       ) : null}
 
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-1">
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4 md:px-5">
         {messages.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No messages in this thread yet.
@@ -533,7 +532,14 @@ export function ChatThread({
                     outbound ? "items-end" : "items-start",
                   )}
                 >
-                  <div className="max-w-[80%] rounded-lg border border-border px-3 py-2 text-sm whitespace-pre-wrap break-words text-foreground">
+                  <div
+                    className={cn(
+                      "max-w-[min(85%,36rem)] rounded-xl px-3 py-2 text-sm leading-relaxed whitespace-pre-wrap break-words",
+                      outbound
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-foreground",
+                    )}
+                  >
                     {m.body}
                   </div>
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -596,7 +602,7 @@ export function ChatThread({
 
       {/* Composer */}
       {canReply && contact ? (
-        <div className="mt-2 border-t border-border pt-3">
+        <div className="max-h-[60%] shrink-0 overflow-y-auto border-t border-border bg-muted/25 p-3 md:p-4">
           {/* Keep both channels selectable so staff can inspect the SMS state in local
               development; sending remains gated by the configured sender. */}
           <ChannelToggle
@@ -742,7 +748,7 @@ function ChatThreadHeader({
   // The person, or the number when the thread isn't matched to a lead.
   const headerLabel = conversationLabel({ leadName, contact });
   return (
-    <div className="mb-3 flex items-start gap-3 border-b border-border pb-3">
+    <div className="flex flex-wrap items-start gap-3 border-b border-border px-3 py-3 md:px-5">
       <Avatar size="lg">
         <AvatarFallback>
           {initialsFor(leadName) ?? (
@@ -751,7 +757,7 @@ function ChatThreadHeader({
         </AvatarFallback>
       </Avatar>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {leadHref ? (
             <Link
               href={leadHref}
