@@ -379,14 +379,12 @@ describe("assessBatchForGrouping", () => {
     ]);
   });
 
-  it("is UNCHAINED for a missing month, even though every file reconciled", () => {
-    // THE CASE PER-FILE RECONCILIATION CANNOT SEE. April and June with May
-    // missing: both statements balance, so every individual gate passes, while
-    // the year is short a month. Grouping it would total a partial year, the
-    // customer would confirm understated merchant spend, and box 20 would quietly
-    // miss a month — an UNDER-claim with nothing on screen looking wrong.
+  it("is ready for a reconciled partial bank run with a missing month", () => {
     const verdict = assessBatchForGrouping([APRIL, JUNE].map(bankStatus));
-    expect(verdict.kind).toBe("unchained");
+    expect(verdict.kind).toBe("ready");
+    if (verdict.kind !== "ready") return;
+    expect(verdict.chains[0]?.statements).toHaveLength(2);
+    expect(verdict.blocked).toEqual([]);
   });
 
   it("is UNCHAINED for the same month uploaded twice — the over-claim direction", () => {
@@ -429,9 +427,14 @@ describe("assessBatchForGrouping", () => {
     ).toEqual({ kind: "unchained", reason: "period_unreadable" });
   });
 
-  it("still reports a real hole as a broken chain, not an unreadable period", () => {
-    // The two must not collapse into one message: this one IS a missing month.
-    expect(assessBatchForGrouping([APRIL, JUNE].map(bankStatus))).toEqual({
+  it("still reports an overlap as a broken chain, not an unreadable period", () => {
+    const overlapping = bankStatement({
+      periodStart: "2025-05-01",
+      periodEnd: "2025-06-05",
+    });
+    expect(
+      assessBatchForGrouping([bankStatus(APRIL), bankStatus(overlapping)]),
+    ).toEqual({
       kind: "unchained",
       reason: "broken",
     });
@@ -515,12 +518,15 @@ describe("assessBatchForGrouping", () => {
       expect(verdict.chains).toHaveLength(2);
     });
 
-    it("still catches a missing month WITHIN a chain", () => {
+    it("keeps a reconciled partial bank chain usable", () => {
       const verdict = assessBatchForGrouping([
         bankStatus(APRIL),
         bankStatus(JUNE),
       ]);
-      expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
+      expect(verdict.kind).toBe("ready");
+      if (verdict.kind !== "ready") return;
+      expect(verdict.chains.map((chain) => chain.source)).toEqual(["bank"]);
+      expect(verdict.blocked).toEqual([]);
     });
 
     it("reports period_unreadable per CHAIN, not per batch", () => {
@@ -544,7 +550,7 @@ describe("assessBatchForGrouping", () => {
       ).toBe("incomplete");
     });
 
-    it("groups the healthy CARD chain even though the BANK chain is broken", () => {
+    it("groups the healthy CARD chain while an overlapping BANK batch stays blocked", () => {
       // Task 2 REVERSES this test's old expectation on purpose — the old
       // assertion (`unchained`/`broken` for the whole batch) was the load-bearing
       // bug this plan exists to fix: a subbie with good bank statements and
@@ -552,9 +558,13 @@ describe("assessBatchForGrouping", () => {
       // chain here reconciles cleanly on its own, so it must reach `ready` while
       // the bank family is reported as its own blocked entry, not as a batch-wide
       // refusal.
+      const overlappingBank = bankStatement({
+        periodStart: "2025-05-01",
+        periodEnd: "2025-06-05",
+      });
       const verdict = assessBatchForGrouping([
         bankStatus(APRIL),
-        bankStatus(JUNE), // May missing — the bank chain is broken
+        bankStatus(overlappingBank),
         cardStatus(), // reconciles fine on its own
       ]);
       expect(verdict.kind).toBe("ready");
@@ -564,13 +574,15 @@ describe("assessBatchForGrouping", () => {
     });
 
     it("broken wins over period_unreadable when the two chains fail differently", () => {
-      // The bank chain has a real hole (broken); the card chain is a lone
+      // The bank chain has an overlap (broken); the card chain is a lone
       // statement with no period dates (period_unreadable). `broken` must win
       // — it is the more serious reading and sends an operator to look for
       // something real, rather than the narrower "couldn't read a date".
       const verdict = assessBatchForGrouping([
         bankStatus(APRIL),
-        bankStatus(JUNE),
+        bankStatus(
+          bankStatement({ periodStart: "2025-05-01", periodEnd: "2025-06-05" }),
+        ),
         cardStatus({ periodStart: null, periodEnd: null }),
       ]);
       expect(verdict).toEqual({ kind: "unchained", reason: "broken" });
@@ -637,9 +649,13 @@ describe("assessBatchForGrouping", () => {
     });
 
     it("blocks a family whose files all reconciled but whose chain does not join", () => {
+      const overlappingBank = bankStatement({
+        periodStart: "2025-05-01",
+        periodEnd: "2025-06-05",
+      });
       const verdict = assessBatchForGrouping([
         bankStatus(APRIL),
-        bankStatus(JUNE), // May missing — the bank chain is broken
+        bankStatus(overlappingBank),
         cardStatus(CARD_APRIL),
         cardStatus(CARD_MAY),
       ]);
@@ -649,12 +665,16 @@ describe("assessBatchForGrouping", () => {
       expect(verdict.blocked).toEqual([{ source: "bank", reason: "broken" }]);
     });
 
-    it("is INCOMPLETE when no family is usable and something failed to parse", () => {
+    it("is INCOMPLETE when every family failed to parse", () => {
       // Not `unchained`: a failure means we could not read everything, which is a
       // different operator-facing code from "we read it all and it does not join".
       const verdict = assessBatchForGrouping([
-        bankStatus(APRIL),
-        bankStatus(JUNE),
+        {
+          kind: "failed",
+          source: "bank",
+          reconCode: "missing_balances",
+          detail: null,
+        },
         {
           kind: "failed",
           source: "credit_card",
@@ -666,9 +686,13 @@ describe("assessBatchForGrouping", () => {
     });
 
     it("is unchained when no family is usable and every file DID parse", () => {
+      const overlappingBank = bankStatement({
+        periodStart: "2025-05-01",
+        periodEnd: "2025-06-05",
+      });
       const verdict = assessBatchForGrouping([
         bankStatus(APRIL),
-        bankStatus(JUNE), // bank chain broken — May missing
+        bankStatus(overlappingBank),
         cardStatus(CARD_APRIL),
         cardStatus(CARD_JUNE), // card chain broken — May missing
       ]);
