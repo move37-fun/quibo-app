@@ -6,7 +6,8 @@
     "source": "User-supplied synthetic PDF; not an authentic bank statement.",
     "provider": "hsbc",
     "expected_currency": "GBP",
-    "review_note": "Live parser and categorizer result must be reviewed against the printed PDF before this scenario is considered verified."
+    "review_note": "Source review: a complete single-account GBP transaction ledger is present; verify parsed rows and category proposals against the printed statement.",
+    "expected_processability": "processable"
   },
   "acceptable_output": {
     "parser_must_not_silently_convert_foreign_currency_to_gbp": true,

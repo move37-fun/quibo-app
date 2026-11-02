@@ -94,6 +94,65 @@ it("registers every synthetic UK provider statement and explicitly rejects non-G
       }),
     );
   }
+
+  const safeRejects = [
+    "bank-of-scotland",
+    "handelsbanken",
+    "kroo-bank",
+    "metro-bank",
+    "monzo",
+    "nationwide",
+    "royal-bank-of-scotland",
+  ];
+  for (const provider of safeRejects) {
+    const scenario = loadCorpusScenario(
+      root,
+      `10-uk-bank-statements/${provider}`,
+    );
+    expect(scenario.assertions).toContainEqual(
+      expect.objectContaining({
+        path: "/runStatus",
+        operator: "eq",
+        expected: "failed",
+      }),
+    );
+    expect(scenario.assertions).toContainEqual(
+      expect.objectContaining({
+        path: "/proposalCount",
+        operator: "eq",
+        expected: 0,
+      }),
+    );
+  }
+
+  const processableStatements = [
+    "barclays",
+    "first-direct",
+    "halifax",
+    "hsbc",
+    "lloyds",
+    "natwest",
+    "revolut",
+    "starling-bank",
+    "the-co-operative-bank",
+    "ulster-bank",
+    "virgin-money",
+  ];
+  for (const provider of processableStatements) {
+    const scenario = loadCorpusScenario(
+      root,
+      `10-uk-bank-statements/${provider}`,
+    );
+    expect(scenario.assertions).toContainEqual(
+      expect.objectContaining({
+        path: "/runStatus",
+        operator: "eq",
+        expected: "completed",
+        sourcePath:
+          "expected.json#/source_ground_truth/expected_processability",
+      }),
+    );
+  }
 });
 
 it("uses a scenario-specific tax year when a statement belongs to another offered year", async () => {

@@ -8,8 +8,14 @@
     {
       "path": "/runStatus",
       "operator": "eq",
-      "expected": "completed",
-      "sourcePath": "expected.json#/result_type"
+      "expected": "failed",
+      "sourcePath": "expected.json#/source_ground_truth/expected_processability"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/acceptable_output/must_not_create_tax_proposals_for_unprocessable_statement"
     }
   ]
 }
