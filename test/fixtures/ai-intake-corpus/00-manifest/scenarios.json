@@ -254,7 +254,7 @@
       "title": "Synthetic bank of scotland statement",
       "path": "10-uk-bank-statements/bank-of-scotland",
       "result_type": "live_model_probe",
-      "tax_year": "2023/24"
+      "tax_year": "2025/26"
     },
     {
       "id": "10-uk-bank-statements/barclays",
@@ -289,7 +289,7 @@
       "title": "Synthetic hsbc statement",
       "path": "10-uk-bank-statements/hsbc",
       "result_type": "live_model_probe",
-      "tax_year": "2023/24"
+      "tax_year": "2024/25"
     },
     {
       "id": "10-uk-bank-statements/ifast-global-bank",
@@ -317,28 +317,28 @@
       "title": "Synthetic metro bank statement",
       "path": "10-uk-bank-statements/metro-bank",
       "result_type": "live_model_probe",
-      "tax_year": "2024/25"
+      "tax_year": "2022/23"
     },
     {
       "id": "10-uk-bank-statements/monzo",
       "title": "Synthetic monzo statement",
       "path": "10-uk-bank-statements/monzo",
       "result_type": "live_model_probe",
-      "tax_year": "2024/25"
+      "tax_year": "2023/24"
     },
     {
       "id": "10-uk-bank-statements/nationwide",
       "title": "Synthetic nationwide statement",
       "path": "10-uk-bank-statements/nationwide",
       "result_type": "live_model_probe",
-      "tax_year": "2023/24"
+      "tax_year": "2022/23"
     },
     {
       "id": "10-uk-bank-statements/natwest",
       "title": "Synthetic natwest statement",
       "path": "10-uk-bank-statements/natwest",
       "result_type": "live_model_probe",
-      "tax_year": "2024/25"
+      "tax_year": "2023/24"
     },
     {
       "id": "10-uk-bank-statements/revolut",
@@ -366,21 +366,21 @@
       "title": "Synthetic standard chartered statement",
       "path": "10-uk-bank-statements/standard-chartered",
       "result_type": "live_model_probe",
-      "tax_year": "2024/25"
+      "tax_year": "2022/23"
     },
     {
       "id": "10-uk-bank-statements/starling-bank",
       "title": "Synthetic starling bank statement",
       "path": "10-uk-bank-statements/starling-bank",
       "result_type": "live_model_probe",
-      "tax_year": "2024/25"
+      "tax_year": "2023/24"
     },
     {
       "id": "10-uk-bank-statements/the-co-operative-bank",
       "title": "Synthetic the co operative bank statement",
       "path": "10-uk-bank-statements/the-co-operative-bank",
       "result_type": "live_model_probe",
-      "tax_year": "2023/24"
+      "tax_year": "2022/23"
     },
     {
       "id": "10-uk-bank-statements/ulster-bank",
@@ -394,14 +394,14 @@
       "title": "Synthetic virgin money statement",
       "path": "10-uk-bank-statements/virgin-money",
       "result_type": "live_model_probe",
-      "tax_year": "2023/24"
+      "tax_year": "2022/23"
     },
     {
       "id": "10-uk-bank-statements/wise",
       "title": "Synthetic wise statement",
       "path": "10-uk-bank-statements/wise",
       "result_type": "live_model_probe",
-      "tax_year": "2024/25"
+      "tax_year": "2022/23"
     }
   ]
 }
