@@ -99,6 +99,14 @@ describe("buildBankStatementPrompt", () => {
     expect(prompt).toContain("running balances to resolve column alignment");
   });
 
+  it("transcribes each printed running balance without changing the statement row order", () => {
+    expect(prompt).toContain('"runningBalance": string | null');
+    expect(prompt).toContain("Keep transaction rows in the order they appear");
+    expect(prompt).toContain(
+      "Do not calculate openingBalance or closingBalance",
+    );
+  });
+
   it("treats printed balance-forward rows as balance markers, not payments", () => {
     expect(prompt).toContain("BALANCE BROUGHT FORWARD");
     expect(prompt).toContain("BALANCE CARRIED FORWARD");
@@ -459,6 +467,197 @@ describe("parseBankStatementResponse", () => {
 /* ───────────────────────────── the single-statement gate ───────────────────────────── */
 
 describe("reconcileBankStatement", () => {
+  it("derives a missing opening from descending running-balance rows anchored to the printed closing balance", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        periodStart: "2025-02-01",
+        periodEnd: "2025-04-30",
+        openingBalance: null,
+        closingBalance: "85.00",
+        transactions: [
+          {
+            date: "2025-04-30",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: "85.00",
+          },
+          {
+            date: "2025-02-11",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "25.00",
+            runningBalance: "75.00",
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    const outcome = reconcileBankStatement(parsed.value);
+
+    expect(outcome.status).toBe("reconciled");
+    expect(parsed.value.transactions[0]?.runningBalancePence).toBe(8_500);
+    expect(parsed.value.transactions[1]?.runningBalancePence).toBe(7_500);
+    if (outcome.status !== "reconciled") return;
+    expect(outcome.statement.openingBalancePence).toBe(10_000);
+    expect(outcome.statement.closingBalancePence).toBe(8_500);
+  });
+
+  it("refuses a running-balance row that does not match the printed closing balance", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        openingBalance: null,
+        closingBalance: "86.00",
+        transactions: [
+          {
+            date: "2025-04-30",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: "85.00",
+          },
+          {
+            date: "2025-02-11",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "25.00",
+            runningBalance: "75.00",
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    const outcome = reconcileBankStatement(parsed.value);
+
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toContain("balance_mismatch");
+  });
+
+  it("refuses a missing running balance in an otherwise balance-bearing statement", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        openingBalance: null,
+        closingBalance: "85.00",
+        transactions: [
+          {
+            date: "2025-04-30",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: "85.00",
+          },
+          {
+            date: "2025-02-11",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "25.00",
+            runningBalance: null,
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    expect(parsed.value.transactions[1]?.runningBalancePence).toBeNull();
+    const outcome = reconcileBankStatement(parsed.value);
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toContain("missing_balances");
+  });
+
+  it("uses printed endpoints to catch an omitted first or last transaction row", () => {
+    const missingFirst = parseBankStatementResponse(
+      response({
+        openingBalance: "100.00",
+        closingBalance: "85.00",
+        transactions: [
+          {
+            date: "2025-04-30",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: "85.00",
+          },
+        ],
+      }),
+    );
+    const missingLast = parseBankStatementResponse(
+      response({
+        openingBalance: "100.00",
+        closingBalance: "85.00",
+        transactions: [
+          {
+            date: "2025-02-11",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "25.00",
+            runningBalance: "75.00",
+          },
+        ],
+      }),
+    );
+    if (!missingFirst.ok || !missingLast.ok)
+      throw new Error("fixtures should parse");
+
+    expect(reconcileBankStatement(missingFirst.value).status).toBe(
+      "unreconciled",
+    );
+    expect(reconcileBankStatement(missingLast.value).status).toBe(
+      "unreconciled",
+    );
+  });
+
+  it("refuses a duplicate payment row that breaks the running-balance sequence", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        openingBalance: null,
+        closingBalance: "85.00",
+        transactions: [
+          {
+            date: "2025-04-30",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: "85.00",
+          },
+          {
+            date: "2025-04-30",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: "85.00",
+          },
+          {
+            date: "2025-02-11",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "25.00",
+            runningBalance: "75.00",
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    expect(reconcileBankStatement(parsed.value).status).toBe("unreconciled");
+  });
+
+  it("does not derive an opening balance for a statement with no transaction rows", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        openingBalance: null,
+        closingBalance: "100.00",
+        transactions: [],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    expect(codes(reconcileBankStatement(parsed.value))).toContain(
+      "missing_balances",
+    );
+  });
+
   it("passes when the lines account for the whole balance movement", () => {
     const parsed = parseBankStatementResponse(response());
     if (!parsed.ok) throw new Error("fixture should parse");
