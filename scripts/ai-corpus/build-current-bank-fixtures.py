@@ -155,9 +155,8 @@ def watermark(page):
     text(page, (w-fitz.get_text_length(MARK, fontsize=10))/2, 13, MARK, 10, (1, 1, 1))
     page.draw_rect(fitz.Rect(0, h-20, w, h), color=None, fill=(.65, 0, 0))
     text(page, (w-fitz.get_text_length(MARK, fontsize=10))/2, h-7, MARK, 10, (1, 1, 1))
-    # Two large pale lines remain unmistakable without obscuring column values.
-    for y, label in [(h*.53, "SYNTHETIC TEST DOCUMENT"), (h*.53+25, "NOT A REAL BANK STATEMENT")]:
-        text(page, (w-fitz.get_text_length(label, fontsize=23))/2, y, label, 23, (.92, .77, .77))
+    # Keep both conspicuous full-width markings outside the statement content.
+    # A central overprint obscured an HSBC payment digit in the live corpus.
 
 
 def build(provider, index):
@@ -373,7 +372,7 @@ if __name__ == "__main__":
     manifest_path = ROOT / "00-manifest/scenarios.json"
     manifest = json.loads(manifest_path.read_text())
     manifest["scenarios"] = [s for s in manifest["scenarios"] if not s["id"].startswith(GROUP+"/")] + descriptors
-    manifest["corpus_version"] = "2.4.0"
+    manifest["corpus_version"] = "2.4.1"
     dump(manifest_path, manifest)
     inventory_path = ROOT / "00-manifest/hashes.json"
     inventory = json.loads(inventory_path.read_text())

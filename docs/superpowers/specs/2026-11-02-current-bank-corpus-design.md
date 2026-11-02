@@ -26,3 +26,8 @@ Use a test-only tax-year validator admitting 2026/27 for corpus and AI Testing c
 The independent reviewer requested explicit running-balance assertions and retention of continuation-row challenges. The final oracle checks every printed running balance (and explicit null for unprinted end-of-day balances); a mutation test removes anchors and proposals and requires failure. Barclays and Revolut carry separate fictional reference lines, NatWest/Ulster/Monzo use multiline narratives, Starling retains TYPE and END OF DAY ACCOUNT BALANCE, and Wise uses narrative/date entries. Source logo crops were reviewed separately for account data.
 
 The corpus comparator follows JSON Pointer array indices, so `/transactions/length` is not an executable cardinality assertion. A general `transactionCount` projection exposes the count explicitly and is covered by a regression test. No parser reconciliation rule was relaxed.
+
+## Live evidence corrections
+The first v16 staging run reconciled First Direct but included its separate Type column in merchant narratives. The reviewed general prompt fix excludes separate transaction metadata while retaining narrative words and continuation references. No bank-specific normalizer or reconciliation change is needed.
+
+HSBC was safely rejected because the central pale overprint crossed a payment digit. Reviewed fixture version 2.4.1 retains the full-width red top and bottom synthetic-document banners on all 60 pages and removes the central overprint. All other extracted text, font sizes and coordinates were compared with the previous PDF bytes and remain identical. Ledgers, dates, balances and category expectations are unchanged; PDF hashes and their oracle keys necessarily change.
