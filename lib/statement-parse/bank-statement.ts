@@ -368,6 +368,12 @@ export function reconcileBankStatement(
 
   let opening = statement.openingBalancePence;
   const closing = statement.closingBalancePence;
+  const orderedTransactions = transactionsInDateOrder(statement.transactions);
+  const terminalRunningBalance =
+    statement.periodEnd !== null &&
+    orderedTransactions?.at(-1)?.date === statement.periodEnd &&
+    orderedTransactions.at(-1)?.runningBalancePence !== null &&
+    orderedTransactions.at(-1)?.runningBalancePence !== undefined;
 
   // Row-level balances are additional evidence, not a required field on every
   // payment. Validate each printed anchor against the transcribed movements and
@@ -380,7 +386,7 @@ export function reconcileBankStatement(
   ).length;
 
   if (runningBalanceCount > 0 && statement.transactions.length > 0) {
-    if (closing === null) {
+    if (closing === null && !terminalRunningBalance) {
       issues.push({
         code: "missing_balances",
         detail:
@@ -406,7 +412,7 @@ export function reconcileBankStatement(
     }
   }
 
-  if (opening === null || closing === null) {
+  if (opening === null || (closing === null && !terminalRunningBalance)) {
     // Distinct from a mismatch on purpose: a photo of a middle page is a
     // user-side problem with a different remedy (ask for the full page), not a
     // sign that the model got anything wrong. The two must not share a code.
@@ -416,7 +422,7 @@ export function reconcileBankStatement(
         "the statement did not show both an opening and a closing balance, so it cannot be reconciled",
       discrepancyPence: null,
     });
-  } else {
+  } else if (closing !== null) {
     const moneyIn = sumPence(
       statement.transactions.map((line) => line.moneyInPence ?? 0),
     );
@@ -456,7 +462,7 @@ export function reconcileBankStatement(
 
 function reconcileRunningBalanceRows(
   transactions: readonly ParsedBankTransaction[],
-  closingBalancePence: Pence,
+  closingBalancePence: Pence | null,
   printedOpeningBalancePence: Pence | null,
   periodStart: string | null,
 ):
@@ -535,7 +541,7 @@ function reconcileRunningBalanceRows(
     }
   }
 
-  if (expectedBalance !== closingBalancePence) {
+  if (closingBalancePence !== null && expectedBalance !== closingBalancePence) {
     return {
       ok: false,
       detail:
@@ -545,6 +551,22 @@ function reconcileRunningBalanceRows(
   }
 
   return { ok: true, openingBalancePence };
+}
+
+/** Returns chronological order only when every printed row follows one direction. */
+function transactionsInDateOrder(
+  transactions: readonly ParsedBankTransaction[],
+): readonly ParsedBankTransaction[] | null {
+  const ascending = transactions.every((line, index) => {
+    const previous = transactions[index - 1];
+    return previous === undefined || previous.date <= line.date;
+  });
+  const descending = transactions.every((line, index) => {
+    const previous = transactions[index - 1];
+    return previous === undefined || previous.date >= line.date;
+  });
+  if (!ascending && !descending) return null;
+  return ascending ? transactions : [...transactions].reverse();
 }
 
 /**
@@ -618,6 +640,7 @@ export function reconcileBankBatch(
       statement.openingBalancePence === null ||
       statement.closingBalancePence === null
     ) {
+      if (reconciled.length === 1) continue;
       issues.push({
         code: "statement_unreconciled",
         detail: "a statement reached the chain check without both balances",
@@ -670,7 +693,10 @@ export function reconcileBankBatch(
 
   return {
     status: "reconciled",
-    statements: dated.map((entry) => entry.statement),
+    statements:
+      dated.length === 0 && reconciled.length === 1
+        ? [...reconciled]
+        : dated.map((entry) => entry.statement),
     issues: [],
   };
 }

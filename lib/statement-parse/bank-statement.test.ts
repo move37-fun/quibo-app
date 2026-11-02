@@ -632,6 +632,61 @@ describe("reconcileBankStatement", () => {
     expect(outcome.statement.closingBalancePence).toBe(8_500);
   });
 
+  it("accepts a missing closing-balance row when a final running balance anchors the statement end", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        periodStart: "2025-04-06",
+        periodEnd: "2025-04-20",
+        openingBalance: "100.00",
+        closingBalance: null,
+        transactions: [
+          {
+            date: "2025-04-10",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: "110.00",
+          },
+          {
+            date: "2025-04-20",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "5.00",
+            runningBalance: "105.00",
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    const outcome = reconcileBankStatement(parsed.value);
+
+    expect(outcome.status).toBe("reconciled");
+    if (outcome.status !== "reconciled") return;
+    expect(outcome.statement.openingBalancePence).toBe(10_000);
+    expect(outcome.statement.closingBalancePence).toBeNull();
+  });
+
+  it("still requires a printed closing balance when the final transaction predates period end", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        closingBalance: null,
+        transactions: [
+          {
+            date: "2025-04-20",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "5.00",
+            runningBalance: "995.00",
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    expect(reconcileBankStatement(parsed.value).status).toBe("unreconciled");
+  });
+
   it("rejects a conflicting printed balance even when another row balance is omitted", () => {
     const parsed = parseBankStatementResponse(
       response({
@@ -947,6 +1002,41 @@ describe("reconcileBankBatch", () => {
     const outcome = reconcileBankBatch([]);
     expect(outcome.status).toBe("unreconciled");
     expect(codes(outcome)).toEqual(["empty_batch"]);
+  });
+
+  it("accepts one complete statement whose final transaction balance is printed on period end", () => {
+    const parsed = parseBankStatementResponse(
+      response({
+        periodStart: "2025-04-06",
+        periodEnd: "2025-04-20",
+        openingBalance: "100.00",
+        closingBalance: null,
+        transactions: [
+          {
+            date: "2025-04-10",
+            description: "Credit",
+            moneyIn: "10.00",
+            moneyOut: null,
+            runningBalance: "110.00",
+          },
+          {
+            date: "2025-04-20",
+            description: "Payment",
+            moneyIn: null,
+            moneyOut: "5.00",
+            runningBalance: "105.00",
+          },
+        ],
+      }),
+    );
+    if (!parsed.ok) throw new Error("fixture should parse");
+
+    const outcome = reconcileBankBatch([parsed.value]);
+
+    expect(outcome.status).toBe("reconciled");
+    expect(outcome.issues).toEqual([]);
+    if (outcome.status !== "reconciled") return;
+    expect(outcome.statements[0]?.closingBalancePence).toBeNull();
   });
 
   it("passes a continuous run and returns it in period order", () => {
