@@ -9,7 +9,8 @@
  * getInbox() server-side through the service-role client.
  */
 
-import { MessageCircle } from "lucide-react";
+import { ChevronLeft, MessageCircle } from "lucide-react";
+import Link from "next/link";
 import { AutoRefresh } from "@/components/admin/AutoRefresh";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { ConversationList } from "@/components/admin/ConversationList";
@@ -29,8 +30,12 @@ export default async function WhatsAppPage({
   const { messages: all, conversations, leadNames } = await getInbox();
   // Whether the SMS channel is available (drives the composer's SMS toggle).
   const smsConfigured = isSmsConfigured();
-  const selected = sp.c ?? conversations[0]?.contact ?? null;
-  const active = conversations.find((c) => c.contact === selected) ?? null;
+  // A bare inbox URL starts at the list on phones. The URL, rather than local
+  // state, also makes the browser Back button return to that list.
+  const requested = sp.c ? conversations.find((c) => c.contact === sp.c) : null;
+  const active = requested ?? conversations[0] ?? null;
+  const selected = active?.contact ?? null;
+  const mobileThreadOpen = requested !== null;
   const thread = selected ? threadFor(all, selected) : [];
   const clickStatuses = await loadClickStatuses(thread);
 
@@ -44,28 +49,44 @@ export default async function WhatsAppPage({
         icon={MessageCircle}
         actions={<AutoRefresh />}
       />
-      <div className="grid h-[calc(100svh-10rem)] gap-4 md:grid-cols-[320px_1fr]">
-        <ConversationList
-          conversations={conversations.map((c) => ({
-            contact: c.contact,
-            leadName: c.leadId ? (leadNames[c.leadId] ?? null) : null,
-            lastBody: c.lastBody,
-            lastAt: c.lastAt,
-            count: c.count,
-            windowOpen: c.windowOpen,
-            leadId: c.leadId,
-            // The ONE rule (Conversation.awaitingReply), not a restatement of it, so a dot
-            // and the sidebar badge cannot disagree about a thread. Not the same READ,
-            // though: dots come from getAllMessages() (uncapped, this page's own read),
-            // while the badge comes from newestMessages() (capped at DEFAULT_ROW_CAP) — so
-            // past that many messages the badge can undercount while a dot still shows.
-            awaitingReply: c.awaitingReply,
-          }))}
-          selected={selected}
-        />
-        <div className="min-h-0 rounded-lg border border-border p-3">
+      <div className="grid h-[calc(100dvh-17rem)] min-h-96 min-w-0 grid-cols-1 overflow-hidden rounded-lg border border-border bg-background shadow-sm md:h-[calc(100dvh-12rem)] md:grid-cols-[19rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
+        {/* The two panes occupy the same mobile grid cell, as in Studio's chat.
+            Only the requested thread opens on phones; desktop keeps both visible. */}
+        <div
+          className={`${mobileThreadOpen ? "hidden" : "flex"} min-h-0 min-w-0 flex-col bg-muted/25 md:flex md:border-r md:border-border`}
+        >
+          <ConversationList
+            conversations={conversations.map((c) => ({
+              contact: c.contact,
+              leadName: c.leadId ? (leadNames[c.leadId] ?? null) : null,
+              lastBody: c.lastBody,
+              lastAt: c.lastAt,
+              count: c.count,
+              windowOpen: c.windowOpen,
+              leadId: c.leadId,
+              // The ONE rule (Conversation.awaitingReply), not a restatement of it, so a
+              // row label and the sidebar badge cannot disagree about a thread. Not the
+              // same READ, though: row labels come from getAllMessages() (uncapped),
+              // while the badge comes from newestMessages() (capped at DEFAULT_ROW_CAP) — so
+              // past that many messages the badge can undercount while a dot still shows.
+              awaitingReply: c.awaitingReply,
+            }))}
+            selected={selected}
+          />
+        </div>
+        <div
+          className={`${mobileThreadOpen ? "flex" : "hidden"} min-h-0 min-w-0 flex-col bg-background md:flex`}
+        >
+          <Link
+            href="/admin/whatsapp"
+            className="flex min-h-11 items-center gap-1 border-b border-border px-3 text-sm font-medium hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring md:hidden"
+          >
+            <ChevronLeft className="size-4" aria-hidden="true" />
+            Conversations
+          </Link>
           {selected && active ? (
             <ChatThread
+              key={selected}
               contact={selected}
               leadId={active.leadId}
               leadName={
@@ -89,7 +110,7 @@ export default async function WhatsAppPage({
               }))}
             />
           ) : (
-            <p className="text-sm text-muted-foreground">
+            <p className="p-4 text-sm text-muted-foreground">
               No conversations yet. Run the WhatsApp backfill to import history.
             </p>
           )}

@@ -8,13 +8,14 @@
  * matched to one, the E.164 number otherwise (and always the number on the second line,
  * since that is what identifies the thread).
  *
- * Row treatment adapted from the AdminCN free template's mail item
+ * Row treatment began as an adaptation of the AdminCN free template's mail item
  * (https://github.com/shadcnstudio/shadcn-nextjs-admincn-admin-template-free,
  * src/views/apps/mail/mail-item.tsx) — MIT licensed, Copyright (c) shadcn/studio.
- * Full licence text: THIRD-PARTY-NOTICES.md at the repo root.
+ * Full licence text: THIRD-PARTY-NOTICES.md at the repo root. The selected-row
+ * surface now follows the Shadcn Studio chat reference in Quibo's theme colors.
  */
 
-import { UserRound } from "lucide-react";
+import { Search, UserRound } from "lucide-react";
 import Link from "next/link";
 import * as React from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -65,13 +66,33 @@ export function ConversationList({
     : conversations;
 
   return (
-    <div className="flex min-h-0 flex-col gap-2">
-      <Input
-        placeholder="Search conversations…"
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-      />
-      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="space-y-3 border-b border-border px-3 py-4">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold">Conversations</h2>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {
+              conversations.filter((conversation) => conversation.awaitingReply)
+                .length
+            }{" "}
+            need reply
+          </span>
+        </div>
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
+          <Input
+            aria-label="Search conversations"
+            placeholder="Search conversations…"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            className="bg-background pl-9"
+          />
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
         {filtered.length === 0 ? (
           <p className="p-2 text-sm text-muted-foreground">
             {conversations.length === 0
@@ -92,8 +113,10 @@ export function ConversationList({
                 href={`/admin/whatsapp?c=${encodeURIComponent(c.contact)}`}
                 aria-current={isSelected ? "true" : undefined}
                 className={cn(
-                  "flex w-full items-start gap-3 rounded-md border border-transparent p-3 text-left text-sm transition-colors",
-                  isSelected ? "border-foreground/30" : "hover:bg-muted/40",
+                  "flex w-full items-start gap-3 rounded-md border border-transparent p-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                  isSelected
+                    ? "border-border bg-background shadow-xs"
+                    : "hover:bg-muted/60",
                 )}
               >
                 <Avatar size="lg">
@@ -108,18 +131,6 @@ export function ConversationList({
                     <span className="min-w-0 flex-1 truncate font-medium">
                       {label}
                     </span>
-                    {c.awaitingReply ? (
-                      // role="status": same pattern as NavCountBadge's unanswered-count pill
-                      // for the same underlying signal. Also satisfies Biome's a11y rule
-                      // (aria-label needs a role that supports it) — role="img" would too,
-                      // but a coloured status dot isn't semantically an image.
-                      <span
-                        role="status"
-                        aria-label="Awaiting a reply"
-                        title="Awaiting a reply"
-                        className="size-2 shrink-0 rounded-full bg-primary"
-                      />
-                    ) : null}
                     <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
                       {c.lastAt ? timeFmt.format(new Date(c.lastAt)) : ""}
                     </span>
@@ -136,6 +147,13 @@ export function ConversationList({
                     <span className="line-clamp-1 min-w-0 flex-1 text-xs text-muted-foreground">
                       {c.lastBody ?? "–"}
                     </span>
+                    {c.awaitingReply ? (
+                      // This is a reply queue, not an unread indicator: opening a
+                      // conversation does not clear the navigation badge.
+                      <Badge className="shrink-0 px-1.5 py-0 text-[10px]">
+                        Needs reply
+                      </Badge>
+                    ) : null}
                     {!c.windowOpen ? (
                       <Badge
                         variant="secondary"
