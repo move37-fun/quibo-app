@@ -547,7 +547,7 @@ export default async function LeadDetailPage({
           </TabsContent>
 
           <TabsContent value="messages">
-            <ChatPanel className="flex flex-col">
+            <ChatPanel variant="lead" className="flex flex-col">
               <ChatThread
                 contact={waContact}
                 leadId={String(lead.id)}

@@ -184,7 +184,7 @@ export default function AdminPreviewPage() {
           <h2 className="text-base font-semibold">
             WhatsApp link click status preview
           </h2>
-          <ChatPanel className="flex flex-col">
+          <ChatPanel variant="lead" className="flex flex-col">
             <ChatThread
               contact="+447700900123"
               leadName="Preview lead"
