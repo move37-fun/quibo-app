@@ -33,6 +33,8 @@ for path in pdfs:
     for index, page in enumerate(document):
         assert page.rect == original[index].rect
         assert page.get_text().count(MARK) == 2, (provider, index, "marking")
+        marks = sorted(page.search_for(MARK), key=lambda rect: rect.y0)
+        assert len(marks) == 2 and marks[0].y1 < 20 and marks[1].y0 > page.rect.height-20, (provider, index, "banner positions")
         assert not page.get_links()
         for block in page.get_text("dict")["blocks"]:
             for line in block.get("lines", []):

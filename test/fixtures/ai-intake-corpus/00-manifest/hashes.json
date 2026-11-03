@@ -1,5 +1,5 @@
 {
-  "corpus_version": "2.4.0",
+  "corpus_version": "2.4.1",
   "files": {
     "00-manifest/coverage-checklist.md": {
       "sha256": "250dbccc977a1b73a2b18647d78d096a78ab9c464c4b924bb88e912a3c03a5db",
@@ -14,7 +14,7 @@
       "sizeBytes": 47978
     },
     "00-manifest/scenarios.json": {
-      "sha256": "4f4272ca78b4e62e67cc230e2f39858d99b1b10f40df51a57a8fb1529b31062b",
+      "sha256": "b87d72b678a7a07debe0f4bf3686439677b4fff0eec2f4f4773cd74ed1cd1a27",
       "sizeBytes": 19456
     },
     "00-manifest/validation.txt": {
@@ -1464,7 +1464,7 @@
       "sizeBytes": 524
     },
     "11-current-bank-statements/bank-of-scotland/assertions.json": {
-      "sha256": "211198c8d9ad1bff6a69d1cb5381a99b7b4990a4006ba0d7618d27b87aaa84c3",
+      "sha256": "1d8a73302dbead5b3ada40837e1206d4e194f02835406084712bb9507698ccde",
       "sizeBytes": 17009
     },
     "11-current-bank-statements/bank-of-scotland/expected.json": {
@@ -1472,8 +1472,8 @@
       "sizeBytes": 2995
     },
     "11-current-bank-statements/bank-of-scotland/inputs/bank.pdf": {
-      "sha256": "4898a1807214120ec5d06fc769978d2afede99f5bb4e4f61eb93dbf2589b9d03",
-      "sizeBytes": 42572
+      "sha256": "f743242b2d077cc16be5af4d1592434db80fe14071dfda19fbbb1d41d8d655aa",
+      "sizeBytes": 42147
     },
     "11-current-bank-statements/bank-of-scotland/inputs/source.json": {
       "sha256": "1d1b620418472a0157553b75d11dbda685fc0e8d949b3c468f8ff39bcf61c1ee",
@@ -1488,7 +1488,7 @@
       "sizeBytes": 516
     },
     "11-current-bank-statements/barclays/assertions.json": {
-      "sha256": "ce445a615442bbee7337a1ad246e23585a709abe357dfee61d10d17dcf51413c",
+      "sha256": "ac0ba2447ff1254ab2fffdd8c9bfd827fddf9395662611a502cfb33e28c2166b",
       "sizeBytes": 44526
     },
     "11-current-bank-statements/barclays/expected.json": {
@@ -1496,8 +1496,8 @@
       "sizeBytes": 8278
     },
     "11-current-bank-statements/barclays/inputs/bank.pdf": {
-      "sha256": "f445d35b2609dc563bd29d4c990e0d0cc95f0541064872d4f4203487c8629cdf",
-      "sizeBytes": 69278
+      "sha256": "97be258f56915784d2a8f89f541f5d2cfe821a9862b632af09950c7b1efd2e53",
+      "sizeBytes": 68833
     },
     "11-current-bank-statements/barclays/inputs/source.json": {
       "sha256": "65140fe57a77e32e435e5efba221bdda7d1b980f548ec57a16104d2e5c81407d",
@@ -1512,7 +1512,7 @@
       "sizeBytes": 520
     },
     "11-current-bank-statements/first-direct/assertions.json": {
-      "sha256": "b0782e188a501d25d2e2d2d1ab858104c70eaf2d133d505461a0ecbb0dccf66d",
+      "sha256": "a020ba1fda41009212bdaeb2a9e978d08741e018629e3c618c986143c8c9f3e0",
       "sizeBytes": 22513
     },
     "11-current-bank-statements/first-direct/expected.json": {
@@ -1520,8 +1520,8 @@
       "sizeBytes": 3960
     },
     "11-current-bank-statements/first-direct/inputs/bank.pdf": {
-      "sha256": "81a9c7da481651d7e0413d709078c4c9c82a0df9ac43c4454e558217b24d0a70",
-      "sizeBytes": 68558
+      "sha256": "1dafa97afea25900e51c3db65e9d6467df33f80219e76037a287db2ac733d2f2",
+      "sizeBytes": 68114
     },
     "11-current-bank-statements/first-direct/inputs/source.json": {
       "sha256": "82f3671c11a856d0c1b99a0c027876a583801fea07d4d206421c7c728e7273e5",
@@ -1536,7 +1536,7 @@
       "sizeBytes": 515
     },
     "11-current-bank-statements/halifax/assertions.json": {
-      "sha256": "6c492185028e44b6533b131ae4add5068e948afdcdda69e70b7e1be47f606da1",
+      "sha256": "28a4fa8bfce2b41f1025a27821b13a90da5548f1b0223b30035fcbe0b62f4288",
       "sizeBytes": 65461
     },
     "11-current-bank-statements/halifax/expected.json": {
@@ -1544,8 +1544,8 @@
       "sizeBytes": 11533
     },
     "11-current-bank-statements/halifax/inputs/bank.pdf": {
-      "sha256": "000ec569bbb94564c7ef2efdedfbaff3f19dbdaeae1435cccadef4b25a95b2cd",
-      "sizeBytes": 62583
+      "sha256": "f0b848766f4b6fb1a1a3cdc31b98dd00680384e58c77ba6d68a1078f484736aa",
+      "sizeBytes": 62115
     },
     "11-current-bank-statements/halifax/inputs/source.json": {
       "sha256": "7fccb2bf83d2383565f971fba4934466d5c73af736cbb230c010bf4fc6b2c2ee",
@@ -1560,7 +1560,7 @@
       "sizeBytes": 521
     },
     "11-current-bank-statements/handelsbanken/assertions.json": {
-      "sha256": "65088492d8d30161e7c7ea766cbc02dc7d055a2d62423f2ae84136afcd9fa05b",
+      "sha256": "4bd48b4bf429f7d0c8ec74a219e57aae272b2903cc26f576721fa38560726411",
       "sizeBytes": 29102
     },
     "11-current-bank-statements/handelsbanken/expected.json": {
@@ -1568,8 +1568,8 @@
       "sizeBytes": 5119
     },
     "11-current-bank-statements/handelsbanken/inputs/bank.pdf": {
-      "sha256": "bd2f64f7415cc814e4c25ade7a461e0b4b6c050b15fd2ed44f5440f0f9103e44",
-      "sizeBytes": 57282
+      "sha256": "d7bca4174fc1462904507c106a2ea7e29db025c833760c5cc23a05b846d64a83",
+      "sizeBytes": 56837
     },
     "11-current-bank-statements/handelsbanken/inputs/source.json": {
       "sha256": "a04c312d5297f185db4ac31cf2503b9e0bb386f77a2f735cdeaf020d060d103a",
@@ -1584,7 +1584,7 @@
       "sizeBytes": 512
     },
     "11-current-bank-statements/hsbc/assertions.json": {
-      "sha256": "7f8401b1ad85c199a8c9b7cc1f3c23aababcd129405e8d2602d76799ba3d4561",
+      "sha256": "6e9f183d36267e6e038c5f643c72794e90dc04c09e8fc714f5f6739472a24718",
       "sizeBytes": 43435
     },
     "11-current-bank-statements/hsbc/expected.json": {
@@ -1592,8 +1592,8 @@
       "sizeBytes": 7638
     },
     "11-current-bank-statements/hsbc/inputs/bank.pdf": {
-      "sha256": "fb1c951b04a7775cd408d04d635eeb1c33f476b2b5e751040a0cf63345d5d0cc",
-      "sizeBytes": 62578
+      "sha256": "53d55ce22b83aeae86c3c5e27d4fc9c1a817c4ec1c30ed49f201a84e02d0a5cc",
+      "sizeBytes": 62122
     },
     "11-current-bank-statements/hsbc/inputs/source.json": {
       "sha256": "5fb2bcb903a88ed13b118acf24b3e09d4a2f0f76e7f7964f20cc5814592f568d",
@@ -1608,7 +1608,7 @@
       "sizeBytes": 525
     },
     "11-current-bank-statements/ifast-global-bank/assertions.json": {
-      "sha256": "df2feea2ee885ccb45db9562f419d01c46c8b155acd3a25bf725b754bb9149eb",
+      "sha256": "8210c251103ef122837473fb2b4bca85599ff4c3457e8e39d4354e6d0952fe7c",
       "sizeBytes": 25816
     },
     "11-current-bank-statements/ifast-global-bank/expected.json": {
@@ -1616,8 +1616,8 @@
       "sizeBytes": 4546
     },
     "11-current-bank-statements/ifast-global-bank/inputs/bank.pdf": {
-      "sha256": "50b17f2d9f0fc2e55e6cd95cc77e2585dfa2ed0e042f42b7fef907f09080a1fe",
-      "sizeBytes": 47796
+      "sha256": "d18e4a4c4afdba5cfbacb78e31bf968ac7af71cd54a12f7b07b6a2f235eb3bd0",
+      "sizeBytes": 46914
     },
     "11-current-bank-statements/ifast-global-bank/inputs/source.json": {
       "sha256": "3361ccdaf64c2938e13278880f7685977a5b0b8ca901cef6ea71a71bdbbb294b",
@@ -1632,7 +1632,7 @@
       "sizeBytes": 517
     },
     "11-current-bank-statements/kroo-bank/assertions.json": {
-      "sha256": "cbde5dc5403f7794e389cb8b7be5ca28fe5716f85161e5668f13f1c56af5c423",
+      "sha256": "5724034430ff9d81671afc89fe60501f8670389b08b3a1e04392c35b7424082a",
       "sizeBytes": 19197
     },
     "11-current-bank-statements/kroo-bank/expected.json": {
@@ -1640,8 +1640,8 @@
       "sizeBytes": 3372
     },
     "11-current-bank-statements/kroo-bank/inputs/bank.pdf": {
-      "sha256": "fa2c49df475d374cfd53c997423200f017924711b582152aac3b66e6126ed179",
-      "sizeBytes": 25647
+      "sha256": "e26ed0a70b3b13c0932654ba7edc0176cf3491ef58ecd88b4ae1c5c3dae4bffd",
+      "sizeBytes": 24796
     },
     "11-current-bank-statements/kroo-bank/inputs/source.json": {
       "sha256": "2d8a26d889344dc2d60a38aa0145514fea335b8c81c1032b484d5bcc2f462010",
@@ -1656,7 +1656,7 @@
       "sizeBytes": 514
     },
     "11-current-bank-statements/lloyds/assertions.json": {
-      "sha256": "987e201aafe7e7d569fe21c9c963871c9f7cf2fec3840b789e052721eafa8438",
+      "sha256": "d52926530e895b5d52db3b0d5d5fa155cc3582b6e82ff63005e677943e5702f2",
       "sizeBytes": 102938
     },
     "11-current-bank-statements/lloyds/expected.json": {
@@ -1664,8 +1664,8 @@
       "sizeBytes": 18157
     },
     "11-current-bank-statements/lloyds/inputs/bank.pdf": {
-      "sha256": "64048855b32c62699135e2936611801c0551ad7a3793d7e10f404b27ef1d3bc5",
-      "sizeBytes": 103069
+      "sha256": "e50e662a7b3525d47f8b99dc72dd5df39046d308ee893243fafb18ed3d1a870f",
+      "sizeBytes": 102593
     },
     "11-current-bank-statements/lloyds/inputs/source.json": {
       "sha256": "1ccceeb58573c0bb99319afe0af0df38e5e09a3e66f4fdb833dcd3858f848b3f",
@@ -1680,7 +1680,7 @@
       "sizeBytes": 518
     },
     "11-current-bank-statements/metro-bank/assertions.json": {
-      "sha256": "85bbe0de4d3f367bbbb35b378fc33bbc8213a2456099eb95c6c58e18d4965a8a",
+      "sha256": "7d7ff981fe6942e640d70aecedc69f501ec73acb812cfc15a2d90f9b3cf989c1",
       "sizeBytes": 39015
     },
     "11-current-bank-statements/metro-bank/expected.json": {
@@ -1688,8 +1688,8 @@
       "sizeBytes": 6861
     },
     "11-current-bank-statements/metro-bank/inputs/bank.pdf": {
-      "sha256": "783894041efa927167d37bb5cad39f9662f73b91a503240d438f9c95b3eed6f0",
-      "sizeBytes": 58297
+      "sha256": "92584519703c905ae6c5d89d555b2d78a2178c594742c85c76e34236130de2fc",
+      "sizeBytes": 57852
     },
     "11-current-bank-statements/metro-bank/inputs/source.json": {
       "sha256": "7d6cfcf2246b535bcd8d7236507bd0d1b380483ec36fceb014b8f946cb3e096d",
@@ -1704,7 +1704,7 @@
       "sizeBytes": 515
     },
     "11-current-bank-statements/monzo/assertions.json": {
-      "sha256": "d68c378efb1075e96fd45cead52cb36caa4954ca938cd431197668d536f20e6f",
+      "sha256": "4cfc405cf9ad16cd93aaa73923a1a66f367316d2c9f11165f7a5f611f1baa863",
       "sizeBytes": 197687
     },
     "11-current-bank-statements/monzo/expected.json": {
@@ -1712,8 +1712,8 @@
       "sizeBytes": 34901
     },
     "11-current-bank-statements/monzo/inputs/bank.pdf": {
-      "sha256": "2e8ae56809706011f366112b2a1e6b52b4bd11cb4b26bedcf6dcbd5ea3b41477",
-      "sizeBytes": 244014
+      "sha256": "005c6575f4b3596df29842bd5eda3ce7545d82c0880df5d192bf7c944ea30463",
+      "sizeBytes": 243445
     },
     "11-current-bank-statements/monzo/inputs/source.json": {
       "sha256": "99e00d9ea8503610b02bffa7af417d7e480a3461356600b44cbe134b80f6b799",
@@ -1728,7 +1728,7 @@
       "sizeBytes": 518
     },
     "11-current-bank-statements/nationwide/assertions.json": {
-      "sha256": "09aa36f322329301b2d7bf004b0455cc0f6f530b4f2f798245fcd20d5b42d60b",
+      "sha256": "36b708591935fbf3e6aff3e5b18581f5407baf39daf67df7e4e2288f070cbcaf",
       "sizeBytes": 21401
     },
     "11-current-bank-statements/nationwide/expected.json": {
@@ -1736,8 +1736,8 @@
       "sizeBytes": 3761
     },
     "11-current-bank-statements/nationwide/inputs/bank.pdf": {
-      "sha256": "53080d1bc66d3053c683d6189a168bebd8e15bba672329aec28e1fe0bb42b11f",
-      "sizeBytes": 40641
+      "sha256": "2eb42d989772dc00fdd9d56032e27789637ae4550af2d4c34003f8ca7075ee54",
+      "sizeBytes": 40213
     },
     "11-current-bank-statements/nationwide/inputs/source.json": {
       "sha256": "ead1d506cd6796ca68d0c4de98b38379e9d9d6f3e5afa94bcee6bcdff78e50a5",
@@ -1752,7 +1752,7 @@
       "sizeBytes": 515
     },
     "11-current-bank-statements/natwest/assertions.json": {
-      "sha256": "1bfe9a6415a83691c5fd8f01aa86286444941505464a679940dc5993e7f6705d",
+      "sha256": "8428ac83e7c896cf521400e203d65f2e4ad6626fc759f74aaa69c66f41db8916",
       "sizeBytes": 74276
     },
     "11-current-bank-statements/natwest/expected.json": {
@@ -1760,8 +1760,8 @@
       "sizeBytes": 13091
     },
     "11-current-bank-statements/natwest/inputs/bank.pdf": {
-      "sha256": "7d69284c33bdd06e7276fcdf15d48a597bd6456651316f19b8394ac76ba17e33",
-      "sizeBytes": 78227
+      "sha256": "bd5766a6216967ab472d9a65d28d42c6f172258689310efaa6684882acf54df8",
+      "sizeBytes": 77748
     },
     "11-current-bank-statements/natwest/inputs/source.json": {
       "sha256": "fbb23b7c21d26da784ba8157e18cb8a45dbc5f91c80327e4725c543b63ef5fba",
@@ -1776,7 +1776,7 @@
       "sizeBytes": 515
     },
     "11-current-bank-statements/revolut/assertions.json": {
-      "sha256": "70a92968c01010d6ec6c31eff84e47d9a62ee9e3747489a533a6adeca8ae272b",
+      "sha256": "2c50276324f51fb47a5cdacd8b9159e93f985d858db005d744789f6191f50b02",
       "sizeBytes": 63255
     },
     "11-current-bank-statements/revolut/expected.json": {
@@ -1784,8 +1784,8 @@
       "sizeBytes": 11791
     },
     "11-current-bank-statements/revolut/inputs/bank.pdf": {
-      "sha256": "643cbce51ad858df385beed1e7c1984de0de1a22159c047c42671f5a32c67a0e",
-      "sizeBytes": 68457
+      "sha256": "0e3ada8d3bee1302712a96292478e4925e14e25fd77206403b4779c0f47f9bd0",
+      "sizeBytes": 67998
     },
     "11-current-bank-statements/revolut/inputs/source.json": {
       "sha256": "4343bf95565d464b46dd71dc47365cce81029b400b563b597052c83380258926",
@@ -1800,7 +1800,7 @@
       "sizeBytes": 530
     },
     "11-current-bank-statements/royal-bank-of-scotland/assertions.json": {
-      "sha256": "dec312c719012f2129e5c775a179b989091afcbf5f64855a31bd4838313fc643",
+      "sha256": "704e9409dbef4bbdd1a8e391f98de35b413bba5c39b788b36cf3e6a78f523be8",
       "sizeBytes": 24718
     },
     "11-current-bank-statements/royal-bank-of-scotland/expected.json": {
@@ -1808,8 +1808,8 @@
       "sizeBytes": 4358
     },
     "11-current-bank-statements/royal-bank-of-scotland/inputs/bank.pdf": {
-      "sha256": "b598724f74a6a7283311b1468a79024ea780d487e3c49ee3121a4854ee57d259",
-      "sizeBytes": 46365
+      "sha256": "c5a7591deea9ef0ad0192870dce03ef26e161da9724a51d8cb8841276623aad8",
+      "sizeBytes": 45937
     },
     "11-current-bank-statements/royal-bank-of-scotland/inputs/source.json": {
       "sha256": "f8ea4a9559174d1624b9e5103c609c561597a8714da764e23af9f96f988fedca",
@@ -1824,7 +1824,7 @@
       "sizeBytes": 513
     },
     "11-current-bank-statements/skrill/assertions.json": {
-      "sha256": "3bfbf946f8e93aa47a1af18d3f77626ebcb9322b28c59bbd0c9e38855e4251d5",
+      "sha256": "2af4e296503a285062b389e8f0d1c1783719542cb1a87c0866bc1afd52ac3c5e",
       "sizeBytes": 12593
     },
     "11-current-bank-statements/skrill/expected.json": {
@@ -1832,8 +1832,8 @@
       "sizeBytes": 2207
     },
     "11-current-bank-statements/skrill/inputs/bank.pdf": {
-      "sha256": "31ccd3e762cb898a4bcce132d33edbd4441eb03121001167974515d495536b25",
-      "sizeBytes": 28086
+      "sha256": "24961d967bd87f2ef3df8fb9a51165bdcfbb79b26db0ca5eb47a00c7fcaefa53",
+      "sizeBytes": 27659
     },
     "11-current-bank-statements/skrill/inputs/source.json": {
       "sha256": "a705c2fbb5e9b8b9f86ebc2e0fbec843723cefe374cd0f4d865fad664f26f5b2",
@@ -1848,7 +1848,7 @@
       "sizeBytes": 526
     },
     "11-current-bank-statements/standard-chartered/assertions.json": {
-      "sha256": "e6ea37a6a68dc6f9eb4d3931273e49fb1258571b41bac747aff28eed53965c19",
+      "sha256": "488acea9f55c1d7943d0db86983bbc0d9196235c9ef1dc055471b6cf5a6c17fb",
       "sizeBytes": 54440
     },
     "11-current-bank-statements/standard-chartered/expected.json": {
@@ -1856,8 +1856,8 @@
       "sizeBytes": 9596
     },
     "11-current-bank-statements/standard-chartered/inputs/bank.pdf": {
-      "sha256": "ef35f76627e407ff863deb9de8c759516cb699b4e6135925be383260906a1efd",
-      "sizeBytes": 67382
+      "sha256": "63ea19a5b3b06a018e56cb390a11fb30d5d37feef414a862865c01f7b1aba578",
+      "sizeBytes": 66940
     },
     "11-current-bank-statements/standard-chartered/inputs/source.json": {
       "sha256": "28808064d55a32126b0825f5b3e15f4d4fb888d5c6d9450bca4604e0d0868254",
@@ -1872,7 +1872,7 @@
       "sizeBytes": 521
     },
     "11-current-bank-statements/starling-bank/assertions.json": {
-      "sha256": "319366774ded6077e34860081143eedf244495ae6a2b18a74e95d89a9f87ec4b",
+      "sha256": "2f60e9fff4f079706ac82b905ee4fef2ad4ed284718944f32172f987741ff25d",
       "sizeBytes": 80784
     },
     "11-current-bank-statements/starling-bank/expected.json": {
@@ -1880,8 +1880,8 @@
       "sizeBytes": 14265
     },
     "11-current-bank-statements/starling-bank/inputs/bank.pdf": {
-      "sha256": "0c79ee017c7fee5a5147d4b443f583fae671fe9fe47dace42dc7510911d3bb0e",
-      "sizeBytes": 72631
+      "sha256": "af28decd61d2fba1a9c1db8c9be7f7ba58b66b8e354e13067ba6bd507b3909ee",
+      "sizeBytes": 72153
     },
     "11-current-bank-statements/starling-bank/inputs/source.json": {
       "sha256": "d65c45ff791b7ca409f9c55521d69906ef5bd496623831db3ae6a3bf8141275d",
@@ -1896,7 +1896,7 @@
       "sizeBytes": 529
     },
     "11-current-bank-statements/the-co-operative-bank/assertions.json": {
-      "sha256": "c23e8ba7e6045a34d9651e828eedfec08defdf35207b9d6e254c3a490d61494e",
+      "sha256": "03816691274f730a0022e08b2b722319e4d9c43925d4688bcaa570e6b5a65087",
       "sizeBytes": 25792
     },
     "11-current-bank-statements/the-co-operative-bank/expected.json": {
@@ -1904,8 +1904,8 @@
       "sizeBytes": 4542
     },
     "11-current-bank-statements/the-co-operative-bank/inputs/bank.pdf": {
-      "sha256": "71a094604870b888aeaae3c60fb392254c926f810fd927de6bf625295c653dd3",
-      "sizeBytes": 33223
+      "sha256": "02377d5a0c1573df329bc5866b1c532de31da650aab4d64b7499799bcfe10437",
+      "sizeBytes": 32797
     },
     "11-current-bank-statements/the-co-operative-bank/inputs/source.json": {
       "sha256": "2b6960111635c76bd87148d69c56bc2a2966941aa6256e46e1ad4ae67990fedd",
@@ -1920,7 +1920,7 @@
       "sizeBytes": 519
     },
     "11-current-bank-statements/ulster-bank/assertions.json": {
-      "sha256": "1aa4768365a2e3af915ec5a8798d525a06f4f7f303f9545f72da660783d9b9c8",
+      "sha256": "d07b85a425a0d7a6a945d12a205919b27a8464da00f49be5ef42d5938da9e695",
       "sizeBytes": 100721
     },
     "11-current-bank-statements/ulster-bank/expected.json": {
@@ -1928,8 +1928,8 @@
       "sizeBytes": 17769
     },
     "11-current-bank-statements/ulster-bank/inputs/bank.pdf": {
-      "sha256": "c5a71cb90e268f5504eb832fc454e8a0836c3613603b5c671752c8b482268406",
-      "sizeBytes": 90294
+      "sha256": "f48e89748149ae5378649f356c4684059d1b271a16755a499b7988f46b4173dc",
+      "sizeBytes": 89799
     },
     "11-current-bank-statements/ulster-bank/inputs/source.json": {
       "sha256": "4af8a2b8ecd82c32f73ab72b2236fc6b47286d6af268b03c0b9a16eeeaa9dd1e",
@@ -1944,7 +1944,7 @@
       "sizeBytes": 520
     },
     "11-current-bank-statements/virgin-money/assertions.json": {
-      "sha256": "667a43f19469360c8c2a42873e19dbc104f0b3eeaaaa5b1e1f562028b588bcf0",
+      "sha256": "6753d98649b900d3e973d6b7bab4876c65b02e293c93194cb71cebfba4ff5915",
       "sizeBytes": 30208
     },
     "11-current-bank-statements/virgin-money/expected.json": {
@@ -1952,8 +1952,8 @@
       "sizeBytes": 5313
     },
     "11-current-bank-statements/virgin-money/inputs/bank.pdf": {
-      "sha256": "54d2513ddee497ab0141513e61d432b878921df4769179902bd4d019ee87bc4d",
-      "sizeBytes": 49096
+      "sha256": "e7a36f1dcaebd661319ba347ee02bb711141b31a364c8ccc8742e4f0ef741cd2",
+      "sizeBytes": 48667
     },
     "11-current-bank-statements/virgin-money/inputs/source.json": {
       "sha256": "6e67ff42305c6f75e142ba524947f0b11e76eb4aa23d9c22712ed42f36aea490",
@@ -1968,7 +1968,7 @@
       "sizeBytes": 512
     },
     "11-current-bank-statements/wise/assertions.json": {
-      "sha256": "48ce37978c2b92f9ec26c4972038ee918af5204e2d6487983cd3216c29901534",
+      "sha256": "7b4e8dc371c1e8788e191388ee756d65d93763488a4e682bbdd34b595ce7907d",
       "sizeBytes": 14809
     },
     "11-current-bank-statements/wise/expected.json": {
@@ -1976,8 +1976,8 @@
       "sizeBytes": 2596
     },
     "11-current-bank-statements/wise/inputs/bank.pdf": {
-      "sha256": "3cda5815ab3ec83191e5abe5d0df41b94edf2472742c612706a46bd1db1dfdc2",
-      "sizeBytes": 17468
+      "sha256": "906147ebc57d6b17bcd9dad910e92b26f9fd850e10f7eb925479d30cb49bb8c2",
+      "sizeBytes": 17046
     },
     "11-current-bank-statements/wise/inputs/source.json": {
       "sha256": "603cfc6938c51a61e13b0430c75fcba416da6f542411dd87591fb171dab9c7f2",
