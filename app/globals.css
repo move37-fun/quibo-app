@@ -351,3 +351,25 @@ main:has(#calculator [data-calculator-step="result"], #calculator [data-calculat
   > footer {
   @apply mt-10 sm:mt-16;
 }
+@keyframes chat-thread-enter {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes chat-list-enter {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(0); }
+}
+
+@keyframes chat-content-enter {
+  from { opacity: 0; transform: translateY(0.25rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-thread-enter { animation: chat-thread-enter 300ms ease-out both; }
+  .chat-list-enter { animation: chat-list-enter 300ms ease-out both; }
+  @media (min-width: 48rem) {
+    .chat-content-enter { animation: chat-content-enter 180ms ease-out both; }
+  }
+}
