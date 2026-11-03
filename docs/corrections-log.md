@@ -443,3 +443,6 @@ fixed list of labels would fail for another bank's wording. The bank prompt now
 describes balance-only rows by their edge position and empty payment columns;
 the parser accepts recognised edge markers while continuing to reject ambiguous
 no-amount rows. The scoped rule is in `.claude/rules/document-intake.md`.
+### 3 November 2026: use the ZIP's default admin layout
+
+During the admin top-bar refresh, the chat reference had been inspected under the ZIP's `paper-layout`, and that shell was then used for the admin dashboard header. It made the whole canvas darker and flattened the navbar. Gabriel clarified that the reference for dashboard changes is always the ZIP's `default-layout`. Its header is a sticky, floating rounded card over the lighter page canvas. The admin shell now follows that layout, with a light default for new sessions and stored preferences still respected. The live rule is in `.claude/rules/admin-dashboard.md`.

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Match the template's compact admin top bar while moving breadcrumbs above page headers and account controls to the right.
+**Goal:** Match the ZIP's `default-layout` floating admin top bar while moving breadcrumbs above page headers and account controls to the right.
 
 **Architecture:** Keep the existing admin shell and theme provider. Extract the current account dropdown from `AppSidebar` into its own component, add a direct mode toggle, and relocate `AdminBreadcrumb` to the content wrapper in `app/admin/layout.tsx`.
 
@@ -42,7 +42,7 @@
 
 - [ ] Add a focused test or structural assertion for breadcrumb placement and top-right controls.
 - [ ] Run it and confirm failure.
-- [ ] Move breadcrumb above `{children}` in the content wrapper and place mode toggle plus account menu at the top-right. Match the template's muted surface and compact layout.
+- [ ] Move breadcrumb above `{children}` in the content wrapper and place mode toggle plus account menu at the top-right. Match `default-layout`'s light canvas, floating rounded navbar card, and compact layout.
 - [ ] Run focused tests and confirm pass.
 
 ### Task 3: Verify and hand off

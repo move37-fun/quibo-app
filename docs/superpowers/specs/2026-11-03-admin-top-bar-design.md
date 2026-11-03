@@ -8,9 +8,10 @@ Bring Quibo's admin top bar closer to the supplied Admincn template while keepin
 
 - Keep the sidebar trigger and command palette search on the left of the top bar.
 - Move the breadcrumb into the shared page-content wrapper, directly above each page's section header. It should scroll with the page content, independently of the sticky top bar.
-- Use the template's full muted shell canvas, sticky top bar, left/right control grouping, separator, ghost search trigger and compact spacing. Keep full-width admin content because Quibo's tables need it.
+- Use the ZIP's `default-layout` shell: a light page canvas and a sticky, rounded, bordered navbar card with a blurred backdrop near the top. Keep its left/right grouping, separator, ghost search trigger and compact spacing. Keep full-width admin content because Quibo's tables need it.
 - Move the account avatar menu from the sidebar footer to the top-right of the top bar. Preserve the verified email, profile link, role display, sign-out action, and current theme choices.
 - Put a separate icon button beside the avatar to switch the displayed admin theme directly between light and dark. Starting from System, choose the opposite of the resolved appearance. Keep System available in the account menu.
+- Start new admin sessions in light mode; retain any explicit stored light, dark or System preference.
 - Keep dark styling scoped to `/admin`; do not add the template's demo-only activity, notification, or customization controls.
 - Preserve responsive sidebar behavior, keyboard access, visible focus states, and stable first render.
 

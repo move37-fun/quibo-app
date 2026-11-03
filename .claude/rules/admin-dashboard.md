@@ -19,6 +19,8 @@ paths:
 
 # Admin Dashboard (internal) — feature-flagged, default OFF
 
+- **Copying the ZIP's `paper-layout` shell when Gabriel asks for the default admin dashboard** changes the entire canvas to `bg-muted` and loses the floating navbar card. Use `default-layout/src/components/layout/Header.tsx` and its page layout as the reference; start new admin sessions in light mode, while honoring a stored theme choice. Incident: [corrections log](../../docs/corrections-log.md).
+
 ## AI processing cost
 
 The lead Overview reads `ai_api_requests` through the guarded `loadLeadAiCosts`

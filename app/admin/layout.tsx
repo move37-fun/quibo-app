@@ -40,7 +40,7 @@ export default async function AdminLayout({
 
   return (
     <AdminThemeProvider>
-      <SidebarProvider className="bg-muted">
+      <SidebarProvider>
         <AppSidebar awaitingReplyCount={waiting} />
         {/* `min-w-0`: SidebarInset is a flex child of SidebarProvider's row, and a flex
             item defaults to `min-width: auto` — it refuses to shrink below its content.
@@ -49,24 +49,26 @@ export default async function AdminLayout({
             the sidebar. With this, the main body stays at the available width and the
             table's own `overflow-x-auto` wrapper does the scrolling, as intended. The
             `min-w-0` on the content div below is one level too deep to prevent it. */}
-        <SidebarInset className="min-w-0 bg-muted">
-          <header className="sticky top-0 z-50 flex h-14 shrink-0 items-center justify-between gap-6 bg-muted px-4 text-foreground sm:px-6">
-            <div className="flex min-w-0 items-center gap-4">
-              <SidebarTrigger className="-ml-1 [&_svg]:size-5!" />
-              <Separator
-                orientation="vertical"
-                className="hidden h-4! sm:block"
-              />
-              <CommandPalette />
-            </div>
-            <div className="flex items-center gap-1.5">
-              <AdminModeToggle />
-              <AdminAccountMenu
-                userName={displayNameFor(session.profile)}
-                userEmail={session.profile.email ?? session.userId}
-                userAvatarUrl={session.profile.avatar_url}
-                userRole={session.profile.role}
-              />
+        <SidebarInset className="min-w-0">
+          <header className="sticky top-0 z-50 px-4 before:absolute before:inset-0 before:rounded-t-xl before:mask-[linear-gradient(var(--card),var(--card)_18%,transparent_100%)] before:backdrop-blur-md sm:px-6">
+            <div className="relative z-51 mx-auto mt-3 flex w-full items-center justify-between rounded-xl border bg-card px-6 py-2 text-foreground">
+              <div className="flex min-w-0 items-center gap-1.5 sm:gap-4">
+                <SidebarTrigger className="-ml-1 [&_svg]:size-5!" />
+                <Separator
+                  orientation="vertical"
+                  className="hidden h-4! self-center! sm:block"
+                />
+                <CommandPalette />
+              </div>
+              <div className="flex items-center gap-1.5">
+                <AdminModeToggle />
+                <AdminAccountMenu
+                  userName={displayNameFor(session.profile)}
+                  userEmail={session.profile.email ?? session.userId}
+                  userAvatarUrl={session.profile.avatar_url}
+                  userRole={session.profile.role}
+                />
+              </div>
             </div>
           </header>
           <div className="min-w-0 flex-1 space-y-4 px-4 py-6 sm:px-6">
