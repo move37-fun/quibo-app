@@ -144,6 +144,15 @@ try {
     ),
   );
 
+  sql(
+    "alter table categorize_proposals add column id uuid default gen_random_uuid(), add column reused_from_proposal_id uuid;",
+  );
+  sql(
+    readFileSync(
+      "supabase/migrations/20261103121000_bank_source_proposal_binding.sql",
+      "utf8",
+    ),
+  );
   seed();
   let s = snapshot();
   let release = await hold(request);
@@ -184,7 +193,7 @@ try {
     ],
     [
       "authorisation",
-      `select pg_advisory_xact_lock(hashtextextended('${id(1)}',9172026)); insert into return_authorizations values('${id(1)}');`,
+      `select pg_advisory_xact_lock(hashtextextended('${id(1)}',9172026)); insert into return_authorizations(lead_id) values('${id(1)}');`,
       "unavailable",
     ],
   ]) {
@@ -213,6 +222,38 @@ try {
   );
   await release();
   console.log("PASS: a concurrent customer hold shares the validation lock.");
+
+  seed();
+  const proposalClaim = JSON.parse(sql(begin(snapshot())));
+  const validated = JSON.parse(sql(finish(proposalClaim.id)));
+  release = await hold(
+    `insert into document_parse_attempts(document_id,lead_id,outcome,parsed) values('${id(3)}','${id(1)}','failed',null);`,
+  );
+  assert.throws(
+    () =>
+      sql(
+        `insert into categorize_proposals(batch_id,bank_source_validation_ids) values('${id(2)}',array['${validated.validationId}']::uuid[]);`,
+      ),
+    /busy|lock/i,
+  );
+  await release();
+  assert.throws(
+    () =>
+      sql(
+        `insert into categorize_proposals(batch_id,bank_source_validation_ids) values('${id(2)}',array['${validated.validationId}']::uuid[]);`,
+      ),
+    /source evidence/i,
+  );
+  assert.throws(
+    () =>
+      sql(
+        `insert into return_authorizations(lead_id,bank_source_validation_ids) values('${id(1)}',array['${validated.validationId}']::uuid[]);`,
+      ),
+    /document revision is stale/i,
+  );
+  console.log(
+    "PASS: concurrent parse invalidation refuses proposal commit and authorisation.",
+  );
 
   seed();
   s = snapshot();

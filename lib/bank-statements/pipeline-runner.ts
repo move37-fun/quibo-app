@@ -3,6 +3,7 @@ import {
   statusesWithRequestedRetries,
 } from "./customer-processing";
 import { retirePipelineBatch } from "./pipeline-queue";
+import { runBankSourceValidation } from "./source-validation";
 /**
  * ONE STEP of the automatic parse-and-categorise pipeline, plus the hop that asks for
  * the next one.
@@ -315,6 +316,38 @@ export async function advancePipeline(
     }
 
     const step = decision.step;
+    if (step.kind === "verify_bank_source") {
+      const checked = await runBankSourceValidation({
+        batchId,
+        index: step.fileIndex,
+      });
+      if (
+        checked.kind === "busy" ||
+        checked.kind === "unavailable" ||
+        checked.kind === "stale"
+      )
+        return outcome("retry");
+      // Its own durable claim and two-attempt budget cover local computation.
+      // Keep the AI hop unchanged; Queue and legacy HTTP share this branch.
+      if (queueMode) {
+        const queued = await enqueueStatementWork({
+          version: 1,
+          kind: "bank_card_batch",
+          batchId,
+          hop,
+        });
+        return outcome(queued ? "next" : "retry");
+      }
+      if (chainDepth < MAX_CHAIN_DEPTH)
+        await dispatchNextHop({
+          batchId,
+          hop,
+          chainDepth: chainDepth + 1,
+          leadId,
+          origin,
+        });
+      return outcome("done");
+    }
     const claim = await claimPipelineStep({
       batchId,
       leadId,

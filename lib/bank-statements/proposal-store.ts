@@ -1,3 +1,5 @@
+import { isBankSourceValidationEnabled } from "@/config/bank-source-validation";
+import { getCurrentBankValidations } from "./source-validation-store";
 /**
  * Persistence for categorise proposals: append (recordProposals) and read back
  * (getProposalsForBatch).
@@ -32,6 +34,8 @@ import type {
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface ProposalRow {
+  /** Exact automatic source evidence used by this categorisation. */
+  bankSourceValidationIds?: readonly string[];
   batchId: string;
   leadId: string | null;
   /** e.g. "2025/26". Never defaulted — see the migration header. */
@@ -82,6 +86,9 @@ export function buildProposalInsert(row: ProposalRow): Record<string, unknown> {
     ? null
     : aiEvidenceFor("categorize", row.promptText);
   return {
+    ...(row.bankSourceValidationIds
+      ? { bank_source_validation_ids: row.bankSourceValidationIds }
+      : {}),
     batch_id: row.batchId,
     lead_id: row.leadId,
     tax_year: row.taxYear,
@@ -218,16 +225,31 @@ export async function getProposalsForBatch(
       return null;
     }
 
+    const sourceEnabled = isBankSourceValidationEnabled();
     const columns =
       "id, seq, batch_id, lead_id, tax_year, merchant_key, outcome, category, confidence, reason, personal_reason, matched, model, usage, proposed_at, proposed_by, prompt_sha256, schema_sha256, rule_version, source_proposal_id, model_proposal_id, review_error_type, review_note, reused_from_proposal_id";
     const currentQuery = svc
       .from("categorize_proposals")
-      .select(columns)
+      .select(`${columns}, bank_source_validation_ids`)
       .eq("batch_id", batchId);
-    const current = await (testRunId
+    const withSource = await (testRunId
       ? currentQuery.eq("test_run_id", testRunId)
       : currentQuery
     ).order("proposed_at", { ascending: true });
+    const sourceColumnMissing =
+      !sourceEnabled &&
+      withSource.error?.message?.includes("bank_source_validation_ids");
+    const oldQuery = sourceColumnMissing
+      ? svc.from("categorize_proposals").select(columns).eq("batch_id", batchId)
+      : null;
+    const beforeSource = oldQuery
+      ? await (testRunId
+          ? oldQuery.eq("test_run_id", testRunId)
+          : oldQuery
+        ).order("proposed_at", { ascending: true })
+      : null;
+    const current = beforeSource ?? withSource;
+    if (sourceEnabled && current.error) return null;
     // Run evidence must never fall back to a legacy query without run isolation.
     if (testRunId && current.error) return null;
     // A feature branch may precede the reuse migration. Keep existing review
@@ -264,7 +286,27 @@ export async function getProposalsForBatch(
       return null;
     }
 
-    return (data ?? []).map((row) => {
+    const validations = sourceEnabled
+      ? await getCurrentBankValidations(batchId, testRunId)
+      : [];
+    if (validations === null) return null;
+    const currentIds = validations
+      .filter((v) => v.result.kind === "verified")
+      .map((v) => v.id)
+      .sort();
+    const eligible = (data ?? []).filter((row) => {
+      const ids = (row as Record<string, unknown>).bank_source_validation_ids;
+      if (
+        ids != null &&
+        (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))
+      )
+        return false;
+      return (
+        JSON.stringify([...((ids as string[]) ?? [])].sort()) ===
+        JSON.stringify(currentIds)
+      );
+    });
+    return eligible.map((row) => {
       const evidence = row as typeof row &
         Partial<{
           seq: number;
@@ -273,8 +315,12 @@ export async function getProposalsForBatch(
           review_error_type: string;
           review_note: string;
           reused_from_proposal_id: string;
+          bank_source_validation_ids: string[];
         }>;
       return {
+        ...(evidence.bank_source_validation_ids
+          ? { bankSourceValidationIds: evidence.bank_source_validation_ids }
+          : {}),
         id: row.id,
         seq: evidence.seq,
         batchId: row.batch_id,

@@ -77,6 +77,12 @@ beforeAll(async () => {
     "create table ai_test_runs(id uuid primary key,test_lead_id uuid,status text,manifest jsonb); create table statement_file_decisions(batch_id uuid,file_path text,action text);",
   );
   if (existsSync(migration)) await db.exec(readFileSync(migration, "utf8"));
+  await db.exec(
+    "alter table categorize_proposals add column id uuid default gen_random_uuid(), add column reused_from_proposal_id uuid;",
+  );
+  const downstream =
+    "supabase/migrations/20261103121000_bank_source_proposal_binding.sql";
+  if (existsSync(downstream)) await db.exec(readFileSync(downstream, "utf8"));
 }, 20000);
 beforeEach(async () => {
   await db.exec("begin");
@@ -312,3 +318,128 @@ it.each(["pageCount", "rowCount", "currency", "orderedRowsDigest"])(
     ).rejects.toThrow(/Invalid bank source evidence/);
   },
 );
+
+it("requires current source evidence on categorisation and refuses stale commits", async () => {
+  const claim = await begin(await snapshot());
+  const verified = await finish(claim.id);
+  await db.exec("savepoint legacy");
+  await expect(
+    db.query("insert into categorize_proposals(batch_id) values($1)", [batch]),
+  ).rejects.toThrow(/source evidence/);
+  await db.exec("rollback to legacy");
+  await db.query(
+    "insert into categorize_proposals(batch_id,bank_source_validation_ids) values($1,$2::uuid[])",
+    [batch, [verified.validationId]],
+  );
+  await db.query(
+    "insert into document_parse_attempts(document_id,lead_id,outcome,parsed) values($1,$2,'failed',null)",
+    [document, lead],
+  );
+  await db.exec("savepoint stale");
+  await expect(
+    db.query(
+      "insert into categorize_proposals(batch_id,bank_source_validation_ids) values($1,$2::uuid[])",
+      [batch, [verified.validationId]],
+    ),
+  ).rejects.toThrow(/source evidence/);
+  await db.exec("rollback to stale");
+});
+
+it("keeps verified input usable while categorisation reserves its own AI slot", async () => {
+  const claim = await begin(await snapshot());
+  await finish(claim.id);
+  await db.query(
+    "insert into statement_ai_admissions(id,lead_id,batch_id,stage,state,reserved_nano_usd,expires_at) values($1,$2,$3,'merchant_category','prepared',1,now()+interval '5 minutes')",
+    [id(60), lead, batch],
+  );
+  expect(await current()).toMatchObject({
+    kind: "available",
+    validations: [{ result: { kind: "verified" } }],
+  });
+});
+
+it("refuses authorisation from source evidence invalidated during figure assembly", async () => {
+  const claim = await begin(await snapshot());
+  const verified = await finish(claim.id);
+  await db.exec("savepoint no_binding");
+  await expect(
+    db.query("insert into return_authorizations(lead_id) values($1)", [lead]),
+  ).rejects.toThrow(/document revision is stale/);
+  await db.exec("rollback to no_binding");
+  await db.query(
+    "insert into document_parse_attempts(document_id,lead_id,outcome,parsed) values($1,$2,'failed',null)",
+    [document, lead],
+  );
+  await db.exec("savepoint invalidated");
+  await expect(
+    db.query(
+      "insert into return_authorizations(lead_id,bank_source_validation_ids) values($1,$2::uuid[])",
+      [lead, [verified.validationId]],
+    ),
+  ).rejects.toThrow(/document revision is stale/);
+  await db.exec("rollback to invalidated");
+});
+it("freezes current source evidence with authorisation", async () => {
+  const claim = await begin(await snapshot());
+  const verified = await finish(claim.id);
+  await db.query(
+    "insert into return_authorizations(lead_id,bank_source_validation_ids) values($1,$2::uuid[])",
+    [lead, [verified.validationId]],
+  );
+  expect(
+    (
+      await db.query(
+        "select bank_source_validation_ids from return_authorizations",
+      )
+    ).rows,
+  ).toEqual([{ bank_source_validation_ids: [verified.validationId] }]);
+});
+
+it("refuses laundering a source-bound proposal through replacement reuse", async () => {
+  const claim = await begin(await snapshot());
+  const verified = await finish(claim.id);
+  const inserted = await db.query<{ id: string }>(
+    "insert into categorize_proposals(batch_id,bank_source_validation_ids) values($1,$2::uuid[]) returning id",
+    [batch, [verified.validationId]],
+  );
+  await db.query("insert into document_batches(id,lead_id) values($1,$2)", [
+    id(80),
+    lead,
+  ]);
+  await expect(
+    db.query(
+      "insert into categorize_proposals(batch_id,reused_from_proposal_id) values($1,$2)",
+      [id(80), inserted.rows[0].id],
+    ),
+  ).rejects.toThrow(/source evidence/);
+});
+
+it("refuses ambiguous latest attempts with identical timestamps", async () => {
+  await db.query(
+    "insert into document_parse_attempts(id,document_id,lead_id,outcome,parsed,parsed_at) select '00000000-0000-4000-8000-000000000000',document_id,lead_id,'failed',null,parsed_at from document_parse_attempts where id=$1",
+    [attempt],
+  );
+  expect(await snapshot()).toBeNull();
+});
+
+it("refuses failed-prompt recovery once running balances have source evidence", async () => {
+  await db.query(
+    "insert into ai_prompt_versions values($1,'bank_parse',1,'published',false,$3,'old'),($2,'bank_parse',2,'published',true,$4,'new')",
+    [id(90), id(91), "c".repeat(64), "d".repeat(64)],
+  );
+  await db.query("update document_batches set prompt_version_ids=$1::jsonb", [
+    JSON.stringify({ bank_parse: id(90) }),
+  ]);
+  expect(
+    await value("select review_failed_bank_prompt_recovery($1) as value", [
+      batch,
+    ]),
+  ).toMatchObject({ kind: "eligible" });
+  const claim = await begin(await snapshot());
+  await finish(claim.id);
+  expect(
+    await value("select review_failed_bank_prompt_recovery($1) as value", [
+      batch,
+    ]),
+  ).toEqual({ kind: "refused", reason: "source_verified_evidence" });
+});

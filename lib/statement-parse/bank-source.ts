@@ -1,4 +1,5 @@
 import { PDF, type PDFPage } from "@libpdf/core";
+import { bankSourceRowsDigest } from "./bank-source-digest";
 
 type ExtractedChar = ReturnType<
   PDFPage["extractText"]
@@ -406,10 +407,6 @@ export async function verifyBankSource(
       )
         refuse("source_mismatch");
     }
-    const digest = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(JSON.stringify(source.rows)),
-    );
     return {
       kind: "verified",
       evidence: {
@@ -423,9 +420,7 @@ export async function verifyBankSource(
         accountNumberLast4: source.suffix as string,
         openingBalancePrinted: source.opening !== null,
         closingBalancePrinted: source.closing !== null,
-        orderedRowsDigest: Array.from(new Uint8Array(digest), (n) =>
-          n.toString(16).padStart(2, "0"),
-        ).join(""),
+        orderedRowsDigest: await bankSourceRowsDigest(source.rows),
       },
     };
   } catch (error) {

@@ -7,6 +7,7 @@ import {
   listParseDocumentsForBatch,
   recordDocumentParseAttempt,
 } from "@/lib/documents/parse-store";
+import { bankSourceRowsDigest } from "@/lib/statement-parse/bank-source-digest";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
@@ -103,6 +104,24 @@ export async function getParsedStatementsForBatch(
         listDocumentParseAttempts({ documentId: file.id, testRunId }),
       ),
     );
+    for (const validation of validations) {
+      if (validation.result.kind !== "verified") continue;
+      const fileIndex = files.findIndex(
+        (file) =>
+          file.id === validation.snapshot.documentId &&
+          file.sha256 === validation.snapshot.sha256,
+      );
+      const attempt = attemptGroups[fileIndex]?.find(
+        (row) => row.id === validation.snapshot.attemptId,
+      );
+      if (
+        attempt?.parsed &&
+        (await bankSourceRowsDigest(
+          (attempt.parsed as ParsedBankStatement).transactions,
+        )) !== validation.result.evidence.orderedRowsDigest
+      )
+        return null;
+    }
     const holds = await listHeldFileDecisions(batchId);
     if (holds === null) return null;
     const attempts: ParsedStatementRecord[] = attemptGroups.flatMap(

@@ -359,6 +359,9 @@ export interface ParseProgress {
 }
 
 const STATE_FOR: Record<FileParseStatus["kind"], CustomerFileState> = {
+  source_verification_pending: "reading",
+  source_verification_failed: "unreadable",
+  running_balances_verified: "read",
   unparsed: "waiting",
   reconciled: "read",
   failed: "unreadable",
@@ -453,7 +456,11 @@ function fileEvidence(
   CustomerFileView,
   "paymentCount" | "periodStart" | "periodEnd" | "reconciliationKind"
 > {
-  if (status?.kind !== "reconciled") return {};
+  if (
+    status?.kind !== "reconciled" &&
+    status?.kind !== "running_balances_verified"
+  )
+    return {};
   if (status.source === "bank") {
     return {
       paymentCount: status.statement.transactions.filter(
@@ -620,7 +627,8 @@ export function buildMergedParseProgress(
         // Mapped server-side from the closed set in parse-failure-reason.ts —
         // never the raw reconCode/detail, which can quote transcribed content.
         reason:
-          status?.kind === "failed"
+          status?.kind === "failed" ||
+          status?.kind === "source_verification_failed"
             ? failureReasonFor(status.reconCode, status.detail)
             : null,
         // Defaulted to "bank", which is what every pre-card row is: `sourceType`

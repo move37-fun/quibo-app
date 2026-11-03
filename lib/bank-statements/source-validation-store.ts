@@ -105,3 +105,19 @@ export async function getCurrentBankValidations(
     return null;
   }
 }
+
+/** Read before assembling a return; the insert compares these under the lead lock. */
+export async function getLeadBankSourceValidationIds(
+  leadId: string,
+): Promise<string[] | null | undefined> {
+  if (!isBankSourceValidationEnabled()) return undefined;
+  try {
+    return z.array(z.uuid()).parse(
+      await rpc("current_lead_bank_source_validation_ids", {
+        p_lead_id: leadId,
+      }),
+    );
+  } catch {
+    return null;
+  }
+}

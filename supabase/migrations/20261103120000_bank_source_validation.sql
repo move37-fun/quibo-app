@@ -72,13 +72,16 @@ begin
   end if;
   select * into a from public.document_parse_attempts where document_id=d.id
     and test_run_id is not distinct from p_test_run_id order by parsed_at desc,id desc limit 1;
+  -- A timestamp tie cannot establish which immutable reading is newest.
+  if (select count(*) from public.document_parse_attempts where document_id=d.id
+    and test_run_id is not distinct from p_test_run_id and parsed_at=a.parsed_at)>1 then return null; end if;
   if a.id is null or a.document_type<>'bank' or a.lead_id is distinct from b.lead_id
     or a.parsed is null or a.parsed='null'::jsonb then return null; end if;
   if exists(select 1 from public.statement_file_decisions where batch_id=b.id and file_path=d.storage_path and action='hold')
     or exists(select 1 from public.document_processing_holds where lead_id=b.lead_id and family='bank'
       and resolved_at is null and (document_id=d.id or sha256=d.sha256)) then return null; end if;
   if exists(select 1 from public.bank_parse_executions where batch_id=b.id and finished_at is null)
-    or exists(select 1 from public.statement_ai_admissions where batch_id=b.id and state in ('prepared','transmitted','uncertain'))
+    or exists(select 1 from public.statement_ai_admissions where batch_id=b.id and stage in ('bank_parse','card_parse') and state in ('prepared','transmitted','uncertain'))
     or exists(select 1 from public.ai_api_requests r join public.documents rd on rd.id=r.document_id
       where r.lead_id=b.lead_id and r.stage='bank_parse' and r.test_run_id is not distinct from p_test_run_id
         and (r.document_id=d.id or rd.sha256=d.sha256)

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const canonical = vi.hoisted(() => ({
@@ -205,7 +206,12 @@ it("retains canonical identity and binds source evidence to the exact attempt", 
       attemptId: "attempt-1",
       sha256: "a".repeat(64),
     },
-    result: { kind: "verified" },
+    result: {
+      kind: "verified",
+      evidence: {
+        orderedRowsDigest: createHash("sha256").update("[]").digest("hex"),
+      },
+    },
   };
   canonical.validations.mockResolvedValue([validation]);
   expect((await getParsedStatementsForBatch("batch-1"))?.[0]).toMatchObject({
@@ -216,6 +222,16 @@ it("retains canonical identity and binds source evidence to the exact attempt", 
     sourceValidation: validation,
     sourceValidationEnabled: true,
   });
+  canonical.validations.mockResolvedValue([
+    {
+      ...validation,
+      result: {
+        kind: "verified",
+        evidence: { orderedRowsDigest: "0".repeat(64) },
+      },
+    },
+  ]);
+  expect(await getParsedStatementsForBatch("batch-1")).toBeNull();
   canonical.validations.mockResolvedValue([
     { ...validation, snapshot: { ...validation.snapshot, attemptId: "stale" } },
   ]);
