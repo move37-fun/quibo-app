@@ -451,3 +451,7 @@ During the admin top-bar refresh, the chat reference had been inspected under th
 ### 3 November 2026: sidebar spacing and nested icons follow the default layout
 
 The initial sidebar pass changed active states and group labels but retained Quibo's zero-gap menu and icons on Records leaves. Gabriel pointed out that the default template has visible spacing between nav links and text-only nested links. The sidebar now uses `gap-1`, removes the nested icons in both views, and makes invisible group labels pointer-inert so they cannot intercept the collapsed Records flyout. The live rule is in `.claude/rules/admin-dashboard.md`.
+
+### 3 November 2026: selected chat still had its own shadow
+
+The first chat refresh removed `shadow-sm` from the outer inbox frame, but the selected conversation in `ConversationList` still used `shadow-xs`. Gabriel found the remaining elevation when reviewing the live UI. The selected row now follows the default template's flat muted fill and inset ring, with a focused test that rejects shadow classes. The live rule is in `.claude/rules/admin-dashboard.md`.

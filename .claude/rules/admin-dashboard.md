@@ -21,6 +21,7 @@ paths:
 
 - **Copying the ZIP's `paper-layout` shell when Gabriel asks for the default admin dashboard** changes the entire canvas to `bg-muted` and loses the floating navbar card. Use `default-layout/src/components/layout/Header.tsx` and its page layout as the reference; start new admin sessions in light mode, while honoring a stored theme choice. Incident: [corrections log](../../docs/corrections-log.md).
 - **Assuming Quibo and the default template use the same sidebar spacing or nested links** leaves Quibo at `gap-0` and carries icons the template omits. Set `gap-1` on the admin menus and keep Records leaves text-only in both inline and flyout views. In icon mode, make the hidden group label pointer-inert so it cannot block the Records trigger.
+- **Removing the inbox frame's shadow while leaving the selected conversation's `shadow-xs`** still makes the chat look raised. The default template's selected row uses a muted fill and thin inset ring; check the row itself as well as the outer frame.
 
 ## AI processing cost
 
