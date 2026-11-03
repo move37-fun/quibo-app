@@ -1,3 +1,4 @@
+import type { UsableBankStatement } from "@/lib/bank-statements/running-balance-usable";
 /**
  * Join EVERY batch a lead has sent into the proposals that become the
  * customer-facing questions (the live-questions step, above this module,
@@ -96,7 +97,6 @@ import { linesInTaxYear } from "@/lib/expense-categorize/tax-year-lines";
 import type { CandidateLine, Proposal } from "@/lib/expense-categorize/types";
 import { getLeadStore } from "@/lib/leads/store";
 import type {
-  ParsedBankStatement,
   ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
@@ -219,7 +219,11 @@ function familiesIn(
 ): readonly StatementSourceType[] {
   const seen = new Set<StatementSourceType>();
   for (const status of statuses) {
-    if (status.kind === "reconciled") seen.add(status.source);
+    if (
+      status.kind === "reconciled" ||
+      status.kind === "running_balances_verified"
+    )
+      seen.add(status.source);
   }
   return [...seen];
 }
@@ -387,11 +391,15 @@ export async function loadCaseProposals(
     // its position: its index would address a document that cannot be
     // opened.
     const indexByStatement = new Map<
-      Reconciled<ParsedBankStatement> | Reconciled<ParsedCardStatement>,
+      UsableBankStatement | Reconciled<ParsedCardStatement>,
       number
     >();
     statuses.forEach((status, index) => {
-      if (status.kind === "reconciled" && filePaths[index]) {
+      if (
+        (status.kind === "reconciled" ||
+          status.kind === "running_balances_verified") &&
+        filePaths[index]
+      ) {
         indexByStatement.set(status.statement, index);
       }
     });

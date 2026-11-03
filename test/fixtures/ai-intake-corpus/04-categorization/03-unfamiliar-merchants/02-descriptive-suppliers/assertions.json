@@ -30,55 +30,64 @@
           "date": "2025-10-06",
           "description": "FICTIONAL CONTRACTOR PAYMENT",
           "moneyInPence": 75000,
-          "moneyOutPence": null
+          "moneyOutPence": null,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-07",
           "description": "ROOKVALE PIPE AND CABLE",
           "moneyInPence": null,
-          "moneyOutPence": 15200
+          "moneyOutPence": 15200,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-08",
           "description": "MEZARI TOOL HIRE",
           "moneyInPence": null,
-          "moneyOutPence": 8900
+          "moneyOutPence": 8900,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-09",
           "description": "CARNWICK MOT AND TYRES",
           "moneyInPence": null,
-          "moneyOutPence": 7300
+          "moneyOutPence": 7300,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-10",
           "description": "SAFREN HI VIS AND SAFETY BOOTS",
           "moneyInPence": null,
-          "moneyOutPence": 11900
+          "moneyOutPence": 11900,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-11",
           "description": "TELVEX MOBILE PLAN",
           "moneyInPence": null,
-          "moneyOutPence": 3500
+          "moneyOutPence": 3500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-12",
           "description": "VIADEN RAIL TICKETS",
           "moneyInPence": null,
-          "moneyOutPence": 4625
+          "moneyOutPence": 4625,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-13",
           "description": "FARLANCE ACCOUNTANTS",
           "moneyInPence": null,
-          "moneyOutPence": 22000
+          "moneyOutPence": 22000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-14",
           "description": "LUMORIS BUSINESS SOFTWARE",
           "moneyInPence": null,
-          "moneyOutPence": 4900
+          "moneyOutPence": 4900,
+          "runningBalancePence": null
         }
       ],
       "sourcePath": "expected.json#/source_ground_truth/statement"

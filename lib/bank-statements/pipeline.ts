@@ -56,6 +56,10 @@ import {
   recordParsedStatement,
   type StatementSourceType,
 } from "@/lib/bank-statements/parsed-store";
+import {
+  beginBankParseExecution,
+  finishBankParseExecution,
+} from "@/lib/bank-statements/prompt-recovery";
 import { summarizeProposals } from "@/lib/bank-statements/proposal-status";
 import {
   getProposalsForBatch,
@@ -95,6 +99,8 @@ import type {
  * UI's `messageFor` branches on these, and prose gets reworded.
  */
 export type ParseRefusalCode =
+  | "execution_unavailable"
+  | "execution_unfinished"
   | "waiting_capacity"
   | "budget_hold"
   | "provider_hold"
@@ -194,6 +200,7 @@ async function parseAndReconcile<
   usage: { inputTokens: number; outputTokens: number };
   promptText: string;
   testRunId?: string;
+  bankParseExecutionId?: string;
 }): Promise<FileReport> {
   const parsed = args.parse(args.raw);
   if (!parsed.ok) {
@@ -223,6 +230,9 @@ async function parseAndReconcile<
       usage: args.usage,
       promptText: args.promptText,
       testRunId: args.testRunId,
+      ...(args.bankParseExecutionId
+        ? { bankParseExecutionId: args.bankParseExecutionId }
+        : {}),
     });
     return {
       path: args.filePath,
@@ -246,6 +256,9 @@ async function parseAndReconcile<
     usage: args.usage,
     promptText: args.promptText,
     testRunId: args.testRunId,
+    ...(args.bankParseExecutionId
+      ? { bankParseExecutionId: args.bankParseExecutionId }
+      : {}),
   });
 
   return {
@@ -509,7 +522,11 @@ export async function runParseFile(
     batch.files.map((f) => f.path ?? null),
     rows,
   );
-  if (statuses[index]?.kind === "reconciled" && !force) {
+  if (
+    (statuses[index]?.kind === "reconciled" ||
+      statuses[index]?.kind === "running_balances_verified") &&
+    !force
+  ) {
     // Best-effort, deliberately NOT fail-closed: a refusal discloses nothing, so
     // withholding it protects nothing. The transmission path below still fails closed.
     await logAdminAction({
@@ -526,142 +543,105 @@ export async function runParseFile(
     return { kind: "refused", code: "already_reconciled", status: 409 };
   }
 
-  // One URL for the one file being sent — see BankStatementStore.createSignedUrl for why
-  // this takes an index rather than a path.
-  const url = testRun
-    ? await testRun.getSignedUrl(file.path)
-    : await store.createSignedUrl(batchId, index);
-
-  let promptText: string | null = null;
-  /** Record and report a failure for the requested file. */
-  const fail = async (
-    reconCode: string,
-    detail: string,
-  ): Promise<FileReport> => {
-    const stored = await recordParsedStatement({
-      batchId,
-      leadId: batch.leadId,
-      filePath: file.path,
-      outcome: "failed",
-      reconCode,
-      // The SAME sourceType that chose the transport door below — see the comment
-      // above its declaration. Never re-derived here.
-      sourceType,
-      detail,
-      parsed: null,
-      model: PARSE_MODEL,
-      usage: null,
-      promptText,
-      testRunId: testRun?.id,
-    });
-    return { path: file.path, outcome: "failed", reconCode, detail, stored };
-  };
-
-  if (!url) {
-    return {
-      kind: "ok",
-      report: await fail("file_unavailable", "Could not read the stored file."),
-    };
-  }
-
-  const response = await fetch(url);
-  if (!response.ok) {
-    return {
-      kind: "ok",
-      report: await fail("file_unavailable", "Could not read the stored file."),
-    };
-  }
-  const bytes = new Uint8Array(await response.arrayBuffer());
-  if (testRun && (await sha256Bytes(bytes)) !== testRun.expectedDocument.sha256)
-    return {
-      kind: "ok",
-      report: await fail("manifest_changed", "Stored document bytes changed"),
-    };
-
-  const promptKind = sourceType === "credit_card" ? "card_parse" : "bank_parse";
-  const promptVersion = testRun
-    ? await resolveTestPromptVersion(promptKind, testRun.id)
-    : await resolveLivePromptVersion(promptKind, batchId);
-  if (!promptVersion) {
-    return {
-      kind: "ok",
-      report: await fail("prompt_unavailable", "Pinned AI prompt unavailable"),
-    };
-  }
-  promptText = promptVersion.text;
-
-  // Log BEFORE transmitting, and fail closed. See the header.
-  const recorded = await logAdminAction({
-    action: "statements_parsed",
-    ...who,
-    subjectType: "file",
-    subjectId: testRun
-      ? testRun.expectedDocument.id
-      : `bank-statements/${file.path}`,
-    leadId: batch.leadId,
-    // Metadata: size, type, model, sourceType. NEVER contents or a transcribed
-    // figure. sourceType is the document FAMILY (e.g. "bank"/"credit_card"), not
-    // a figure — recording it is what lets admin_audit_log say which prompt a
-    // file was sent under, on a change whose entire subject is which door was
-    // used.
-    metadata: {
-      bytes: file.size,
-      mime: file.type,
-      model: PARSE_MODEL,
-      sourceType,
-      ...(testRun ? { testRunId: testRun.id } : {}),
-    },
-  });
-  if (!recorded) {
-    console.error(
-      "[audit] statement parse withheld: audit row could not be written",
-      { actor: actor?.email ?? null, path: file.path },
-    );
-    return { kind: "refused", code: "audit_unavailable", status: 503 };
-  }
-
-  // ONE lookup binds transport door, parser, gate and recorded sourceType — see
-  // PARSE_FAMILY's own doc comment for why this replaced two independent
-  // `sourceType === "credit_card" ? … : …` expressions. `family.send` type-checks
-  // here even though `sourceType` (and so `family`) is not yet narrowed, because
-  // every transport door shares the same `SendInput → Promise<TransportResult>`
-  // shape.
-  const family = PARSE_FAMILY[sourceType];
-  const sent = await family.send({
-    signal: input.signal,
-    costContext: batch.leadId
-      ? {
-          leadId: batch.leadId,
+  const execution =
+    !testRun && sourceType === "bank"
+      ? await beginBankParseExecution({
           batchId,
           documentId: file.id,
-          testRunId: testRun?.id,
-          admissionId: input.admissionId,
-        }
-      : undefined,
-    bytes,
-    mime: file.type,
-    apiKey,
-    promptVersion,
-    onRequestPrepared: testRun?.onRequestPrepared,
-    document: {
-      id: file.id ?? "",
-      name: file.name,
-      mime: file.type,
-      sizeBytes: bytes.byteLength,
-      sha256: file.sha256 ?? "",
-    },
-  });
-  if (!sent.ok) {
-    if (sent.admissionOutcome)
+          sha256: file.sha256,
+        })
+      : null;
+  if (!testRun && sourceType === "bank" && !execution)
+    return { kind: "refused", code: "execution_unavailable", status: 503 };
+
+  const perform = async (): Promise<ParseFileResult> => {
+    // One URL for the one file being sent — see BankStatementStore.createSignedUrl for why
+    // this takes an index rather than a path.
+    const url = testRun
+      ? await testRun.getSignedUrl(file.path)
+      : await store.createSignedUrl(batchId, index);
+
+    let promptText: string | null = null;
+    /** Record and report a failure for the requested file. */
+    const fail = async (
+      reconCode: string,
+      detail: string,
+    ): Promise<FileReport> => {
+      const stored = await recordParsedStatement({
+        batchId,
+        leadId: batch.leadId,
+        filePath: file.path,
+        outcome: "failed",
+        reconCode,
+        // The SAME sourceType that chose the transport door below — see the comment
+        // above its declaration. Never re-derived here.
+        sourceType,
+        detail,
+        parsed: null,
+        model: PARSE_MODEL,
+        usage: null,
+        promptText,
+        testRunId: testRun?.id,
+        ...(execution ? { bankParseExecutionId: execution.id } : {}),
+      });
+      return { path: file.path, outcome: "failed", reconCode, detail, stored };
+    };
+
+    if (!url) {
       return {
-        kind: "refused",
-        code:
-          sent.admissionOutcome === "unavailable"
-            ? "admission_unavailable"
-            : sent.admissionOutcome,
-        status: sent.admissionOutcome === "needs_review" ? 409 : 503,
+        kind: "ok",
+        report: await fail(
+          "file_unavailable",
+          "Could not read the stored file.",
+        ),
       };
-    await logAdminAction({
+    }
+
+    const response = await fetch(url);
+    if (!response.ok) {
+      return {
+        kind: "ok",
+        report: await fail(
+          "file_unavailable",
+          "Could not read the stored file.",
+        ),
+      };
+    }
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (
+      testRun &&
+      (await sha256Bytes(bytes)) !== testRun.expectedDocument.sha256
+    )
+      return {
+        kind: "ok",
+        report: await fail("manifest_changed", "Stored document bytes changed"),
+      };
+
+    const promptKind =
+      sourceType === "credit_card" ? "card_parse" : "bank_parse";
+    const promptVersion = testRun
+      ? await resolveTestPromptVersion(promptKind, testRun.id)
+      : await resolveLivePromptVersion(promptKind, batchId);
+    if (!promptVersion) {
+      return {
+        kind: "ok",
+        report: await fail(
+          "prompt_unavailable",
+          "Pinned AI prompt unavailable",
+        ),
+      };
+    }
+    if (
+      execution &&
+      (promptVersion.id !== execution.promptVersionId ||
+        promptVersion.contentSha256 !== execution.promptSha256)
+    ) {
+      return { kind: "refused", code: "prompt_unavailable", status: 503 };
+    }
+    promptText = promptVersion.text;
+
+    // Log BEFORE transmitting, and fail closed. See the header.
+    const recorded = await logAdminAction({
       action: "statements_parsed",
       ...who,
       subjectType: "file",
@@ -669,71 +649,155 @@ export async function runParseFile(
         ? testRun.expectedDocument.id
         : `bank-statements/${file.path}`,
       leadId: batch.leadId,
-      outcome: "failed",
-      // sourceType, so admin_audit_log can say which door a failed attempt used
-      // — see the equivalent metadata on the pre-transmit row above.
+      // Metadata: size, type, model, sourceType. NEVER contents or a transcribed
+      // figure. sourceType is the document FAMILY (e.g. "bank"/"credit_card"), not
+      // a figure — recording it is what lets admin_audit_log say which prompt a
+      // file was sent under, on a change whose entire subject is which door was
+      // used.
       metadata: {
+        bytes: file.size,
+        mime: file.type,
         model: PARSE_MODEL,
         sourceType,
         ...(testRun ? { testRunId: testRun.id } : {}),
       },
     });
-    return { kind: "ok", report: await fail("transport_failed", sent.error) };
+    if (!recorded) {
+      console.error(
+        "[audit] statement parse withheld: audit row could not be written",
+        { actor: actor?.email ?? null, path: file.path },
+      );
+      return { kind: "refused", code: "audit_unavailable", status: 503 };
+    }
+
+    // ONE lookup binds transport door, parser, gate and recorded sourceType — see
+    // PARSE_FAMILY's own doc comment for why this replaced two independent
+    // `sourceType === "credit_card" ? … : …` expressions. `family.send` type-checks
+    // here even though `sourceType` (and so `family`) is not yet narrowed, because
+    // every transport door shares the same `SendInput → Promise<TransportResult>`
+    // shape.
+    const family = PARSE_FAMILY[sourceType];
+    const sent = await family.send({
+      signal: input.signal,
+      costContext: batch.leadId
+        ? {
+            leadId: batch.leadId,
+            batchId,
+            documentId: file.id,
+            testRunId: testRun?.id,
+            ...(execution ? { bankParseExecutionId: execution.id } : {}),
+            admissionId: input.admissionId,
+          }
+        : undefined,
+      bytes,
+      mime: file.type,
+      apiKey,
+      promptVersion,
+      onRequestPrepared: testRun?.onRequestPrepared,
+      document: {
+        id: file.id ?? "",
+        name: file.name,
+        mime: file.type,
+        sizeBytes: bytes.byteLength,
+        sha256: file.sha256 ?? "",
+      },
+    });
+    if (!sent.ok) {
+      if (sent.admissionOutcome)
+        return {
+          kind: "refused",
+          code:
+            sent.admissionOutcome === "unavailable"
+              ? "admission_unavailable"
+              : sent.admissionOutcome,
+          status: sent.admissionOutcome === "needs_review" ? 409 : 503,
+        };
+      await logAdminAction({
+        action: "statements_parsed",
+        ...who,
+        subjectType: "file",
+        subjectId: testRun
+          ? testRun.expectedDocument.id
+          : `bank-statements/${file.path}`,
+        leadId: batch.leadId,
+        outcome: "failed",
+        // sourceType, so admin_audit_log can say which door a failed attempt used
+        // — see the equivalent metadata on the pre-transmit row above.
+        metadata: {
+          model: PARSE_MODEL,
+          sourceType,
+          ...(testRun ? { testRunId: testRun.id } : {}),
+        },
+      });
+      return { kind: "ok", report: await fail("transport_failed", sent.error) };
+    }
+    if (testRun?.onModelResponse && !(await testRun.onModelResponse(sent.text)))
+      return {
+        kind: "ok",
+        report: await fail(
+          "evidence_failed",
+          "Test response evidence could not be saved",
+        ),
+      };
+
+    // `family.parse`/`family.reconcile` are NOT shared across families (each
+    // family's statement type differs), so — unlike `family.send` above — reading
+    // them needs `family` narrowed first. Narrowing on `family.sourceType` (the
+    // SAME discriminant PARSE_FAMILY recorded for this entry) rather than the
+    // outer `sourceType` variable makes it visible that this is the identical
+    // binding `send` just used, not a second, independently-drivable decision.
+    //
+    // A card response whose `parseCardStatementResponse` reports `source_mismatch`
+    // (the model read a different document kind than the drop zone promised) fails
+    // here as an ordinary invalid_response — never caught and retried against the
+    // bank parser, which is exactly the silent re-route this dispatch exists to
+    // rule out. The bank side now carries the mirror-image check (see
+    // parseBankStatementResponse's own `documentKind` handling) for a card
+    // statement mis-filed in the BANK zone. See parseAndReconcile's own doc
+    // comment for the rest of this argument.
+    const report =
+      family.sourceType === "credit_card"
+        ? await parseAndReconcile({
+            sourceType: family.sourceType,
+            raw: sent.text,
+            parse: family.parse,
+            reconcile: family.reconcile,
+            fail,
+            filePath: file.path,
+            batchId,
+            leadId: batch.leadId,
+            usage: sent.usage,
+            promptText: promptVersion.text,
+            testRunId: testRun?.id,
+            ...(execution ? { bankParseExecutionId: execution.id } : {}),
+          })
+        : await parseAndReconcile({
+            sourceType: family.sourceType,
+            raw: sent.text,
+            parse: family.parse,
+            reconcile: family.reconcile,
+            fail,
+            filePath: file.path,
+            batchId,
+            leadId: batch.leadId,
+            usage: sent.usage,
+            promptText: promptVersion.text,
+            testRunId: testRun?.id,
+            ...(execution ? { bankParseExecutionId: execution.id } : {}),
+          });
+
+    return { kind: "ok", report };
+  };
+  let result: ParseFileResult;
+  try {
+    result = await perform();
+  } catch (error) {
+    if (execution) await finishBankParseExecution(execution.id);
+    throw error;
   }
-  if (testRun?.onModelResponse && !(await testRun.onModelResponse(sent.text)))
-    return {
-      kind: "ok",
-      report: await fail(
-        "evidence_failed",
-        "Test response evidence could not be saved",
-      ),
-    };
-
-  // `family.parse`/`family.reconcile` are NOT shared across families (each
-  // family's statement type differs), so — unlike `family.send` above — reading
-  // them needs `family` narrowed first. Narrowing on `family.sourceType` (the
-  // SAME discriminant PARSE_FAMILY recorded for this entry) rather than the
-  // outer `sourceType` variable makes it visible that this is the identical
-  // binding `send` just used, not a second, independently-drivable decision.
-  //
-  // A card response whose `parseCardStatementResponse` reports `source_mismatch`
-  // (the model read a different document kind than the drop zone promised) fails
-  // here as an ordinary invalid_response — never caught and retried against the
-  // bank parser, which is exactly the silent re-route this dispatch exists to
-  // rule out. The bank side now carries the mirror-image check (see
-  // parseBankStatementResponse's own `documentKind` handling) for a card
-  // statement mis-filed in the BANK zone. See parseAndReconcile's own doc
-  // comment for the rest of this argument.
-  const report =
-    family.sourceType === "credit_card"
-      ? await parseAndReconcile({
-          sourceType: family.sourceType,
-          raw: sent.text,
-          parse: family.parse,
-          reconcile: family.reconcile,
-          fail,
-          filePath: file.path,
-          batchId,
-          leadId: batch.leadId,
-          usage: sent.usage,
-          promptText: promptVersion.text,
-          testRunId: testRun?.id,
-        })
-      : await parseAndReconcile({
-          sourceType: family.sourceType,
-          raw: sent.text,
-          parse: family.parse,
-          reconcile: family.reconcile,
-          fail,
-          filePath: file.path,
-          batchId,
-          leadId: batch.leadId,
-          usage: sent.usage,
-          promptText: promptVersion.text,
-          testRunId: testRun?.id,
-        });
-
-  return { kind: "ok", report };
+  if (execution && !(await finishBankParseExecution(execution.id)))
+    return { kind: "refused", code: "execution_unfinished", status: 503 };
+  return result;
 }
 
 /** Report handed back on a successful categorise run. */
@@ -1035,6 +1099,13 @@ export async function runCategorize(
     batch.files.map((f) => f.path ?? null),
     rows,
   );
+  const bankSourceValidationIds = statuses
+    .flatMap((status) =>
+      status.kind === "running_balances_verified"
+        ? [status.statement.bankSourceVerification.validation.id]
+        : [],
+    )
+    .sort();
   const verdict = assessBatchForGrouping(statuses);
   if (verdict.kind === "incomplete") {
     return {
@@ -1247,6 +1318,7 @@ export async function runCategorize(
       modelReason: assignment?.reason ?? null,
       modelPersonalReason: assignment?.personalReason ?? null,
       codeOverride,
+      ...(bankSourceValidationIds.length ? { bankSourceValidationIds } : {}),
     };
     if (outcome.kind === "proposed") {
       return {

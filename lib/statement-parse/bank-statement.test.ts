@@ -93,6 +93,23 @@ describe("buildBankStatementPrompt", () => {
     expect(prompt).toContain("Never use a minus sign");
   });
 
+  it("preserves negative signs on overdrawn running balances", () => {
+    expect(prompt).toContain(
+      '"openingBalance", "closingBalance", and "runningBalance"',
+    );
+    expect(prompt).toContain("a trailing '-' means negative");
+  });
+
+  it("keeps separate transaction-type columns out of merchant narratives", () => {
+    // The current-year First Direct PDF reconciled, but a prefixed CARD/BGC
+    // type split its merchant keys from identical narratives in other layouts.
+    expect(prompt).toContain("Do not prepend or append a separate Type column");
+    expect(prompt).toContain("including its continuation/reference lines");
+    expect(prompt).toContain(
+      "Preserve those words when they are part of the narrative itself",
+    );
+  });
+
   it("uses the printed column when a payment description suggests the opposite direction", () => {
     expect(prompt).toContain(
       "A description such as 'refund' does not determine direction",
@@ -531,12 +548,93 @@ describe("parseBankStatementResponse", () => {
 /* ───────────────────────────── the single-statement gate ───────────────────────────── */
 
 describe("reconcileBankStatement", () => {
-  it("derives a missing opening from descending running-balance rows anchored to the printed closing balance", () => {
+  it("never changes a printed opening to conceal an omitted first-day debit", () => {
+    const value = statement({
+      periodStart: "2026-05-01",
+      periodEnd: "2026-05-31",
+      openingBalancePence: 10_000,
+      closingBalancePence: 10_000,
+      transactions: [
+        {
+          date: "2026-05-01",
+          description: "Retained credit",
+          moneyInPence: 2_000,
+          moneyOutPence: null,
+          runningBalancePence: 10_000,
+        },
+      ],
+    });
+    const result = reconcileBankStatement(value);
+    expect(result.status).toBe("unreconciled");
+    expect(codes(result)).toContain("balance_mismatch");
+    expect(result.statement.openingBalancePence).toBe(10_000);
+  });
+
+  it.each([null, 10_000])(
+    "refuses a truncated prefix with no opening and closing %s",
+    (closing) => {
+      const result = reconcileBankStatement(
+        statement({
+          periodStart: "2026-05-01",
+          periodEnd: "2026-05-31",
+          openingBalancePence: null,
+          closingBalancePence: closing,
+          transactions: [
+            {
+              date: "2026-05-31",
+              description: "Retained credit",
+              moneyInPence: 2_000,
+              moneyOutPence: null,
+              runningBalancePence: 10_000,
+            },
+          ],
+        }),
+      );
+      expect(result.status).toBe("unreconciled");
+      expect(codes(result)).toContain("missing_balances");
+      expect(result.statement.openingBalancePence).toBeNull();
+    },
+  );
+
+  it("checks both printed orientations for a wholly same-date ledger", () => {
+    const value = statement({
+      openingBalancePence: 10_000,
+      closingBalancePence: 8_500,
+      transactions: [
+        {
+          date: "2026-05-01",
+          description: "Credit",
+          moneyInPence: 1_000,
+          moneyOutPence: null,
+          runningBalancePence: 8_500,
+        },
+        {
+          date: "2026-05-01",
+          description: "Debit",
+          moneyInPence: null,
+          moneyOutPence: 2_500,
+          runningBalancePence: 7_500,
+        },
+      ],
+    });
+    expect(reconcileBankStatement(value).status).toBe("reconciled");
+    expect(
+      reconcileBankStatement({
+        ...value,
+        transactions: value.transactions.map((row) => ({
+          ...row,
+          runningBalancePence: (row.runningBalancePence ?? 0) + 1,
+        })),
+      }).status,
+    ).toBe("unreconciled");
+  });
+
+  it("checks descending running-balance rows against independent printed endpoints", () => {
     const parsed = parseBankStatementResponse(
       response({
         periodStart: "2025-02-01",
         periodEnd: "2025-04-30",
-        openingBalance: null,
+        openingBalance: "100.00",
         closingBalance: "85.00",
         transactions: [
           {
@@ -571,7 +669,7 @@ describe("reconcileBankStatement", () => {
   it("refuses a running-balance row that does not match the printed closing balance", () => {
     const parsed = parseBankStatementResponse(
       response({
-        openingBalance: null,
+        openingBalance: "100.00",
         closingBalance: "86.00",
         transactions: [
           {
@@ -602,7 +700,7 @@ describe("reconcileBankStatement", () => {
   it("accepts omitted row balances when the printed balance anchors still reconcile", () => {
     const parsed = parseBankStatementResponse(
       response({
-        openingBalance: null,
+        openingBalance: "100.00",
         closingBalance: "85.00",
         transactions: [
           {
@@ -632,7 +730,7 @@ describe("reconcileBankStatement", () => {
     expect(outcome.statement.closingBalancePence).toBe(8_500);
   });
 
-  it("accepts a missing closing-balance row when a final running balance anchors the statement end", () => {
+  it("refuses a missing closing endpoint even when a final row falls on period end", () => {
     const parsed = parseBankStatementResponse(
       response({
         periodStart: "2025-04-06",
@@ -661,10 +759,8 @@ describe("reconcileBankStatement", () => {
 
     const outcome = reconcileBankStatement(parsed.value);
 
-    expect(outcome.status).toBe("reconciled");
-    if (outcome.status !== "reconciled") return;
-    expect(outcome.statement.openingBalancePence).toBe(10_000);
-    expect(outcome.statement.closingBalancePence).toBeNull();
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toContain("missing_balances");
   });
 
   it("still requires a printed closing balance when the final transaction predates period end", () => {
@@ -725,7 +821,7 @@ describe("reconcileBankStatement", () => {
     expect(codes(outcome)).toContain("balance_mismatch");
   });
 
-  it("uses a same-day transaction balance when the printed opening includes that transaction", () => {
+  it("refuses conflicting opening evidence instead of reinterpreting a same-day row", () => {
     const parsed = parseBankStatementResponse(
       response({
         periodStart: "2023-12-01",
@@ -754,10 +850,9 @@ describe("reconcileBankStatement", () => {
 
     const outcome = reconcileBankStatement(parsed.value);
 
-    expect(outcome.status).toBe("reconciled");
-    if (outcome.status !== "reconciled") return;
-    expect(outcome.statement.openingBalancePence).toBe(2_153);
-    expect(outcome.statement.closingBalancePence).toBe(14_869);
+    expect(outcome.status).toBe("unreconciled");
+    expect(codes(outcome)).toContain("balance_mismatch");
+    expect(outcome.statement.openingBalancePence).toBe(54_240);
   });
 
   it("uses printed endpoints to catch an omitted first or last transaction row", () => {
@@ -1004,7 +1099,7 @@ describe("reconcileBankBatch", () => {
     expect(codes(outcome)).toEqual(["empty_batch"]);
   });
 
-  it("accepts one complete statement whose final transaction balance is printed on period end", () => {
+  it("refuses a batch member missing an independent closing endpoint", () => {
     const parsed = parseBankStatementResponse(
       response({
         periodStart: "2025-04-06",
@@ -1033,10 +1128,10 @@ describe("reconcileBankBatch", () => {
 
     const outcome = reconcileBankBatch([parsed.value]);
 
-    expect(outcome.status).toBe("reconciled");
-    expect(outcome.issues).toEqual([]);
-    if (outcome.status !== "reconciled") return;
-    expect(outcome.statements[0]?.closingBalancePence).toBeNull();
+    expect(outcome.status).toBe("unreconciled");
+    expect(outcome.issues.map((issue) => issue.code)).toContain(
+      "statement_unreconciled",
+    );
   });
 
   it("does not require a balance join across a genuine date gap", () => {
@@ -1045,7 +1140,7 @@ describe("reconcileBankBatch", () => {
         periodStart: "2025-05-06",
         periodEnd: "2025-06-05",
         openingBalance: "100.00",
-        closingBalance: null,
+        closingBalance: "105.00",
         transactions: [
           {
             date: "2025-06-05",
@@ -1204,5 +1299,13 @@ describe("reconcileBankBatch", () => {
     const outcome = reconcileBankBatch([april]);
     expect(outcome.status).toBe("reconciled");
     expect(outcome.statements).toHaveLength(1);
+  });
+});
+
+it("retains validated currency on normalised bank evidence", () => {
+  const parsed = parseBankStatementResponse(response());
+  expect(parsed).toMatchObject({
+    ok: true,
+    value: { statementCurrency: "GBP" },
   });
 });

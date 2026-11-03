@@ -98,8 +98,14 @@ export function toBankParseFiles(
       path: file.path ?? null,
       name: file.name ?? `File ${i + 1}`,
       status: status.kind,
-      reconCode: status.kind === "failed" ? status.reconCode : null,
-      detail: status.kind === "failed" ? status.detail : null,
+      reconCode:
+        status.kind === "failed" || status.kind === "source_verification_failed"
+          ? status.reconCode
+          : null,
+      detail:
+        status.kind === "failed" || status.kind === "source_verification_failed"
+          ? status.detail
+          : null,
     };
   });
 }

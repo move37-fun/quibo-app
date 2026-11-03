@@ -15,6 +15,16 @@ import {
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 const mockGetClient = vi.mocked(getServiceSupabase);
+const source = vi.hoisted(() => ({ enabled: false, validations: vi.fn() }));
+vi.mock("@/config/bank-source-validation", () => ({
+  isBankSourceValidationEnabled: () => source.enabled,
+}));
+vi.mock("./source-validation-store", () => ({
+  getCurrentBankValidations: source.validations,
+}));
+afterEach(() => {
+  source.enabled = false;
+});
 
 const base: ProposalRow = {
   batchId: "b1",
@@ -426,4 +436,31 @@ describe("getProposalsForBatch", () => {
     }
     consoleError.mockRestore();
   });
+});
+
+it("binds proposal writes to source validation IDs", () => {
+  expect(
+    buildProposalInsert({ ...base, bankSourceValidationIds: ["validation-1"] }),
+  ).toHaveProperty("bank_source_validation_ids", ["validation-1"]);
+});
+it("excludes stale and feature-off source proposals from all downstream readers", async () => {
+  const row = {
+    ...buildProposalInsert(base),
+    id: "proposal-1",
+    proposed_at: "2026-11-03",
+    bank_source_validation_ids: ["validation-1"],
+  };
+  mockGetClient.mockReturnValue(fakeClient({ data: [row], error: null }));
+  expect(await getProposalsForBatch("b1")).toEqual([]);
+  source.enabled = true;
+  source.validations.mockResolvedValue([
+    { id: "validation-1", result: { kind: "verified" } },
+  ]);
+  expect(await getProposalsForBatch("b1")).toHaveLength(1);
+  source.validations.mockResolvedValue([
+    { id: "validation-2", result: { kind: "verified" } },
+  ]);
+  expect(await getProposalsForBatch("b1")).toEqual([]);
+  source.validations.mockResolvedValue(null);
+  expect(await getProposalsForBatch("b1")).toBeNull();
 });

@@ -16,17 +16,17 @@ afterEach(async () => {
   );
 });
 
-it("registers all 63 scenarios and verifies every source or generated PDF", async () => {
+it("registers all 93 scenarios and verifies every source or generated PDF", async () => {
   const result = await validateCorpus(source);
   expect(result.errors).toEqual([]);
-  expect(new Set(result.scenarioIds).size).toBe(63);
+  expect(new Set(result.scenarioIds).size).toBe(93);
   const inventory = JSON.parse(
     await readFile(join(source, "00-manifest/hashes.json"), "utf8"),
   ) as { files: Record<string, { sha256: string; generated?: boolean }> };
   const pdfs = Object.keys(inventory.files).filter(
     (path) => path.endsWith(".pdf") && !path.startsWith("00-manifest/recipes/"),
   );
-  expect(pdfs).toHaveLength(161);
+  expect(pdfs).toHaveLength(191);
   expect(
     Object.keys(inventory.files).filter((path) => path.endsWith(".jpg")),
   ).toHaveLength(1);
@@ -93,5 +93,28 @@ it("rejects a card settlement source that differs from its reviewed ground truth
   const result = await validateCorpus(root);
   expect(result.errors).toContain(
     "Card settlement bank source differs from reviewed ground truth",
+  );
+});
+
+it("rejects a current-bank ledger mismatch even if its bytes are accepted", async () => {
+  const root = await mkdtemp(join(tmpdir(), "quibo-current-ledger-"));
+  temporaryRoots.push(root);
+  await cp(source, root, { recursive: true });
+  const relative = "11-current-bank-statements/barclays/inputs/source.json";
+  const path = join(root, relative);
+  const ledger = JSON.parse(await readFile(path, "utf8"));
+  ledger.closingBalancePence += 1;
+  const revised = JSON.stringify(ledger);
+  await writeFile(path, revised);
+  const inventoryPath = join(root, "00-manifest/hashes.json");
+  const inventory = JSON.parse(await readFile(inventoryPath, "utf8"));
+  inventory.files[relative] = {
+    sha256: createHash("sha256").update(revised).digest("hex"),
+    sizeBytes: Buffer.byteLength(revised),
+  };
+  await writeFile(inventoryPath, JSON.stringify(inventory));
+  const result = await validateCorpus(root);
+  expect(result.errors).toContain(
+    "11-current-bank-statements/barclays does not reconcile",
   );
 });

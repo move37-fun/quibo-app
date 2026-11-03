@@ -1,7 +1,7 @@
-# Missing month
+# Valid partial statement coverage
 
-**SPECIMEN — NOT A REAL CLAIM.**
+Three fictional bank statements contain 12 posted transactions and independent printed opening and closing balances. The interval from 6 June through 5 July 2025 is not covered. Each statement reconciles; the adjacent April/May pair also joins exactly.
 
-Expected current behavior is recorded from the repository fixture manifest. A wrong-year pass is a known gap, not a successful tax-year validation.
+The available ledger must categorize into three merchant groups: owner drawings (never allowable), building materials, and fuel. The missing month remains a coverage gap. Categorization does not establish a complete tax year or a confirmed tax claim, and no missing-period transactions may be invented.
 
-Expected result type: `expected`. See `expected.json` for the assertions.
+The source-reviewed oracle asserts every printed transaction, balance endpoint and period, plus the exact three categorization outcomes. PDF bytes are unchanged.

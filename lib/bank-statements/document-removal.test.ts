@@ -173,3 +173,11 @@ describe("removal category reuse", () => {
     expect(h.rpc).not.toHaveBeenCalled();
   });
 });
+
+it("does not copy source-bound proposals into a different manifest", async () => {
+  h.getProposals.mockResolvedValue([
+    { ...proposal, bankSourceValidationIds: ["source-validation"] },
+  ]);
+  expect(await reuseDocumentProposals(previous, "after")).toBe(true);
+  expect(h.rpc).not.toHaveBeenCalled();
+});

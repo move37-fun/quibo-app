@@ -30,73 +30,85 @@
           "date": "2025-05-02",
           "description": "HARWOOD CONSTRUCTION CIS NET PAY",
           "moneyInPence": 300000,
-          "moneyOutPence": null
+          "moneyOutPence": null,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-03",
           "description": "TRAVIS PERKINS BUILDERS MERCHANT",
           "moneyInPence": null,
-          "moneyOutPence": 45000
+          "moneyOutPence": 45000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-04",
           "description": "HILTI POWER TOOLS",
           "moneyInPence": null,
-          "moneyOutPence": 32000
+          "moneyOutPence": 32000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-05",
           "description": "SHELL FILLING STATION",
           "moneyInPence": null,
-          "moneyOutPence": 8500
+          "moneyOutPence": 8500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-06",
           "description": "DIRECT LINE VAN INSURANCE",
           "moneyInPence": null,
-          "moneyOutPence": 11000
+          "moneyOutPence": 11000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-07",
           "description": "VODAFONE MOBILE",
           "moneyInPence": null,
-          "moneyOutPence": 4000
+          "moneyOutPence": 4000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-08",
           "description": "ARCO SAFETY BOOTS",
           "moneyInPence": null,
-          "moneyOutPence": 12500
+          "moneyOutPence": 12500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-09",
           "description": "TRAIN TO CUSTOMER JOB",
           "moneyInPence": null,
-          "moneyOutPence": 1850
+          "moneyOutPence": 1850,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-10",
           "description": "TAXASSIST ACCOUNTANT",
           "moneyInPence": null,
-          "moneyOutPence": 25000
+          "moneyOutPence": 25000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-11",
           "description": "BUSINESS SOFTWARE SERVICE",
           "moneyInPence": null,
-          "moneyOutPence": 6500
+          "moneyOutPence": 6500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-12",
           "description": "NETFLIX MONTHLY",
           "moneyInPence": null,
-          "moneyOutPence": 1599
+          "moneyOutPence": 1599,
+          "runningBalancePence": null
         },
         {
           "date": "2025-05-13",
           "description": "LOCAL CORNER SHOP",
           "moneyInPence": null,
-          "moneyOutPence": 1250
+          "moneyOutPence": 1250,
+          "runningBalancePence": null
         }
       ],
       "sourcePath": "expected.json#/source_ground_truth/source"

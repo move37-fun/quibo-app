@@ -63,6 +63,7 @@ const h = vi.hoisted(() => ({
   nextStep: vi.fn(),
   runParseFile: vi.fn(),
   runCategorize: vi.fn(),
+  runBankSourceValidation: vi.fn(),
   runStatementAiStep: vi.fn(),
   cancelUnusedAiAdmission: vi.fn(),
   enqueue: vi.fn(),
@@ -129,6 +130,10 @@ vi.mock("./parsed-status", () => ({
 
 vi.mock("./pipeline-steps", () => ({
   nextStep: (...a: unknown[]) => h.nextStep(...a),
+}));
+
+vi.mock("./source-validation", () => ({
+  runBankSourceValidation: (input: unknown) => h.runBankSourceValidation(input),
 }));
 
 vi.mock("./pipeline", () => ({
@@ -873,4 +878,70 @@ it("captures the bank request port before background work loses its request cont
   expect(h.fetch.mock.calls[0][0]).toBe(
     "http://localhost:4127/api/internal/statement-pipeline/step",
   );
+});
+
+it("runs local source verification without an AI admission or incrementing AI work", async () => {
+  h.nextStep.mockReturnValue({
+    kind: "run",
+    step: { kind: "verify_bank_source", fileIndex: 0 },
+  });
+  h.runBankSourceValidation.mockResolvedValue({ kind: "verified" });
+  await advancePipeline({ batchId: BATCH, hop: 3, chainDepth: 0 });
+  expect(h.runBankSourceValidation).toHaveBeenCalledWith({
+    batchId: BATCH,
+    index: 0,
+  });
+  expect(h.claimPipelineStep).not.toHaveBeenCalled();
+  expect(h.runParseFile).not.toHaveBeenCalled();
+  expect(h.runCategorize).not.toHaveBeenCalled();
+  expect(h.fetch).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({
+      body: JSON.stringify({ batchId: BATCH, hop: 3, chainDepth: 1 }),
+    }),
+  );
+});
+it("leaves a busy local claim for bounded resume instead of dispatching a hot loop", async () => {
+  h.nextStep.mockReturnValue({
+    kind: "run",
+    step: { kind: "verify_bank_source", fileIndex: 0 },
+  });
+  h.runBankSourceValidation.mockResolvedValue({ kind: "busy" });
+  await advancePipeline({ batchId: BATCH, hop: 3, chainDepth: 0 });
+  expect(h.claimPipelineStep).not.toHaveBeenCalled();
+  expect(h.fetch).not.toHaveBeenCalled();
+});
+
+it("queues local verification completion with the same AI hop", async () => {
+  h.env.AUTO_PIPELINE_ENABLED = "true";
+  h.nextStep.mockReturnValue({
+    kind: "run",
+    step: { kind: "verify_bank_source", fileIndex: 0 },
+  });
+  h.runBankSourceValidation.mockResolvedValue({ kind: "verified" });
+  h.enqueue.mockResolvedValue(true);
+  expect(await advanceBankCardQueueStep({ batchId: BATCH, hop: 3 })).toBe(
+    "next",
+  );
+  expect(h.enqueue).toHaveBeenCalledWith({
+    version: 1,
+    kind: "bank_card_batch",
+    batchId: BATCH,
+    hop: 3,
+  });
+  expect(h.claimPipelineStep).not.toHaveBeenCalled();
+  expect(h.runStatementAiStep).not.toHaveBeenCalled();
+});
+it("leaves a busy local queue claim to transport retry without a second AI send", async () => {
+  h.env.AUTO_PIPELINE_ENABLED = "true";
+  h.nextStep.mockReturnValue({
+    kind: "run",
+    step: { kind: "verify_bank_source", fileIndex: 0 },
+  });
+  h.runBankSourceValidation.mockResolvedValue({ kind: "busy" });
+  expect(await advanceBankCardQueueStep({ batchId: BATCH, hop: 3 })).toBe(
+    "retry",
+  );
+  expect(h.enqueue).not.toHaveBeenCalled();
+  expect(h.claimPipelineStep).not.toHaveBeenCalled();
 });

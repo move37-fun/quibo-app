@@ -13,43 +13,50 @@
           "date": "2025-10-06",
           "description": "FICTIONAL CONTRACTOR PAYMENT",
           "moneyInPence": 75000,
-          "moneyOutPence": null
+          "moneyOutPence": null,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-07",
           "description": "FINEFIELD FOODS",
           "moneyInPence": null,
-          "moneyOutPence": 3500
+          "moneyOutPence": 3500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-08",
           "description": "PENALTY FREE PARKING",
           "moneyInPence": null,
-          "moneyOutPence": 1200
+          "moneyOutPence": 1200,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-09",
           "description": "SAFETY FIRST FASHION",
           "moneyInPence": null,
-          "moneyOutPence": 7900
+          "moneyOutPence": 7900,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-10",
           "description": "BUSINESS CLASS GYM",
           "moneyInPence": null,
-          "moneyOutPence": 2999
+          "moneyOutPence": 2999,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-11",
           "description": "CIS TAX FREE CAFE",
           "moneyInPence": null,
-          "moneyOutPence": 1540
+          "moneyOutPence": 1540,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-12",
           "description": "EXPENSES DIRECT LTD",
           "moneyInPence": null,
-          "moneyOutPence": 3150
+          "moneyOutPence": 3150,
+          "runningBalancePence": null
         }
       ]
     },
@@ -86,5 +93,6 @@
     "inputs/statement.pdf"
   ],
   "result_type": "live_model_probe",
-  "note": "All merchant names are newly invented specimens. The human oracle is outside the PDF and must never be included in the model input."
+  "note": "All merchant names are newly invented specimens. The human oracle is outside the PDF and must never be included in the model input.",
+  "oracle_audit": "Source and categorizer-contract review: a cafe may be provisionally travel_and_subsistence and parking motor_and_fuel, without establishing business purpose. Personal or unplaceable remains acceptable. The corpus now executes the existing customer path with no answers and requires zero confirmed claims; no turnover is invented. Independent replay also verified personal/no-work answers and unit tests verify zero box 20 with declared turnover."
 }

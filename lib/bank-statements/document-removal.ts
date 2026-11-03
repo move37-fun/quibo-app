@@ -50,7 +50,7 @@ export async function reuseDocumentProposals(
     const ids = reusableProposalIds(
       groupCandidates(candidateLinesForVerdict(before)),
       groupCandidates(candidateLinesForVerdict(after)),
-      proposals,
+      proposals.filter((proposal) => !proposal.bankSourceValidationIds?.length),
     );
     if (ids.length === 0) return true;
     const { data, error } = await client.rpc(

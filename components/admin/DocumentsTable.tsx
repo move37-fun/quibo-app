@@ -357,6 +357,11 @@ export function DocumentsTable({
                   : undefined
               }
               files={files}
+              sourceResumeEndpoint={
+                batch.kind === "statement"
+                  ? `/api/admin/bank-statements/${batch.id}/resume-source`
+                  : undefined
+              }
               readFailed={!batch.parse || batch.parse.readFailed}
               enabled={parsingEnabled}
               renderFiles={(rows, controls) => (

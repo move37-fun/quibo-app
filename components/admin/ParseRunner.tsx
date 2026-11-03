@@ -62,6 +62,10 @@ type LiveState =
  */
 function messageFor(code: string | undefined, status: number): string {
   switch (code) {
+    case "execution_unavailable":
+      return "Could not register this parse. Check the batch processing status.";
+    case "execution_unfinished":
+      return "The parse has incomplete saved evidence. Check its request and result before retrying.";
     case "audit_unavailable":
       return "Can't log this. Retry";
     case "not_configured":
@@ -103,12 +107,18 @@ function isOutstanding(f: ParseFileView, live: LiveState | undefined): boolean {
   ) {
     return false;
   }
-  return f.status !== "reconciled";
+  return ![
+    "reconciled",
+    "running_balances_verified",
+    "source_verification_pending",
+    "source_verification_failed",
+  ].includes(f.status);
 }
 
 export function ParseRunner({
   endpoint,
   chainEndpoint,
+  sourceResumeEndpoint,
   files,
   readFailed,
   enabled = true,
@@ -116,6 +126,7 @@ export function ParseRunner({
 }: {
   endpoint: string;
   chainEndpoint?: string;
+  sourceResumeEndpoint?: string;
   files: ParseFileView[];
   readFailed: boolean;
   enabled?: boolean;
@@ -129,9 +140,29 @@ export function ParseRunner({
   const [live, setLive] = React.useState<Record<number, LiveState>>({});
   const [running, setRunning] = React.useState(false);
   const [batchVerdict, setBatchVerdict] = React.useState<string | null>(null);
+  const [sourceMessage, setSourceMessage] = React.useState<string | null>(null);
+  const [sourceResuming, setSourceResuming] = React.useState(false);
   // A ref, not state: the loop reads it between awaits, and a state read there would
   // close over the value from the render that started the run.
   const stopRef = React.useRef(false);
+
+  async function resumeSource() {
+    if (!sourceResumeEndpoint) return;
+    setSourceResuming(true);
+    try {
+      const response = await fetch(sourceResumeEndpoint, { method: "POST" });
+      setSourceMessage(
+        response.ok
+          ? "Automatic checks queued."
+          : "Could not resume checks. Refresh to see the current processing state.",
+      );
+      router.refresh();
+    } catch {
+      setSourceMessage("Could not resume checks. Try again.");
+    } finally {
+      setSourceResuming(false);
+    }
+  }
 
   /** Send one file. Returns nothing — the outcome lands in `live`. */
   async function parseOne(index: number, force: boolean) {
@@ -231,6 +262,24 @@ export function ParseRunner({
           {batchVerdict ? `: batch ${batchVerdict}` : ""}
         </span>
         <div className="flex items-center gap-2">
+          {sourceResumeEndpoint &&
+          files.some((f) => f.status === "source_verification_pending") &&
+          !files.some((f) => f.status === "unparsed") ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={running || sourceResuming}
+              onClick={resumeSource}
+            >
+              {sourceResuming ? "Resuming…" : "Resume automatic checks"}
+            </Button>
+          ) : null}
+          {sourceMessage ? (
+            <span role="status" className="text-xs text-muted-foreground">
+              {sourceMessage}
+            </span>
+          ) : null}
           {running ? (
             <Button
               type="button"
@@ -288,15 +337,16 @@ export function ParseRunner({
                     : state.report.outcome === "reconciled"
                       ? "Reconciled"
                       : "Failed"
-                  : file.status === "reconciled"
-                    ? "Reconciled"
-                    : file.status === "failed"
-                      ? "Failed"
-                      : file.status === "held"
-                        ? "Held (excluded)"
-                        : file.status === "no_file"
-                          ? "No stored file"
-                          : "Not parsed",
+                  : (sourceStatusLabel(file.status) ??
+                    (file.status === "reconciled"
+                      ? "Reconciled"
+                      : file.status === "failed"
+                        ? "Failed"
+                        : file.status === "held"
+                          ? "Held (excluded)"
+                          : file.status === "no_file"
+                            ? "No stored file"
+                            : "Not parsed")),
           action:
             enabled && !readFailed && reconciled && file.path && !running ? (
               <Button
@@ -401,6 +451,12 @@ function describe(
       : { text: detailText(r.reconCode, r.detail), tone: "bad" };
   }
 
+  const sourceLabel = sourceStatusLabel(file.status);
+  if (sourceLabel)
+    return {
+      text: sourceLabel,
+      tone: file.status === "source_verification_failed" ? "bad" : "ok",
+    };
   switch (file.status) {
     case "reconciled":
       return { text: "Reconciled", tone: "ok" };
@@ -417,4 +473,17 @@ function describe(
 function detailText(code: string | null, detail: string | null): string {
   if (code && detail) return `${code}: ${detail}`;
   return code ?? detail ?? "Failed";
+}
+
+function sourceStatusLabel(status: ParseFileView["status"]): string | null {
+  switch (status) {
+    case "source_verification_pending":
+      return "Checking statement against source";
+    case "running_balances_verified":
+      return "Running balances verified";
+    case "source_verification_failed":
+      return "Source check could not validate this statement";
+    default:
+      return null;
+  }
 }

@@ -17,8 +17,8 @@ afterEach(async () => {
 
 it("registers every imported scenario with an executor and a checked assertion", () => {
   const scenarios = listCorpusScenarios(root);
-  expect(scenarios).toHaveLength(63);
-  expect(new Set(scenarios.map((scenario) => scenario.id)).size).toBe(63);
+  expect(scenarios).toHaveLength(93);
+  expect(new Set(scenarios.map((scenario) => scenario.id)).size).toBe(93);
   expect(scenarios.every((scenario) => scenario.assertions.length > 0)).toBe(
     true,
   );
@@ -98,6 +98,8 @@ it("registers every synthetic UK provider statement and explicitly rejects non-G
   const safeRejects = [
     "bank-of-scotland",
     "handelsbanken",
+    "halifax",
+    "the-co-operative-bank",
     "kroo-bank",
     "metro-bank",
     "monzo",
@@ -128,13 +130,11 @@ it("registers every synthetic UK provider statement and explicitly rejects non-G
   const processableStatements = [
     "barclays",
     "first-direct",
-    "halifax",
     "hsbc",
     "lloyds",
     "natwest",
     "revolut",
     "starling-bank",
-    "the-co-operative-bank",
     "ulster-bank",
     "virgin-money",
   ];
@@ -155,24 +155,29 @@ it("registers every synthetic UK provider statement and explicitly rejects non-G
   }
 });
 
-it("uses a scenario-specific tax year when a statement belongs to another offered year", async () => {
-  const temporary = await mkdtemp(join(tmpdir(), "quibo-oracle-tax-year-"));
-  temporaryRoots.push(temporary);
-  await cp(root, temporary, { recursive: true });
-  const manifestPath = join(temporary, "00-manifest/scenarios.json");
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.scenarios[0].tax_year = "2024/25";
-  await writeFile(manifestPath, JSON.stringify(manifest));
+it.each(["2024/25", "2026/27"])(
+  "uses scenario-specific test year %s",
+  async (taxYear) => {
+    const temporary = await mkdtemp(join(tmpdir(), "quibo-oracle-tax-year-"));
+    temporaryRoots.push(temporary);
+    await cp(root, temporary, { recursive: true });
+    const manifestPath = join(temporary, "00-manifest/scenarios.json");
+    const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+    manifest.scenarios[0].tax_year = taxYear;
+    await writeFile(manifestPath, JSON.stringify(manifest));
 
-  expect(
-    loadCorpusScenario(temporary, "01-full-journey/01-twelve-month-extraction")
-      .taxYear,
-  ).toBe("2024/25");
-  expect(
-    loadCorpusScenario(temporary, "02-parser-formats/01-clean-bank-card-cis")
-      .taxYear,
-  ).toBe("2025/26");
-});
+    expect(
+      loadCorpusScenario(
+        temporary,
+        "01-full-journey/01-twelve-month-extraction",
+      ).taxYear,
+    ).toBe(taxYear);
+    expect(
+      loadCorpusScenario(temporary, "02-parser-formats/01-clean-bank-card-cis")
+        .taxYear,
+    ).toBe("2025/26");
+  },
+);
 
 it("labels the known wrong-year coverage gap instead of counting it as a pass", () => {
   const scenario = loadCorpusScenario(root, "03-reconciliation/wrong-year-set");
@@ -267,4 +272,26 @@ it("makes static corpus validation fail for an assertionless scenario", async ()
   expect(result.errors).toContain(
     "Oracle invalid: 06-hard-failures/count-13-bank: No executable assertions",
   );
+});
+
+it("requires categorization of valid partial coverage without accepting missing balance evidence", () => {
+  const gap = loadCorpusScenario(root, "03-reconciliation/gap-set");
+  for (const [path, expected] of [
+    ["/runStatus", "completed"],
+    ["/proposalCount", 3],
+    ["/batchCodes", []],
+  ] as const) {
+    expect(gap.assertions).toContainEqual(
+      expect.objectContaining({ path, operator: "eq", expected }),
+    );
+  }
+  for (const provider of ["halifax", "the-co-operative-bank"]) {
+    const source = loadCorpusScenario(
+      root,
+      `10-uk-bank-statements/${provider}`,
+    );
+    expect(source.assertions).toContainEqual(
+      expect.objectContaining({ path: "/documents/0/code" }),
+    );
+  }
 });

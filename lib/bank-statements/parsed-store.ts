@@ -1,4 +1,5 @@
 /** Canonical, append-only parse evidence for bank and card documents. */
+import { isBankSourceValidationEnabled } from "@/config/bank-source-validation";
 import { aiEvidenceFor } from "@/lib/ai/evidence";
 import {
   findParseDocumentByPath,
@@ -6,11 +7,14 @@ import {
   listParseDocumentsForBatch,
   recordDocumentParseAttempt,
 } from "@/lib/documents/parse-store";
+import { bankSourceRowsDigest } from "@/lib/statement-parse/bank-source-digest";
 import type {
   ParsedBankStatement,
   ParsedCardStatement,
 } from "@/lib/statement-parse/types";
 import { listHeldFileDecisions } from "./file-decision-store";
+import { getCurrentBankValidations } from "./source-validation-store";
+import type { CurrentBankValidation } from "./source-validation-types";
 
 export type StatementSourceType = "bank" | "credit_card";
 export interface ParsedStatementRow {
@@ -28,12 +32,20 @@ export interface ParsedStatementRow {
   /** Exact rendered instruction sent; null means no model call occurred. */
   promptText?: string | null;
   testRunId?: string;
+  bankParseExecutionId?: string;
 }
 
 export interface ParsedStatementRecord
   extends Omit<ParsedStatementRow, "outcome"> {
   outcome: ParsedStatementRow["outcome"] | "held";
   parsedAt: string;
+  documentId?: string;
+  attemptId?: string;
+  sourceSha256?: string | null;
+  schemaSha256?: string | null;
+  parseRuleVersion?: string | null;
+  sourceValidationEnabled?: boolean;
+  sourceValidation?: CurrentBankValidation;
 }
 
 /** Never throws after a model call: the caller must report persistence failure separately. */
@@ -61,6 +73,9 @@ export async function recordParsedStatement(
       schemaSha256: evidence.schemaSha256,
       ruleVersion: evidence.ruleVersion,
       testRunId: row.testRunId,
+      ...(row.bankParseExecutionId
+        ? { bankParseExecutionId: row.bankParseExecutionId }
+        : {}),
     });
     return true;
   } catch (err) {
@@ -79,11 +94,34 @@ export async function getParsedStatementsForBatch(
 ): Promise<ParsedStatementRecord[] | null> {
   try {
     const files = await listParseDocumentsForBatch(batchId);
+    const sourceValidationEnabled = isBankSourceValidationEnabled();
+    const validations = sourceValidationEnabled
+      ? await getCurrentBankValidations(batchId, testRunId)
+      : [];
+    if (validations === null) return null;
     const attemptGroups = await Promise.all(
       files.map((file) =>
         listDocumentParseAttempts({ documentId: file.id, testRunId }),
       ),
     );
+    for (const validation of validations) {
+      if (validation.result.kind !== "verified") continue;
+      const fileIndex = files.findIndex(
+        (file) =>
+          file.id === validation.snapshot.documentId &&
+          file.sha256 === validation.snapshot.sha256,
+      );
+      const attempt = attemptGroups[fileIndex]?.find(
+        (row) => row.id === validation.snapshot.attemptId,
+      );
+      if (
+        attempt?.parsed &&
+        (await bankSourceRowsDigest(
+          (attempt.parsed as ParsedBankStatement).transactions,
+        )) !== validation.result.evidence.orderedRowsDigest
+      )
+        return null;
+    }
     const holds = await listHeldFileDecisions(batchId);
     if (holds === null) return null;
     const attempts: ParsedStatementRecord[] = attemptGroups.flatMap(
@@ -114,6 +152,23 @@ export async function getParsedStatementsForBatch(
           model: attempt.model,
           usage: attempt.usage,
           parsedAt: attempt.parsedAt,
+          documentId: file.id,
+          attemptId: attempt.id,
+          sourceSha256: file.sha256,
+          schemaSha256: attempt.schemaSha256,
+          parseRuleVersion: attempt.ruleVersion,
+          testRunId,
+          ...(sourceValidationEnabled && file.documentType === "bank"
+            ? {
+                sourceValidationEnabled: true,
+                sourceValidation: validations.find(
+                  (v) =>
+                    v.snapshot.documentId === file.id &&
+                    v.snapshot.attemptId === attempt.id &&
+                    v.snapshot.sha256 === file.sha256,
+                ),
+              }
+            : {}),
         }));
       },
     );

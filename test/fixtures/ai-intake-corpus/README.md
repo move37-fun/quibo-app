@@ -1,10 +1,12 @@
 # AI intake specimen corpus
 
-This directory holds fictional test documents and reviewed expected results. It has **63 registered scenarios and 161 PDFs**. The PDF bytes, source facts, scripted customer answers, and per-scenario `assertions.json` files are versioned together. The original Downloads folder is not needed at runtime.
+This directory holds fictional test documents and reviewed expected results. It has **85 registered scenarios and 183 PDFs**. The PDF bytes, source facts, scripted customer answers, and per-scenario `assertions.json` files are versioned together. The original Downloads folder is not needed at runtime.
 
 `10-uk-bank-statements/` contains 22 user-supplied synthetic bank-layout PDFs. They are fake specimens, not authentic statements from the named providers. Their live staging runs are model probes; review parsed periods, balances, transaction rows, currency, and category proposals against each PDF before marking a provider case verified. Four known non-GBP or mixed-currency samples explicitly assert safe currency rejection.
 
 For staging credentials, migration verification, and the first live run, see [the staging setup guide](../../../docs/ai-corpus-staging-setup.md).
+
+`11-current-bank-statements/` adds 22 marked 2026/27 GBP fixtures (60 pages), one per historical layout. Their independent ledgers and exact transaction/category assertions require successful reconciliation and seven merchant proposals. Historical rejection probes are unchanged. Generate with `python scripts/ai-corpus/build-current-bank-fixtures.py` in an environment containing PyMuPDF 2.1. The generator uses only committed historical PDFs; Downloads originals are never modified. Every generated page is prominently marked and all account data is fictional. Per-layout reconstruction deviations are recorded in `layout.json`. Bank names identify tested specimen layouts, not universal format support.
 
 ## Commands
 
@@ -32,3 +34,11 @@ After reviewing an imported specimen change, refresh only its registered byte in
 Edit source facts or merchant labels only after checking the PDF or reviewed requirement. Regenerate the van PDFs with `tsx scripts/ai-corpus/build-van-fixture.mts` after changing its printed facts, then run validation. Calculation changes use `npm run corpus:update-derived`; this writes candidate `assertions.json` files and a field-level `diff.json` under `.superpowers/corpus-derived-candidates/`. Review the candidate and copy it into the corpus in a separate PR. This command never reads model output and never edits checked-in expectations. CI uploads candidates on PRs and opens a review PR after a change reaches `develop`; only an approved merge accepts a new financial baseline.
 
 The scheduled/dispatch workflow runs the entire live suite only against staging, with a strict model-call budget. CI PR checks run the static validator and local negative scenarios without model calls. Staging needs the scoped runner token and the private report migration before live use. Prompt or model changes produce differences; they do not refresh expected results.
+
+Historical oracle maintenance (3 November 2026): exact bank transaction objects now explicitly include `runningBalancePence: null` where source tables have no running-balance column. The balance-forward series instead asserts all 349 printed row balances and restores source narratives previously clipped by two characters. Historical Halifax and Co-operative probes require independent balance evidence; the valid gap-set categorizes only its available ledger and retains partial-coverage semantics. These source-reviewed corrections do not modify PDFs or relax the comparator.
+
+`12-running-balance-statements/` adds eight marked 2026/27 GBP PDFs (14 pages)
+without printed endpoint balances. Four require automatic independent source
+verification and categorization; four require safe rejection. Results explicitly
+report `running_balances_verified`, never full `reconciled`. The complete corpus
+now has 93 scenarios and 191 statement/input PDFs (excluding the recipe PDF).

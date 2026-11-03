@@ -38,6 +38,8 @@ import { getServiceSupabase } from "@/lib/supabase/server";
  * the column from a NEW migration, since an applied one will not run again.
  */
 export type AuditAction =
+  | "bank_prompt_recovered"
+  | "bank_source_validation_resumed"
   | "statement_processing_hold_resolved"
   | "ai_category_retry_approved"
   | "file_opened"
