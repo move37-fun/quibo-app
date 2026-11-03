@@ -13,55 +13,64 @@
           "date": "2025-10-06",
           "description": "FICTIONAL CONTRACTOR PAYMENT",
           "moneyInPence": 75000,
-          "moneyOutPence": null
+          "moneyOutPence": null,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-07",
           "description": "QV*VELTORIX 8281",
           "moneyInPence": null,
-          "moneyOutPence": 2450
+          "moneyOutPence": 2450,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-08",
           "description": "KEMBRAN SERVICES LTD",
           "moneyInPence": null,
-          "moneyOutPence": 3800
+          "moneyOutPence": 3800,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-09",
           "description": "NOVA QUAY 4817",
           "moneyInPence": null,
-          "moneyOutPence": 1299
+          "moneyOutPence": 1299,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-10",
           "description": "PB*ZENTROX",
           "moneyInPence": null,
-          "moneyOutPence": 7475
+          "moneyOutPence": 7475,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-11",
           "description": "LARVYN 06",
           "moneyInPence": null,
-          "moneyOutPence": 2200
+          "moneyOutPence": 2200,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-12",
           "description": "EZORO UK",
           "moneyInPence": null,
-          "moneyOutPence": 5500
+          "moneyOutPence": 5500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-13",
           "description": "KETRONVA",
           "moneyInPence": null,
-          "moneyOutPence": 1880
+          "moneyOutPence": 1880,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-14",
           "description": "VILMARO PAY",
           "moneyInPence": null,
-          "moneyOutPence": 3000
+          "moneyOutPence": 3000,
+          "runningBalancePence": null
         }
       ]
     },

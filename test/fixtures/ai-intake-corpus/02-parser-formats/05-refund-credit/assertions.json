@@ -30,13 +30,15 @@
           "date": "2025-07-10",
           "description": "TRAVIS PERKINS MATERIALS",
           "moneyInPence": null,
-          "moneyOutPence": 10000
+          "moneyOutPence": 10000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-07-15",
           "description": "TRAVIS PERKINS REFUND",
           "moneyInPence": 2500,
-          "moneyOutPence": null
+          "moneyOutPence": null,
+          "runningBalancePence": null
         }
       ],
       "sourcePath": "expected.json#/source_ground_truth"
