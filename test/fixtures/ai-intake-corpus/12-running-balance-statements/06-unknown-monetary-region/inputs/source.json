@@ -1,0 +1,54 @@
+{
+  "statement": {
+    "statementCurrency": "GBP",
+    "accountLabel": "Fable current account",
+    "accountNumberLast4": "0099",
+    "periodStart": "2026-05-01",
+    "periodEnd": "2026-05-31",
+    "openingBalancePence": null,
+    "closingBalancePence": null,
+    "unreadable": [],
+    "transactions": [
+      {
+        "date": "2026-05-02",
+        "description": "FABLE BUILDERS invoice 42",
+        "moneyInPence": 100000,
+        "moneyOutPence": null,
+        "runningBalancePence": 120000
+      },
+      {
+        "date": "2026-05-03",
+        "description": "CARD TOOL STORE reference 17",
+        "moneyInPence": null,
+        "moneyOutPence": 2500,
+        "runningBalancePence": 117500
+      },
+      {
+        "date": "2026-05-04",
+        "description": "FABLE FAMILY GROCERIES",
+        "moneyInPence": null,
+        "moneyOutPence": 3500,
+        "runningBalancePence": 114000
+      },
+      {
+        "date": "2026-05-05",
+        "description": "FABLE SAVINGS TRANSFER",
+        "moneyInPence": null,
+        "moneyOutPence": 4000,
+        "runningBalancePence": 110000
+      },
+      {
+        "date": "2026-05-06",
+        "description": "FABLE SAVINGS RETURN",
+        "moneyInPence": 4000,
+        "moneyOutPence": null,
+        "runningBalancePence": 114000
+      }
+    ]
+  },
+  "expectedSourceResult": {
+    "kind": "rejected",
+    "reason": "unsupported_layout"
+  },
+  "sha256": "80e74339013ccbb9748704744da5e9a3f1eb754e29604d129750d2763b953820"
+}

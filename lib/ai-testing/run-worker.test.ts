@@ -11,6 +11,14 @@ const mocks = vi.hoisted(() => ({
   audit: vi.fn(),
   cisSend: vi.fn(),
   rawSave: vi.fn(),
+  sourceEnabled: false,
+  sourceVerify: vi.fn(),
+}));
+vi.mock("@/config/bank-source-validation", () => ({
+  isBankSourceValidationEnabled: () => mocks.sourceEnabled,
+}));
+vi.mock("@/lib/bank-statements/source-validation", () => ({
+  runBankSourceValidation: mocks.sourceVerify,
 }));
 vi.mock("@/config/ai-parse", () => ({ AI_PARSE_ENABLED: true }));
 vi.mock("@/lib/cis-documents/parsed-store", () => ({
@@ -52,6 +60,7 @@ vi.mock("@/lib/ai-corpus/store", () => ({
   saveCorpusModelResponse: mocks.rawSave,
 }));
 
+import { sourceStatement } from "../../test/helpers/bank-source-pdf";
 import { sha256Bytes } from "./request-snapshot";
 import { advanceTestRun } from "./run-worker";
 
@@ -112,6 +121,7 @@ function client() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.sourceEnabled = false;
   mocks.contract.mockResolvedValue({ settings, schemaHashes });
   mocks.load.mockImplementation(async () => run());
   mocks.attempts.mockResolvedValue([]);
@@ -371,4 +381,64 @@ it("keeps a failed first file visible and processes the next pinned file", async
     documentId: "document-2",
     outcome: "reconciled",
   });
+});
+
+it("runs scoped local source verification before categorization without another model call", async () => {
+  mocks.sourceEnabled = true;
+  mocks.load.mockResolvedValue(
+    run([
+      {
+        kind: "parse",
+        documentId: file.documentId,
+        outcome: "failed",
+        code: "missing_balances",
+      },
+    ]),
+  );
+  mocks.attempts.mockResolvedValue([{ parsed: sourceStatement() }]);
+  mocks.sourceVerify.mockResolvedValue({ kind: "verified" });
+  const db = client();
+  await advanceTestRun(db, "run-2", actor);
+  expect(mocks.sourceVerify).toHaveBeenCalledWith({
+    batchId: file.batchId,
+    index: 0,
+    testRunId: "run-2",
+  });
+  expect(mocks.parse).not.toHaveBeenCalled();
+  expect(mocks.categorize).not.toHaveBeenCalled();
+  expect(db.rpc).toHaveBeenCalledWith(
+    "finish_admin_ai_test_step",
+    expect.objectContaining({
+      p_result: expect.objectContaining({
+        kind: "verify_bank_source",
+        outcome: "running_balances_verified",
+      }),
+    }),
+  );
+});
+it("completes a categorized run while retaining the original missing-balances parse history", async () => {
+  mocks.sourceEnabled = true;
+  mocks.load.mockResolvedValue(
+    run([
+      {
+        kind: "parse",
+        documentId: file.documentId,
+        outcome: "failed",
+        code: "missing_balances",
+      },
+      {
+        kind: "verify_bank_source",
+        documentId: file.documentId,
+        outcome: "running_balances_verified",
+      },
+      { kind: "categorize", batchId: file.batchId, outcome: "proposed" },
+    ]),
+  );
+  const db = client();
+  await advanceTestRun(db, "run-2", actor);
+  expect(db.rpc).toHaveBeenCalledWith(
+    "finish_admin_ai_test_step",
+    expect.objectContaining({ p_status: "completed" }),
+  );
+  expect(mocks.parse).not.toHaveBeenCalled();
 });

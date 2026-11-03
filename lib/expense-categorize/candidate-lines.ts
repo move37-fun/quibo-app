@@ -1,3 +1,4 @@
+import type { UsableBankStatement } from "@/lib/bank-statements/running-balance-usable";
 /**
  * Normalise a reconciled statement into the spend lines that may be categorised.
  *
@@ -14,14 +15,13 @@
 
 import type { BatchGroupingVerdict } from "@/lib/bank-statements/parsed-status";
 import type {
-  ParsedBankStatement,
   ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
 import type { CandidateLine } from "./types";
 
 export function candidateLinesFromBank(
-  statement: Reconciled<ParsedBankStatement>,
+  statement: UsableBankStatement,
   sourceFileIndex: number | null = null,
 ): readonly CandidateLine[] {
   const lines: CandidateLine[] = [];
@@ -88,9 +88,7 @@ export function candidateLinesForVerdict(
    * are unaffected.
    */
   resolveSourceIndex?: (
-    statement:
-      | Reconciled<ParsedBankStatement>
-      | Reconciled<ParsedCardStatement>,
+    statement: UsableBankStatement | Reconciled<ParsedCardStatement>,
   ) => number | null,
 ): readonly CandidateLine[] {
   const lines: CandidateLine[] = [];

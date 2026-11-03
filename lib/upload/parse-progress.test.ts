@@ -875,3 +875,17 @@ describe("buildMergedParseProgress across several batches", () => {
     ).toHaveLength(1);
   });
 });
+
+it("exposes pending source verification as active local work without reupload", () => {
+  const p = buildParseProgress(
+    [{ name: "Synthetic.pdf" }],
+    [{ kind: "source_verification_pending", source: "bank" }],
+  );
+  expect(p.files[0]).toMatchObject({
+    state: "reading",
+    validationMode: "source_pending",
+  });
+  expect(p.files[0].automaticRetryRef).toBeUndefined();
+  expect(p.read).toBe(0);
+  expect(p.categorised).toBe("pending");
+});

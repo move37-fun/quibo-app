@@ -3191,3 +3191,33 @@ it("keeps a selected manual replacement when a sibling swap reorders the files",
     ).toBeNull(),
   );
 }, 10000);
+
+it.each([
+  ["reading", "source_pending", "Checking statement against source"],
+  ["read", "running_balances", "Running balances verified"],
+] as const)(
+  "shows automatic source mode %s without retrying the PDF",
+  async (state, validationMode, label) => {
+    answer(
+      progress({
+        files: [{ name: "Synthetic.pdf", state, validationMode }],
+        read: state === "read" ? 1 : 0,
+      }),
+    );
+    render(
+      <ParseProgressList
+        familiesDefaultOpen={true}
+        presentation="documents"
+        token="tok"
+      />,
+    );
+    await waitFor(() => expect(screen.getByText(label)).toBeDefined());
+    if (state === "reading")
+      expect(
+        screen.getByText("Checking statements against source"),
+      ).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: /approve|retry|replace/i }),
+    ).toBeNull();
+  },
+);

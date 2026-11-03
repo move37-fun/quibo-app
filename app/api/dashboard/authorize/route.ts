@@ -35,6 +35,7 @@ import { RETURN_REVISIONS_ENABLED } from "@/config/return-revisions";
 import type { TaxRegion } from "@/config/tax-rates";
 import { TOKEN_JOURNEY_STEPPED } from "@/config/token-journey";
 import { requireCustomerApiSession } from "@/lib/auth/customer-session";
+import { getLeadBankSourceValidationIds } from "@/lib/bank-statements/source-validation-store";
 import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
@@ -378,6 +379,13 @@ export async function POST(request: Request) {
       { status: 503 },
     );
 
+  const bankSourceValidationIds = await getLeadBankSourceValidationIds(leadId);
+  if (bankSourceValidationIds === null)
+    return NextResponse.json(
+      { error: "documents_unavailable" },
+      { status: 503 },
+    );
+
   // Locks and vehicles are per PERSON (HMRC's method rule follows the vehicle
   // across tax years); answers are per lead. Both are passed to `caseFigureFrom`
   // only so its `applyAnswers` call can re-derive the OUTSTANDING set the same
@@ -646,6 +654,7 @@ export async function POST(request: Request) {
     acknowledgedFlagCodes: [],
     dispositionRevision,
     documentRemovalRevision,
+    ...(bankSourceValidationIds ? { bankSourceValidationIds } : {}),
     answerSummary,
     calculationBreakdown,
   };
