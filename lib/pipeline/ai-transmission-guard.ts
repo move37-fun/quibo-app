@@ -65,38 +65,63 @@ export async function cancelUnusedAiAdmission(id: string) {
   }
 }
 
+function bankExecutionRequest(input: GuardedBeginInput, controlled: boolean) {
+  return {
+    p_execution_id: input.context.bankParseExecutionId,
+    p_controlled: controlled,
+    p_request: {
+      id: input.id,
+      operationId: input.operationId,
+      attemptNumber: input.attemptNumber,
+      documentId: input.context.documentId,
+      leadId: input.context.leadId,
+      batchId: input.context.batchId ?? null,
+      stage: input.stage,
+      requestedModel: input.requestedModel,
+      startedAt: input.startedAt,
+      sha256: input.sha256,
+    },
+  };
+}
+
 /** The admission and evidence row become transmitted in one SQL transaction. */
 export async function beginControlledAiRequest(input: GuardedBeginInput) {
   const service = getServiceSupabase();
   if (!service) throw new AiAdmissionError("unavailable");
   const category = input.stage === "merchant_category";
+  const bankExecution =
+    input.stage === "bank_parse" && input.context.bankParseExecutionId;
   const { data, error } = await service.rpc(
-    category
-      ? "begin_controlled_category_request"
-      : "begin_controlled_statement_request",
-    category
-      ? {
-          p_request_id: input.id,
-          p_operation_id: input.operationId,
-          p_attempt_number: input.attemptNumber,
-          p_lead_id: input.context.leadId,
-          p_batch_id: input.context.batchId,
-          p_requested_model: input.requestedModel,
-          p_started_at: input.startedAt,
-          p_review_audit_id: input.context.categoryReviewAuditId ?? null,
-        }
-      : {
-          p_request_id: input.id,
-          p_operation_id: input.operationId,
-          p_attempt_number: input.attemptNumber,
-          p_document_id: input.context.documentId,
-          p_lead_id: input.context.leadId,
-          p_batch_id: input.context.batchId ?? null,
-          p_stage: input.stage,
-          p_requested_model: input.requestedModel,
-          p_started_at: input.startedAt,
-          p_sha256: input.sha256,
-        },
+    bankExecution
+      ? "begin_bank_execution_request"
+      : category
+        ? "begin_controlled_category_request"
+        : "begin_controlled_statement_request",
+    bankExecution
+      ? bankExecutionRequest(input, true)
+      : category
+        ? {
+            p_request_id: input.id,
+            p_operation_id: input.operationId,
+            p_attempt_number: input.attemptNumber,
+            p_lead_id: input.context.leadId,
+            p_batch_id: input.context.batchId,
+            p_requested_model: input.requestedModel,
+            p_started_at: input.startedAt,
+            p_review_audit_id: input.context.categoryReviewAuditId ?? null,
+          }
+        : {
+            p_request_id: input.id,
+            p_operation_id: input.operationId,
+            p_attempt_number: input.attemptNumber,
+            p_document_id: input.context.documentId,
+            p_lead_id: input.context.leadId,
+            p_batch_id: input.context.batchId ?? null,
+            p_stage: input.stage,
+            p_requested_model: input.requestedModel,
+            p_started_at: input.startedAt,
+            p_sha256: input.sha256,
+          },
   );
   if (error || !data || data.kind !== "begun")
     throw new AiAdmissionError(
@@ -132,18 +157,27 @@ export async function beginGuardedStatementRequest(
   const service = getServiceSupabase();
   if (!service || !input.context.documentId)
     throw new Error("AI transmission authorization unavailable");
-  const { data, error } = await service.rpc("begin_guarded_statement_request", {
-    p_request_id: input.id,
-    p_operation_id: input.operationId,
-    p_attempt_number: input.attemptNumber,
-    p_document_id: input.context.documentId,
-    p_lead_id: input.context.leadId,
-    p_batch_id: input.context.batchId ?? null,
-    p_stage: input.stage,
-    p_requested_model: input.requestedModel,
-    p_started_at: input.startedAt,
-    p_sha256: input.sha256,
-  });
+  const bankExecution =
+    input.stage === "bank_parse" && input.context.bankParseExecutionId;
+  const { data, error } = await service.rpc(
+    bankExecution
+      ? "begin_bank_execution_request"
+      : "begin_guarded_statement_request",
+    bankExecution
+      ? bankExecutionRequest(input, false)
+      : {
+          p_request_id: input.id,
+          p_operation_id: input.operationId,
+          p_attempt_number: input.attemptNumber,
+          p_document_id: input.context.documentId,
+          p_lead_id: input.context.leadId,
+          p_batch_id: input.context.batchId ?? null,
+          p_stage: input.stage,
+          p_requested_model: input.requestedModel,
+          p_started_at: input.startedAt,
+          p_sha256: input.sha256,
+        },
+  );
   if (
     error ||
     !data ||

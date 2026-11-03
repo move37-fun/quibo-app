@@ -14,9 +14,11 @@
 import { ListChecks } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { BankPromptRecovery } from "@/components/admin/BankPromptRecovery";
 import { BatchReviewClient } from "@/components/admin/BatchReviewClient";
 import { PageHeader } from "@/components/admin/PageHeader";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { isBankPromptRecoveryEnabled } from "@/config/bank-prompt-recovery";
 import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { nextActionsFor } from "@/lib/categorize-review/labels";
 import { loadBatchReview } from "@/lib/categorize-review/load";
@@ -45,6 +47,10 @@ export default async function BatchReviewPage({
 
   const leadHref = batch.leadId ? `/admin/leads/${batch.leadId}` : null;
 
+  const recovery = isBankPromptRecoveryEnabled() ? (
+    <BankPromptRecovery batchId={batchId} leadHref={leadHref} />
+  ) : null;
+
   if (result.kind !== "ready") {
     return (
       <div className="flex flex-col gap-4">
@@ -55,6 +61,7 @@ export default async function BatchReviewPage({
             leadHref ? <Link href={leadHref}>Back to the lead</Link> : undefined
           }
         />
+        {recovery}
         <Card>
           <CardHeader>
             <CardTitle>
@@ -101,6 +108,7 @@ export default async function BatchReviewPage({
         }
       />
 
+      {recovery}
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="Money out" value={money(review.totalOutPence)} />
         <Stat label="Merchants" value={String(review.groups.length)} />

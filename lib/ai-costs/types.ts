@@ -9,6 +9,7 @@ export type AiCostContext = {
   documentId?: string;
   batchId?: string;
   testRunId?: string;
+  bankParseExecutionId?: string;
   /** The automatic claim already reserved an AI slot and maximum cost. */
   admissionId?: string;
   /** One audited staff approval for a second category transmission. */
