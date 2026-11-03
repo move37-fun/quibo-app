@@ -89,7 +89,7 @@ async function hold(statements) {
 const snapshot = () =>
   JSON.parse(
     sql(
-      `select bank_source_snapshot('${id(2)}','${id(3)}',null,'2026-11-03.1');`,
+      `select bank_source_snapshot('${id(2)}','${id(3)}',null,'2026-11-03.2');`,
     ),
   );
 const begin = (s) =>
@@ -97,7 +97,7 @@ const begin = (s) =>
 const result = {
   kind: "verified",
   evidence: {
-    validatorVersion: "2026-11-03.1",
+    validatorVersion: "2026-11-03.2",
     pageCount: 1,
     rowCount: 5,
     currency: "GBP",
@@ -156,6 +156,12 @@ try {
   sql(
     readFileSync(
       "supabase/migrations/20261103122000_bank_source_resume.sql",
+      "utf8",
+    ),
+  );
+  sql(
+    readFileSync(
+      "supabase/migrations/20261103180000_bank_source_graphics_version.sql",
       "utf8",
     ),
   );

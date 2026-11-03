@@ -12,7 +12,7 @@ const lead = id(1),
   attempt = id(4),
   run = id(5);
 const hash = "a".repeat(64),
-  version = "2026-11-03.1";
+  version = "2026-11-03.2";
 const migration =
   "supabase/migrations/20261103120000_bank_source_validation.sql";
 async function value(
@@ -85,6 +85,9 @@ beforeAll(async () => {
   if (existsSync(downstream)) await db.exec(readFileSync(downstream, "utf8"));
   const resume = "supabase/migrations/20261103122000_bank_source_resume.sql";
   if (existsSync(resume)) await db.exec(readFileSync(resume, "utf8"));
+  const graphics =
+    "supabase/migrations/20261103180000_bank_source_graphics_version.sql";
+  if (existsSync(graphics)) await db.exec(readFileSync(graphics, "utf8"));
 }, 20000);
 beforeEach(async () => {
   await db.exec("begin");
@@ -542,3 +545,92 @@ it("refuses failed-prompt recovery once running balances have source evidence", 
     ]),
   ).toEqual({ kind: "refused", reason: "source_verified_evidence" });
 });
+
+it.each(["rejected", "verified"])(
+  "reenrolls old %s snapshots under the new validator without reusing evidence or sending AI",
+  async (kind) => {
+    const old = await value(
+      "select bank_source_snapshot($1,$2,null,$3) as value",
+      [batch, document, "2026-11-03.1"],
+    );
+    const claim = await begin(old);
+    await finish(
+      claim.id,
+      kind === "rejected"
+        ? { kind, reason: "unsupported_pdf" }
+        : {
+            kind,
+            evidence: {
+              validatorVersion: "2026-11-03.1",
+              pageCount: 1,
+              rowCount: 5,
+              pageNumberCue: true,
+              currency: "GBP",
+              periodStart: "2026-05-01",
+              periodEnd: "2026-05-31",
+              accountNumberLast4: "0099",
+              openingBalancePrinted: false,
+              closingBalancePrinted: false,
+              orderedRowsDigest: "b".repeat(64),
+            },
+          },
+    );
+    expect(
+      (
+        await db.query(
+          "select current_bank_source_validation_ids($1,null) as ids",
+          [batch],
+        )
+      ).rows,
+    ).toEqual([{ ids: [] }]);
+    expect(
+      (
+        await db.query(
+          "select current_lead_bank_source_validation_ids($1) as ids",
+          [lead],
+        )
+      ).rows,
+    ).toEqual([{ ids: [] }]);
+    await db.query(
+      "insert into profiles values($1,'synthetic@example.invalid','admin')",
+      [id(90)],
+    );
+    const next = await snapshot();
+    expect(
+      await value(
+        "select resume_bank_source_validation($1,$2::jsonb,$3) as value",
+        [batch, JSON.stringify([next]), id(90)],
+      ),
+    ).toMatchObject({ kind: "queued" });
+    const fresh = await begin(next);
+    expect(fresh).toMatchObject({ kind: "claimed" });
+    expect(fresh.id).not.toBe(claim.id);
+    expect(
+      (
+        await db.query(
+          "select count(*)::int as count from bank_source_validation_attempts",
+        )
+      ).rows,
+    ).toEqual([{ count: 2 }]);
+    expect(
+      (
+        await db.query(
+          "select count(*)::int as count from bank_running_balance_validations",
+        )
+      ).rows,
+    ).toEqual([{ count: 1 }]);
+    expect(
+      (
+        await db.query(
+          "select count(*)::int as count from document_parse_attempts",
+        )
+      ).rows,
+    ).toEqual([{ count: 1 }]);
+    expect(
+      (await db.query("select count(*)::int as count from ai_api_requests"))
+        .rows,
+    ).toEqual([{ count: 0 }]);
+    expect(await finish(fresh.id)).toMatchObject({ kind: "verified" });
+    expect((await current()).validations).toHaveLength(1);
+  },
+);
