@@ -13,7 +13,7 @@ import {
 } from "./pdf-content";
 import { fingerprintPdfImage } from "./pdf-image-fingerprint";
 
-// Inspected standard FSCS artwork, not a bank/customer identifier. The fingerprint
+// Inspected gradient fill used in standard FSCS artwork, not a bank/customer identifier. The fingerprint
 // binds pixels, dimensions, color profile, decode parameters and masks together.
 // Layout validation must additionally classify its page as regulatory information.
 const INFORMATION_IMAGE_DEFINITIONS = new Set([

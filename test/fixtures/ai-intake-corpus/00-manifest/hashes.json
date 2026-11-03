@@ -1,9 +1,9 @@
 {
-  "corpus_version": "2.5.1",
+  "corpus_version": "2.6.0",
   "files": {
     "00-manifest/coverage-checklist.md": {
-      "sha256": "250dbccc977a1b73a2b18647d78d096a78ab9c464c4b924bb88e912a3c03a5db",
-      "sizeBytes": 3490
+      "sha256": "987609d6afcf6762bfc0e12fb07279caedce32f893681934aee5a9faa75331d9",
+      "sizeBytes": 3935
     },
     "00-manifest/README.md": {
       "sha256": "c30df73b50e3b013602ac94e8c18a302780d91c0fe746f1a1b309e5e628e742c",
@@ -14,8 +14,8 @@
       "sizeBytes": 47978
     },
     "00-manifest/scenarios.json": {
-      "sha256": "cc55f8965558cf330013b1887f823aeb72af5c0fbb1edeca315ee3a0a54651d3",
-      "sizeBytes": 21653
+      "sha256": "b691a5ddcf50728a03d7d658d2c76bf3df71d59918d25a62041bef5a68d33a66",
+      "sizeBytes": 22694
     },
     "00-manifest/validation.txt": {
       "sha256": "cd401012839e11892f47e0421ff2fc9c3a64750d2260a697cf629d44f5bac5e3",
@@ -1192,8 +1192,8 @@
       "sizeBytes": 6017
     },
     "README.md": {
-      "sha256": "0b43cc1e67012ad32b9c21197d08e9380ea63b160733af4a3547e303a5b0d3db",
-      "sizeBytes": 5854
+      "sha256": "3e4a62d738540cb82bd7a9cfb2e59875b29c5f4dd5cad991eaf92fcdc678fc3e",
+      "sizeBytes": 6487
     },
     "10-uk-bank-statements/bank-of-scotland/assertions.json": {
       "sha256": "1af6d285d2da63de6d3caf390a551f0271f178a0cc7f0e970e2dc9665af918e4",
@@ -2150,6 +2150,86 @@
     "12-running-balance-statements/README.md": {
       "sha256": "5ea8f5cc56af1d4cef36267e5ab8beb09f71f9394cfa0f88c49d78829d5ac3ca",
       "sizeBytes": 2594
+    },
+    "13-bank-pdf-graphics/01-vector-font-empty-pot/inputs/bank.pdf": {
+      "sha256": "1bd2966df36a1d6adef0f98b0fed4123c2279660a7bc515e8dde616c04329459",
+      "sizeBytes": 311242
+    },
+    "13-bank-pdf-graphics/01-vector-font-empty-pot/inputs/source.json": {
+      "sha256": "ebcb612ae12ccfdd3f6bd4c4481ecb5b1ce7eb1d439f1c0acf89576cd4a8cc01",
+      "sizeBytes": 1435
+    },
+    "13-bank-pdf-graphics/01-vector-font-empty-pot/expected.json": {
+      "sha256": "b1f2e83a55a9637f73a492080adee2956827f1c84a86a904db5bf3c1f0afdbb1",
+      "sizeBytes": 1568
+    },
+    "13-bank-pdf-graphics/01-vector-font-empty-pot/assertions.json": {
+      "sha256": "dc760b3605b337f3163fcea724f607d2019c59e7907e6982d254f8e29f2068ac",
+      "sizeBytes": 7195
+    },
+    "13-bank-pdf-graphics/01-vector-font-empty-pot/README.md": {
+      "sha256": "b05f04d22fdff07eaa91630036395e3854d8b57f313aff97dd17824b3a21088d",
+      "sizeBytes": 500
+    },
+    "13-bank-pdf-graphics/02-vector-font-reverse/inputs/bank.pdf": {
+      "sha256": "b9ad4da3250b15f8a3f7977d488c6c14f43a021aa0a4089a4f0634e0926716fc",
+      "sizeBytes": 306923
+    },
+    "13-bank-pdf-graphics/02-vector-font-reverse/inputs/source.json": {
+      "sha256": "8c41cabee89faf70c9889e5ea96a2e504623a1e3198f4e5d41e57b61102a22f0",
+      "sizeBytes": 1435
+    },
+    "13-bank-pdf-graphics/02-vector-font-reverse/expected.json": {
+      "sha256": "b0094b91acabc3bbb8040957b2860699d6e2e0cb602019df28d993ddf3f5c998",
+      "sizeBytes": 1566
+    },
+    "13-bank-pdf-graphics/02-vector-font-reverse/assertions.json": {
+      "sha256": "5b13a5814b389c1dab9a890c144295e9db306f8b337e131af47b5630b7dea09c",
+      "sizeBytes": 7195
+    },
+    "13-bank-pdf-graphics/02-vector-font-reverse/README.md": {
+      "sha256": "edc033673305d105c1188c5bbd7bae38db286a0d974e8205b155e2c6cf805abf",
+      "sizeBytes": 498
+    },
+    "13-bank-pdf-graphics/03-covered-amount/inputs/bank.pdf": {
+      "sha256": "489f7302e60df9699e1fe12956666b838df730e7749061891d0485e74a3a5896",
+      "sizeBytes": 311349
+    },
+    "13-bank-pdf-graphics/03-covered-amount/inputs/source.json": {
+      "sha256": "dc673fff62a8711a4231efd4532e601fe48144b8884feeda3bbb8fda7db339f5",
+      "sizeBytes": 1468
+    },
+    "13-bank-pdf-graphics/03-covered-amount/expected.json": {
+      "sha256": "117fb6f5f66ffadb9c7b5a12be11f6327d22e5ad1568b9f1e7379c8e94483e34",
+      "sizeBytes": 1682
+    },
+    "13-bank-pdf-graphics/03-covered-amount/assertions.json": {
+      "sha256": "081e270bf6394f91d1a7a5efee6386be0c0e8a2a05ef88d209809d49a72a3d86",
+      "sizeBytes": 1023
+    },
+    "13-bank-pdf-graphics/03-covered-amount/README.md": {
+      "sha256": "ab19bf059a0f2e17c6f4162c5c5cae2f8b6e8f36dd56bc4430cd322ac3f32f2d",
+      "sizeBytes": 456
+    },
+    "13-bank-pdf-graphics/04-altered-image/inputs/bank.pdf": {
+      "sha256": "f4d738ed63fe73f49a00423025a7205dd453c56405346c000bf8679a0849e767",
+      "sizeBytes": 311272
+    },
+    "13-bank-pdf-graphics/04-altered-image/inputs/source.json": {
+      "sha256": "06365ce4d5825742695209f34e5611dc7353a26749e1bcd499a75503184a0520",
+      "sizeBytes": 1468
+    },
+    "13-bank-pdf-graphics/04-altered-image/expected.json": {
+      "sha256": "59c2b7a629516fed3afc2d8f721cd2edf00e4b9540655f33e56b0053aa86d966",
+      "sizeBytes": 1681
+    },
+    "13-bank-pdf-graphics/04-altered-image/assertions.json": {
+      "sha256": "46ae4ccf6f75cfe4456df7e28a512795127e8119b67e6248c9170ff805702a26",
+      "sizeBytes": 1023
+    },
+    "13-bank-pdf-graphics/04-altered-image/README.md": {
+      "sha256": "13b946dc43af8a1795e0242f0d6abc29346bde94da9bc87884b1c406bcd1b4b5",
+      "sizeBytes": 461
     }
   }
 }
