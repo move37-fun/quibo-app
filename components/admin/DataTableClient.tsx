@@ -40,8 +40,6 @@ import {
 } from "@tanstack/react-table/legacy";
 import {
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Columns3,
   Download,
   Inbox,
@@ -72,20 +70,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { TableBody, TableCell, TableRow } from "@/components/ui/table";
-import {
-  ADMIN_ROW_LIMITS,
-  adminRowLimit,
-  DEFAULT_ADMIN_ROW_LIMIT,
-} from "@/config/admin-tables";
-import { usePagination } from "@/hooks/use-pagination";
+import { adminRowLimit, DEFAULT_ADMIN_ROW_LIMIT } from "@/config/admin-tables";
 import { csvFilename, toCsv } from "@/lib/admin/csv";
 import { formatCell, plainCellText } from "@/lib/admin/format-cell";
 import type { ViewColumn } from "@/lib/admin/tables";
@@ -104,7 +90,6 @@ export interface ClientTableView {
   rowHrefBase?: string;
 }
 
-const PAGE_SIZES = ADMIN_ROW_LIMITS;
 const DEFAULT_PAGE_SIZE = DEFAULT_ADMIN_ROW_LIMIT;
 
 export interface ServerTablePage {
@@ -165,7 +150,6 @@ export function DataTableClient({
   serverPage?: ServerTablePage;
 }) {
   const router = useRouter();
-  const rowLimitId = React.useId();
 
   function navigate(overrides: Record<string, string>) {
     if (!serverPage) return;
@@ -474,14 +458,6 @@ export function DataTableClient({
   const totalRows =
     serverPage?.total ?? table.getFilteredRowModel().rows.length;
   const { pageIndex, pageSize } = table.getState().pagination;
-  const firstRow = totalRows === 0 ? 0 : pageIndex * pageSize + 1;
-  const lastRow = Math.min((pageIndex + 1) * pageSize, totalRows);
-  const pageCount = table.getPageCount();
-  const { pages, showLeftEllipsis, showRightEllipsis } = usePagination({
-    currentPage: pageIndex + 1,
-    totalPages: pageCount,
-    paginationItemsToDisplay: 5,
-  });
 
   return (
     <div className="space-y-3">
@@ -601,181 +577,118 @@ export function DataTableClient({
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <AdminTable
-          paginate={false}
-          columns={table.getVisibleLeafColumns().map((column) => column.id)}
-          layout={{
-            order: columnOrder,
-            widths: columnSizing,
-            onOrderChange: setColumnOrder,
-            onWidthsChange: setColumnSizing,
-          }}
-          fitColumn={autoSizeColumn}
-          className="min-w-full"
-        >
-          <AdminTableHeader>
-            {table.getHeaderGroups().map((hg) => (
-              <TableRow key={hg.id} className="hover:bg-transparent">
-                {hg.headers.map((header) => (
-                  <AdminTableHead
-                    key={header.id}
-                    columnId={header.column.id}
-                    direction={header.column.getIsSorted()}
-                    onSort={
-                      header.column.getCanSort()
-                        ? header.column.getToggleSortingHandler()
-                        : undefined
-                    }
-                  >
-                    {flexRender(
-                      header.column.columnDef.header,
-                      header.getContext(),
-                    )}
-                  </AdminTableHead>
-                ))}
-              </TableRow>
-            ))}
-          </AdminTableHeader>
-          <TableBody>
-            {table.getRowModel().rows.length === 0 ? (
-              <TableRow className="hover:bg-transparent">
-                <TableCell
-                  colSpan={table.getVisibleLeafColumns().length}
-                  className="h-40"
+      <AdminTable
+        paginate={false}
+        pagination={{
+          page: pageIndex,
+          pageSize,
+          total: totalRows,
+          onPageChange: (nextPage) => table.setPageIndex(nextPage),
+          onPageSizeChange: (size) => table.setPageSize(size),
+          notice: capped
+            ? `Showing newest ${cap.toLocaleString()} rows`
+            : undefined,
+        }}
+        columns={table.getVisibleLeafColumns().map((column) => column.id)}
+        layout={{
+          order: columnOrder,
+          widths: columnSizing,
+          onOrderChange: setColumnOrder,
+          onWidthsChange: setColumnSizing,
+        }}
+        fitColumn={autoSizeColumn}
+        className="min-w-full"
+      >
+        <AdminTableHeader>
+          {table.getHeaderGroups().map((hg) => (
+            <TableRow key={hg.id} className="hover:bg-transparent">
+              {hg.headers.map((header) => (
+                <AdminTableHead
+                  key={header.id}
+                  columnId={header.column.id}
+                  direction={header.column.getIsSorted()}
+                  onSort={
+                    header.column.getCanSort()
+                      ? header.column.getToggleSortingHandler()
+                      : undefined
+                  }
                 >
-                  <div className="flex flex-col items-center justify-center gap-2 text-center text-muted-foreground">
-                    <span className="flex size-10 items-center justify-center rounded-full border">
-                      <Inbox className="size-5" />
-                    </span>
-                    <p className="text-sm font-medium text-foreground">
-                      {globalFilter ? "No matches" : "Nothing here yet"}
-                    </p>
-                    <p className="text-xs">
-                      {globalFilter
-                        ? "Try a different search."
-                        : "Rows will appear as they come in."}
-                    </p>
-                  </div>
-                </TableCell>
-              </TableRow>
-            ) : (
-              table.getRowModel().rows.map((row) => {
-                const href = rowHref(row);
-                return (
-                  <TableRow
-                    key={row.id}
-                    className={cn(
-                      "transition-colors hover:bg-muted/50",
-                      href && "cursor-pointer",
-                    )}
-                    {...(href
-                      ? {
-                          role: "link",
-                          tabIndex: 0,
-                          onClick: () => router.push(href),
-                          onKeyDown: (e: React.KeyboardEvent) => {
-                            if (e.key === "Enter") router.push(href);
-                          },
-                        }
-                      : {})}
-                  >
-                    {row.getVisibleCells().map((cell) => (
-                      <TableCell
-                        key={cell.id}
-                        // Only pin width for user-sized columns; others fill.
-                        style={{
-                          width:
-                            columnSizing[cell.column.id] != null
-                              ? cell.column.getSize()
-                              : undefined,
-                        }}
-                        className="truncate align-top"
-                      >
-                        {flexRender(
-                          cell.column.columnDef.cell,
-                          cell.getContext(),
-                        )}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                );
-              })
-            )}
-          </TableBody>
-        </AdminTable>
-      </div>
-
-      {/* Footer: counts + page size + pagination */}
-      <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
-        <div className="flex items-center gap-3">
-          <span className="tabular-nums">
-            {totalRows === 0
-              ? "No rows"
-              : `${firstRow}–${lastRow} of ${totalRows}`}
-          </span>
-          <span className="flex items-center gap-1.5">
-            <label htmlFor={rowLimitId} className="text-xs">
-              Rows per page
-            </label>
-            <Select
-              value={String(pageSize)}
-              onValueChange={(v) => table.setPageSize(Number(v))}
-            >
-              <SelectTrigger id={rowLimitId} size="sm" className="w-16">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {PAGE_SIZES.map((n) => (
-                  <SelectItem key={n} value={String(n)}>
-                    {n}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </span>
-          {capped ? (
-            <span className="text-xs text-amber-600 dark:text-amber-500">
-              Showing newest {cap.toLocaleString()} rows
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="icon-sm"
-            onClick={() => table.previousPage()}
-            disabled={!table.getCanPreviousPage()}
-            aria-label="Previous page"
-          >
-            <ChevronLeft />
-          </Button>
-          {showLeftEllipsis ? <span className="px-1">…</span> : null}
-          {pages.map((p) => (
-            <Button
-              key={p}
-              variant={p === pageIndex + 1 ? "default" : "outline"}
-              size="icon-sm"
-              onClick={() => table.setPageIndex(p - 1)}
-              aria-label={`Page ${p}`}
-              aria-current={p === pageIndex + 1 ? "page" : undefined}
-            >
-              {p}
-            </Button>
+                  {flexRender(
+                    header.column.columnDef.header,
+                    header.getContext(),
+                  )}
+                </AdminTableHead>
+              ))}
+            </TableRow>
           ))}
-          {showRightEllipsis ? <span className="px-1">…</span> : null}
-          <Button
-            variant="outline"
-            size="icon-sm"
-            onClick={() => table.nextPage()}
-            disabled={!table.getCanNextPage()}
-            aria-label="Next page"
-          >
-            <ChevronRight />
-          </Button>
-        </div>
-      </div>
+        </AdminTableHeader>
+        <TableBody>
+          {table.getRowModel().rows.length === 0 ? (
+            <TableRow className="hover:bg-transparent">
+              <TableCell
+                colSpan={table.getVisibleLeafColumns().length}
+                className="h-40"
+              >
+                <div className="flex flex-col items-center justify-center gap-2 text-center text-muted-foreground">
+                  <span className="flex size-10 items-center justify-center rounded-full border">
+                    <Inbox className="size-5" />
+                  </span>
+                  <p className="text-sm font-medium text-foreground">
+                    {globalFilter ? "No matches" : "Nothing here yet"}
+                  </p>
+                  <p className="text-xs">
+                    {globalFilter
+                      ? "Try a different search."
+                      : "Rows will appear as they come in."}
+                  </p>
+                </div>
+              </TableCell>
+            </TableRow>
+          ) : (
+            table.getRowModel().rows.map((row) => {
+              const href = rowHref(row);
+              return (
+                <TableRow
+                  key={row.id}
+                  className={cn(
+                    "transition-colors hover:bg-muted/50",
+                    href && "cursor-pointer",
+                  )}
+                  {...(href
+                    ? {
+                        role: "link",
+                        tabIndex: 0,
+                        onClick: () => router.push(href),
+                        onKeyDown: (e: React.KeyboardEvent) => {
+                          if (e.key === "Enter") router.push(href);
+                        },
+                      }
+                    : {})}
+                >
+                  {row.getVisibleCells().map((cell) => (
+                    <TableCell
+                      key={cell.id}
+                      // Only pin width for user-sized columns; others fill.
+                      style={{
+                        width:
+                          columnSizing[cell.column.id] != null
+                            ? cell.column.getSize()
+                            : undefined,
+                      }}
+                      className="truncate align-top"
+                    >
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
+                    </TableCell>
+                  ))}
+                </TableRow>
+              );
+            })
+          )}
+        </TableBody>
+      </AdminTable>
     </div>
   );
 }

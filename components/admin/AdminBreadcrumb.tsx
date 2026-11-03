@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Top-bar breadcrumb for the admin shell. Derives the trail from the current
+ * Content breadcrumb for the admin shell. Derives the trail from the current
  * pathname via `breadcrumbTrail` (pure, in lib/admin/nav.ts) and renders it with
  * the shadcn breadcrumb primitives. Replaces the static "Admin" label.
  */
