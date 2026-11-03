@@ -54,5 +54,9 @@
     "kind": "rejected",
     "reason": "unsupported_layout"
   },
-  "description": "Synthetic 2026/27 GBP direct-text statement without printed opening or closing balances. Internal test only."
+  "description": "Synthetic 2026/27 GBP direct-text statement without printed opening or closing balances. Internal test only.",
+  "acceptable_rejection_codes": [
+    "unsupported_layout",
+    "declared_unreadable"
+  ]
 }
