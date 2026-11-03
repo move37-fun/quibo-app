@@ -72,3 +72,31 @@ Do not delete immutable attempts or verification records.
 Validation: `npm test`, `npm run typecheck`, `npm run lint`, `npm run build`,
 `npm run preview`, `npm run corpus:validate`, `npm run corpus:local`, and
 `node scripts/ai-corpus/verify-bank-source-races.mjs` (task-owned loopback PostgreSQL).
+
+## PDF graphics repair, validator 2026-11-03.2
+
+The local verifier now interprets invoked opaque graphics state, ordinary vector
+paint, clipping and Type3 glyph programs instead of rejecting a resource merely
+because it exists. Every source code must map to an extracted character; actual
+glyph ink must remain visible and within the page. Unknown image definitions,
+Form text, opacity, covered evidence and unproved clipping still refuse safely.
+The inspected immutable regulatory gradient resource is bound to its complete
+rendering definition and accepted only on a fully classified information page.
+
+Bare printed periods, GBP-prefixed signed columns, centered wrapped narratives,
+summary totals, repeated regulatory footers and explicitly empty ancillary pot
+pages are independently checked. The full original bytes and ordered row values
+remain the evidence; no inferred opening/closing balance or tolerance was added.
+
+The additive version migration updates all consuming SQL and the governed Resume
+automatic checks action together. Old results remain immutable and cannot back
+current proposals. Historical eligible saved parses receive a new local attempt;
+parse/API budgets and requests are not reset. Deploy the matching code and schema,
+then use the existing admin action. Customer readiness still separately requires
+eligible tax-year data and the other required document families.
+
+Permanent release coverage is 34 PDFs: 22 fully reconciled positives, six running-
+balance source-verified positives, six safe-rejection cases. Passing them proves
+only the represented layouts. The two authorized actual PDFs also verified all
+191 and70 source rows privately in the local Cloudflare runtime; production
+recovery must be checked separately after deployment.

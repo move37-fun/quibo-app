@@ -532,8 +532,9 @@ export async function inspectBankSourcePage(pdf: PDF, page: PDFPage) {
           0,
           state.rise,
         ]);
-        const m = multiply(trm, glyph.matrix),
-          ink = glyph.boxes.map((box) => transform(m, box));
+        const m = multiply(trm, glyph.matrix);
+        if (Math.abs(m[0] * m[3] - m[1] * m[2]) < 1e-12) return refuse();
+        const ink = glyph.boxes.map((box) => transform(m, box));
         if (char.char.trim()) {
           if (!ink.length) return refuse();
           for (const box of ink) checkInk(box);

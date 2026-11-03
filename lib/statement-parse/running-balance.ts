@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isIsoDate } from "./protocol";
 
-export const BANK_SOURCE_VALIDATOR_VERSION = "2026-11-03.1";
+export const BANK_SOURCE_VALIDATOR_VERSION = "2026-11-03.2";
 export const MAX_BANK_SOURCE_ROWS = 10_000;
 
 const pence = z.number().refine(Number.isSafeInteger);

@@ -203,6 +203,12 @@ describe("source graphics interpreted as used", () => {
       "unsupported_pdf",
     );
   });
+  it("refuses a singular text transform even when its diagonal bounding box has area", async () => {
+    const { pdf, page } = vectorFont(undefined, "1 1 1 1 -600 -600 cm");
+    await expect(inspectBankSourcePage(pdf, page)).rejects.toThrow(
+      "unsupported_pdf",
+    );
+  });
   it("uses actual glyph ink beyond a misleading declared box to detect coverage", async () => {
     const { pdf, page } = vectorFont(
       "0 0 2000 700 re f",

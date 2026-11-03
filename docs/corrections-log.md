@@ -443,3 +443,17 @@ fixed list of labels would fail for another bank's wording. The bank prompt now
 describes balance-only rows by their edge position and empty payment columns;
 the parser accepts recognised edge markers while continuing to reject ambiguous
 no-amount rows. The scoped rule is in `.claude/rules/document-intake.md`.
+
+### 3 November 2026: source verification rejected ordinary PDF graphics
+
+The first automated running-balance release passed its simplified direct-text
+fixtures but rejected two actual statements because the verifier blacklisted
+ExtGState, Type3 fonts and XObject resources. Resource presence did not establish
+invisible or ambiguous financial evidence. The repair interprets invoked state,
+accounts for source codes and glyph paint, and tests the encountered centered
+layout and ancillary pages with marked fictional PDFs. Both actual saved parses
+were independently matched, privately, before release:191/14pages and70/5pages.
+The validator version changes through an additive migration; old rejections remain
+history and the governed resume action schedules fresh local checks without AI
+resends. Compatibility claims must include actual outcomes, never fixture totals
+alone. No bank-name dispatch or staff approval of every document was introduced.
