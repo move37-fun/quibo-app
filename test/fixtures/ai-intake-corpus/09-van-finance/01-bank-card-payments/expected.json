@@ -11,13 +11,13 @@
       "openingBalancePence": 100000,
       "closingBalancePence": 224000,
       "transactions": [
-        { "date": "2025-04-10", "description": "BACS HARWOOD CONSTRUCTION", "moneyInPence": 200000, "moneyOutPence": null },
-        { "date": "2025-04-12", "description": "NORTHSTAR FLEET FINANCE", "moneyInPence": null, "moneyOutPence": 24000 },
-        { "date": "2025-04-15", "description": "CAIRNBRIDGE PAYMENTS", "moneyInPence": null, "moneyOutPence": 18000 },
-        { "date": "2025-04-18", "description": "QUAYRIDGE CAPITAL", "moneyInPence": null, "moneyOutPence": 12000 },
-        { "date": "2025-04-21", "description": "MOTOR MARKET PARTS", "moneyInPence": null, "moneyOutPence": 5000 },
-        { "date": "2025-04-23", "description": "BP FUEL CARD", "moneyInPence": null, "moneyOutPence": 8000 },
-        { "date": "2025-04-25", "description": "DD BARCLAYCARD", "moneyInPence": null, "moneyOutPence": 9000 }
+        { "date": "2025-04-10", "description": "BACS HARWOOD CONSTRUCTION", "moneyInPence": 200000, "moneyOutPence": null, "runningBalancePence": null },
+        { "date": "2025-04-12", "description": "NORTHSTAR FLEET FINANCE", "moneyInPence": null, "moneyOutPence": 24000, "runningBalancePence": null },
+        { "date": "2025-04-15", "description": "CAIRNBRIDGE PAYMENTS", "moneyInPence": null, "moneyOutPence": 18000, "runningBalancePence": null },
+        { "date": "2025-04-18", "description": "QUAYRIDGE CAPITAL", "moneyInPence": null, "moneyOutPence": 12000, "runningBalancePence": null },
+        { "date": "2025-04-21", "description": "MOTOR MARKET PARTS", "moneyInPence": null, "moneyOutPence": 5000, "runningBalancePence": null },
+        { "date": "2025-04-23", "description": "BP FUEL CARD", "moneyInPence": null, "moneyOutPence": 8000, "runningBalancePence": null },
+        { "date": "2025-04-25", "description": "DD BARCLAYCARD", "moneyInPence": null, "moneyOutPence": 9000, "runningBalancePence": null }
       ],
       "unreadable": []
     },

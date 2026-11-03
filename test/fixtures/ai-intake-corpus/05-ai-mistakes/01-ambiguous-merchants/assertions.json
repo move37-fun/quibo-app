@@ -30,43 +30,50 @@
           "date": "2025-06-10",
           "description": "FINE FOODS DELICATESSEN",
           "moneyInPence": null,
-          "moneyOutPence": 3500
+          "moneyOutPence": 3500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-06-12",
           "description": "TFL CONGESTION CHARGE",
           "moneyInPence": null,
-          "moneyOutPence": 1500
+          "moneyOutPence": 1500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-06-14",
           "description": "TFL PENALTY CHARGE NOTICE",
           "moneyInPence": null,
-          "moneyOutPence": 8000
+          "moneyOutPence": 8000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-06-16",
           "description": "NETFLIX MONTHLY",
           "moneyInPence": null,
-          "moneyOutPence": 1599
+          "moneyOutPence": 1599,
+          "runningBalancePence": null
         },
         {
           "date": "2025-06-18",
           "description": "PUREGYM MONTHLY",
           "moneyInPence": null,
-          "moneyOutPence": 2999
+          "moneyOutPence": 2999,
+          "runningBalancePence": null
         },
         {
           "date": "2025-06-20",
           "description": "MILLER AND CARTER RESTAURANT",
           "moneyInPence": null,
-          "moneyOutPence": 14000
+          "moneyOutPence": 14000,
+          "runningBalancePence": null
         },
         {
           "date": "2025-06-22",
           "description": "EVERYDAY FASHION CLOTHING",
           "moneyInPence": null,
-          "moneyOutPence": 4000
+          "moneyOutPence": 4000,
+          "runningBalancePence": null
         }
       ],
       "sourcePath": "expected.json#/source_ground_truth/source"

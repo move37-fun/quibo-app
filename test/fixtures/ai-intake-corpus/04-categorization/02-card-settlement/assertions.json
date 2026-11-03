@@ -31,7 +31,8 @@
           "date": "2025-05-20",
           "description": "DD BARCLAYCARD COMMERCIAL",
           "moneyInPence": null,
-          "moneyOutPence": 50000
+          "moneyOutPence": 50000,
+          "runningBalancePence": null
         }
       ],
       "sourcePath": "expected.json#/source_ground_truth/bank"
