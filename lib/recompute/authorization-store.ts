@@ -58,6 +58,7 @@ export interface SaveAuthorizationInput {
   dispositionRevision: number;
   /** Removal count read before assembling the figure, checked again at insert. */
   documentRemovalRevision: number;
+  bankSourceValidationIds?: readonly string[];
   /** Answer record frozen at the same moment as the money. */
   answerSummary?: readonly string[];
   /** Exact private PDF prepared for the token close before a charge. */
@@ -229,6 +230,9 @@ export function toRow(input: SaveAuthorizationInput): Record<string, unknown> {
     claim_count: input.claimCount,
     disposition_revision: input.dispositionRevision,
     document_removal_revision: input.documentRemovalRevision,
+    ...(input.bankSourceValidationIds
+      ? { bank_source_validation_ids: input.bankSourceValidationIds }
+      : {}),
     answer_summary: input.answerSummary ?? [],
     calculation_breakdown: input.calculationBreakdown
       ? structuredClone(input.calculationBreakdown)

@@ -1,5 +1,5 @@
 {
-  "corpus_version": "2.4.1",
+  "corpus_version": "2.5.1",
   "tax_year": "2025/26",
   "generated_from_repo_branch": "feature/calculator-flow-support",
   "scenarios": [
@@ -556,6 +556,62 @@
       "title": "Current synthetic GBP wise",
       "tax_year": "2026/27",
       "result_type": "golden_parser_expectation"
+    },
+    {
+      "id": "12-running-balance-statements/01-separate-columns",
+      "path": "12-running-balance-statements/01-separate-columns",
+      "title": "Automatic source validation: 01-separate-columns",
+      "result_type": "expected",
+      "tax_year": "2026/27"
+    },
+    {
+      "id": "12-running-balance-statements/02-signed-reverse",
+      "path": "12-running-balance-statements/02-signed-reverse",
+      "title": "Automatic source validation: 02-signed-reverse",
+      "result_type": "expected",
+      "tax_year": "2026/27"
+    },
+    {
+      "id": "12-running-balance-statements/03-headerless-continuation",
+      "path": "12-running-balance-statements/03-headerless-continuation",
+      "title": "Automatic source validation: 03-headerless-continuation",
+      "result_type": "expected",
+      "tax_year": "2026/27"
+    },
+    {
+      "id": "12-running-balance-statements/04-information-page",
+      "path": "12-running-balance-statements/04-information-page",
+      "title": "Automatic source validation: 04-information-page",
+      "result_type": "expected",
+      "tax_year": "2026/27"
+    },
+    {
+      "id": "12-running-balance-statements/05-page-gap",
+      "path": "12-running-balance-statements/05-page-gap",
+      "title": "Automatic source validation: 05-page-gap",
+      "result_type": "expected",
+      "tax_year": "2026/27"
+    },
+    {
+      "id": "12-running-balance-statements/06-unknown-monetary-region",
+      "path": "12-running-balance-statements/06-unknown-monetary-region",
+      "title": "Automatic source validation: 06-unknown-monetary-region",
+      "result_type": "expected",
+      "tax_year": "2026/27"
+    },
+    {
+      "id": "12-running-balance-statements/07-unclassified-page",
+      "path": "12-running-balance-statements/07-unclassified-page",
+      "title": "Automatic source validation: 07-unclassified-page",
+      "result_type": "expected",
+      "tax_year": "2026/27"
+    },
+    {
+      "id": "12-running-balance-statements/08-no-period",
+      "path": "12-running-balance-statements/08-no-period",
+      "title": "Automatic source validation: 08-no-period",
+      "result_type": "expected",
+      "tax_year": "2026/27"
     }
   ]
 }

@@ -609,7 +609,13 @@ function FileRow({
               ? "Processing paused"
               : file.reason === "ai_response" && file.state === "unreadable"
                 ? "AI response could not be processed"
-                : STATE_COPY[file.state]}
+                : file.validationMode === "source_pending"
+                  ? "Checking statement against source"
+                  : file.validationMode === "running_balances"
+                    ? "Running balances verified"
+                    : file.validationMode === "source_rejected"
+                      ? "We couldn’t verify this statement against the PDF"
+                      : STATE_COPY[file.state]}
         </span>
       )}
       {evidence && (
@@ -1242,7 +1248,9 @@ function formatSentDate(value: string | null): string | null {
 /** Only document reading, independent of transaction sorting. */
 function documentsAwaitingRead(p: WatchedProgress): boolean {
   return (
-    p.files.some((file) => file.state === "waiting") ||
+    p.files.some(
+      (file) => file.state === "waiting" || file.state === "reading",
+    ) ||
     (!p.cis?.stateReadFailed &&
       (p.cis?.files ?? []).some(
         (file) => file.state === "waiting" || file.state === "reading",
@@ -1351,14 +1359,28 @@ function ParseTimeEstimate({
   }
   if (progress.total === 0 || progress.cis?.stateReadFailed) return null;
   const readingComplete = !documentsAwaitingRead(progress);
+  const checkingSource =
+    progress.files.some((file) => file.validationMode === "source_pending") &&
+    progress.files.every(
+      (file) =>
+        !["waiting", "reading"].includes(file.state) ||
+        file.validationMode === "source_pending",
+    ) &&
+    !(progress.cis?.files ?? []).some(
+      (file) => file.state === "waiting" || file.state === "reading",
+    );
   let title = readingComplete
     ? "Document reading complete"
-    : "Our AI is parsing your documents";
+    : checkingSource
+      ? "Checking statements against source"
+      : "Our AI is parsing your documents";
   let copy = readingComplete
     ? progress.read === progress.total
       ? "All your statements have been read and checked."
       : `${progress.read} of ${progress.total} statements read and checked. See the document statuses below for anything that needs attention.`
-    : parseTimeEstimateCopy(progress.total);
+    : checkingSource
+      ? "Comparing the saved transactions with your PDF and checking running balances."
+      : parseTimeEstimateCopy(progress.total);
   // The bar measures parsing only; the heading follows the subsequent sorting stage.
   if (sorting && (readingComplete || progress.categorised === "paused")) {
     if (progress.categorised === "running") {

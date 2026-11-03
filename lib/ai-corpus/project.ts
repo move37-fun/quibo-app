@@ -81,6 +81,12 @@ export function projectRunResults(results: RunResults) {
       sha256: file.document.sha256,
       documentType: file.document.documentType,
       outcome: file.outcome,
+      ...(file.validationMode
+        ? {
+            validationMode: file.validationMode,
+            sourceVerification: file.sourceVerification,
+          }
+        : {}),
       code: file.code,
       parsed: file.parsed,
       // JSON Pointer arrays expose indices, not JavaScript's length property.

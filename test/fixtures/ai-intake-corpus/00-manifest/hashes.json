@@ -1,5 +1,5 @@
 {
-  "corpus_version": "2.4.1",
+  "corpus_version": "2.5.1",
   "files": {
     "00-manifest/coverage-checklist.md": {
       "sha256": "250dbccc977a1b73a2b18647d78d096a78ab9c464c4b924bb88e912a3c03a5db",
@@ -14,8 +14,8 @@
       "sizeBytes": 47978
     },
     "00-manifest/scenarios.json": {
-      "sha256": "c3f0d1be650ee926f4224d046d5ce48d45540302d1fb4167ea722c2ec386e62b",
-      "sizeBytes": 19475
+      "sha256": "cc55f8965558cf330013b1887f823aeb72af5c0fbb1edeca315ee3a0a54651d3",
+      "sizeBytes": 21653
     },
     "00-manifest/validation.txt": {
       "sha256": "cd401012839e11892f47e0421ff2fc9c3a64750d2260a697cf629d44f5bac5e3",
@@ -1192,8 +1192,8 @@
       "sizeBytes": 6017
     },
     "README.md": {
-      "sha256": "08ba29c1bf862f4cbfae7e6ad40f361c162dac9b3de4f284aa505f2c813406c4",
-      "sizeBytes": 5457
+      "sha256": "0b43cc1e67012ad32b9c21197d08e9380ea63b160733af4a3547e303a5b0d3db",
+      "sizeBytes": 5854
     },
     "10-uk-bank-statements/bank-of-scotland/assertions.json": {
       "sha256": "1af6d285d2da63de6d3caf390a551f0271f178a0cc7f0e970e2dc9665af918e4",
@@ -1986,6 +1986,170 @@
     "11-current-bank-statements/wise/layout.json": {
       "sha256": "bb4139d53b88ee9536cda661d116afb4c1c662fcc69cb9404cd2b826941c5320",
       "sizeBytes": 740
+    },
+    "12-running-balance-statements/01-separate-columns/README.md": {
+      "sha256": "d4e49e2c4f876ab2b0b41f304d7bf6750bbb75f03696c343e095ca66878a3fc2",
+      "sizeBytes": 426
+    },
+    "12-running-balance-statements/01-separate-columns/assertions.json": {
+      "sha256": "da27a1f52c5715c54d690ef1a9e9b217115da75e38688be282656a76aaa55c02",
+      "sizeBytes": 7195
+    },
+    "12-running-balance-statements/01-separate-columns/expected.json": {
+      "sha256": "8710681e2bf3f6a33a1907e82d3a173b29ef244fdfebdbca027e0fa65b993b43",
+      "sizeBytes": 1612
+    },
+    "12-running-balance-statements/01-separate-columns/inputs/bank.pdf": {
+      "sha256": "1aab83e006f43bccd1816c11ff78bc660c1a0a2787fc29a3e808d709dcfbac6c",
+      "sizeBytes": 7443
+    },
+    "12-running-balance-statements/01-separate-columns/inputs/source.json": {
+      "sha256": "3aa4b1634a707eb5aef4ed7c5f02e4ca8f21c52f812ca38da2e9fde61adb59d7",
+      "sizeBytes": 1435
+    },
+    "12-running-balance-statements/02-signed-reverse/README.md": {
+      "sha256": "bac958f82361e89fd9be781ac8111adaaab08b22b8470afb4860d59f0a90c533",
+      "sizeBytes": 424
+    },
+    "12-running-balance-statements/02-signed-reverse/assertions.json": {
+      "sha256": "16549a05ccdb78bc8814863030d0b894bbd0e9fe8173ebd234923d4d4e17ff52",
+      "sizeBytes": 7195
+    },
+    "12-running-balance-statements/02-signed-reverse/expected.json": {
+      "sha256": "c41e31ba0c98e87ee0714f8451362c7805096847f73c4d36afa9148f005b8326",
+      "sizeBytes": 1610
+    },
+    "12-running-balance-statements/02-signed-reverse/inputs/bank.pdf": {
+      "sha256": "c828ad536281c36a10627c798be9254bb0b1f68c882c9e5709428a8c275c9541",
+      "sizeBytes": 7333
+    },
+    "12-running-balance-statements/02-signed-reverse/inputs/source.json": {
+      "sha256": "9f78ebd8958a16cc230fa85f8186b9deeb88bf2ac36dddd03dfcfb44f390fb79",
+      "sizeBytes": 1435
+    },
+    "12-running-balance-statements/03-headerless-continuation/README.md": {
+      "sha256": "a0923d7089332a119f0e4fa6ba6e7ce8fd687a4bc028cca6345a183238d456de",
+      "sizeBytes": 433
+    },
+    "12-running-balance-statements/03-headerless-continuation/assertions.json": {
+      "sha256": "14f247b28a62d163902178845d92b3d5e337aef4fed7fbd6190498b1f9fe2ec4",
+      "sizeBytes": 7195
+    },
+    "12-running-balance-statements/03-headerless-continuation/expected.json": {
+      "sha256": "c9a1156b96a330a805ec2c1880e2b1b47ce88fb08a6a151ca8d102e69b8a7776",
+      "sizeBytes": 1619
+    },
+    "12-running-balance-statements/03-headerless-continuation/inputs/bank.pdf": {
+      "sha256": "c5098c3a3754052a12c75d9c73e5e91ababb57d1609a962f80001ae5e26e56dc",
+      "sizeBytes": 11311
+    },
+    "12-running-balance-statements/03-headerless-continuation/inputs/source.json": {
+      "sha256": "c2c47f060ec1197e2ed4c5178274e31131d9c5892d5a7fe1099dfe8c865e1d40",
+      "sizeBytes": 1435
+    },
+    "12-running-balance-statements/04-information-page/README.md": {
+      "sha256": "e9a5332b3c8ce51bc915af6a891e2cce5c0afaaade3880fadca598f5c67d03a5",
+      "sizeBytes": 426
+    },
+    "12-running-balance-statements/04-information-page/assertions.json": {
+      "sha256": "b86c43ac02a801e72f7e78e57548e8273d1bed9df713663077799dec3bc7ccd8",
+      "sizeBytes": 7195
+    },
+    "12-running-balance-statements/04-information-page/expected.json": {
+      "sha256": "460699e8726ddc9752f4cfcb96daa8bd7897db32b7bce5df6f1483958626a9ff",
+      "sizeBytes": 1612
+    },
+    "12-running-balance-statements/04-information-page/inputs/bank.pdf": {
+      "sha256": "ebf02d00b064cb72afd12d4188f249a9885838e46c76a0365abe03d2b924798a",
+      "sizeBytes": 8816
+    },
+    "12-running-balance-statements/04-information-page/inputs/source.json": {
+      "sha256": "c5cabd1c081738300fb4a4be00282517fb1de669cf054c64e52a01bcdc457316",
+      "sizeBytes": 1435
+    },
+    "12-running-balance-statements/05-page-gap/README.md": {
+      "sha256": "d4284b0108173b5cf98c86afd72bf99d1b2e9b3086f5568ab01ed0ec074bef77",
+      "sizeBytes": 491
+    },
+    "12-running-balance-statements/05-page-gap/assertions.json": {
+      "sha256": "b607b63c5c9c1faa38b25a92240a7c2baaa6f1ae10e3b8a852ea7ad7934445ee",
+      "sizeBytes": 1024
+    },
+    "12-running-balance-statements/05-page-gap/expected.json": {
+      "sha256": "fdf5d79444ad8e68a9913689d16a9a431c253b243c8385227cd287854f51b6eb",
+      "sizeBytes": 1727
+    },
+    "12-running-balance-statements/05-page-gap/inputs/bank.pdf": {
+      "sha256": "e96d67fa36ec536cdbffdc95e2166d73a2a87781388e2a64516a4a9dea37d87a",
+      "sizeBytes": 12938
+    },
+    "12-running-balance-statements/05-page-gap/inputs/source.json": {
+      "sha256": "e3cbc9473198a1e839b5b1f1124ae5bb0850afb20a7ff7968869fc624335bf7c",
+      "sizeBytes": 1469
+    },
+    "12-running-balance-statements/06-unknown-monetary-region/README.md": {
+      "sha256": "e7e40ce9b92fcaf5e4974efefd16bc66f8028e8d10afb96698bcb0d8b1e20ee0",
+      "sizeBytes": 508
+    },
+    "12-running-balance-statements/06-unknown-monetary-region/assertions.json": {
+      "sha256": "1fc9a7a83128187430fcc8ef16bd27260ba2ebcc6adb66489c246213c6851cc3",
+      "sizeBytes": 1026
+    },
+    "12-running-balance-statements/06-unknown-monetary-region/expected.json": {
+      "sha256": "7181518b3995a6d997318aed349a8d93d9034e26597fff52005bbe66bfae20fb",
+      "sizeBytes": 1746
+    },
+    "12-running-balance-statements/06-unknown-monetary-region/inputs/bank.pdf": {
+      "sha256": "80e74339013ccbb9748704744da5e9a3f1eb754e29604d129750d2763b953820",
+      "sizeBytes": 7618
+    },
+    "12-running-balance-statements/06-unknown-monetary-region/inputs/source.json": {
+      "sha256": "6105b8d6ded19d1db873d61822c8e525fd0ba15c33a367df9ecaf1b9b0448a55",
+      "sizeBytes": 1471
+    },
+    "12-running-balance-statements/07-unclassified-page/README.md": {
+      "sha256": "d42373f98da90231b715e634e1067c8a85ea49c9b06932143ef5ae891903da4a",
+      "sizeBytes": 369
+    },
+    "12-running-balance-statements/07-unclassified-page/assertions.json": {
+      "sha256": "b216bb88c55811a3fe16dd49a5c67affe8e1c37be1cb65bd570365d55e05f545",
+      "sizeBytes": 1144
+    },
+    "12-running-balance-statements/07-unclassified-page/expected.json": {
+      "sha256": "17037cf0c95fe593599f6c0d8619004a77245926815fe9b0d575f2f3ab5feb14",
+      "sizeBytes": 1649
+    },
+    "12-running-balance-statements/07-unclassified-page/inputs/bank.pdf": {
+      "sha256": "c944bab24e3ebce46136bc0f05cf8557e57f9220eece6bba05aeb1bbf2ec80d1",
+      "sizeBytes": 8449
+    },
+    "12-running-balance-statements/07-unclassified-page/inputs/source.json": {
+      "sha256": "927f74faef91ef43bdd84441d5f3a0fc97324bafd3b081c702854dbcc07b6a49",
+      "sizeBytes": 1471
+    },
+    "12-running-balance-statements/08-no-period/README.md": {
+      "sha256": "fccd5cef745de56db7c3585edaa635a0b47d9394eaba26d094f088d0f5560665",
+      "sizeBytes": 366
+    },
+    "12-running-balance-statements/08-no-period/assertions.json": {
+      "sha256": "9da26027a5135abf9aadc41de63aa29872dcbd87ccce1b02dc6a36e2c2a1a133",
+      "sizeBytes": 797
+    },
+    "12-running-balance-statements/08-no-period/expected.json": {
+      "sha256": "c18d88966f4360ebd1568b9d015f747c9d45ee3b5dc167e271f98a54dfb0f316",
+      "sizeBytes": 1646
+    },
+    "12-running-balance-statements/08-no-period/inputs/bank.pdf": {
+      "sha256": "8b5e974525404f26f27dceeda09730009958c6a4d93e67bbc9ea776adb303a0e",
+      "sizeBytes": 7233
+    },
+    "12-running-balance-statements/08-no-period/inputs/source.json": {
+      "sha256": "7a7bcde937203f1333afa8db5f6ba5a574d69eb7cc7fbf4fb8b561aaba7b00db",
+      "sizeBytes": 1476
+    },
+    "12-running-balance-statements/README.md": {
+      "sha256": "5ea8f5cc56af1d4cef36267e5ab8beb09f71f9394cfa0f88c49d78829d5ac3ca",
+      "sizeBytes": 2594
     }
   }
 }

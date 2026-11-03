@@ -39,6 +39,7 @@ import { getServiceSupabase } from "@/lib/supabase/server";
  */
 export type AuditAction =
   | "bank_prompt_recovered"
+  | "bank_source_validation_resumed"
   | "statement_processing_hold_resolved"
   | "ai_category_retry_approved"
   | "file_opened"

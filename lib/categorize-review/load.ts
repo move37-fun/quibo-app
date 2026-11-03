@@ -1,3 +1,4 @@
+import type { UsableBankStatement } from "@/lib/bank-statements/running-balance-usable";
 /**
  * Load one batch's reviewable line list.
  *
@@ -26,7 +27,6 @@ import { getBankStatementStore } from "@/lib/bank-statements/store";
 import { candidateLinesForVerdict } from "@/lib/expense-categorize/candidate-lines";
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
 import type {
-  ParsedBankStatement,
   ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
@@ -102,11 +102,15 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
   // batch lists with no path is skipped rather than mapped to its position: its index
   // would address a document that cannot be opened.
   const indexByStatement = new Map<
-    Reconciled<ParsedBankStatement> | Reconciled<ParsedCardStatement>,
+    UsableBankStatement | Reconciled<ParsedCardStatement>,
     number
   >();
   statuses.forEach((status, index) => {
-    if (status.kind === "reconciled" && filePaths[index]) {
+    if (
+      (status.kind === "reconciled" ||
+        status.kind === "running_balances_verified") &&
+      filePaths[index]
+    ) {
       indexByStatement.set(status.statement, index);
     }
   });
@@ -116,9 +120,7 @@ export async function loadBatchReview(batchId: string): Promise<BatchReview> {
   // Two would let a money-out line and the money-in line beside it point at
   // different files.
   const resolveSourceIndex = (
-    statement:
-      | Reconciled<ParsedBankStatement>
-      | Reconciled<ParsedCardStatement>,
+    statement: UsableBankStatement | Reconciled<ParsedCardStatement>,
   ) => indexByStatement.get(statement) ?? null;
 
   const groups = groupCandidates(

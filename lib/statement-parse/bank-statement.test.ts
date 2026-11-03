@@ -1301,3 +1301,11 @@ describe("reconcileBankBatch", () => {
     expect(outcome.statements).toHaveLength(1);
   });
 });
+
+it("retains validated currency on normalised bank evidence", () => {
+  const parsed = parseBankStatementResponse(response());
+  expect(parsed).toMatchObject({
+    ok: true,
+    value: { statementCurrency: "GBP" },
+  });
+});

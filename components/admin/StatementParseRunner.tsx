@@ -25,6 +25,7 @@ export function StatementParseRunner({
     <ParseRunner
       endpoint={`/api/admin/bank-statements/${batchId}/parse`}
       chainEndpoint={`/api/admin/bank-statements/${batchId}/chain`}
+      sourceResumeEndpoint={`/api/admin/bank-statements/${batchId}/resume-source`}
       files={files}
       readFailed={readFailed}
     />

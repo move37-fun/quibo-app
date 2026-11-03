@@ -291,7 +291,10 @@ export function categorizeDisabledReason(
   }
   if (
     parse.files.length === 0 ||
-    parse.files.some((f) => f.status !== "reconciled")
+    parse.files.some(
+      (f) =>
+        f.status !== "reconciled" && f.status !== "running_balances_verified",
+    )
   ) {
     return "Every file in this batch must be reconciled first.";
   }

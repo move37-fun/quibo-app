@@ -1,3 +1,11 @@
+import { assessRunningBalance } from "@/lib/statement-parse/running-balance";
+import {
+  currentSourceValidation,
+  groupUsableBankStatements,
+  type SourceVerifiedRunningBalanceStatement,
+  sourceVerifiedBank,
+  type UsableBankStatement,
+} from "./running-balance-usable";
 /**
  * Bank- and card-statement parse-status helpers. The per-file summariser itself
  * lives in lib/statement-parse/file-status.ts, shared with the CIS side — see that
@@ -11,10 +19,7 @@ import type {
   ParsedStatementRecord,
   StatementSourceType,
 } from "@/lib/bank-statements/parsed-store";
-import {
-  reconcileBankBatch,
-  reconcileBankStatement,
-} from "@/lib/statement-parse/bank-statement";
+import { reconcileBankStatement } from "@/lib/statement-parse/bank-statement";
 import {
   reconcileCardBatch,
   reconcileCardStatement,
@@ -45,6 +50,18 @@ import type {
  * whole document family exists to prevent.
  */
 export type FileParseStatus =
+  | { kind: "source_verification_pending"; source: "bank" }
+  | {
+      kind: "source_verification_failed";
+      source: "bank";
+      reconCode: string;
+      detail: string;
+    }
+  | {
+      kind: "running_balances_verified";
+      source: "bank";
+      statement: SourceVerifiedRunningBalanceStatement;
+    }
   | { kind: "no_file" }
   | { kind: "unparsed" }
   | { kind: "held"; source: StatementSourceType }
@@ -186,7 +203,39 @@ export function summarizeParsedFiles(
     // actually attempted the file (a `failed` row is more informative than a
     // sibling pass's `unparsed`/`no_file`), falling back to the bank pass's
     // answer when both agree — which they always do for `no_file`/`unparsed`.
-    if (bank.kind === "failed") return { ...bank, source: "bank" };
+    if (bank.kind === "failed") {
+      const latest = rows
+        .filter(
+          (row) =>
+            row.sourceType === "bank" && row.filePath === filePaths[index],
+        )
+        .at(-1);
+      if (
+        latest?.sourceValidationEnabled &&
+        latest.parsed &&
+        assessRunningBalance(latest.parsed as ParsedBankStatement).kind ===
+          "candidate"
+      ) {
+        const verified = sourceVerifiedBank(latest);
+        if (verified)
+          return {
+            kind: "running_balances_verified",
+            source: "bank",
+            statement: verified,
+          };
+        const validation = currentSourceValidation(latest);
+        if (validation?.result.kind === "rejected")
+          return {
+            kind: "source_verification_failed",
+            source: "bank",
+            reconCode: validation.result.reason,
+            detail:
+              "The statement could not be verified against its source PDF.",
+          };
+        return { kind: "source_verification_pending", source: "bank" };
+      }
+      return { ...bank, source: "bank" };
+    }
     if (card.kind === "failed") return { ...card, source: "credit_card" };
     return bank;
   });
@@ -201,7 +250,7 @@ export function summarizeParsedFiles(
  * can coincidentally pass. One chain per source type.
  */
 export type ReconciledChain =
-  | { source: "bank"; statements: readonly Reconciled<ParsedBankStatement>[] }
+  | { source: "bank"; statements: readonly UsableBankStatement[] }
   | {
       source: "credit_card";
       statements: readonly Reconciled<ParsedCardStatement>[];
@@ -368,10 +417,15 @@ export function assessBatchForGrouping(
   // everything — parsing is not finished, or a file is unusable, and neither
   // is a per-family question.
   const reconciled = statuses.flatMap((status) =>
-    status.kind === "reconciled" ? [status] : [],
+    status.kind === "reconciled" || status.kind === "running_balances_verified"
+      ? [status]
+      : [],
   );
   const hasUnattributedFile = statuses.some(
-    (status) => status.kind === "unparsed" || status.kind === "no_file",
+    (status) =>
+      status.kind === "unparsed" ||
+      status.kind === "no_file" ||
+      status.kind === "source_verification_pending",
   );
   if (statuses.length === 0 || hasUnattributedFile) {
     return {
@@ -395,7 +449,10 @@ export function assessBatchForGrouping(
   let anyFailed = false;
 
   const bankFailed = statuses.some(
-    (status) => status.kind === "failed" && status.source === "bank",
+    (status) =>
+      (status.kind === "failed" ||
+        status.kind === "source_verification_failed") &&
+      status.source === "bank",
   );
   const bankHeld = statuses.some(
     (status) => status.kind === "held" && status.source === "bank",
@@ -409,8 +466,8 @@ export function assessBatchForGrouping(
     anyFailed = true;
     blocked.push({ source: "bank", reason: "unreadable" });
   } else if (bankMembers.length > 0) {
-    const outcome = reconcileBankBatch(bankMembers);
-    if (outcome.status === "reconciled") {
+    const outcome = groupUsableBankStatements(bankMembers);
+    if (outcome.status === "usable") {
       chains.push({ source: "bank", statements: outcome.statements });
     } else {
       blocked.push({

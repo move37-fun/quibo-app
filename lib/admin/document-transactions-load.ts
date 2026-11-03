@@ -1,3 +1,4 @@
+import type { UsableBankStatement } from "@/lib/bank-statements/running-balance-usable";
 import "server-only";
 import { summarizeParsedFiles } from "@/lib/bank-statements/parsed-status";
 import { getParsedStatementsForBatch } from "@/lib/bank-statements/parsed-store";
@@ -11,7 +12,6 @@ import {
 import { groupCandidates } from "@/lib/expense-categorize/merchant";
 import type { CandidateLine } from "@/lib/expense-categorize/types";
 import type {
-  ParsedBankStatement,
   ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
@@ -36,10 +36,10 @@ export async function loadDocumentTransactions(
       batch.files.map((file) => file.path ?? null),
       parsed,
     );
-    const banks: Reconciled<ParsedBankStatement>[] = [];
+    const banks: UsableBankStatement[] = [];
     const cards: Reconciled<ParsedCardStatement>[] = [];
     const indices = new Map<
-      Reconciled<ParsedBankStatement> | Reconciled<ParsedCardStatement>,
+      UsableBankStatement | Reconciled<ParsedCardStatement>,
       number
     >();
     const candidates: CandidateLine[] = [];
@@ -47,7 +47,10 @@ export async function loadDocumentTransactions(
     // Batch review omits blocked families. Inspection must still show their recorded
     // transactions: this read-only view never supplies figures to a claim or categoriser.
     statuses.forEach((status, index) => {
-      if (status.kind !== "reconciled") {
+      if (
+        status.kind !== "reconciled" &&
+        status.kind !== "running_balances_verified"
+      ) {
         pendingFiles[index] =
           status.kind === "held"
             ? "This document is held and excluded from processing."
