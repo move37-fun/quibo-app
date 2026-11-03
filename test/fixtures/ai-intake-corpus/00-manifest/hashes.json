@@ -14,8 +14,8 @@
       "sizeBytes": 47978
     },
     "00-manifest/scenarios.json": {
-      "sha256": "b87d72b678a7a07debe0f4bf3686439677b4fff0eec2f4f4773cd74ed1cd1a27",
-      "sizeBytes": 19456
+      "sha256": "c3f0d1be650ee926f4224d046d5ce48d45540302d1fb4167ea722c2ec386e62b",
+      "sizeBytes": 19475
     },
     "00-manifest/validation.txt": {
       "sha256": "cd401012839e11892f47e0421ff2fc9c3a64750d2260a697cf629d44f5bac5e3",
@@ -482,12 +482,12 @@
       "sizeBytes": 238
     },
     "03-reconciliation/gap-set/assertions.json": {
-      "sha256": "993e18bfadc856b1c459299d58c7be470147d8fdd55f5a5d462f23a73e3d7f33",
-      "sizeBytes": 2284
+      "sha256": "8ecb8e04a44b440bc2aba9d80f8382b8806f2ae734e739ee064db512e2403d21",
+      "sizeBytes": 18812
     },
     "03-reconciliation/gap-set/expected.json": {
-      "sha256": "f8e65b4e2b3ef567a72f368d90dbfe2a8081d700c3be095bdec993e492df51f1",
-      "sizeBytes": 1306
+      "sha256": "d409817cef47c5e04d38a50ac247a4f8c497e59cc6e36018e6a535a974f71e68",
+      "sizeBytes": 4761
     },
     "03-reconciliation/gap-set/inputs/gap-set/bank-01-2025-04-06.pdf": {
       "sha256": "2ae5a8871ea5f7f450378fc14f95cae85ce83d8d0becbe5ee4cb1ad7c3a138e2",
@@ -502,8 +502,8 @@
       "sizeBytes": 47695
     },
     "03-reconciliation/gap-set/README.md": {
-      "sha256": "946e3f89e2410f792633440368d8b26b9ff121c9b524cd4b1154a6301d89b871",
-      "sizeBytes": 276
+      "sha256": "c7a27914e1684d6a8ef0febbfde9edd6d9e3e9e307ba0e3e54dab6ece707230d",
+      "sizeBytes": 756
     },
     "03-reconciliation/overlap-set/assertions.json": {
       "sha256": "2df218befab07df19a47340243be684ade7c908bb17a35f34f6f72417bc23261",
@@ -1232,12 +1232,12 @@
       "sizeBytes": 122765
     },
     "10-uk-bank-statements/halifax/assertions.json": {
-      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
-      "sizeBytes": 300
+      "sha256": "b0df6b233062feab46be1ccdd57952d509ef098c9c90c39b06942824f9a2c7d0",
+      "sizeBytes": 914
     },
     "10-uk-bank-statements/halifax/expected.json": {
-      "sha256": "6c369fed94663de5dcd29b7819d11d3ec09da213e9ae10314cba44ee38447324",
-      "sizeBytes": 860
+      "sha256": "832304d4fd7a7339e4f761173801b10a6d50723a1538b6878149bd9fa5ef581e",
+      "sizeBytes": 1202
     },
     "10-uk-bank-statements/halifax/inputs/bank.pdf": {
       "sha256": "67caf7d1af21c46ecebb6eabde2c5f4f6b68ab90bca7af8aed75530f4cee1225",
@@ -1412,12 +1412,12 @@
       "sizeBytes": 141602
     },
     "10-uk-bank-statements/the-co-operative-bank/assertions.json": {
-      "sha256": "c829ca75bd1a25ffc101708d8d08ebd204bac3b125bffa20ae82e94f8ec4c443",
-      "sizeBytes": 300
+      "sha256": "62e5c28876b181e7e12c388e67ad2ec5969d95cb957fff8267b21b0d3909bbbd",
+      "sizeBytes": 886
     },
     "10-uk-bank-statements/the-co-operative-bank/expected.json": {
-      "sha256": "a9fe598da065ef6e940bbb7010e79eccf3244a966f95d35d5cf2f068800c7ae1",
-      "sizeBytes": 902
+      "sha256": "c21c151aacf4822521a104eb198b2ac52f3176bc95c14e6762f335b4c544970c",
+      "sizeBytes": 1208
     },
     "10-uk-bank-statements/the-co-operative-bank/inputs/bank.pdf": {
       "sha256": "7cc06f93312e2b697241a197fba5c2a3905ac80c63ed3558cae1d3fd85416463",

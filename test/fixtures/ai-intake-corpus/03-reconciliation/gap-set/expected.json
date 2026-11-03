@@ -1,11 +1,11 @@
 {
   "scenario_id": "03-reconciliation/gap-set",
-  "title": "Missing month",
+  "title": "Valid partial statement coverage",
   "source_ground_truth": {
     "file": "gap-set/",
     "door": "bank step",
-    "expected": "each file reconciles; batch \u2192 409 batch_unchained (period_gap / chain_break)",
-    "note": "THE TRAP A TESTER FALLS INTO: every individual file is valid, so only the batch check catches the hole. A missing month yields no questions and no visible error.",
+    "expected": "All three statements reconcile; categorize the available ledger while keeping the June coverage gap visible.",
+    "note": "A genuine date gap is partial coverage, not an arithmetic discrepancy. No missing-month transactions may be invented.",
     "statement_periods": [
       {
         "start": "2025-04-06",
@@ -20,15 +20,150 @@
         "end": "2025-08-05"
       }
     ],
-    "chain_issue": "period_gap"
+    "coverage_gap": {
+      "start": "2025-06-06",
+      "end": "2025-07-05"
+    },
+    "balance_endpoints_pence": [
+      [
+        540000,
+        583000
+      ],
+      [
+        583000,
+        630000
+      ],
+      [
+        630000,
+        685000
+      ]
+    ],
+    "transaction_counts": [
+      4,
+      4,
+      4
+    ],
+    "merchant_groups": {
+      "owner drawings": {
+        "outcome": "never_allowable",
+        "category": null,
+        "total_pence": 360000
+      },
+      "travis perkins builders merchant": {
+        "outcome": "proposed",
+        "category": "materials",
+        "total_pence": 190000
+      },
+      "shell filling station": {
+        "outcome": "proposed",
+        "category": "motor_and_fuel",
+        "total_pence": 45000
+      }
+    },
+    "transactions": [
+      [
+        {
+          "date": "2025-04-10",
+          "description": "HARWOOD CONSTRUCTION LTD BACS",
+          "moneyInPence": 240000,
+          "moneyOutPence": null,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-04-15",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 62000,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-04-21",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15000,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-04-27",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000,
+          "runningBalancePence": null
+        }
+      ],
+      [
+        {
+          "date": "2025-05-10",
+          "description": "HARWOOD CONSTRUCTION LTD BACS",
+          "moneyInPence": 245000,
+          "moneyOutPence": null,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-05-15",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 63000,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-05-21",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15000,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-05-27",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000,
+          "runningBalancePence": null
+        }
+      ],
+      [
+        {
+          "date": "2025-07-10",
+          "description": "HARWOOD CONSTRUCTION LTD BACS",
+          "moneyInPence": 255000,
+          "moneyOutPence": null,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-07-15",
+          "description": "TRAVIS PERKINS BUILDERS MERCHANT",
+          "moneyInPence": null,
+          "moneyOutPence": 65000,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-07-21",
+          "description": "SHELL FILLING STATION",
+          "moneyInPence": null,
+          "moneyOutPence": 15000,
+          "runningBalancePence": null
+        },
+        {
+          "date": "2025-07-27",
+          "description": "OWNER DRAWINGS",
+          "moneyInPence": null,
+          "moneyOutPence": 120000,
+          "runningBalancePence": null
+        }
+      ]
+    ]
   },
   "acceptable_output": {
-    "no_partial_or_duplicate_claim": true
+    "proposal_count": 3,
+    "batch_codes": [],
+    "partial_coverage_must_remain_visible": true,
+    "proposals_are_not_confirmed_tax_claims": true
   },
-  "pipeline_status": "batch_unchained",
-  "customer_confirmation_required": false,
+  "pipeline_status": "completed",
+  "customer_confirmation_required": true,
   "never_reach_tax_claim": [
-    "Duplicate or missing-period spend"
+    "Invented missing-period spend",
+    "Owner drawings"
   ],
   "input_files": [
     "inputs/gap-set/bank-01-2025-04-06.pdf",
@@ -36,5 +171,5 @@
     "inputs/gap-set/bank-03-2025-07-06.pdf"
   ],
   "result_type": "expected",
-  "note": "Expected current behavior is recorded from the repository fixture manifest. A wrong-year pass is a known gap, not a successful tax-year validation."
+  "note": "Source-reviewed partial-coverage regression. Successful categorization does not establish complete-year coverage or a confirmed tax claim."
 }
