@@ -57,12 +57,22 @@ vi.mock("@/lib/env", () => ({
   readEnv: (key: string) => readEnvMock(key),
 }));
 
+vi.mock("@/lib/bank-statements/prompt-recovery", () => ({
+  beginBankParseExecution: async () => ({
+    id: "execution",
+    generation: 0,
+    promptVersionId: "bank_parse",
+    promptSha256: "a".repeat(64),
+  }),
+  finishBankParseExecution: async () => true,
+}));
 const logAdminAction = vi.fn(async (_entry: unknown) => state.recorded);
 vi.mock("@/lib/ai-testing/prompts", () => ({
   resolveLivePromptVersion: async (kind: string) => ({
     id: kind,
     kind,
     text: "synthetic prompt",
+    contentSha256: "a".repeat(64),
     status: "published",
   }),
 }));

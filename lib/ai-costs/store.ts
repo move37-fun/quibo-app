@@ -34,6 +34,9 @@ export function getAiRequestLedger(client?: SupabaseClient): AiRequestLedger {
             document_id: input.context.documentId ?? null,
             batch_id: input.context.batchId ?? null,
             test_run_id: input.context.testRunId ?? null,
+            ...(input.context.bankParseExecutionId
+              ? { bank_parse_execution_id: input.context.bankParseExecutionId }
+              : {}),
             stage: input.stage,
             requested_model: input.requestedModel,
             started_at: input.startedAt,

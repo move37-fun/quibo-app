@@ -62,6 +62,10 @@ type LiveState =
  */
 function messageFor(code: string | undefined, status: number): string {
   switch (code) {
+    case "execution_unavailable":
+      return "Could not register this parse. Check the batch processing status.";
+    case "execution_unfinished":
+      return "The parse has incomplete saved evidence. Check its request and result before retrying.";
     case "audit_unavailable":
       return "Can't log this. Retry";
     case "not_configured":
