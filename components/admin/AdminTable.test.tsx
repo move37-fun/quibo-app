@@ -67,6 +67,15 @@ it("gives every header separate drag, sort and keyboard resize controls", () => 
   expect(onSort).toHaveBeenCalledOnce();
 });
 
+it("keeps pagination inside the outlined table container", () => {
+  render(<Example />);
+  const footer = screen.getByRole("navigation", { name: "Table pagination" });
+  const frame = footer.closest('[data-slot="admin-table"]');
+  expect(frame?.classList.contains("border")).toBe(true);
+  expect(footer.parentElement?.dataset.slot).toBe("admin-table-footer");
+  expect(frame?.querySelector("table")).toBeTruthy();
+});
+
 it("reorders headers and their cells together while preserving spanning rows", async () => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {

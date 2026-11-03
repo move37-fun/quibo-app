@@ -113,14 +113,16 @@ export function ConversationList({
                 href={`/admin/whatsapp?c=${encodeURIComponent(c.contact)}`}
                 aria-current={isSelected ? "true" : undefined}
                 className={cn(
-                  "flex w-full items-start gap-3 rounded-md border border-transparent p-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+                  "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2.5 text-left text-sm transition-colors ring-inset focus-visible:outline-2 focus-visible:outline-ring",
                   isSelected
-                    ? "border-border bg-background shadow-xs"
-                    : "hover:bg-muted/60",
+                    ? "bg-muted ring-border ring-1"
+                    : "hover:bg-muted/75",
                 )}
               >
                 <Avatar size="lg">
-                  <AvatarFallback>
+                  <AvatarFallback
+                    className={isSelected ? "bg-background/50" : undefined}
+                  >
                     {initials ?? (
                       <UserRound className="size-4" aria-hidden="true" />
                     )}

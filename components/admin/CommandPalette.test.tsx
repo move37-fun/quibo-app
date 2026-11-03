@@ -129,7 +129,7 @@ afterEach(() => {
 describe("trigger", () => {
   it("renders with the platform shortcut hint", () => {
     renderPalette();
-    expect(screen.getByText("Search…")).toBeTruthy();
+    expect(screen.getByText("Type to search...")).toBeTruthy();
     // jsdom's navigator.platform isn't a Mac, so the Ctrl spelling is expected here;
     // the ⌘ variant is a post-mount platform read.
     expect(screen.getByText("Ctrl K")).toBeTruthy();
@@ -137,7 +137,7 @@ describe("trigger", () => {
 
   it("opens the palette when clicked", async () => {
     renderPalette();
-    fireEvent.click(screen.getByText("Search…"));
+    fireEvent.click(screen.getByText("Type to search..."));
     await waitFor(() => expect(searchInput()).toBeTruthy());
   });
 });

@@ -84,6 +84,40 @@ describe("outbound link click status", () => {
   });
 });
 
+describe("inbox thread layout", () => {
+  it("shows a mobile back icon in the shared header", () => {
+    render(
+      <ChatThread
+        contact={CONTACT}
+        initialMessages={[]}
+        windowOpen
+        backHref="/admin/whatsapp"
+      />,
+    );
+    expect(
+      screen
+        .getByRole("link", { name: "Back to conversations" })
+        .getAttribute("href"),
+    ).toBe("/admin/whatsapp");
+  });
+
+  it("starts on WhatsApp even when the free-form window is closed", () => {
+    render(
+      <ChatThread
+        contact={CONTACT}
+        initialMessages={[]}
+        windowOpen={false}
+        smsConfigured
+      />,
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "WhatsApp" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+});
+
 describe("manual Utility templates", () => {
   it("fills the approved v3 reminder from the lead before staff confirms it", async () => {
     const fetchMock = vi.fn(async (url: string) =>

@@ -9,9 +9,9 @@
  * getInbox() server-side through the service-role client.
  */
 
-import { ChevronLeft, MessageCircle } from "lucide-react";
-import Link from "next/link";
+import { MessageCircle } from "lucide-react";
 import { AutoRefresh } from "@/components/admin/AutoRefresh";
+import { ChatPanel } from "@/components/admin/ChatPanel";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { ConversationList } from "@/components/admin/ConversationList";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -49,11 +49,11 @@ export default async function WhatsAppPage({
         icon={MessageCircle}
         actions={<AutoRefresh />}
       />
-      <div className="grid h-[calc(100dvh-17rem)] min-h-96 min-w-0 grid-cols-1 overflow-hidden rounded-lg border border-border bg-background shadow-sm md:h-[calc(100dvh-12rem)] md:grid-cols-[19rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <ChatPanel className="grid grid-cols-1 md:grid-cols-[19rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
         {/* The two panes occupy the same mobile grid cell, as in Studio's chat.
             Only the requested thread opens on phones; desktop keeps both visible. */}
         <div
-          className={`${mobileThreadOpen ? "hidden" : "flex"} min-h-0 min-w-0 flex-col bg-muted/25 md:flex md:border-r md:border-border`}
+          className={`${mobileThreadOpen ? "hidden" : "flex chat-list-enter"} min-h-0 min-w-0 flex-col bg-muted/25 md:flex md:border-r md:border-border md:animate-none`}
         >
           <ConversationList
             conversations={conversations.map((c) => ({
@@ -75,18 +75,12 @@ export default async function WhatsAppPage({
           />
         </div>
         <div
-          className={`${mobileThreadOpen ? "flex" : "hidden"} min-h-0 min-w-0 flex-col bg-background md:flex`}
+          className={`${mobileThreadOpen ? "flex chat-thread-enter" : "hidden"} min-h-0 min-w-0 flex-col bg-background md:flex md:animate-none`}
         >
-          <Link
-            href="/admin/whatsapp"
-            className="flex min-h-11 items-center gap-1 border-b border-border px-3 text-sm font-medium hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring md:hidden"
-          >
-            <ChevronLeft className="size-4" aria-hidden="true" />
-            Conversations
-          </Link>
           {selected && active ? (
             <ChatThread
               key={selected}
+              backHref="/admin/whatsapp"
               contact={selected}
               leadId={active.leadId}
               leadName={
@@ -115,7 +109,7 @@ export default async function WhatsAppPage({
             </p>
           )}
         </div>
-      </div>
+      </ChatPanel>
     </div>
   );
 }

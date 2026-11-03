@@ -34,6 +34,19 @@ function item(over: Partial<ConversationListItem>): ConversationListItem {
 
 afterEach(cleanup);
 
+it("highlights the selected chat without elevation", () => {
+  render(
+    <ConversationList
+      conversations={[item({ leadName: "Sample customer" })]}
+      selected="+447911123456"
+    />,
+  );
+  const selected = screen.getByRole("link", { name: /Sample customer/ });
+  expect(selected.className).toContain("bg-muted");
+  expect(selected.className).toContain("ring-1");
+  expect(selected.className).not.toMatch(/shadow-/);
+});
+
 describe("search filter", () => {
   it("matches a lead's name, not just its number or preview", () => {
     const named = item({

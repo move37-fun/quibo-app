@@ -19,13 +19,14 @@
  * using Quibo's existing admin theme tokens and operational controls.
  */
 
-import { UserRound } from "lucide-react";
+import { ChevronLeft, Send, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import {
   conversationLabel,
@@ -103,6 +104,7 @@ export function ChatThread({
   leadId,
   leadName,
   leadHref,
+  backHref,
   initialMessages,
   windowOpen,
   smsConfigured = false,
@@ -120,6 +122,8 @@ export function ChatThread({
    * simply omits this prop instead of having to remember to suppress a derived link.
    */
   leadHref?: string | null;
+  /** Inbox list target; omitted when the thread is embedded in a lead page. */
+  backHref?: string;
   initialMessages: ChatMessage[];
   windowOpen: boolean;
   /** Whether TWILIO_SMS_FROM is set — controls whether SMS can be sent here. */
@@ -159,11 +163,7 @@ export function ChatThread({
   const newest = messages[messages.length - 1];
   const canDismiss = newest?.direction === "inbound";
   const isHandled = pendingHandled ?? Boolean(newest?.handled_at);
-  // Default to the channel that can actually send now: WhatsApp inside its 24h
-  // window, else SMS when configured (SMS has no window).
-  const [channel, setChannel] = React.useState<Channel>(
-    windowOpen ? "whatsapp" : smsConfigured ? "sms" : "whatsapp",
-  );
+  const [channel, setChannel] = React.useState<Channel>("whatsapp");
   // Approved templates, for the composer shown when the WhatsApp window has closed.
   // `null` means "not fetched yet"; an empty array means Twilio answered with nothing
   // sendable. Those two must stay distinguishable — see templatesError below, which is
@@ -482,7 +482,12 @@ export function ChatThread({
   }, [messages]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div
+      className={cn(
+        "flex h-full min-h-0 flex-col",
+        backHref && "chat-content-enter",
+      )}
+    >
       {/* Who you're talking to. Before this the pane opened straight into the bubbles, so
           a thread identified nobody and offered no route to the lead. Gated on `contact`:
           with no contact there is no thread, so a header asserting a 24h-window state (or
@@ -492,6 +497,7 @@ export function ChatThread({
           contact={contact}
           leadName={leadName}
           leadHref={leadHref}
+          backHref={backHref}
           windowOpen={windowOpen}
           canDismiss={canDismiss}
           isHandled={isHandled}
@@ -602,7 +608,7 @@ export function ChatThread({
 
       {/* Composer */}
       {canReply && contact ? (
-        <div className="max-h-[60%] shrink-0 overflow-y-auto border-t border-border bg-muted/25 p-3 md:p-4">
+        <div className="max-h-[60%] shrink-0 overflow-y-auto border-t border-border bg-background p-3 md:p-4">
           {/* Keep both channels selectable so staff can inspect the SMS state in local
               development; sending remains gated by the configured sender. */}
           <ChannelToggle
@@ -634,23 +640,22 @@ export function ChatThread({
               SMS sending isn't configured in this environment.
             </p>
           ) : canSendOnChannel && !(channel === "whatsapp" && templateMode) ? (
-            // mt-3 gives the message input breathing room below the channel
-            // toggle; the inner space-y-2 keeps input/error/actions grouped.
-            <div className="mt-3 space-y-2">
-              <textarea
-                rows={2}
+            // The bordered composer groups the input, error, and send controls.
+            <div className="mt-3 rounded-lg border border-border bg-background px-3 pb-2 pt-1 focus-within:ring-2 focus-within:ring-ring/30">
+              <Textarea
+                rows={1}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 disabled={sending}
                 placeholder={`Reply to ${contact} by ${channelLabel}…`}
-                className="w-full resize-none rounded-md border border-input bg-background p-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="max-h-32 min-h-10 resize-none border-0 bg-transparent px-0 py-2 text-sm shadow-none focus-visible:ring-0"
               />
               {error ? (
                 <p className="mt-1 text-sm text-destructive" role="alert">
                   {error}
                 </p>
               ) : null}
-              <div className="mt-2 flex items-center justify-end gap-2">
+              <div className="flex items-center justify-end gap-2">
                 {confirming ? (
                   <>
                     <span className="mr-auto text-xs text-muted-foreground">
@@ -673,8 +678,9 @@ export function ChatThread({
                     size="sm"
                     onClick={() => setConfirming(true)}
                     disabled={text.trim().length === 0}
+                    aria-label="Send"
                   >
-                    Send
+                    <Send aria-hidden="true" />
                   </Button>
                 )}
               </div>
@@ -719,6 +725,7 @@ function ChatThreadHeader({
   contact,
   leadName,
   leadHref,
+  backHref,
   windowOpen,
   canDismiss,
   isHandled,
@@ -729,6 +736,7 @@ function ChatThreadHeader({
   contact: string;
   leadName?: string | null;
   leadHref?: string | null;
+  backHref?: string;
   windowOpen: boolean;
   /** Whether the newest message is inbound — there is nothing to dismiss otherwise. */
   canDismiss: boolean;
@@ -748,7 +756,17 @@ function ChatThreadHeader({
   // The person, or the number when the thread isn't matched to a lead.
   const headerLabel = conversationLabel({ leadName, contact });
   return (
-    <div className="flex flex-wrap items-start gap-3 border-b border-border px-3 py-3 md:px-5">
+    <div className="flex flex-wrap items-center gap-3 border-b border-border px-3 py-3 md:px-5">
+      {backHref ? (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="md:hidden"
+          render={<Link href={backHref} aria-label="Back to conversations" />}
+        >
+          <ChevronLeft aria-hidden="true" />
+        </Button>
+      ) : null}
       <Avatar size="lg">
         <AvatarFallback>
           {initialsFor(leadName) ?? (

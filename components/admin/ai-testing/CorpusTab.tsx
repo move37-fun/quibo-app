@@ -10,7 +10,6 @@ import {
   AdminTableHead,
   AdminTableHeader,
 } from "@/components/admin/AdminTableHeader";
-import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -105,6 +104,14 @@ export function CorpusTab({
           <CardContent className="overflow-x-auto pt-6">
             <Table
               paginate={false}
+              pagination={{
+                page,
+                pageSize,
+                total,
+                onPageChange: onPage,
+                onPageSizeChange,
+                disabled: loading,
+              }}
               columns={[
                 "scenario",
                 "result",
@@ -252,14 +259,6 @@ export function CorpusTab({
           </CardContent>
         </Card>
       )}
-      <AdminTablePagination
-        page={page}
-        pageSize={pageSize}
-        total={total}
-        onPageChange={onPage}
-        onPageSizeChange={onPageSizeChange}
-        disabled={loading}
-      />
     </div>
   );
 }
