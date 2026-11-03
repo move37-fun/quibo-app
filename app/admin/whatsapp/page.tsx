@@ -11,6 +11,7 @@
 
 import { MessageCircle } from "lucide-react";
 import { AutoRefresh } from "@/components/admin/AutoRefresh";
+import { ChatPanel } from "@/components/admin/ChatPanel";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { ConversationList } from "@/components/admin/ConversationList";
 import { PageHeader } from "@/components/admin/PageHeader";
@@ -48,7 +49,7 @@ export default async function WhatsAppPage({
         icon={MessageCircle}
         actions={<AutoRefresh />}
       />
-      <div className="grid h-[calc(100dvh-17rem)] min-h-96 min-w-0 grid-cols-1 overflow-hidden rounded-lg border border-border bg-background md:h-[calc(100dvh-12rem)] md:grid-cols-[19rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
+      <ChatPanel className="grid grid-cols-1 md:grid-cols-[19rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
         {/* The two panes occupy the same mobile grid cell, as in Studio's chat.
             Only the requested thread opens on phones; desktop keeps both visible. */}
         <div
@@ -108,7 +109,7 @@ export default async function WhatsAppPage({
             </p>
           )}
         </div>
-      </div>
+      </ChatPanel>
     </div>
   );
 }

@@ -20,12 +20,12 @@ import {
   FileCheck2,
   FileText,
   Link2,
-  MessageCircle,
   NotebookPen,
   ShieldCheck,
   User,
 } from "lucide-react";
 import { notFound } from "next/navigation";
+import { ChatPanel } from "@/components/admin/ChatPanel";
 import { ChatThread } from "@/components/admin/ChatThread";
 import { loadDocumentBatches } from "@/components/admin/DocumentsView";
 import { LeadActivity } from "@/components/admin/LeadActivity";
@@ -547,50 +547,38 @@ export default async function LeadDetailPage({
           </TabsContent>
 
           <TabsContent value="messages">
-            {/* Conversation */}
-            <Card>
-              <CardHeader>
-                <SectionTitle icon={MessageCircle} count={messages.length}>
-                  WhatsApp / SMS
-                </SectionTitle>
-              </CardHeader>
-              <CardContent>
-                {/* Long template previews must remain reachable inside the fixed-height card. */}
-                <div className="h-96 overflow-y-auto">
-                  <ChatThread
-                    contact={waContact}
-                    leadId={String(lead.id)}
-                    // narrowed from `unknown` — `lead` is a Record<string, unknown>
-                    leadName={typeof lead.name === "string" ? lead.name : null}
-                    // No leadHref: this card lives ON the lead's own page, so a "View
-                    // lead" link back to it would be self-referential. ChatThread's
-                    // header itself is gated on `contact` being non-null, which is
-                    // false for every lead with no WhatsApp thread — the common case.
-                    windowOpen={waWindowOpen}
-                    // Without this the prop defaults to false, so `canSendOnChannel` was
-                    // false for SMS and the channel picker had nothing to fall back to —
-                    // the composer offered WhatsApp only and refused it out of window,
-                    // leaving no way to reach the subbie at all. /admin/whatsapp has always
-                    // passed it; this page simply never did. TWILIO_SMS_FROM is set in both
-                    // environments, so this is the whole fix.
-                    smsConfigured={isSmsConfigured()}
-                    canReply={Boolean(waContact)}
-                    initialMessages={messages.map((m) => ({
-                      id: String(m.id),
-                      direction: m.direction as "inbound" | "outbound",
-                      channel: (m.channel as string) ?? null,
-                      body: (m.body as string) ?? null,
-                      status: (m.status as string) ?? null,
-                      sent_at: (m.sent_at as string) ?? null,
-                      handled_at: (m.handled_at as string) ?? null,
-                      linkClickStatus: clickStatuses[String(m.id)]?.status,
-                      firstClickedAt:
-                        clickStatuses[String(m.id)]?.firstClickedAt,
-                    }))}
-                  />
-                </div>
-              </CardContent>
-            </Card>
+            <ChatPanel className="flex flex-col">
+              <ChatThread
+                contact={waContact}
+                leadId={String(lead.id)}
+                // narrowed from `unknown` — `lead` is a Record<string, unknown>
+                leadName={typeof lead.name === "string" ? lead.name : null}
+                // No leadHref: this pane lives ON the lead's own page, so a "View
+                // lead" link back to it would be self-referential. ChatThread's
+                // header itself is gated on `contact` being non-null, so a lead
+                // with no usable number or message history shows an empty pane.
+                windowOpen={waWindowOpen}
+                // Without this the prop defaults to false, so `canSendOnChannel` was
+                // false for SMS and the channel picker had nothing to fall back to —
+                // the composer offered WhatsApp only and refused it out of window,
+                // leaving no way to reach the subbie at all. /admin/whatsapp has always
+                // passed it; this page simply never did. TWILIO_SMS_FROM is set in both
+                // environments, so this is the whole fix.
+                smsConfigured={isSmsConfigured()}
+                canReply={Boolean(waContact)}
+                initialMessages={messages.map((m) => ({
+                  id: String(m.id),
+                  direction: m.direction as "inbound" | "outbound",
+                  channel: (m.channel as string) ?? null,
+                  body: (m.body as string) ?? null,
+                  status: (m.status as string) ?? null,
+                  sent_at: (m.sent_at as string) ?? null,
+                  handled_at: (m.handled_at as string) ?? null,
+                  linkClickStatus: clickStatuses[String(m.id)]?.status,
+                  firstClickedAt: clickStatuses[String(m.id)]?.firstClickedAt,
+                }))}
+              />
+            </ChatPanel>
           </TabsContent>
 
           <TabsContent value="activity" className="space-y-4">

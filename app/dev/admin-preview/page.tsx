@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { ChatPanel } from "@/components/admin/ChatPanel";
 import { ChatThread } from "@/components/admin/ChatThread";
 import {
   type DocumentBatch,
@@ -179,19 +180,20 @@ export default function AdminPreviewPage() {
         />
       </div>
       <div className="min-w-0 space-y-4">
-        <Card>
-          <CardHeader>
-            <CardTitle>WhatsApp link click status preview</CardTitle>
-          </CardHeader>
-          <CardContent className="h-72">
+        <div className="space-y-3">
+          <h2 className="text-base font-semibold">
+            WhatsApp link click status preview
+          </h2>
+          <ChatPanel className="flex flex-col">
             <ChatThread
-              contact={null}
+              contact="+447700900123"
+              leadName="Preview lead"
               initialMessages={[
                 {
                   id: "preview-whatsapp-unclicked",
                   direction: "outbound",
                   channel: "whatsapp",
-                  body: "Your Quibo link: https://staging.quibo.co.uk/go/a2728c50a17de71c1ff0828676a5321e30bc711cc3e81081",
+                  body: "Your Quibo link: https://example.com/go/preview-link-one",
                   status: "delivered",
                   sent_at: "2026-10-30T10:00:00Z",
                   handled_at: null,
@@ -202,7 +204,7 @@ export default function AdminPreviewPage() {
                   id: "preview-whatsapp-clicked",
                   direction: "outbound",
                   channel: "whatsapp",
-                  body: "Here is your Quibo link again: https://staging.quibo.co.uk/go/964fab1897bf21e11997610dae8b3d1d5d41fb1aed0c504e",
+                  body: "Here is your Quibo link again: https://example.com/go/preview-link-two",
                   status: "delivered",
                   sent_at: "2026-10-30T10:10:00Z",
                   handled_at: null,
@@ -213,8 +215,8 @@ export default function AdminPreviewPage() {
               windowOpen={false}
               canReply={false}
             />
-          </CardContent>
-        </Card>
+          </ChatPanel>
+        </div>
         <Card>
           <CardHeader>
             <CardTitle>Documents</CardTitle>
