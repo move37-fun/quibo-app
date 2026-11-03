@@ -72,6 +72,7 @@ export type CustomerFileState =
   | "held";
 
 export interface CustomerFileView {
+  validationMode?: "source_pending" | "running_balances" | "source_rejected";
   automaticRetryRef?: string;
   reuploadRef?: string;
   retryRef?: string;
@@ -554,7 +555,11 @@ export function buildMergedParseProgress(
       batch.statuses.slice(0, batch.files.length),
     );
     if (
-      batch.statuses.some((status) => status.kind === "unparsed") ||
+      batch.statuses.some(
+        (status) =>
+          status.kind === "unparsed" ||
+          status.kind === "source_verification_pending",
+      ) ||
       batch.files.some((file) => file.retryRequested)
     )
       return "pending";
@@ -634,6 +639,13 @@ export function buildMergedParseProgress(
         // Defaulted to "bank", which is what every pre-card row is: `sourceType`
         // did not exist before credit-card intake, so an older upload carries
         // none.
+        ...(status?.kind === "source_verification_pending"
+          ? { validationMode: "source_pending" as const }
+          : status?.kind === "running_balances_verified"
+            ? { validationMode: "running_balances" as const }
+            : status?.kind === "source_verification_failed"
+              ? { validationMode: "source_rejected" as const }
+              : {}),
         family: file.sourceType ?? "bank",
         ...fileEvidence(status),
       };

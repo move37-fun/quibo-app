@@ -30,3 +30,15 @@ account suffix, period and unambiguous columns. Images/Form XObjects and unknown
 layouts safely reject. Verification concerns the supplied file, not authenticity
 or whether the customer supplied every document. These examples cannot prove
 compatibility with every possible bank statement format.
+
+All eight cases are registered in corpus version 2.5.0 and run through the same live
+AI Testing engine. Four must complete automatic source verification and
+categorization (five source rows and three proposals each); four must safely
+reject with no proposals. The no-period case may reject before local validation.
+The source PDF and the parser response are separate inputs to the local verifier;
+`source.json` is never used as a live success flag.
+
+Rendering states that text extraction cannot safely validate (including invisible
+text, overlays, clipping, opacity, optional layers, cropped pages and Type 3 fonts)
+are outside this initial direct-text support. The source verifier's unit tests
+cover these rejection cases with modified synthetic PDF bytes.

@@ -1,6 +1,5 @@
 import { z } from "zod";
 import { isIsoDate } from "./protocol";
-import type { ParsedBankStatement } from "./types";
 
 export const BANK_SOURCE_VALIDATOR_VERSION = "2026-11-03.1";
 export const MAX_BANK_SOURCE_ROWS = 10_000;
@@ -53,7 +52,7 @@ export type RunningBalanceAssessment =
 
 /** Checks internal edges only. A candidate still requires independent PDF evidence. */
 export function assessRunningBalance(
-  statement: ParsedBankStatement,
+  statement: unknown,
 ): RunningBalanceAssessment {
   const parsed = storedBankSchema.safeParse(statement);
   if (!parsed.success) return { kind: "rejected", reason: "invalid_evidence" };

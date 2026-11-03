@@ -1,6 +1,12 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { PDF } from "@libpdf/core";
+import {
+  PDF,
+  PdfArray,
+  PdfNumber,
+  type PdfObject,
+  PdfStream,
+} from "@libpdf/core";
 import { describe, expect, it } from "vitest";
 import {
   bankSourcePdf,
@@ -151,5 +157,48 @@ describe("independent bank PDF source verification", () => {
     expect(await verifyBankSource(await pdf.save(), s)).toMatchObject({
       kind: "rejected",
     });
+  });
+});
+
+it.each(["invisible", "white", "covered", "clipped"])(
+  "rejects %s source text rather than verifying an invisible ledger",
+  async (kind) => {
+    const s = sourceStatement();
+    const pdf = await PDF.load(await bankSourcePdf(s));
+    const page = pdf.getPages()[0];
+    const resolve = (ref: Parameters<typeof pdf.context.resolve>[0]) =>
+      pdf.context.resolve(ref);
+    const change = (object: PdfObject | undefined) => {
+      if (object?.type === "ref") return change(resolve(object) ?? undefined);
+      if (object instanceof PdfArray) {
+        for (const item of object) change(item);
+        return;
+      }
+      if (!(object instanceof PdfStream))
+        throw new Error("Missing synthetic content");
+      let content = new TextDecoder().decode(object.getDecodedData());
+      if (kind === "invisible") content = content.replaceAll("BT", "BT 3 Tr");
+      if (kind === "white") content = content.replaceAll("BT", "BT 1 g");
+      if (kind === "clipped") content = `0 0 1 1 re W n\n${content}`;
+      if (kind === "covered") content += "\n0 g 0 0 600 850 re f";
+      object.setData(new TextEncoder().encode(content));
+    };
+    change(page.dict.get("Contents"));
+    expect(await verifyBankSource(await pdf.save(), s)).toEqual({
+      kind: "rejected",
+      reason: "unsupported_pdf",
+    });
+  },
+);
+
+it("refuses a crop hiding the transaction table", async () => {
+  const s = sourceStatement();
+  const pdf = await PDF.load(await bankSourcePdf(s));
+  pdf
+    .getPages()[0]
+    .dict.set("CropBox", PdfArray.of(...[0, 700, 595, 842].map(PdfNumber.of)));
+  expect(await verifyBankSource(await pdf.save(), s)).toEqual({
+    kind: "rejected",
+    reason: "unsupported_pdf",
   });
 });

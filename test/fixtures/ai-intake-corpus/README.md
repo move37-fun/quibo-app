@@ -36,3 +36,9 @@ Edit source facts or merchant labels only after checking the PDF or reviewed req
 The scheduled/dispatch workflow runs the entire live suite only against staging, with a strict model-call budget. CI PR checks run the static validator and local negative scenarios without model calls. Staging needs the scoped runner token and the private report migration before live use. Prompt or model changes produce differences; they do not refresh expected results.
 
 Historical oracle maintenance (3 November 2026): exact bank transaction objects now explicitly include `runningBalancePence: null` where source tables have no running-balance column. The balance-forward series instead asserts all 349 printed row balances and restores source narratives previously clipped by two characters. Historical Halifax and Co-operative probes require independent balance evidence; the valid gap-set categorizes only its available ledger and retains partial-coverage semantics. These source-reviewed corrections do not modify PDFs or relax the comparator.
+
+`12-running-balance-statements/` adds eight marked 2026/27 GBP PDFs (14 pages)
+without printed endpoint balances. Four require automatic independent source
+verification and categorization; four require safe rejection. Results explicitly
+report `running_balances_verified`, never full `reconciled`. The complete corpus
+now has 93 scenarios and 191 statement/input PDFs (excluding the recipe PDF).

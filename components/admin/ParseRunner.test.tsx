@@ -88,3 +88,35 @@ describe("ParseRunner", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 });
+
+it.each([
+  ["source_verification_pending", "Checking statement against source"],
+  ["running_balances_verified", "Running balances verified"],
+  [
+    "source_verification_failed",
+    "Source check could not validate this statement",
+  ],
+] as const)(
+  "shows %s without offering routine reparse or approval",
+  (status, label) => {
+    render(
+      <ParseRunner
+        endpoint="/api/admin/bank-statements/batch/parse"
+        readFailed={false}
+        files={[
+          {
+            path: "synthetic.pdf",
+            name: "Synthetic.pdf",
+            status,
+            reconCode: null,
+            detail: null,
+          },
+        ]}
+      />,
+    );
+    expect(screen.getByText(label)).toBeDefined();
+    expect(
+      screen.queryByRole("button", { name: /parse 1|approve|send again/i }),
+    ).toBeNull();
+  },
+);

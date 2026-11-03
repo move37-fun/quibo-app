@@ -107,7 +107,12 @@ function isOutstanding(f: ParseFileView, live: LiveState | undefined): boolean {
   ) {
     return false;
   }
-  return f.status !== "reconciled";
+  return ![
+    "reconciled",
+    "running_balances_verified",
+    "source_verification_pending",
+    "source_verification_failed",
+  ].includes(f.status);
 }
 
 export function ParseRunner({
@@ -292,15 +297,16 @@ export function ParseRunner({
                     : state.report.outcome === "reconciled"
                       ? "Reconciled"
                       : "Failed"
-                  : file.status === "reconciled"
-                    ? "Reconciled"
-                    : file.status === "failed"
-                      ? "Failed"
-                      : file.status === "held"
-                        ? "Held (excluded)"
-                        : file.status === "no_file"
-                          ? "No stored file"
-                          : "Not parsed",
+                  : (sourceStatusLabel(file.status) ??
+                    (file.status === "reconciled"
+                      ? "Reconciled"
+                      : file.status === "failed"
+                        ? "Failed"
+                        : file.status === "held"
+                          ? "Held (excluded)"
+                          : file.status === "no_file"
+                            ? "No stored file"
+                            : "Not parsed")),
           action:
             enabled && !readFailed && reconciled && file.path && !running ? (
               <Button
@@ -405,6 +411,12 @@ function describe(
       : { text: detailText(r.reconCode, r.detail), tone: "bad" };
   }
 
+  const sourceLabel = sourceStatusLabel(file.status);
+  if (sourceLabel)
+    return {
+      text: sourceLabel,
+      tone: file.status === "source_verification_failed" ? "bad" : "ok",
+    };
   switch (file.status) {
     case "reconciled":
       return { text: "Reconciled", tone: "ok" };
@@ -421,4 +433,17 @@ function describe(
 function detailText(code: string | null, detail: string | null): string {
   if (code && detail) return `${code}: ${detail}`;
   return code ?? detail ?? "Failed";
+}
+
+function sourceStatusLabel(status: ParseFileView["status"]): string | null {
+  switch (status) {
+    case "source_verification_pending":
+      return "Checking statement against source";
+    case "running_balances_verified":
+      return "Running balances verified";
+    case "source_verification_failed":
+      return "Source check could not validate this statement";
+    default:
+      return null;
+  }
 }

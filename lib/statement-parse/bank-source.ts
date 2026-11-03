@@ -1,4 +1,10 @@
-import { PDF, type PDFPage } from "@libpdf/core";
+import {
+  PDF,
+  type PDFPage,
+  PdfArray,
+  type PdfObject,
+  PdfStream,
+} from "@libpdf/core";
 import { bankSourceRowsDigest } from "./bank-source-digest";
 
 type ExtractedChar = ReturnType<
@@ -245,6 +251,85 @@ function appendRow(
 }
 
 /** No model fields are consulted while enumerating the source pages and rows. */
+/** Bounded direct-text support. Reject drawing features whose visibility the text
+ * extractor cannot establish. Conservative false rejections are intentional. */
+function requireVisibleTextPage(pdf: PDF, page: PDFPage) {
+  const resources = page.getResources();
+  const media = page.getMediaBox(),
+    crop = page.getCropBox();
+  if (
+    ["x", "y", "width", "height"].some(
+      (key) =>
+        media[key as keyof typeof media] !== crop[key as keyof typeof crop],
+    )
+  )
+    refuse("unsupported_pdf");
+  if (
+    page.rotation ||
+    ["XObject", "ExtGState", "Pattern", "Shading", "Properties"].some((key) =>
+      resources.has(key),
+    ) ||
+    page.dict.has("Annots") ||
+    pdf.getCatalog().has("OCProperties")
+  )
+    refuse("unsupported_pdf");
+  const resolve = (ref: Parameters<typeof pdf.context.resolve>[0]) =>
+    pdf.context.resolve(ref);
+  const fonts = resources.getDict("Font", resolve);
+  if (fonts)
+    for (const [key] of fonts)
+      if (
+        fonts.getDict(key.value, resolve)?.getName("Subtype")?.value === "Type3"
+      )
+        refuse("unsupported_pdf");
+  let bytes = 0;
+  const check = (object: PdfObject | undefined, depth = 0): void => {
+    if (depth > 8) refuse("unsupported_pdf");
+    if (object?.type === "ref") {
+      check(resolve(object) ?? undefined, depth + 1);
+      return;
+    }
+    if (object instanceof PdfArray) {
+      for (const item of object) check(item, depth + 1);
+      return;
+    }
+    if (!(object instanceof PdfStream)) refuse("unsupported_pdf");
+    const decoded = object.getDecodedData();
+    bytes += decoded.byteLength;
+    if (bytes > 20 * 1024 * 1024) refuse("resource_limit");
+    const content = new TextDecoder("latin1").decode(decoded);
+    // Raw lexical screening deliberately also rejects suspicious tokens in strings.
+    // This cannot silently interpret unsupported paint/clipping/opacity as visible.
+    if (
+      content.includes("%") ||
+      /(?:^|[\s\0()[\]<>/])(?:Tr|gs|W\*?|f\*?|F|B\*?|b\*?|sh|Do|BI|BDC|BMC|scn?|SCN?|cs|CS)(?=$|[\s\0()[\]<>/])/.test(
+        content,
+      )
+    )
+      refuse("unsupported_pdf");
+    const num = "([+-]?(?:\\d*\\.\\d+|\\d+))";
+    const color = new RegExp(
+      `(?:^|[\\s\\0])${num}(?:[\\s\\0]+${num})?(?:[\\s\\0]+${num})?(?:[\\s\\0]+${num})?[\\s\\0]+(g|rg|k)(?=$|[\\s\\0])`,
+      "g",
+    );
+    for (const match of content.matchAll(color)) {
+      const values = match
+        .slice(1, 5)
+        .filter((value) => value !== undefined)
+        .map(Number);
+      if (
+        match[5] === "g"
+          ? values.length !== 1 || values[0] > 0.8
+          : match[5] === "rg"
+            ? values.length !== 3 || values.every((value) => value > 0.8)
+            : values.length !== 4 || values[3] < 0.2
+      )
+        refuse("unsupported_pdf");
+    }
+  };
+  check(page.dict.get("Contents"));
+}
+
 async function extractSource(
   bytes: Uint8Array,
 ): Promise<{ source: Source; pageCount: number; pageNumberCue: boolean }> {
@@ -267,8 +352,7 @@ async function extractSource(
   for (const [index, page] of pdf.getPages().entries()) {
     // Initial support is direct text tables only. Images/Form XObjects could
     // contain an additional unenumerated ledger, so they cannot be ignored.
-    if (page.rotation || page.getResources().has("XObject"))
-      refuse("unsupported_pdf");
+    requireVisibleTextPage(pdf, page);
     const extracted = page.extractText();
     characters += extracted.lines.reduce(
       (sum, l) => sum + l.spans.reduce((n, s) => n + s.chars.length, 0),
