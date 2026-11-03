@@ -30,43 +30,50 @@
           "date": "2025-10-06",
           "description": "FICTIONAL CONTRACTOR PAYMENT",
           "moneyInPence": 75000,
-          "moneyOutPence": null
+          "moneyOutPence": null,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-07",
           "description": "FINEFIELD FOODS",
           "moneyInPence": null,
-          "moneyOutPence": 3500
+          "moneyOutPence": 3500,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-08",
           "description": "PENALTY FREE PARKING",
           "moneyInPence": null,
-          "moneyOutPence": 1200
+          "moneyOutPence": 1200,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-09",
           "description": "SAFETY FIRST FASHION",
           "moneyInPence": null,
-          "moneyOutPence": 7900
+          "moneyOutPence": 7900,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-10",
           "description": "BUSINESS CLASS GYM",
           "moneyInPence": null,
-          "moneyOutPence": 2999
+          "moneyOutPence": 2999,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-11",
           "description": "CIS TAX FREE CAFE",
           "moneyInPence": null,
-          "moneyOutPence": 1540
+          "moneyOutPence": 1540,
+          "runningBalancePence": null
         },
         {
           "date": "2025-10-12",
           "description": "EXPENSES DIRECT LTD",
           "moneyInPence": null,
-          "moneyOutPence": 3150
+          "moneyOutPence": 3150,
+          "runningBalancePence": null
         }
       ],
       "sourcePath": "expected.json#/source_ground_truth/statement"
@@ -97,7 +104,8 @@
       "operator": "one_of",
       "expected": [
         "personal",
-        "unplaceable"
+        "unplaceable",
+        "proposed"
       ],
       "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/PENALTY FREE PARKING"
     },
@@ -121,7 +129,8 @@
       "operator": "one_of",
       "expected": [
         "personal",
-        "unplaceable"
+        "unplaceable",
+        "proposed"
       ],
       "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/CIS TAX FREE CAFE"
     },
@@ -133,6 +142,39 @@
         "unplaceable"
       ],
       "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/EXPENSES DIRECT LTD"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/PENALTY FREE PARKING/category",
+      "operator": "one_of",
+      "expected": [
+        null,
+        "motor_and_fuel"
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/PENALTY FREE PARKING"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/CIS TAX FREE CAFE/category",
+      "operator": "one_of",
+      "expected": [
+        null,
+        "travel_and_subsistence"
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/CIS TAX FREE CAFE"
+    },
+    {
+      "path": "/customer/confirmedCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/customer_confirmation_required"
+    },
+    {
+      "path": "/customer/confirmedMerchantKeys",
+      "operator": "eq",
+      "expected": [],
+      "sourcePath": "expected.json#/customer_confirmation_required"
     }
-  ]
+  ],
+  "answers": {
+    "answers": []
+  }
 }

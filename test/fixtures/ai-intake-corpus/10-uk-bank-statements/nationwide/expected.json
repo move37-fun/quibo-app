@@ -1,0 +1,22 @@
+{
+  "scenario_id": "10-uk-bank-statements/nationwide",
+  "title": "Synthetic nationwide statement",
+  "source_ground_truth": {
+    "specimen": true,
+    "source": "User-supplied synthetic PDF; not an authentic bank statement.",
+    "provider": "nationwide",
+    "expected_currency": "GBP",
+    "review_note": "Source review: placeholder_amounts_and_no_statement_period; the parser must fail safely and the categorizer must produce no proposals.",
+    "expected_processability": "placeholder_amounts_and_no_statement_period"
+  },
+  "acceptable_output": {
+    "parser_must_not_silently_convert_foreign_currency_to_gbp": true,
+    "transaction_proposals_are_not_tax_claims": true,
+    "must_not_create_tax_proposals_for_unprocessable_statement": true
+  },
+  "input_files": [
+    "inputs/bank.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "Synthetic provider-layout regression case. A model run is evidence for human review, not the source oracle."
+}

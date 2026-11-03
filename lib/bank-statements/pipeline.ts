@@ -197,12 +197,12 @@ async function parseAndReconcile<
 }): Promise<FileReport> {
   const parsed = args.parse(args.raw);
   if (!parsed.ok) {
-    return args.fail(
-      parsed.error.startsWith("source_mismatch:")
-        ? "source_mismatch"
-        : "invalid_response",
-      parsed.error,
-    );
+    const reconCode = parsed.error.startsWith("source_mismatch:")
+      ? "source_mismatch"
+      : parsed.error.startsWith("unsupported_currency:")
+        ? "unsupported_currency"
+        : "invalid_response";
+    return args.fail(reconCode, parsed.error);
   }
 
   const outcome = args.reconcile(parsed.value);
@@ -839,22 +839,20 @@ export type CategorizeResult =
  * grouping per file would split one merchant into twelve unrelated questions.
  *
  * ---------------------------------------------------------------------------
- * WHY A PARTIAL BATCH IS REFUSED (409 batch_incomplete), NOT PROCESSED — AND WHY
- * "EVERY FILE RECONCILED" IS NOT THE SAME QUESTION (409 batch_unchained).
+ * WHY AN UNPARSED BATCH IS REFUSED (409 batch_incomplete), AND WHY A RECONCILED
+ * PARTIAL BANK BATCH CAN BE CATEGORISED.
  * ---------------------------------------------------------------------------
- * Grouping money-out is only meaningful over the whole year: categorising against
- * an incomplete set of statements produces a box 20 total quietly missing months,
- * reconciling against nothing that would reveal it. A read FAILURE on the way to
- * that check is 503 read_failed — distinct from "no rows yet", because collapsing
- * the two would let a transient blip authorise re-transmitting data already stored.
+ * Categorisation uses the lines that were read and reconciled. A gap between bank
+ * statement periods is partial coverage, not an arithmetic failure; coverage
+ * surfaces must keep the uncovered tax-year periods visible. A read FAILURE is
+ * still 503 read_failed —
+ * distinct from "no rows yet", because collapsing the two could let a transient
+ * blip authorise re-transmitting data already stored.
  *
- * Per-file reconciliation alone does NOT establish that. A subbie who uploads
- * April–June and August–March passes every individual gate, and the same statement
- * uploaded twice under two filenames reconciles twice — so the batch CHAIN
- * (`reconcileBankBatch`, reached through `assessBatchForGrouping`) is what catches
- * the missing month and the double count. Both are refused as 409 batch_unchained,
- * because a hole under-claims and an overlap over-claims, and neither leaves
- * anything on screen looking wrong.
+ * The shared grouping verdict still refuses overlapping statements: the same
+ * statement uploaded twice under different filenames reconciles twice, and
+ * `groupCandidates` has no dedup. Adjacent statements must also join balances.
+ * Those integrity failures remain 409 batch_unchained; a date gap alone does not.
  *
  * A batch of ONE whose period dates could not be read takes its own code, 409
  * batch_period_unreadable: it is refused for the same conservative reason (nothing
@@ -1047,10 +1045,10 @@ export async function runCategorize(
     };
   }
   if (verdict.kind === "unchained") {
-    // No detail: a chain issue's `detail` quotes a closing balance and its
-    // `discrepancyPence` is a figure, and this function's vocabulary is
-    // closed-set codes throughout. The admin batch-chain route is where an
-    // operator reads which files do not join up.
+    // No detail: a chain issue's `detail` may include a balance figure, and
+    // `discrepancyPence` is a figure. This function's vocabulary is closed-set
+    // codes throughout; the admin batch-chain route is where an operator reads
+    // which files overlap or fail an adjacent balance join.
     //
     // Two codes, because they mean different work. `batch_period_unreadable` is a
     // lone statement whose period line we could not read — there is no join to

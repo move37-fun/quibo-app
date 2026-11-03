@@ -155,6 +155,7 @@ function modelResponse(over: Record<string, unknown> = {}): string {
   return JSON.stringify({
     accountLabel: "Current Account",
     accountNumberLast4: "1234",
+    statementCurrency: "GBP",
     periodStart: "2025-04-06",
     periodEnd: "2025-05-05",
     openingBalance: "1000.00",
@@ -262,8 +263,8 @@ function failedCardRowFor(filePath: string) {
  * Two files whose statements each reconcile on their own but do NOT form a run: the
  * SAME period under two filenames — the same statement uploaded twice, which
  * `groupMoneyOut` has no dedup for, so its lines would be counted twice. That is the
- * over-claim half of the `unchained` verdict; the under-claim half (a missing month)
- * is told apart from it where the rule lives, in parsed-status.test.ts.
+ * over-claim half of the `unchained` verdict. Date gaps are now allowed as partial
+ * coverage; parsed-status.test.ts pins that rule and continues to reject overlaps.
  */
 function brokenChainRows() {
   return [reconciledRowFor(FILE_PATH), reconciledRowFor(FILE_B)];
@@ -1187,6 +1188,33 @@ describe("runParseFile", () => {
         expect.objectContaining({ sourceType: "bank", outcome: "failed" }),
       );
     });
+
+    it("stores an unsupported-currency refusal with its own code", async () => {
+      sendStatementForParse.mockResolvedValue({
+        ok: true,
+        text: modelResponse({ statementCurrency: "other" }),
+        usage: null,
+      });
+
+      const result = await runParseFile({
+        batchId: BATCH,
+        index: 0,
+        force: false,
+        actor: null,
+      });
+
+      expect(result).toMatchObject({
+        kind: "ok",
+        report: { outcome: "failed", reconCode: "unsupported_currency" },
+      });
+      expect(recordParsedStatement).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceType: "bank",
+          outcome: "failed",
+          reconCode: "unsupported_currency",
+        }),
+      );
+    });
   });
 });
 
@@ -1535,6 +1563,29 @@ describe("runCategorize", () => {
     // No audit row and no transmission: the refusal is reached before either.
     expect(logAdminAction).not.toHaveBeenCalled();
     expect(sendGroupsForCategorize).not.toHaveBeenCalled();
+  });
+
+  it("categorises reconciled bank statements across an uncovered date gap", async () => {
+    const first = modelResponse({
+      periodStart: "2025-04-06",
+      periodEnd: "2025-05-05",
+    });
+    const second = modelResponse({
+      periodStart: "2025-06-06",
+      periodEnd: "2025-07-05",
+      openingBalance: "1150.00",
+      closingBalance: "1150.00",
+      transactions: [],
+    });
+    getParsedStatementsForBatch.mockResolvedValue([
+      reconciledRowFor(FILE_PATH, first),
+      reconciledRowFor(FILE_B, second),
+    ]);
+
+    await expect(
+      runCategorize({ batchId: BATCH, force: false, actor: null }),
+    ).resolves.toMatchObject({ kind: "ok" });
+    expect(sendGroupsForCategorize).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a lone undated statement as batch_period_unreadable, NOT unchained", async () => {

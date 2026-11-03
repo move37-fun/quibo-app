@@ -1,0 +1,21 @@
+{
+  "scenario_id": "10-uk-bank-statements/barclays",
+  "title": "Synthetic barclays statement",
+  "source_ground_truth": {
+    "specimen": true,
+    "source": "User-supplied synthetic PDF; not an authentic bank statement.",
+    "provider": "barclays",
+    "expected_currency": "GBP",
+    "review_note": "Source review: a complete single-account GBP transaction ledger is present; verify parsed rows and category proposals against the printed statement.",
+    "expected_processability": "processable"
+  },
+  "acceptable_output": {
+    "parser_must_not_silently_convert_foreign_currency_to_gbp": true,
+    "transaction_proposals_are_not_tax_claims": true
+  },
+  "input_files": [
+    "inputs/bank.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "Synthetic provider-layout regression case. A model run is evidence for human review, not the source oracle."
+}

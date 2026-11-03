@@ -1,0 +1,26 @@
+{
+  "scenario_id": "10-uk-bank-statements/halifax",
+  "title": "Synthetic halifax statement",
+  "source_ground_truth": {
+    "specimen": true,
+    "source": "User-supplied synthetic PDF; not an authentic bank statement.",
+    "provider": "halifax",
+    "expected_currency": "GBP",
+    "review_note": "Source review: the displayed £542.40 balance already includes the first £520.87 credit; no independent preceding opening is printed. Rewriting it to £21.53 would manufacture evidence. The ledger also extends beyond the printed period end. Reject safely; never categorize this inconsistent historical specimen.",
+    "expected_processability": "missing_independent_balance_evidence"
+  },
+  "acceptable_output": {
+    "parser_must_not_silently_convert_foreign_currency_to_gbp": true,
+    "transaction_proposals_are_not_tax_claims": true,
+    "must_not_create_tax_proposals_for_unprocessable_statement": true,
+    "accepted_codes": [
+      "missing_balances",
+      "balance_mismatch"
+    ]
+  },
+  "input_files": [
+    "inputs/bank.pdf"
+  ],
+  "result_type": "live_model_probe",
+  "note": "Synthetic provider-layout regression case. A model run is evidence for human review, not the source oracle."
+}

@@ -194,6 +194,17 @@ describe("nextStep", () => {
     });
   });
 
+  it("categorises when reconciled bank statements have an uncovered date gap", () => {
+    const june = bankStatement({
+      periodStart: "2025-06-06",
+      periodEnd: "2025-07-05",
+    });
+
+    expect(
+      nextStep([reconciledBank(jan), reconciledBank(june)], untouched),
+    ).toEqual({ kind: "run", step: { kind: "categorise" } });
+  });
+
   it("finishes without categorising when every failed file was held", () => {
     expect(nextStep([{ kind: "held", source: "bank" }], untouched)).toEqual({
       kind: "done",

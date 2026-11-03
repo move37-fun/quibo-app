@@ -3085,6 +3085,36 @@ it("shows the AI processing reason beside a failed bank statement picker", async
   ).toBeTruthy();
 });
 
+it("explains that non-GBP statements cannot be processed as pounds", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    json: async () =>
+      progress({
+        files: [
+          {
+            name: "bank.pdf",
+            family: "bank",
+            state: "unreadable",
+            reason: "unsupported_currency",
+            removeRef: "bank-ref",
+          },
+        ],
+      }),
+  });
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      familiesDefaultOpen={true}
+    />,
+  );
+  expect(
+    await screen.findByText(
+      /Quibo can only process statements in pounds sterling\. Please upload a GBP-only statement\./,
+    ),
+  ).toBeTruthy();
+});
+
 it("explains the amount-free row without blaming the upload", async () => {
   fetchMock.mockResolvedValue({
     ok: true,

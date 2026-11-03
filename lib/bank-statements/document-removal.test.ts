@@ -46,6 +46,7 @@ function reading(
 ): ParsedStatementRecord {
   const parsed = parseBankStatementResponse(
     JSON.stringify({
+      statementCurrency: "GBP",
       accountLabel: "Bank",
       accountNumberLast4: "1234",
       periodStart: `2025-${month}-01`,
@@ -143,7 +144,7 @@ describe("removal category reuse", () => {
     ).toEqual({ kind: "run", step: { kind: "categorise" } });
   });
 
-  it("blocks a broken statement chain even when every file has a saved reading", async () => {
+  it("allows proposal reuse across a date gap when every file has a saved reading", async () => {
     const july = reading("july", "07", "70.00", "60.00", "Shell");
     const original = {
       ...previous,
@@ -161,8 +162,8 @@ describe("removal category reuse", () => {
     expect(h.rpc).not.toHaveBeenCalled();
     const statuses = summarizeParsedFiles(["april", "july"], [april, july]);
     expect(nextStep(statuses, { attempted: false })).toEqual({
-      kind: "stop",
-      reason: "batch_unchained",
+      kind: "run",
+      step: { kind: "categorise" },
     });
   });
 

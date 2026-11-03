@@ -145,6 +145,8 @@ const REASON_COPY: Record<ParseFailureReason, string> = {
     "Some of the pages were too blurry to read. A clear PDF from your banking app works best.",
   wrong_document:
     "We could not tell what kind of document this is. Please check it is a bank or credit card statement and send it again.",
+  unsupported_currency:
+    "Quibo can only process statements in pounds sterling. Please upload a GBP-only statement.",
   generic:
     "Something went wrong on our end while we were checking this one. Please send it again and we will take another look.",
 };

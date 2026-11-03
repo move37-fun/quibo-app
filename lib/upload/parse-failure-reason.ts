@@ -23,6 +23,7 @@ export type ParseFailureReason =
   | "ai_response"
   | "payment_amount_missing"
   | "wrong_document"
+  | "unsupported_currency"
   | "generic";
 
 /**
@@ -41,6 +42,7 @@ const REASON_FOR: Record<string, ParseFailureReason> = {
   declared_unreadable: "unreadable_pages",
   invalid_response: "ai_response",
   source_mismatch: "wrong_document",
+  unsupported_currency: "unsupported_currency",
   file_unavailable: "generic",
   transport_failed: "generic",
 };
