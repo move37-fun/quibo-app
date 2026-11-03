@@ -8,6 +8,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import {
   assessStatementTransmission,
+  beginControlledAiRequest,
   beginGuardedStatementRequest,
 } from "./ai-transmission-guard";
 
@@ -81,3 +82,29 @@ it("migration locks fingerprint before testing ledger and consuming one permit",
   expect(sql).toContain("a.parsed is not null");
   expect(sql).toContain("'missing_fingerprint'");
 });
+
+for (const controlled of [false, true]) {
+  it(`binds bank execution evidence to ${controlled ? "controlled" : "guarded"} admission`, async () => {
+    rpc.mockResolvedValue({ data: { kind: "begun" }, error: null });
+    const request = {
+      ...input,
+      context: {
+        ...input.context,
+        bankParseExecutionId: "66666666-6666-4666-8666-666666666666",
+      },
+    };
+    await (controlled
+      ? beginControlledAiRequest(request)
+      : beginGuardedStatementRequest(request));
+    expect(rpc).toHaveBeenCalledWith("begin_bank_execution_request", {
+      p_execution_id: request.context.bankParseExecutionId,
+      p_controlled: controlled,
+      p_request: expect.objectContaining({
+        id: input.id,
+        documentId: input.context.documentId,
+        sha256: input.sha256,
+        stage: "bank_parse",
+      }),
+    });
+  });
+}

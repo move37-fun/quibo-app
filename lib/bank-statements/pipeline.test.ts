@@ -60,6 +60,14 @@ vi.mock("@/lib/env", () => ({
     key === "ANTHROPIC_API_KEY" ? state.apiKey : undefined,
 }));
 
+const beginBankParseExecution = vi.fn();
+const finishBankParseExecution = vi.fn();
+vi.mock("@/lib/bank-statements/prompt-recovery", () => ({
+  beginBankParseExecution: (...args: unknown[]) =>
+    beginBankParseExecution(...args),
+  finishBankParseExecution: (...args: unknown[]) =>
+    finishBankParseExecution(...args),
+}));
 const logAdminAction = vi.fn();
 const resolveLivePromptVersion = vi.fn();
 const resolveTestPromptVersion = vi.fn();
@@ -370,11 +378,19 @@ function cardModelResponse(over: Record<string, unknown> = {}): string {
 const CARD_RECONCILING_JSON = cardModelResponse();
 
 beforeEach(() => {
+  beginBankParseExecution.mockReset().mockResolvedValue({
+    id: "execution-1",
+    generation: 0,
+    promptVersionId: "bank_parse",
+    promptSha256: "a".repeat(64),
+  });
+  finishBankParseExecution.mockReset().mockResolvedValue(true);
   resolveLivePromptVersion.mockReset();
   resolveLivePromptVersion.mockImplementation(async (kind: string) => ({
     id: kind,
     kind,
     text: "synthetic prompt",
+    contentSha256: "a".repeat(64),
     status: "published",
   }));
   resolveTestPromptVersion.mockReset();
@@ -1978,5 +1994,76 @@ describe("runCategorize", () => {
         systemActor: true,
       }),
     );
+  });
+});
+
+describe("live bank execution fence", () => {
+  const input = { batchId: BATCH, index: 0, force: false, actor: null };
+  it("refuses before fetching when execution registration fails", async () => {
+    beginBankParseExecution.mockResolvedValue(null);
+    expect(await runParseFile(input)).toMatchObject({
+      kind: "refused",
+      code: "execution_unavailable",
+    });
+    expect(createSignedUrl).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+  });
+  it("carries execution evidence until the parse result is durable", async () => {
+    recordParsedStatement.mockImplementation(async () => {
+      expect(finishBankParseExecution).not.toHaveBeenCalled();
+      return true;
+    });
+    expect(await runParseFile(input)).toMatchObject({
+      kind: "ok",
+      report: { stored: true },
+    });
+    expect(sendStatementForParse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        costContext: expect.objectContaining({
+          bankParseExecutionId: "execution-1",
+        }),
+      }),
+    );
+    expect(recordParsedStatement).toHaveBeenCalledWith(
+      expect.objectContaining({ bankParseExecutionId: "execution-1" }),
+    );
+    expect(finishBankParseExecution).toHaveBeenCalledWith("execution-1");
+  });
+  it("refuses a prompt that differs from the registered pin", async () => {
+    beginBankParseExecution.mockResolvedValue({
+      id: "execution-1",
+      generation: 1,
+      promptVersionId: "other",
+      promptSha256: "b".repeat(64),
+    });
+    expect(await runParseFile(input)).toMatchObject({
+      kind: "refused",
+      code: "prompt_unavailable",
+    });
+    expect(sendStatementForParse).not.toHaveBeenCalled();
+    expect(finishBankParseExecution).toHaveBeenCalled();
+  });
+  it("retains an unfinished invocation when finalization fails", async () => {
+    finishBankParseExecution.mockResolvedValue(false);
+    expect(await runParseFile(input)).toMatchObject({
+      kind: "refused",
+      code: "execution_unfinished",
+    });
+  });
+  it("finalizes after a fetch exception and preserves the exception", async () => {
+    vi.mocked(fetch).mockRejectedValue(new Error("offline"));
+    await expect(runParseFile(input)).rejects.toThrow("offline");
+    expect(finishBankParseExecution).toHaveBeenCalledWith("execution-1");
+  });
+  it("skips bank tracking for card parses", async () => {
+    getBatch.mockResolvedValue({
+      id: BATCH,
+      leadId: LEAD,
+      files: [makeFile(FILE_PATH, 100, "application/pdf", "credit_card")],
+    });
+    expect(await runParseFile(input)).toMatchObject({ kind: "ok" });
+    expect(beginBankParseExecution).not.toHaveBeenCalled();
+    expect(finishBankParseExecution).not.toHaveBeenCalled();
   });
 });

@@ -28,6 +28,7 @@ export interface ParsedStatementRow {
   /** Exact rendered instruction sent; null means no model call occurred. */
   promptText?: string | null;
   testRunId?: string;
+  bankParseExecutionId?: string;
 }
 
 export interface ParsedStatementRecord
@@ -61,6 +62,9 @@ export async function recordParsedStatement(
       schemaSha256: evidence.schemaSha256,
       ruleVersion: evidence.ruleVersion,
       testRunId: row.testRunId,
+      ...(row.bankParseExecutionId
+        ? { bankParseExecutionId: row.bankParseExecutionId }
+        : {}),
     });
     return true;
   } catch (err) {

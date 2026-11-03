@@ -196,3 +196,32 @@ it("throws on a failed read instead of treating it as no attempts", async () => 
     listDocumentParseAttempts({ documentId: "d1" }, client),
   ).rejects.toThrow("Could not read document parse attempts");
 });
+
+it("binds durable bank parse evidence to the registered execution", async () => {
+  const insert = vi.fn(() => ({
+    select: () => ({
+      single: async () => ({ data: { id: "attempt" }, error: null }),
+    }),
+  }));
+  await recordDocumentParseAttempt(
+    {
+      documentId: "doc",
+      documentType: "bank",
+      leadId: "lead",
+      outcome: "failed",
+      reconCode: "missing_balances",
+      detail: null,
+      parsed: null,
+      model: "model",
+      usage: null,
+      promptSha256: null,
+      schemaSha256: null,
+      ruleVersion: null,
+      bankParseExecutionId: "execution",
+    },
+    { from: () => ({ insert }) } as unknown as SupabaseClient,
+  );
+  expect(insert).toHaveBeenCalledWith(
+    expect.objectContaining({ bank_parse_execution_id: "execution" }),
+  );
+});
