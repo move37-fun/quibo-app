@@ -180,7 +180,7 @@ export function ParseFieldReview({
         </p>
         <div
           data-slot="admin-table-frame"
-          className="max-h-[36rem] overflow-auto rounded-lg border"
+          className="max-h-[36rem] overflow-auto"
         >
           <Table columns={["field", "ai", "verified", "actions"]}>
             <AdminTableHeader>

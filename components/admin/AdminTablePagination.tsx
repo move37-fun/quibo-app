@@ -1,6 +1,7 @@
 "use client";
 
-import { useId } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -10,6 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ADMIN_ROW_LIMITS, adminRowLimit } from "@/config/admin-tables";
+import { usePagination } from "@/hooks/use-pagination";
 
 /** One footer for loaded collections and server-paged admin tables. */
 export function AdminTablePagination({
@@ -19,6 +21,7 @@ export function AdminTablePagination({
   onPageChange,
   onPageSizeChange,
   disabled = false,
+  notice,
 }: {
   page: number;
   pageSize: number;
@@ -26,68 +29,103 @@ export function AdminTablePagination({
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
   disabled?: boolean;
+  notice?: ReactNode;
 }) {
   const id = useId();
-  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const navRef = useRef<HTMLElement>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const node = navRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setCompact(entry.contentRect.width <= 520);
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const pageCount = Math.max(1, Math.ceil(total / pageSize));
+  const { pages, showLeftEllipsis, showRightEllipsis } = usePagination({
+    currentPage: page + 1,
+    totalPages: pageCount,
+    paginationItemsToDisplay: compact ? 3 : 5,
+  });
   return (
     <nav
+      ref={navRef}
       aria-label="Table pagination"
-      className="flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground"
+      className="flex w-full flex-wrap items-center justify-between gap-x-6 gap-y-3 text-sm text-muted-foreground @max-[720px]:justify-center"
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="tabular-nums">
+      <div className="flex shrink-0 items-center gap-1.5">
+        <label htmlFor={id} className="text-xs">
+          Rows per page
+        </label>
+        <Select
+          value={String(pageSize)}
+          disabled={disabled}
+          onValueChange={(value) => onPageSizeChange(adminRowLimit(value))}
+        >
+          <SelectTrigger
+            id={id}
+            size="sm"
+            className="w-16"
+            aria-label="Rows per page"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ADMIN_ROW_LIMITS.map((size) => (
+              <SelectItem key={size} value={String(size)}>
+                {size}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="flex grow flex-wrap items-center justify-end gap-x-3 gap-y-1 whitespace-nowrap @max-[520px]:w-full @max-[520px]:grow-0 @max-[520px]:justify-center">
+        <span className="tabular-nums" aria-live="polite">
           {total === 0
             ? "No rows"
-            : `${page * pageSize + 1}–${Math.min((page + 1) * pageSize, total)} of ${total}`}
+            : `Showing ${page * pageSize + 1} to ${Math.min((page + 1) * pageSize, total)} of ${total} entries`}
         </span>
-        <div className="flex items-center gap-1.5">
-          <label htmlFor={id} className="text-xs">
-            Rows per page
-          </label>
-          <Select
-            value={String(pageSize)}
-            disabled={disabled}
-            onValueChange={(value) => onPageSizeChange(adminRowLimit(value))}
-          >
-            <SelectTrigger
-              id={id}
-              size="sm"
-              className="w-16"
-              aria-label="Rows per page"
-            >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {ADMIN_ROW_LIMITS.map((size) => (
-                <SelectItem key={size} value={String(size)}>
-                  {size}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {notice ? (
+          <span className="text-xs text-amber-600 dark:text-amber-500">
+            {notice}
+          </span>
+        ) : null}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex w-fit items-center justify-center gap-1 @max-[720px]:mx-auto @max-[720px]:w-full">
         <Button
           variant="outline"
-          size="sm"
+          size="icon-sm"
           disabled={disabled || page === 0}
           onClick={() => onPageChange(page - 1)}
           aria-label="Previous page"
         >
-          Previous
+          <ChevronLeft />
         </Button>
-        <span className="text-xs tabular-nums">
-          Page {page + 1} of {pages}
-        </span>
+        {showLeftEllipsis ? <span className="px-1">…</span> : null}
+        {pages.map((number) => (
+          <Button
+            key={number}
+            variant={number === page + 1 ? "default" : "outline"}
+            size="icon-sm"
+            disabled={disabled}
+            onClick={() => onPageChange(number - 1)}
+            aria-label={`Page ${number}`}
+            aria-current={number === page + 1 ? "page" : undefined}
+          >
+            {number}
+          </Button>
+        ))}
+        {showRightEllipsis ? <span className="px-1">…</span> : null}
         <Button
           variant="outline"
-          size="sm"
-          disabled={disabled || page + 1 >= pages}
+          size="icon-sm"
+          disabled={disabled || page + 1 >= pageCount}
           onClick={() => onPageChange(page + 1)}
           aria-label="Next page"
         >
-          Next
+          <ChevronRight />
         </Button>
       </div>
     </nav>

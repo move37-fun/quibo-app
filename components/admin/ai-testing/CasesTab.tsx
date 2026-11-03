@@ -11,7 +11,6 @@ import {
   AdminTableHead,
   AdminTableHeader,
 } from "@/components/admin/AdminTableHeader";
-import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -145,6 +144,14 @@ export function CasesTab({
               ) : (
                 <Table
                   paginate={false}
+                  pagination={{
+                    page,
+                    pageSize,
+                    total,
+                    onPageChange: onPage,
+                    onPageSizeChange,
+                    disabled: busy,
+                  }}
                   columns={["name", "files", "run", "prompts"]}
                 >
                   <AdminTableHeader>
@@ -251,14 +258,6 @@ export function CasesTab({
                   </TableBody>
                 </Table>
               )}
-              <AdminTablePagination
-                page={page}
-                pageSize={pageSize}
-                total={total}
-                onPageChange={onPage}
-                onPageSizeChange={onPageSizeChange}
-                disabled={busy}
-              />
             </CardContent>
           </Card>
         </div>

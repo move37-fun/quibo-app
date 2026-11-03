@@ -12,7 +12,6 @@ import {
   AdminTableHead,
   AdminTableHeader,
 } from "@/components/admin/AdminTableHeader";
-import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import {
   DocumentBatchTable,
   documentCategoryRows,
@@ -269,6 +268,13 @@ export function DocumentsTable({
       </fieldset>
       <Table
         paginate={false}
+        pagination={{
+          page: serverPagination?.page ?? localPage,
+          pageSize: serverPagination?.pageSize ?? pageSize,
+          total: serverPagination?.total ?? inventory.length,
+          onPageChange: navigatePage,
+          onPageSizeChange: (size) => navigatePage(0, size),
+        }}
         columns={[
           "name",
           ...(showLead ? ["lead"] : []),
@@ -382,13 +388,6 @@ export function DocumentsTable({
           );
         })}
       </Table>
-      <AdminTablePagination
-        page={serverPagination?.page ?? localPage}
-        pageSize={serverPagination?.pageSize ?? pageSize}
-        total={serverPagination?.total ?? inventory.length}
-        onPageChange={navigatePage}
-        onPageSizeChange={(size) => navigatePage(0, size)}
-      />
     </div>
   );
 }
