@@ -108,3 +108,27 @@ it("uses the shared controls while preserving saved hidden columns and layout or
   expect(saved.columnSizing.email).toBe(210);
   expect(saved.columnSizing.name).toBe(200);
 });
+
+it("pages through the rows with the shared numbered footer", () => {
+  render(
+    <DataTableClient
+      view={{
+        table: "pagination-test",
+        columns: [{ key: "name", label: "Name" }],
+      }}
+      rows={Array.from({ length: 12 }, (_, index) => ({
+        id: `row-${index + 1}`,
+        name: `Person ${index + 1}`,
+      }))}
+      capped={true}
+      cap={1000}
+    />,
+  );
+
+  expect(screen.getByText("Showing 1 to 10 of 12 entries")).toBeTruthy();
+  expect(screen.getByText("Showing newest 1,000 rows")).toBeTruthy();
+  expect(screen.queryByText("Person 11")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Page 2" }));
+  expect(screen.getByText("Showing 11 to 12 of 12 entries")).toBeTruthy();
+  expect(screen.getByText("Person 11")).toBeTruthy();
+});

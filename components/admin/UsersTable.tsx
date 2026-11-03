@@ -133,7 +133,7 @@ export function UsersTable({ users }: { users: UserRow[] }) {
       <p role="status" className="text-sm text-muted-foreground">
         {filteredUsers.length} of {users.length} users
       </p>
-      <div className="overflow-x-auto rounded-lg border border-border">
+      <div className="min-w-0">
         <Table columns={["name", "email", "role", "joined", "access"]}>
           <AdminTableHeader>
             <TableRow>

@@ -36,7 +36,7 @@ export function AdminThemeProvider({
   children: React.ReactNode;
 }) {
   // SSR + first client render must agree (light), then we reconcile on mount.
-  const [theme, setThemeState] = React.useState<ThemePref>("system");
+  const [theme, setThemeState] = React.useState<ThemePref>("light");
   const [resolved, setResolved] = React.useState<"light" | "dark">("light");
 
   // Load the stored preference once on mount.
@@ -44,7 +44,7 @@ export function AdminThemeProvider({
     const stored =
       (typeof localStorage !== "undefined" &&
         (localStorage.getItem(STORAGE_KEY) as ThemePref | null)) ||
-      "system";
+      "light";
     setThemeState(stored);
   }, []);
 
