@@ -112,6 +112,7 @@ export interface ParseAttemptInput {
   schemaSha256: string | null;
   ruleVersion: string | null;
   testRunId?: string | null;
+  bankParseExecutionId?: string;
 }
 
 export interface ParseAttempt extends ParseAttemptInput {
@@ -152,6 +153,9 @@ export async function recordDocumentParseAttempt(
       schema_sha256: input.schemaSha256,
       rule_version: input.ruleVersion,
       test_run_id: input.testRunId ?? null,
+      ...(input.bankParseExecutionId
+        ? { bank_parse_execution_id: input.bankParseExecutionId }
+        : {}),
     })
     .select("id")
     .single();

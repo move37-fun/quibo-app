@@ -600,3 +600,12 @@ multiset. Changed groups alone are categorised. Copied proposals do not count as
 fresh categorisation attempt: the runner and resume path require complete valid
 coverage before retiring a replacement. Document recovery uses the one-attempt replacement allowance above; the legacy
 technical retry RPC refuses documents that have consumed it. A gap created by removal still blocks the affected chain.
+
+## Failed bank prompt recovery
+
+A published prompt does not replace existing batch pins. The default-closed
+`BANK_PROMPT_RECOVERY_ENABLED` admin control requires exact-manifest review and an
+atomic audit. Live bank parsing registers an execution before fetching bytes; request
+admission and saved attempts retain that identity. Never clear an unfinished execution
+based on elapsed time or bypass the recovery generation fence. See
+[recovery runbook](../../docs/failed-bank-prompt-recovery.md).
