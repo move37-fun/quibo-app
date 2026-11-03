@@ -368,6 +368,8 @@
         "AI_PARSE_ENABLED": "true",
         // Enabled after staged recovery validation and the production execution fences.
         "BANK_PROMPT_RECOVERY_ENABLED": "true",
+        // Independently verify source rows when endpoint balances are absent.
+        "BANK_RUNNING_BALANCE_VALIDATION_ENABLED": "true",
         // Second, DISTINCT disclosure from the parse above — merchant narratives leaving
         // for a model to classify, audited separately as `categorise_proposed`. Kept as
         // its own var precisely so enabling one never implies the other; both are named
@@ -677,7 +679,7 @@
         "AI_PARSE_ENABLED": "true",
         // Reviewed recovery UI, enabled after the execution-fence deployment.
         "BANK_PROMPT_RECOVERY_ENABLED": "true",
-        // Local source verification, enabled after the additive schema deploy.
+        // Independently verify source rows when endpoint balances are absent.
         "BANK_RUNNING_BALANCE_VALIDATION_ENABLED": "true",
         // Expense categorisation ON for staging — the second, distinct disclosure
         // (merchant narratives, not statement images), gated apart from AI_PARSE_ENABLED
