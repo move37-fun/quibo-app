@@ -609,3 +609,9 @@ atomic audit. Live bank parsing registers an execution before fetching bytes; re
 admission and saved attempts retain that identity. Never clear an unfinished execution
 based on elapsed time or bypass the recovery generation fence. See
 [recovery runbook](../../docs/failed-bank-prompt-recovery.md).
+
+- **Rejecting a PDF because a graphics resource exists**: Type3 glyphs, opaque
+  ExtGState and decorative artwork occur in ordinary statements. Inspect invoked
+  operations and retain exact source/visibility checks; prove the actual layout
+  with marked fixtures and private authorized source comparisons before claiming
+  compatibility. Version changed verifier evidence and its SQL consumers together.
