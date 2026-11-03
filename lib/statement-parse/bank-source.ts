@@ -1,11 +1,14 @@
-import {
-  PDF,
-  type PDFPage,
-  PdfArray,
-  type PdfObject,
-  PdfStream,
-} from "@libpdf/core";
+import { PDF, type PDFPage } from "@libpdf/core";
 import { bankSourceRowsDigest } from "./bank-source-digest";
+import {
+  expandPdfLigatures,
+  inspectBankSourcePage,
+} from "./bank-source-graphics";
+import {
+  isCompensationInformation,
+  regulatoryFooterStart,
+} from "./bank-source-regions";
+import { PdfContentError } from "./pdf-content";
 
 type ExtractedChar = ReturnType<
   PDFPage["extractText"]
@@ -22,11 +25,11 @@ import type { ParsedBankStatement, ParsedBankTransaction } from "./types";
 const MAX_BYTES = 15 * 1024 * 1024;
 const MAX_PAGES = 200;
 const MAX_CHARACTERS = 1_000_000;
-const MONEY = /[+-]?(?:£\s*)?\d[\d,]*\.\d{2}\b/;
+const MONEY = /[+-]?(?:£\s*)?\d[\d,]*\.\d{2}\b|[£€$]\s*\d/;
 const DATE_TEXT =
   "(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}/(?:\\d{4}|\\d{2})|\\d{1,2} [A-Za-z]{3,9} \\d{4})";
 const PERIOD = new RegExp(
-  `(?:statement period|period|from)[: ]+(${DATE_TEXT})\\s+(?:to|[-–])\\s+(${DATE_TEXT})`,
+  `^(?:(?:statement period|period|from)[: ]+)?(${DATE_TEXT})\\s+(?:to|[-–])\\s+(${DATE_TEXT})$`,
   "i",
 );
 const MONTHS = [
@@ -84,6 +87,8 @@ type Source = {
   gbp: boolean;
   opening: number | null;
   closing: number | null;
+  totalIn: number | null;
+  totalOut: number | null;
 };
 
 class SourceRejection extends Error {
@@ -94,7 +99,7 @@ class SourceRejection extends Error {
 function refuse(reason: BankSourceReason): never {
   throw new SourceRejection(reason);
 }
-const normal = (s: string) => s.replace(/\s+/g, " ").trim();
+const normal = (s: string) => expandPdfLigatures(s).replace(/\s+/g, " ").trim();
 
 function printedDate(raw: string): string | null {
   const text = normal(raw);
@@ -153,8 +158,8 @@ function header(chars: ExtractedChar[]): Column[] | null {
     ["description", /\b(?:Narrative|Description|Payment details|Details)\b/i],
     ["in", /\b(?:Money in|Paid in|IN|Credits)\b/i],
     ["out", /\b(?:Money out|Paid out|OUT|Debits)\b/i],
-    ["amount", /\bAmount(?: GBP)?\b/i],
-    ["balance", /\bBalance\b/i],
+    ["amount", /(?:\(GBP\) )?\bAmount(?: GBP)?\b/i],
+    ["balance", /(?:\(GBP\) )?\bBalance\b/i],
   ];
   const columns: Column[] = [];
   for (const [name, regex] of definitions) {
@@ -203,31 +208,14 @@ function sourceAmount(text: string): number {
 }
 
 function appendRow(
-  chars: ExtractedChar[],
-  columns: Column[],
+  c: Partial<Record<ColumnName, string>>,
   source: Source,
 ): void {
-  const c = cells(chars, columns);
   const date = printedDate(c.date ?? "");
-  if (!date) {
-    if (
-      c.date ||
-      c.type ||
-      c.in ||
-      c.out ||
-      c.amount ||
-      c.balance ||
-      !c.description ||
-      !source.rows.length
-    )
-      refuse("unsupported_layout");
-    source.rows[source.rows.length - 1].description += ` ${c.description}`;
-    return;
-  }
-  if (!c.description || !c.balance) refuse("unsupported_layout");
+  if (!date || !c.description || !c.balance) refuse("unsupported_layout");
   let moneyInPence: number | null = null;
   let moneyOutPence: number | null = null;
-  if (columns.some((col) => col.name === "amount")) {
+  if ("amount" in c) {
     if (!c.amount) refuse("unsupported_layout");
     const amount = sourceAmount(c.amount);
     if (amount === 0 && !/^[+-]/.test(c.amount)) refuse("unsupported_layout");
@@ -250,88 +238,62 @@ function appendRow(
   if (source.rows.length > MAX_BANK_SOURCE_ROWS) refuse("resource_limit");
 }
 
-/** No model fields are consulted while enumerating the source pages and rows. */
-/** Bounded direct-text support. Reject drawing features whose visibility the text
- * extractor cannot establish. Conservative false rejections are intentional. */
-function requireVisibleTextPage(pdf: PDF, page: PDFPage) {
-  const resources = page.getResources();
-  const media = page.getMediaBox(),
-    crop = page.getCropBox();
-  if (
-    ["x", "y", "width", "height"].some(
-      (key) =>
-        media[key as keyof typeof media] !== crop[key as keyof typeof crop],
-    )
-  )
-    refuse("unsupported_pdf");
-  if (
-    page.rotation ||
-    ["XObject", "ExtGState", "Pattern", "Shading", "Properties"].some((key) =>
-      resources.has(key),
-    ) ||
-    page.dict.has("Annots") ||
-    pdf.getCatalog().has("OCProperties")
-  )
-    refuse("unsupported_pdf");
-  const resolve = (ref: Parameters<typeof pdf.context.resolve>[0]) =>
-    pdf.context.resolve(ref);
-  const fonts = resources.getDict("Font", resolve);
-  if (fonts)
-    for (const [key] of fonts)
-      if (
-        fonts.getDict(key.value, resolve)?.getName("Subtype")?.value === "Type3"
-      )
-        refuse("unsupported_pdf");
-  let bytes = 0;
-  const streams: string[] = [];
-  const check = (object: PdfObject | undefined, depth = 0): void => {
-    if (depth > 8) refuse("unsupported_pdf");
-    if (object?.type === "ref") {
-      check(resolve(object) ?? undefined, depth + 1);
-      return;
-    }
-    if (object instanceof PdfArray) {
-      for (const item of object) check(item, depth + 1);
-      return;
-    }
-    if (!(object instanceof PdfStream)) refuse("unsupported_pdf");
-    const decoded = object.getDecodedData();
-    bytes += decoded.byteLength;
-    if (bytes > 20 * 1024 * 1024) refuse("resource_limit");
-    streams.push(new TextDecoder("latin1").decode(decoded));
-  };
-  check(page.dict.get("Contents"));
-  // Contents arrays share operands and graphics state. Inspect the complete
-  // logical stream, never each physical object in isolation.
-  const content = streams.join("\n");
-  // Raw lexical screening deliberately also rejects suspicious tokens in strings.
-  // This cannot silently interpret unsupported paint/clipping/opacity as visible.
-  if (
-    content.includes("%") ||
-    /(?:^|[\s\0()[\]<>/])(?:Tr|gs|W\*?|f\*?|F|B\*?|b\*?|S|s|sh|Do|BI|BDC|BMC|scn?|SCN?|cs|CS)(?=$|[\s\0()[\]<>/])/.test(
-      content,
-    )
-  )
-    refuse("unsupported_pdf");
-  const num = "([+-]?(?:\\d*\\.\\d+|\\d+))";
-  const color = new RegExp(
-    `(?:^|[\\s\\0])${num}(?:[\\s\\0]+${num})?(?:[\\s\\0]+${num})?(?:[\\s\\0]+${num})?[\\s\\0]+(g|rg|k)(?=$|[\\s\\0])`,
-    "g",
+type TableLine = { chars: ExtractedChar[]; baseline: number };
+function appendTable(
+  lines: TableLine[],
+  columns: Column[],
+  source: Source,
+): void {
+  const records = lines.map((line) => ({
+    ...line,
+    values: cells(line.chars, columns),
+  }));
+  const anchors = records.filter((line) => printedDate(line.values.date ?? ""));
+  if (!anchors.length) refuse("unsupported_layout");
+  const descriptions = anchors.map(
+    () => [] as { baseline: number; text: string }[],
   );
-  for (const match of content.matchAll(color)) {
-    const values = match
-      .slice(1, 5)
-      .filter((value) => value !== undefined)
-      .map(Number);
-    if (
-      match[5] === "g"
-        ? values.length !== 1 || values[0] > 0.8
-        : match[5] === "rg"
-          ? values.length !== 3 || values.every((value) => value > 0.8)
-          : values.length !== 4 || values[3] < 0.2
-    )
-      refuse("unsupported_pdf");
+  for (const record of records) {
+    let index = anchors.indexOf(record);
+    if (index < 0) {
+      if (
+        Object.entries(record.values).some(
+          ([key, value]) => key !== "description" && value,
+        ) ||
+        !record.values.description
+      )
+        refuse("unsupported_layout");
+      const nearest = anchors
+        .map((anchor, index) => ({
+          index,
+          distance: Math.abs(anchor.baseline - record.baseline),
+        }))
+        .sort((a, b) => a.distance - b.distance);
+      if (
+        nearest[1] &&
+        Math.abs(nearest[0].distance - nearest[1].distance) < 0.01
+      )
+        refuse("unsupported_layout");
+      index = nearest[0].index;
+    }
+    if (record.values.description)
+      descriptions[index].push({
+        baseline: record.baseline,
+        text: record.values.description,
+      });
   }
+  anchors.forEach((anchor, index) => {
+    appendRow(
+      {
+        ...anchor.values,
+        description: descriptions[index]
+          .sort((a, b) => b.baseline - a.baseline)
+          .map((line) => line.text)
+          .join(" "),
+      },
+      source,
+    );
+  });
 }
 
 async function extractSource(
@@ -349,15 +311,14 @@ async function extractSource(
     gbp: false,
     opening: null,
     closing: null,
+    totalIn: null,
+    totalOut: null,
   };
   let columns: Column[] | null = null;
   let characters = 0;
   let pageCues = 0;
   for (const [index, page] of pdf.getPages().entries()) {
-    // Initial support is direct text tables only. Images/Form XObjects could
-    // contain an additional unenumerated ledger, so they cannot be ignored.
-    requireVisibleTextPage(pdf, page);
-    const extracted = page.extractText();
+    const extracted = await inspectBankSourcePage(pdf, page);
     const box = page.getCropBox();
     for (const line of extracted.lines) {
       for (const span of line.spans) {
@@ -384,18 +345,81 @@ async function extractSource(
     );
     if (characters > MAX_CHARACTERS) refuse("resource_limit");
     let inTable = false;
-    let pageRows = 0;
+    const tableLines: TableLine[] = [];
     let information = false;
     let cue = false;
     const beforeCount = source.rows.length;
-    for (const line of [...extracted.lines].sort(
-      (a, b) => b.baseline - a.baseline,
-    )) {
-      const chars = line.spans.flatMap((span) => span.chars);
-      const text = normal(positionedText(chars).text);
-      if (!text) continue;
-      if (text === "SYNTHETIC TEST DOCUMENT / NOT A REAL BANK STATEMENT")
-        continue;
+    const lines = [...extracted.lines]
+      .sort((a, b) => b.baseline - a.baseline)
+      .map((line) => {
+        const chars = line.spans.flatMap((span) => span.chars);
+        return {
+          chars,
+          baseline: line.baseline,
+          text: normal(positionedText(chars).text),
+        };
+      })
+      .filter(
+        (line) =>
+          line.text &&
+          line.text !== "SYNTHETIC TEST DOCUMENT / NOT A REAL BANK STATEMENT",
+      );
+    const footerStart = regulatoryFooterStart(lines.map((line) => line.text));
+    if (footerStart !== null) lines.splice(footerStart);
+    if (isCompensationInformation(lines.map((line) => line.text))) continue;
+    const ancillary = lines.some((line) => line.text === "Pot statement");
+    const emptyAncillary =
+      ancillary &&
+      lines.some(
+        (line) =>
+          line.text === "There were no transactions during this period.",
+      );
+    if (ancillary && !emptyAncillary) refuse("unsupported_layout");
+    const summaries = new Set<number>();
+    const summaryLabels = new Set<string>();
+    for (const [i, line] of lines.entries()) {
+      if (!/^[+-]?£[\d,]+\.\d{2}$/.test(line.text)) continue;
+      const labelIndex = lines.findIndex(
+        (candidate, j) =>
+          j > i &&
+          line.baseline - candidate.baseline <= 20 &&
+          /^(Personal Account balance|Balance in Pots|Pot balance|Total outgoings|Total deposits)$/.test(
+            candidate.text,
+          ),
+      );
+      if (labelIndex < 0) continue;
+      const label = lines[labelIndex].text;
+      if (summaryLabels.has(label)) refuse("unsupported_layout");
+      summaryLabels.add(label);
+      const value = sourceAmount(line.text);
+      if (ancillary && value !== 0) refuse("source_mismatch");
+      if (
+        !ancillary &&
+        (label === "Total outgoings" || label === "Total deposits")
+      ) {
+        const key = label === "Total deposits" ? "totalIn" : "totalOut";
+        if (
+          (key === "totalIn" && value < 0) ||
+          (source[key] !== null && source[key] !== Math.abs(value))
+        )
+          refuse("source_mismatch");
+        source[key] = Math.abs(value);
+      }
+      summaries.add(i);
+      summaries.add(labelIndex);
+    }
+    if (
+      ancillary &&
+      (!summaryLabels.has("Pot balance") ||
+        !summaryLabels.has("Total outgoings") ||
+        !summaryLabels.has("Total deposits") ||
+        summaryLabels.size !== 3)
+    )
+      refuse("unsupported_layout");
+    let ancillaryPeriod = false;
+    for (const [lineIndex, line] of lines.entries()) {
+      const { chars, text } = line;
+      if (summaries.has(lineIndex)) continue;
       const pageNumber = /^Page (\d+) (?:of|\/) (\d+)$/i.exec(text);
       if (pageNumber) {
         if (
@@ -408,7 +432,10 @@ async function extractSource(
         pageCues++;
         continue;
       }
+      if (!inTable && /\b(?:GBP|pounds sterling)\b/i.test(text))
+        source.gbp = true;
       const detected = header(chars);
+      if (detected && ancillary) refuse("unsupported_layout");
       if (detected) {
         columns = detected;
         inTable = true;
@@ -418,6 +445,21 @@ async function extractSource(
       if (period && !inTable) {
         const start = printedDate(period[1]);
         const end = printedDate(period[2]);
+        if (ancillary) {
+          if (
+            !start ||
+            !end ||
+            start > end ||
+            !source.periodStart ||
+            !source.periodEnd ||
+            start < source.periodStart ||
+            end > source.periodEnd ||
+            ancillaryPeriod
+          )
+            refuse("source_mismatch");
+          ancillaryPeriod = true;
+          continue;
+        }
         if (
           !start ||
           !end ||
@@ -467,19 +509,39 @@ async function extractSource(
           refuse("unsupported_layout");
         continue;
       }
-      if (!inTable && columns && printedDate(cells(chars, columns).date ?? ""))
+      if (
+        !ancillary &&
+        !inTable &&
+        columns &&
+        printedDate(cells(chars, columns).date ?? "")
+      )
         inTable = true;
       if (inTable && columns) {
-        appendRow(chars, columns, source);
-        pageRows++;
+        tableLines.push({ chars, baseline: line.baseline });
         continue;
       }
       if (MONEY.test(text) || new RegExp(`^${DATE_TEXT}`).test(text))
         refuse("unsupported_layout");
     }
-    if (!information && (!pageRows || source.rows.length === beforeCount))
+    if (tableLines.length && columns) appendTable(tableLines, columns, source);
+    if (ancillary && !ancillaryPeriod) refuse("missing_source_identity");
+    if (extracted.images.length && !information) refuse("unsupported_layout");
+    if (
+      !information &&
+      !emptyAncillary &&
+      (!tableLines.length || source.rows.length === beforeCount)
+    )
       refuse("unsupported_layout");
   }
+  if (
+    (source.totalIn !== null &&
+      source.totalIn !==
+        source.rows.reduce((n, row) => n + (row.moneyInPence ?? 0), 0)) ||
+    (source.totalOut !== null &&
+      source.totalOut !==
+        source.rows.reduce((n, row) => n + (row.moneyOutPence ?? 0), 0))
+  )
+    refuse("source_mismatch");
   if (pageCues && pageCues !== pageCount) refuse("incomplete_pages");
   if (!source.gbp || !source.periodStart || !source.periodEnd || !source.suffix)
     refuse("missing_source_identity");
@@ -535,7 +597,9 @@ export async function verifyBankSource(
     return {
       kind: "rejected",
       reason:
-        error instanceof SourceRejection ? error.reason : "unsupported_pdf",
+        error instanceof SourceRejection || error instanceof PdfContentError
+          ? error.reason
+          : "unsupported_pdf",
     };
   }
 }

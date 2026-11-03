@@ -50,3 +50,10 @@ An included fixture is not a passing live-AI result.
 - [x] Similar names and narrative variants
 - [x] Invented merchant names with misleading tax words
 - [ ] Compare these against a live model and record incorrect guesses.
+
+- PDF graphics: opaque used state; unused resources; Type3 painted glyphs; matching
+  typographic accessibility text; clipping and paint order; altered image metadata.
+- Layout: bare periods; centered descriptions; signed GBP columns; source summary
+  totals; zero-transaction ancillary statement; full regulatory wording.
+- Actual compatibility was privately checked against both authorized PDFs without
+  retaining customer data in fixtures.

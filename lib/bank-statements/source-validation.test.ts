@@ -58,7 +58,7 @@ beforeEach(async () => {
     parseDigest: "a".repeat(64),
     manifestDigest: "b".repeat(64),
     recoveryGeneration: 0,
-    validatorVersion: "2026-11-03.1",
+    validatorVersion: "2026-11-03.2",
     testRunId: null,
   });
   mocks.begin.mockResolvedValue({ kind: "claimed", id: claim });

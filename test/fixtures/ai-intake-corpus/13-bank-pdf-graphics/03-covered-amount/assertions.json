@@ -1,0 +1,42 @@
+{
+  "executor": "live",
+  "runModel": true,
+  "documentTypes": {
+    "inputs/bank.pdf": "bank"
+  },
+  "assertions": [
+    {
+      "path": "/runStatus",
+      "operator": "eq",
+      "expected": "failed",
+      "sourcePath": "expected.json#/source_ground_truth"
+    },
+    {
+      "path": "/documents/0/outcome",
+      "operator": "eq",
+      "expected": "failed",
+      "sourcePath": "expected.json#/source_ground_truth"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/source_ground_truth"
+    },
+    {
+      "path": "/documents/0/sha256",
+      "operator": "eq",
+      "expected": "82bacc0916bf4c08d59589d8a995660724908859cfcd2686c6c02897cbb337b0",
+      "sourcePath": "expected.json#/source_ground_truth"
+    },
+    {
+      "path": "/documents/0/code",
+      "operator": "one_of",
+      "expected": [
+        "unsupported_pdf",
+        "declared_unreadable"
+      ],
+      "sourcePath": "expected.json#/acceptable_rejection_codes"
+    }
+  ]
+}

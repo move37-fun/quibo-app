@@ -42,3 +42,12 @@ without printed endpoint balances. Four require automatic independent source
 verification and categorization; four require safe rejection. Results explicitly
 report `running_balances_verified`, never full `reconciled`. The complete corpus
 now has 93 scenarios and 191 statement/input PDFs (excluding the recipe PDF).
+
+`13-bank-pdf-graphics/` adds four marked fictional 2026/27 PDFs (11 pages).
+Two must complete exact running-balance source verification and categorization;
+two must safely reject covered amount text or altered regulatory artwork. These
+exercise Type3 vector fonts, opaque graphics, centered narratives, prefixed GBP
+columns, summaries, an empty pot page and complete regulatory-page classification.
+The current release set is 34 PDFs: 22 endpoint-reconciled positives, six
+source-verified running-balance positives, and six explicit negative cases.
+This corpus demonstrates only the represented layouts, not universal bank support.
