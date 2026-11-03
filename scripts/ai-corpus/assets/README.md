@@ -10,5 +10,5 @@ data. Its complete rendering-definition fingerprint is
 It does not imply endorsement or protection for fictional fixture accounts.
 
 Synthetic glyph outlines are generated from ReportLab's Bitstream Vera font,
-renamed SyntheticVera. The accompanying license applies to those generated font
+renamed QuiboFixtureVector. The accompanying license applies to those generated font
 outlines. No customer PDF font or bank typography file is copied.

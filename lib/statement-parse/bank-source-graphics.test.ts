@@ -72,6 +72,74 @@ function vectorFont(glyph = "0 0 500 700 re f", prefix = "", suffix = "") {
   return { pdf, page };
 }
 describe("source graphics interpreted as used", () => {
+  it.each([
+    {
+      metrics: [0, -50000, 55000, 0],
+      paint: "0 -50000 55000 50000 re f",
+      label: "text paint covering earlier financial rows",
+    },
+    {
+      metrics: [0, 0, 600, 800],
+      paint: "10000 0 500 700 re f",
+      label: "glyph paint outside declared d1 bounds",
+    },
+  ])(
+    "refuses $label through complete source verification",
+    async ({ metrics, paint }) => {
+      const pdf = await PDF.load(await bankSourcePdf(sourceStatement()));
+      const page = pdf.getPages()[0];
+      const font = PdfDict.of({
+        Type: PdfName.of("Font"),
+        Subtype: PdfName.of("Type3"),
+        FontBBox: PdfArray.of(...metrics.map(PdfNumber.of)),
+        FontMatrix: PdfArray.of(
+          ...[0.001, 0, 0, 0.001, 0, 0].map(PdfNumber.of),
+        ),
+        FirstChar: PdfNumber.of(65),
+        LastChar: PdfNumber.of(65),
+        Widths: PdfArray.of(PdfNumber.of(600)),
+        Encoding: PdfDict.of({
+          Type: PdfName.of("Encoding"),
+          Differences: PdfArray.of(PdfNumber.of(65), PdfName.of("A")),
+        }),
+        CharProcs: PdfDict.of({
+          A: pdf.context.register(
+            PdfStream.fromDict(
+              {},
+              new TextEncoder().encode(
+                `600 0 ${metrics.join(" ")} d1 ${paint}`,
+              ),
+            ),
+          ),
+        }),
+      });
+      const fonts = page
+        .getResources()
+        .getDict("Font", (r) => pdf.context.resolve(r));
+      if (!fonts) throw Error("Missing synthetic fonts");
+      fonts.set("Overlay", font);
+      const old = page.dict.get("Contents");
+      if (!old) throw Error("Missing synthetic contents");
+      page.dict.set(
+        "Contents",
+        PdfArray.of(
+          ...(old instanceof PdfArray ? [...old] : [old]),
+          pdf.context.register(
+            PdfStream.fromDict(
+              {},
+              new TextEncoder().encode(
+                "BT /Overlay 10 Tf 1 0 0 1 40 775 Tm (A) Tj ET",
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(
+        await verifyBankSource(await pdf.save(), sourceStatement()),
+      ).toEqual({ kind: "rejected", reason: "unsupported_pdf" });
+    },
+  );
+
   it("verifies bank rows with ordinary backgrounds through the production source verifier", async () => {
     const { pdf } = await ordinary("q .95 g 0 0 595 842 re f Q");
     const bytes = await pdf.save();
@@ -205,6 +273,31 @@ describe("source graphics interpreted as used", () => {
   });
   it("refuses a singular text transform even when its diagonal bounding box has area", async () => {
     const { pdf, page } = vectorFont(undefined, "1 1 1 1 -600 -600 cm");
+    await expect(inspectBankSourcePage(pdf, page)).rejects.toThrow(
+      "unsupported_pdf",
+    );
+  });
+  it("allows adjacent same-font kerning within a text object without allowing later overprinting", async () => {
+    const { pdf, page } = vectorFont("0 0 100 700 re 0 500 590 100 re f");
+    const content = "BT /F1 10 Tf 1 0 0 1 70 700 Tm [(A) 100 (A)] TJ ET";
+    page.dict.set(
+      "Contents",
+      pdf.context.register(
+        PdfStream.fromDict({}, new TextEncoder().encode(content)),
+      ),
+    );
+    expect((await inspectBankSourcePage(pdf, page)).text).toBe("AA");
+    page.dict.set(
+      "Contents",
+      pdf.context.register(
+        PdfStream.fromDict(
+          {},
+          new TextEncoder().encode(
+            content + " BT /F1 10 Tf 1 0 0 1 70 700 Tm (A) Tj ET",
+          ),
+        ),
+      ),
+    );
     await expect(inspectBankSourcePage(pdf, page)).rejects.toThrow(
       "unsupported_pdf",
     );

@@ -151,9 +151,11 @@ class PaintedRegions {
       this.cells.set(key, list);
     }
   }
-  overlaps(b: Box) {
+  overlaps(b: Box, ignored: ReadonlySet<Box> = new Set()) {
     return this.keys(b).some((key) =>
-      this.cells.get(key)?.some((other) => intersects(b, other)),
+      this.cells
+        .get(key)
+        ?.some((other) => !ignored.has(other) && intersects(b, other)),
     );
   }
 }
@@ -334,6 +336,7 @@ function glyphInk(
   if (width?.type !== "number") return refuse();
   let path = emptyPath(),
     seenMetrics = false;
+  let declared: Box | null = null;
   const boxes: Box[] = [];
   for (const { operator: op, operands: args } of readPdfOperations(
     proc.getDecodedData(),
@@ -343,6 +346,13 @@ function glyphInk(
       if (op !== "d1") return refuse();
       const values = numbers(args, 6);
       if (values[0] !== width.value || values[1] !== 0) return refuse();
+      declared = {
+        x: values[2],
+        y: values[3],
+        width: values[4] - values[2],
+        height: values[5] - values[3],
+      };
+      if (declared.width < 0 || declared.height < 0) return refuse();
       seenMetrics = true;
       continue;
     }
@@ -357,7 +367,13 @@ function glyphInk(
       path = emptyPath();
     } else return refuse();
   }
-  if (!seenMetrics || path.points.length) return refuse();
+  if (
+    !seenMetrics ||
+    path.points.length ||
+    !declared ||
+    boxes.some((box) => !inside(box, declared))
+  )
+    return refuse();
   return { boxes, advance: width.value, matrix: fontMatrix };
 }
 
@@ -462,7 +478,8 @@ export async function inspectBankSourcePage(pdf: PDF, page: PDFPage) {
     trackedAdvance = true,
     tm = identity(),
     tlm = identity(),
-    index = 0;
+    index = 0,
+    textObject = 0;
   const marked: { start: number; text?: string }[] = [];
   // LibPDF does not restore Tf with Q. Refuse that ambiguous decoder state unless Tf resets it.
   let decoderFont: PdfDict | null = null,
@@ -473,16 +490,69 @@ export async function inspectBankSourcePage(pdf: PDF, page: PDFPage) {
     tm = [...tlm];
     trackedAdvance = true;
   };
-  const checkInk = (box: Box) => {
-    if (
-      box.width <= 0 ||
-      box.height <= 0 ||
-      !inside(box, crop) ||
-      !inside(box, state.clip) ||
-      darkBackground.overlaps(box)
-    )
-      return refuse();
-    priorText.add(box);
+  let previousGlyph:
+    | {
+        index: number;
+        textObject: number;
+        font: PdfDict | null;
+        signature: string;
+        baseline: number;
+        x: number;
+        boxes: Box[];
+      }
+    | undefined;
+  const checkInk = (boxes: Box[]) => {
+    const char = chars[index - 1];
+    const signature = [
+      state.fontSize,
+      state.hscale,
+      state.rise,
+      ...state.fill,
+      ...state.ctm,
+      ...tm.slice(0, 4),
+    ].join(",");
+    const adjacent =
+      previousGlyph &&
+      previousGlyph.index === index - 1 &&
+      previousGlyph.textObject === textObject &&
+      previousGlyph.font === state.font &&
+      previousGlyph.signature === signature &&
+      previousGlyph.baseline === char.baseline &&
+      previousGlyph.x < char.bbox.x;
+    // Normal kerning may intersect adjacent glyph bounds. Only the immediately
+    // preceding glyph in the same ordered text object may share an edge; a later
+    // glyph must extend to the right and cannot contain earlier evidence.
+    for (const box of boxes) {
+      const kerned = new Set(
+        adjacent && previousGlyph
+          ? previousGlyph.boxes.filter(
+              (previous) =>
+                previous.x < box.x &&
+                previous.x + previous.width < box.x + box.width &&
+                !inside(previous, box),
+            )
+          : [],
+      );
+      if (
+        box.width <= 0 ||
+        box.height <= 0 ||
+        !inside(box, crop) ||
+        !inside(box, state.clip) ||
+        darkBackground.overlaps(box) ||
+        priorText.overlaps(box, kerned)
+      )
+        return refuse();
+    }
+    for (const box of boxes) priorText.add(box);
+    previousGlyph = {
+      index,
+      textObject,
+      font: state.font,
+      signature,
+      baseline: char.baseline,
+      x: char.bbox.x,
+      boxes,
+    };
   };
   const show = (bytes: number[]) => {
     if (
@@ -537,7 +607,7 @@ export async function inspectBankSourcePage(pdf: PDF, page: PDFPage) {
         const ink = glyph.boxes.map((box) => transform(m, box));
         if (char.char.trim()) {
           if (!ink.length) return refuse();
-          for (const box of ink) checkInk(box);
+          checkInk(ink);
         } else if (ink.length) return refuse();
         // Preserve the extractor's logical advance positions for column assignment; actual ink is checked separately.
         const advance =
@@ -554,7 +624,7 @@ export async function inspectBankSourcePage(pdf: PDF, page: PDFPage) {
           0,
         ]);
       } else {
-        if (char.char.trim()) checkInk(char.bbox);
+        if (char.char.trim()) checkInk([char.bbox]);
         trackedAdvance = false;
       }
     }
@@ -668,6 +738,7 @@ export async function inspectBankSourcePage(pdf: PDF, page: PDFPage) {
       numbers(args, 0);
       if (inText) return refuse();
       inText = true;
+      textObject++;
       tm = identity();
       tlm = identity();
       trackedAdvance = true;

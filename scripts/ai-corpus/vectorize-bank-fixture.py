@@ -74,7 +74,7 @@ def vector_font(writer):
     unicode.set_data(("/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Synthetic) /Ordering (Unicode) /Supplement 0 >> def /CMapName /SyntheticUnicode def /CMapType 2 def 1 begincodespacerange <00> <FF> endcodespacerange\n" + "\n".join(f"{len(mappings[i:i+80])} beginbfchar\n" + "\n".join(mappings[i:i+80]) + "\nendbfchar" for i in range(0,len(mappings),80)) + "\nendcmap CMapName currentdict /CMap defineresource pop end end").encode("ascii"))
     return writer._add_object(DictionaryObject({
         NameObject("/Type"): NameObject("/Font"), NameObject("/Subtype"): NameObject("/Type3"),
-        NameObject("/Name"): NameObject("/SyntheticVera"),
+        NameObject("/Name"): NameObject("/QuiboFixtureVector"),
         NameObject("/FontBBox"): numbers([-1000, -2000, 2000, 1000]),
         NameObject("/FontMatrix"): numbers([.001, 0, 0, -.001, 0, 0]),
         NameObject("/FirstChar"): NumberObject(32), NameObject("/LastChar"): NumberObject(255),

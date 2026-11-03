@@ -26,7 +26,7 @@
     {
       "path": "/documents/0/sha256",
       "operator": "eq",
-      "expected": "489f7302e60df9699e1fe12956666b838df730e7749061891d0485e74a3a5896",
+      "expected": "82bacc0916bf4c08d59589d8a995660724908859cfcd2686c6c02897cbb337b0",
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {

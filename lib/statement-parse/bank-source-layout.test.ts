@@ -1,11 +1,40 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { PDF } from "@libpdf/core";
 import { describe, expect, it } from "vitest";
 import { bankSourceLayoutPdf } from "../../test/helpers/bank-source-layout-pdf";
 import { sourceStatement } from "../../test/helpers/bank-source-pdf";
 import { verifyBankSource } from "./bank-source";
 
 describe("independent source layout enumeration", () => {
+  it.each([
+    "Additional payment £5",
+    "Additional payment £5.001",
+    "Additional payment £ 5",
+  ])("rejects unexplained ancillary currency content: %s", async (text) => {
+    const pdf = await PDF.load(await bankSourceLayoutPdf());
+    pdf.getPages()[1].drawText(text, { x: 40, y: 430, size: 10 });
+    expect(
+      await verifyBankSource(await pdf.save(), sourceStatement()),
+    ).toMatchObject({ kind: "rejected" });
+  });
+  it("renames modified font outlines without the upstream reserved font names", async () => {
+    const pdf = await PDF.load(
+      await readFile(
+        "test/fixtures/ai-intake-corpus/13-bank-pdf-graphics/01-vector-font-empty-pot/inputs/bank.pdf",
+      ),
+    );
+    const fonts = pdf
+      .getPages()[0]
+      .getResources()
+      .getDict("Font", (r) => pdf.context.resolve(r));
+    if (!fonts) throw Error("Missing fixture fonts");
+    for (const [key] of fonts) {
+      const font = fonts.getDict(key.value, (r) => pdf.context.resolve(r));
+      expect(font?.getName("Name")?.value).toBe("QuiboFixtureVector");
+    }
+  });
+
   it("checks all permanent graphics fixtures against source truth", async () => {
     const root = "test/fixtures/ai-intake-corpus/13-bank-pdf-graphics";
     const directories = (await readdir(root, { withFileTypes: true })).filter(

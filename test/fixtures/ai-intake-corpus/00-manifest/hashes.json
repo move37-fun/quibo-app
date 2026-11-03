@@ -2152,11 +2152,11 @@
       "sizeBytes": 2594
     },
     "13-bank-pdf-graphics/01-vector-font-empty-pot/inputs/bank.pdf": {
-      "sha256": "1bd2966df36a1d6adef0f98b0fed4123c2279660a7bc515e8dde616c04329459",
-      "sizeBytes": 311242
+      "sha256": "1e588329fc8b82f2d2c758b98b70da69a8ec5718df34568a53e6c04d9ec80dac",
+      "sizeBytes": 311247
     },
     "13-bank-pdf-graphics/01-vector-font-empty-pot/inputs/source.json": {
-      "sha256": "ebcb612ae12ccfdd3f6bd4c4481ecb5b1ce7eb1d439f1c0acf89576cd4a8cc01",
+      "sha256": "410b796ab178573f470190e0889e306c5e08457c9a1338e9ad694f64d0b151a1",
       "sizeBytes": 1435
     },
     "13-bank-pdf-graphics/01-vector-font-empty-pot/expected.json": {
@@ -2164,7 +2164,7 @@
       "sizeBytes": 1568
     },
     "13-bank-pdf-graphics/01-vector-font-empty-pot/assertions.json": {
-      "sha256": "dc760b3605b337f3163fcea724f607d2019c59e7907e6982d254f8e29f2068ac",
+      "sha256": "664f442b872e98c348b51c4c5360a713d6c1f05eb563bcc57c8ecd923349e680",
       "sizeBytes": 7195
     },
     "13-bank-pdf-graphics/01-vector-font-empty-pot/README.md": {
@@ -2172,11 +2172,11 @@
       "sizeBytes": 500
     },
     "13-bank-pdf-graphics/02-vector-font-reverse/inputs/bank.pdf": {
-      "sha256": "b9ad4da3250b15f8a3f7977d488c6c14f43a021aa0a4089a4f0634e0926716fc",
-      "sizeBytes": 306923
+      "sha256": "cfdea15f8b68808914376da83d2254732ff4c825e73358ac09a6ac413471f1f6",
+      "sizeBytes": 306928
     },
     "13-bank-pdf-graphics/02-vector-font-reverse/inputs/source.json": {
-      "sha256": "8c41cabee89faf70c9889e5ea96a2e504623a1e3198f4e5d41e57b61102a22f0",
+      "sha256": "d3a704bf6368eabeb43658953adede9ce7eba1e2bea3b5fb44f0d30cb5e33aef",
       "sizeBytes": 1435
     },
     "13-bank-pdf-graphics/02-vector-font-reverse/expected.json": {
@@ -2184,7 +2184,7 @@
       "sizeBytes": 1566
     },
     "13-bank-pdf-graphics/02-vector-font-reverse/assertions.json": {
-      "sha256": "5b13a5814b389c1dab9a890c144295e9db306f8b337e131af47b5630b7dea09c",
+      "sha256": "07a5a821321457a38544170bdcebcfb80bab1e82cba8a84f4b7a65f1fdc676e9",
       "sizeBytes": 7195
     },
     "13-bank-pdf-graphics/02-vector-font-reverse/README.md": {
@@ -2192,11 +2192,11 @@
       "sizeBytes": 498
     },
     "13-bank-pdf-graphics/03-covered-amount/inputs/bank.pdf": {
-      "sha256": "489f7302e60df9699e1fe12956666b838df730e7749061891d0485e74a3a5896",
-      "sizeBytes": 311349
+      "sha256": "82bacc0916bf4c08d59589d8a995660724908859cfcd2686c6c02897cbb337b0",
+      "sizeBytes": 311354
     },
     "13-bank-pdf-graphics/03-covered-amount/inputs/source.json": {
-      "sha256": "dc673fff62a8711a4231efd4532e601fe48144b8884feeda3bbb8fda7db339f5",
+      "sha256": "0dea02ff54acf0606c17e68f30f5b34fab4aba93a9abb0728dbae62db968d9bb",
       "sizeBytes": 1468
     },
     "13-bank-pdf-graphics/03-covered-amount/expected.json": {
@@ -2204,7 +2204,7 @@
       "sizeBytes": 1682
     },
     "13-bank-pdf-graphics/03-covered-amount/assertions.json": {
-      "sha256": "081e270bf6394f91d1a7a5efee6386be0c0e8a2a05ef88d209809d49a72a3d86",
+      "sha256": "09e5dba49271a8ba497b4f1920e4e3fd05b31e37bf848c80293ec2dcb9b0125a",
       "sizeBytes": 1023
     },
     "13-bank-pdf-graphics/03-covered-amount/README.md": {
@@ -2212,11 +2212,11 @@
       "sizeBytes": 456
     },
     "13-bank-pdf-graphics/04-altered-image/inputs/bank.pdf": {
-      "sha256": "f4d738ed63fe73f49a00423025a7205dd453c56405346c000bf8679a0849e767",
-      "sizeBytes": 311272
+      "sha256": "32235bda9bd5d257fa50b2ed4412e24550fb9d533803525abe5284e038ce24d1",
+      "sizeBytes": 311277
     },
     "13-bank-pdf-graphics/04-altered-image/inputs/source.json": {
-      "sha256": "06365ce4d5825742695209f34e5611dc7353a26749e1bcd499a75503184a0520",
+      "sha256": "78f30b2d8f1dcdf882552196241631ac04ddd30f2871563550c93997f142b171",
       "sizeBytes": 1468
     },
     "13-bank-pdf-graphics/04-altered-image/expected.json": {
@@ -2224,7 +2224,7 @@
       "sizeBytes": 1681
     },
     "13-bank-pdf-graphics/04-altered-image/assertions.json": {
-      "sha256": "46ae4ccf6f75cfe4456df7e28a512795127e8119b67e6248c9170ff805702a26",
+      "sha256": "fa83096e96c3e3b621eae0667890c51ac8b078cab0225358347f69534e205e15",
       "sizeBytes": 1023
     },
     "13-bank-pdf-graphics/04-altered-image/README.md": {

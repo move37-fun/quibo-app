@@ -25,7 +25,7 @@ import type { ParsedBankStatement, ParsedBankTransaction } from "./types";
 const MAX_BYTES = 15 * 1024 * 1024;
 const MAX_PAGES = 200;
 const MAX_CHARACTERS = 1_000_000;
-const MONEY = /[+-]?(?:£\s*)?\d[\d,]*\.\d{2}\b/;
+const MONEY = /[+-]?(?:£\s*)?\d[\d,]*\.\d{2}\b|[£€$]\s*\d/;
 const DATE_TEXT =
   "(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}/(?:\\d{4}|\\d{2})|\\d{1,2} [A-Za-z]{3,9} \\d{4})";
 const PERIOD = new RegExp(
