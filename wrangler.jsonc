@@ -677,6 +677,8 @@
         "AI_PARSE_ENABLED": "true",
         // Reviewed recovery UI, enabled after the execution-fence deployment.
         "BANK_PROMPT_RECOVERY_ENABLED": "true",
+        // Local source verification, enabled after the additive schema deploy.
+        "BANK_RUNNING_BALANCE_VALIDATION_ENABLED": "true",
         // Expense categorisation ON for staging — the second, distinct disclosure
         // (merchant narratives, not statement images), gated apart from AI_PARSE_ENABLED
         // on purpose so enabling one never implies the other. Admin-triggered via
