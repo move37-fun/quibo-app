@@ -1,5 +1,5 @@
 {
-  "corpus_version": "2.5.0",
+  "corpus_version": "2.5.1",
   "files": {
     "00-manifest/coverage-checklist.md": {
       "sha256": "250dbccc977a1b73a2b18647d78d096a78ab9c464c4b924bb88e912a3c03a5db",
@@ -14,7 +14,7 @@
       "sizeBytes": 47978
     },
     "00-manifest/scenarios.json": {
-      "sha256": "a329d701b86f31ba8119e7440bac461adfd914580be9e43350352ba6377eb313",
+      "sha256": "cc55f8965558cf330013b1887f823aeb72af5c0fbb1edeca315ee3a0a54651d3",
       "sizeBytes": 21653
     },
     "00-manifest/validation.txt": {
@@ -2068,16 +2068,16 @@
       "sizeBytes": 1435
     },
     "12-running-balance-statements/05-page-gap/README.md": {
-      "sha256": "ad664ebe373381f320d554222ba79c26007010da3b70aba5499a00c4296b91d7",
-      "sizeBytes": 358
+      "sha256": "d4284b0108173b5cf98c86afd72bf99d1b2e9b3086f5568ab01ed0ec074bef77",
+      "sizeBytes": 491
     },
     "12-running-balance-statements/05-page-gap/assertions.json": {
-      "sha256": "676ee195c9ad6815c5e95c5cbe908a49ff3a29be1d49c9f0a8bea768a4857ad8",
-      "sizeBytes": 1142
+      "sha256": "b607b63c5c9c1faa38b25a92240a7c2baaa6f1ae10e3b8a852ea7ad7934445ee",
+      "sizeBytes": 1024
     },
     "12-running-balance-statements/05-page-gap/expected.json": {
-      "sha256": "45c67f161ee5772c493e5b3561144139edcd427a9ab3679d5d0850279a0fe78d",
-      "sizeBytes": 1638
+      "sha256": "fdf5d79444ad8e68a9913689d16a9a431c253b243c8385227cd287854f51b6eb",
+      "sizeBytes": 1727
     },
     "12-running-balance-statements/05-page-gap/inputs/bank.pdf": {
       "sha256": "e96d67fa36ec536cdbffdc95e2166d73a2a87781388e2a64516a4a9dea37d87a",
@@ -2088,16 +2088,16 @@
       "sizeBytes": 1469
     },
     "12-running-balance-statements/06-unknown-monetary-region/README.md": {
-      "sha256": "2ededdd0cc37d0dd98499a41a0c84a7f381887a1863fbc42cf4159e779792584",
-      "sizeBytes": 375
+      "sha256": "e7e40ce9b92fcaf5e4974efefd16bc66f8028e8d10afb96698bcb0d8b1e20ee0",
+      "sizeBytes": 508
     },
     "12-running-balance-statements/06-unknown-monetary-region/assertions.json": {
-      "sha256": "a5635b4631f41ceb9471557fdc4590e78dcdd12e72a6f4fa8d9aaa682ab6be3b",
-      "sizeBytes": 1144
+      "sha256": "1fc9a7a83128187430fcc8ef16bd27260ba2ebcc6adb66489c246213c6851cc3",
+      "sizeBytes": 1026
     },
     "12-running-balance-statements/06-unknown-monetary-region/expected.json": {
-      "sha256": "8ff31aa5b2f2a218829a5e6768e8aee0f21d39a10c0f6db90f56a9089d6b9787",
-      "sizeBytes": 1655
+      "sha256": "7181518b3995a6d997318aed349a8d93d9034e26597fff52005bbe66bfae20fb",
+      "sizeBytes": 1746
     },
     "12-running-balance-statements/06-unknown-monetary-region/inputs/bank.pdf": {
       "sha256": "80e74339013ccbb9748704744da5e9a3f1eb754e29604d129750d2763b953820",

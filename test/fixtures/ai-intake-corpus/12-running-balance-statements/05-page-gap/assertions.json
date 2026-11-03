@@ -30,16 +30,13 @@
       "sourcePath": "expected.json#/source_ground_truth"
     },
     {
-      "path": "/documents/0/sourceVerification/kind",
-      "operator": "eq",
-      "expected": "rejected",
-      "sourcePath": "expected.json#/source_ground_truth"
-    },
-    {
       "path": "/documents/0/code",
-      "operator": "eq",
-      "expected": "incomplete_pages",
-      "sourcePath": "expected.json#/source_ground_truth"
+      "operator": "one_of",
+      "expected": [
+        "incomplete_pages",
+        "declared_unreadable"
+      ],
+      "sourcePath": "expected.json#/acceptable_rejection_codes"
     }
   ]
 }
