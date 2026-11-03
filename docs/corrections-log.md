@@ -1,5 +1,13 @@
 # Corrections log — full narratives
 
+## 3 Nov 2026: Lead Messages did not look like the Chat pane
+
+The main Chat view and lead Messages tab already rendered the same `ChatThread`, but the lead page surrounded it with an extra Card heading and a separate 384px scroll box. Gabriel asked for the Chat pane's layout in the lead tab. Both surfaces now use `ChatPanel` for the outlined, viewport-height surface; the lead tab renders one thread directly inside it. Message filtering remains lead-specific, and the shared `ChatThread` continues to own the contact header, message scroll area and composer. A development-only synthetic preview uses the same pane for desktop and mobile visual review.
+
+## 3 Nov 2026: Admin pagination mobile spacing
+
+After consolidating pagination in `AdminTablePagination`, Gabriel asked for one numbered layout everywhere and the horizontal centering shown by Shadcn Studio's `pagination-15`. Copying that component's 24px flex gap made the footer too loose on mobile compared with the ZIP's default admin dashboard, whose pagination uses a 12px gap. Later, he pointed out that some footers sat outside their table outlines: the footer was shared, but its placement was still owned by each caller. `AdminTable` now owns the table outline and footer and accepts controlled paging state. Container-width rules center the navigation when it moves to a lower row, including at a 507px viewport. A 715px-wide footer keeps the entry count right-aligned; below 520px, the count gets its own centered row so it is centered within a 423px container rather than only in the remaining space beside the selector. A `ResizeObserver` switches the numbered window from five to three only when the inner navigation width reaches 300px; Edge showed five numbers without overflow at 360px viewport width and at a 543px parent, and three at 320px. The shared footer shows the requested “Showing X to Y of Z entries” wording. Leads and Documents were checked in Edge at desktop, intermediate and mobile widths.
+
 ## 7 Oct 2026: Transaction modal failed after switching from Overview
 
 Gabriel reported "Couldn't load transaction details" when opening a document modal. The server page loaded transaction reviews only for an initial `?tab=documents` request, but `LeadDetailTabs` changes local state and calls `history.replaceState` without reloading server props. Starting on Overview and clicking Documents therefore passed undefined review data into every statement modal. A regression test renders the real server page's tab subtree, clicks Documents and opens a file; it reproduced the missing transaction row before the fix. Transaction reviews now load with the document list regardless of the initial tab, preserving local tab switching and narrow display-only client props. Read failures still remain distinct from missing or empty transaction data.
@@ -457,3 +465,15 @@ The validator version changes through an additive migration; old rejections rema
 history and the governed resume action schedules fresh local checks without AI
 resends. Compatibility claims must include actual outcomes, never fixture totals
 alone. No bank-name dispatch or staff approval of every document was introduced.
+
+### 3 November 2026: use the ZIP's default admin layout
+
+During the admin top-bar refresh, the chat reference had been inspected under the ZIP's `paper-layout`, and that shell was then used for the admin dashboard header. It made the whole canvas darker and flattened the navbar. Gabriel clarified that the reference for dashboard changes is always the ZIP's `default-layout`. Its header is a sticky, floating rounded card over the lighter page canvas. The admin shell now follows that layout, with a light default for new sessions and stored preferences still respected. The live rule is in `.claude/rules/admin-dashboard.md`.
+
+### 3 November 2026: sidebar spacing and nested icons follow the default layout
+
+The initial sidebar pass changed active states and group labels but retained Quibo's zero-gap menu and icons on Records leaves. Gabriel pointed out that the default template has visible spacing between nav links and text-only nested links. The sidebar now uses `gap-1`, removes the nested icons in both views, and makes invisible group labels pointer-inert so they cannot intercept the collapsed Records flyout. The live rule is in `.claude/rules/admin-dashboard.md`.
+
+### 3 November 2026: selected chat still had its own shadow
+
+The first chat refresh removed `shadow-sm` from the outer inbox frame, but the selected conversation in `ConversationList` still used `shadow-xs`. Gabriel found the remaining elevation when reviewing the live UI. The selected row now follows the default template's flat muted fill and inset ring, with a focused test that rejects shadow classes. The live rule is in `.claude/rules/admin-dashboard.md`.

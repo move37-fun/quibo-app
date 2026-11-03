@@ -185,6 +185,8 @@ it("shows a clicked WhatsApp message on the lead's Messages tab", async () => {
   });
   render(findTabs(tree));
   expect(screen.getByText("Click recorded")).toBeTruthy();
+  expect(document.querySelector('[data-slot="chat-panel"]')).toBeTruthy();
+  expect(screen.queryByText("WhatsApp / SMS")).toBeNull();
 });
 
 /** Render the real tabs returned by the server page, excluding unrelated sidebar controls. */

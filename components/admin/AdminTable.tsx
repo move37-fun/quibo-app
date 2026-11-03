@@ -72,6 +72,7 @@ export function AdminTable({
   layout,
   fitColumn,
   paginate = true,
+  pagination,
   children,
   className,
   style,
@@ -80,8 +81,10 @@ export function AdminTable({
   columns: string[];
   layout?: ControlledLayout;
   fitColumn?: (id: string) => number;
-  /** Owners of remote or grouped inventories provide their own shared footer. */
+  /** Disable local row slicing for remote or grouped inventories. */
   paginate?: boolean;
+  /** Controlled pagination for server-paged or independently sliced rows. */
+  pagination?: ComponentProps<typeof AdminTablePagination>;
 }) {
   const id = useId();
   const tableRef = useRef<HTMLTableElement>(null);
@@ -118,25 +121,26 @@ export function AdminTable({
     Math.max(0, Math.ceil(total / pageSize) - 1),
   );
   let cursor = 0;
-  const displayed = !paginate
-    ? children
-    : sections.map((section) => {
-        if (
-          !isValidElement<{ children?: ReactNode }>(section) ||
-          section.type !== TableBody
-        )
-          return section;
-        return cloneElement(section, {
-          children: Children.toArray(section.props.children).filter((row) => {
-            const index = cursor;
-            if (!spanning(row)) cursor++;
-            return (
-              total === 0 ||
-              (index >= page * pageSize && index < (page + 1) * pageSize)
-            );
-          }),
+  const displayed =
+    !paginate || pagination
+      ? children
+      : sections.map((section) => {
+          if (
+            !isValidElement<{ children?: ReactNode }>(section) ||
+            section.type !== TableBody
+          )
+            return section;
+          return cloneElement(section, {
+            children: Children.toArray(section.props.children).filter((row) => {
+              const index = cursor;
+              if (!spanning(row)) cursor++;
+              return (
+                total === 0 ||
+                (index >= page * pageSize && index < (page + 1) * pageSize)
+              );
+            }),
+          });
         });
-      });
   const widths = layout?.widths ?? localWidths;
   const requestedOrder = layout?.order ?? localOrder;
   // Reconcile optional/hidden columns without losing the order of known columns.
@@ -214,8 +218,28 @@ export function AdminTable({
     (total, column) => total + (widths[column] ?? ADMIN_TABLE_DEFAULT_WIDTH),
     0,
   );
+  const footer =
+    pagination ??
+    (paginate
+      ? {
+          page,
+          pageSize,
+          total,
+          onPageChange: setPage,
+          onPageSizeChange: (size: number) => {
+            setPageSize(size);
+            setPage(0);
+          },
+        }
+      : null);
   return (
-    <div data-slot="admin-table" className="min-w-0 w-full space-y-3">
+    <div
+      data-slot="admin-table"
+      className={cn(
+        "min-w-0 w-full",
+        footer && "overflow-hidden rounded-lg border border-border",
+      )}
+    >
       <LayoutContext.Provider
         value={{ columns, order, widths, resize, startResize, fitColumn }}
       >
@@ -264,17 +288,10 @@ export function AdminTable({
           </SortableContext>
         </DndContext>
       </LayoutContext.Provider>
-      {paginate && (
-        <AdminTablePagination
-          page={page}
-          pageSize={pageSize}
-          total={total}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(0);
-          }}
-        />
+      {footer && (
+        <div data-slot="admin-table-footer" className="@container border-t p-3">
+          <AdminTablePagination {...footer} />
+        </div>
       )}
     </div>
   );
