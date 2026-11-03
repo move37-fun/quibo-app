@@ -1,7 +1,9 @@
 # Bank statements without printed endpoint balances
 
-Status: builder-reviewed design, awaiting Gabriel's approval. Independent fresh
-builder review on 3 November 2026 reported "nothing important left".
+Status: approved by Gabriel on 3 November 2026 subject to his explicit correction:
+verification must be automated, with no required staff check per document.
+This revision replaces the rejected staff-review mechanism. Fresh independent
+builder review reported "nothing important left"; no operational permission is sought again.
 
 ## Intent and decisions
 
@@ -17,11 +19,11 @@ remain authorised subject to the design/review and release gates already agreed.
 This document specifies the new evidence policy; it does not request those
 operational permissions again.
 
-**New policy proposed for approval:** running-balance arithmetic alone produces
-a review candidate. Before its transactions enter categorisation, an admin must
-verify the source document's completeness, the earliest transaction, and the
-printed balance evidence. This is a builder recommendation, not an approval
-already given by Gabriel. Customer expense confirmation still happens separately.
+**Approved policy correction:** the system verifies source rows and running-balance
+arithmetic automatically, then proceeds to categorisation. There is no routine
+staff approval, attestation or manual release step. Unverifiable documents remain
+explicitly unsupported or failed; the application does not silently substitute
+human work for an automated pipeline. Customer expense confirmation is unchanged.
 
 ## Evidence and current behaviour
 
@@ -37,7 +39,7 @@ already given by Gabriel. Customer expense confirmation still happens separately
   `Reconciled<ParsedBankStatement>`. Keep that contract intact.
 - `summarizeFiles` re-derives validation from stored attempts; it does not trust
   stored `outcome`. `getParsedStatementsForBatch` currently discards canonical
-  document/attempt IDs in its adapter. The new review must retain those identities.
+  document/attempt IDs in its adapter. The new verification must retain those identities.
 - `assessBatchForGrouping` feeds parsing, admin review, categorisation, customer
   proposals and automatic scheduling. Bank date gaps are already allowed with
   partial-coverage disclosure; overlap and inconsistent adjacent balances fail.
@@ -52,8 +54,8 @@ already given by Gabriel. Customer expense confirmation still happens separately
 2. Derive endpoints and call the existing reconciliation gate. Smaller change,
    but an opening derived from the first transaction cannot independently verify
    that transaction. Relabelling derived values as printed evidence is rejected.
-3. **Selected: distinct running-balance validation with source review.** Exact
-   arithmetic checks the internal sequence; source review addresses its unverified
+3. **Selected: distinct running-balance validation with automated source verification.** Exact
+   arithmetic checks the internal sequence; automated source verification addresses its unverified
    boundary and document coverage. More work across status consumers, but preserves
    honest evidence and allows the supplied documents to be used.
 
@@ -76,7 +78,7 @@ A candidate requires:
   cast arbitrary JSON into an eligible statement. Explicit non-GBP evidence is
   ineligible. The old normaliser did not persist its currency result: older saved
   numeric evidence may be assessed as a candidate, but cannot become usable until
-  source review explicitly verifies GBP. New parses retain the validated currency
+  automated source verification explicitly verifies GBP. New parses retain the validated currency
   without changing the model response schema. Unknown currency never defaults to GBP.
 - At least two posted transactions and a running balance on every transaction.
   Sparse anchors, zero/one-row documents and unreadable rows remain rejected.
@@ -103,77 +105,119 @@ The earliest transaction has no previous running balance when the opening is
 absent. A cropped first/last page, or omitted transactions with net-zero movement,
 can also escape arithmetic checks. Therefore a candidate is not yet usable for
 categorisation or a claim. A second AI extraction is not a substitute for the
-source review described below.
+automated source verification described below.
 
-## Source review and persistence
+## Automated source verification and persistence
 
-Use the existing authenticated bank batch review and audited source-file viewer.
-Expose the running-balance candidate even while ordinary categorisation is blocked.
-Show the saved transactions with printed indices, canonical document identity,
-the proposed chronological order, first/last rows and the exact unresolved checks.
+The new path is initially supported for text-based PDFs with unambiguous table
+geometry. Reuse the installed `@libpdf/core` 0.4.2 page text/character bounding-box
+API; no new external processor, second LLM, or bank-name detection is required.
+This local verifier receives canonical PDF bytes and the completed saved parse.
+Verify the bytes against the canonical SHA-256 before inspecting their content.
 
-An admin reviews the source and explicitly records for each candidate:
+Source extraction must be independent of the model's transaction count and row
+boundaries. Discover table headers/column positions from printed text and process
+every physical PDF page in source order. General header vocabularies and documented
+column geometry are supported layout cues; institution names are not dispatch keys.
+Never search only for the rows the model already supplied: that would miss omitted
+rows. Never ask the model which lines to ignore or how to pass the checks.
 
-1. The supplied file is a complete statement/export for its displayed period;
-   all supplied pages, continuation rows and page/table row counts agree with the
-   extraction. Page numbers alone are not sufficient. If completeness cannot be
-   established, leave it blocked and describe the missing evidence.
-2. The earliest transaction's date, narrative, direction, amount and post-transaction
-   balance match the source. A matching sequence cannot certify this row by itself.
-3. Running balances are actually printed per transaction and their chronology
-   matches the source. Identify the provenance of any claimed endpoint. A latest
-   transaction balance must not be presented as a separately printed endpoint.
-4. GBP is the currency of every payment and balance column; the account identity
-   and period agree with the upload's existing account group.
-   A last-four collision alone is not a proof of account ownership or continuity.
+The verifier must:
 
-A required note summarises the evidence checked. No control lets an admin override
-arithmetic, currency, unreadable rows, overlaps or an inconsistent boundary. No
-balance editing or synthetic balance entry is introduced.
+1. Enumerate every physical page and identify its table/continuation region from
+   source text and geometry. Validate any printed page i-of-N sequence and displayed
+   period. A missing/repeated numbered page, unexplained table region, unreadable
+   numeric/date cell, garbled encoding, ambiguous column or unrecognised monetary
+   row refuses automatic acceptance. Headerless continuation is allowed only with
+   a proven consistent column map. Explicitly recognised non-transaction footers,
+   identity text and information pages do not become payments.
+2. Independently enumerate posted rows, their date, narrative/reference continuation,
+   money-in/out direction, amount and printed running balance. Require exact ordered
+   one-to-one agreement with the saved extraction after narrowly defined whitespace,
+   line-wrap and date-format normalisation. No amount rounding, fuzzy merchant match,
+   row dropping, arbitrary sort or multiset matching. Source row count is computed
+   before consulting the model's rows. This comparison includes the earliest row.
+3. Verify GBP, source period and account grouping from printed source evidence.
+   If the source cannot establish the period, use no guessed first/last transaction
+   dates. Account identity must agree with the canonical upload group and any known
+   source identity; absent/ambiguous identity must not merge distinct accounts.
+4. Classify endpoint provenance from labels/position independently of the model.
+   A first/last transaction running balance is not a separate printed endpoint.
+   An old non-null endpoint may be retained as historical model evidence but never
+   used to certify independent endpoint reconciliation without source support.
+   A value contradicting a genuinely printed endpoint or the sequence refuses.
 
-Persist an append-only `bank_running_balance_reviews` record and
-`bank_running_balance_reviewed` admin audit event atomically through a private
-service-role RPC. Store the exact batch manifest, canonical IDs/SHA-256 hashes,
-latest attempt IDs, parse-content digest, bank recovery generation, validator
-version, per-document order/period/confirmation evidence, actor and time.
-The confirmation body supplies the reviewed snapshot and confirmations, not a
-client-chosen actor, successful verdict or replacement financial values.
+The supplied PDF is the evidence boundary. These checks verify all rows/pages in
+that file and check printed completeness cues; they cannot prove that the customer
+included every bank document or that the source file itself is authentic. Do not
+claim either. Existing partial-period coverage remains visible. A PDF with no
+printed page-count cue may still pass if all its physical pages and transaction
+regions are unambiguously enumerated; report that no external page-count assertion
+was available rather than inventing one.
 
-The route re-reads/recomputes candidate eligibility on the server. The RPC locks
-and compares the immutable attempt and current document manifest against that
-snapshot, verifies the admin profile and audit insert, and fails atomically if
-anything changed. Use the established admission, batch and fingerprint lock
-protocol with nonblocking contention handling. Refuse active execution/claims,
-uncertain requests, unresolved holds/unused permits, superseded batches, and
-authorised or paid returns. A request must have a terminal durable result before
-review can authorise its use. Double clicks are idempotent, not duplicate approvals.
+Image-only, ambiguous mixed image/text tables, unresolved font decoding, unsupported
+geometry and uncertain source extraction are explicit safe rejections for this
+new path. Existing full-reconciliation behaviour for scans stays unchanged. No
+per-document manual workflow is substituted, and an automated OCR service is not
+silently added. Unsupported cases can inform later general improvements using
+synthetic fixtures. Ship only the verified layouts and verify the authorised
+customer's actual result before claiming that customer is unblocked.
 
-A new attempt (even a parsed-null failure), replacement/removal, changed manifest,
-changed recovery generation or validator version makes the old review inapplicable.
-Do not delete it. Reads recompute arithmetic and match the snapshot before minting
-the usable type. Read failures fail closed. Existing customer reads remain compatible
-before the additive migration; the feature flag stays closed until it is deployed.
+Persist append-only `bank_running_balance_validations` with `verified` or `rejected`
+outcome, exact source hash, physical page and source-row counts, source cue presence,
+extraction/validator versions, ordered row digest, canonical document/attempt IDs,
+parse digest, bank recovery generation, batch manifest digest and reason codes.
+Store amounts/narratives only in the existing protected parse evidence; audit and
+operational logs contain IDs, hashes, counts and reasons, not raw source text.
+There is no admin approval table or approval actor. Use an explicitly identified
+system event for automatic verification, not a fabricated human audit action.
 
-Previously saved endpoint mistakes are not silently edited. The review records
-whether a present saved endpoint is genuinely printed or only agrees with a row.
-The running-balance result remains a separate result even when that saved field
-is numerically equal to the last row. A contradictory saved endpoint is rejected
-and requires corrected parse evidence, not an approval checkbox.
+The service recomputes eligibility; a private service-role RPC atomically binds its
+result to the current immutable attempt/document/manifest snapshot. The client
+cannot submit a successful verdict or substitute figures. Read/mutation paths
+check snapshot equality and current validator version. Follow established batch,
+admission and fingerprint lock ordering with nonblocking contention handling.
+A terminal request must have a durable parse result before verification starts;
+an in-flight parse may not be accepted underneath it. Holds, uncertain requests,
+superseded files and authorised/paid returns keep their existing protections.
+
+A changed attempt (including a parsed-null failure), replacement/removal, manifest,
+recovery generation or validator version invalidates previous verification. Retain
+history. Every use rechecks snapshot validity and arithmetic; failed evidence reads
+fail closed. Idempotency uses the exact snapshot and verifier version, so duplicate
+pipeline deliveries do not re-run or duplicate the same successful verification.
+
+Versioned deterministic computation is local and bounded by existing upload byte
+limits plus explicit page/character/row limits established in implementation tests.
+CPU/time/resource exhaustion yields a durable technical rejection, never partial
+success. Verify Cloudflare runtime behaviour, not only Node tests. No dependency
+or external service is added without evidence that the existing library is
+insufficient; such a change must return through design review.
+
+Persist an expiring verification attempt before expensive PDF work. A terminated
+Worker cannot record its own failure: the normal resume/sweep path expires that
+attempt. Allow at most two local executions per identical input/version snapshot
+for transient infrastructure failure or expiry; after that, persist a terminal
+technical rejection. Deterministic source rejection is terminal on the first
+execution. These are local verification attempts, never AI retries. Use the
+existing 15 MB file cap; the initial verifier additionally caps 200 pages,
+1,000,000 extracted characters and 10,000 rows. Resource limits are versioned
+technical support boundaries, not financial tolerances.
 
 ## Types, grouping and downstream use
 
 Keep `Reconciled<T>` reserved for current full reconciliation. Introduce a distinct
-branded `ReviewedRunningBalanceStatement`, minted only after the pure assessment
-and current durable source review both pass. Bank candidate construction accepts
+branded `SourceVerifiedRunningBalanceStatement`, minted only after the pure assessment
+and current durable automatic source verification both pass. Bank candidate construction accepts
 the explicit union of these two usable types; raw/candidate parses remain compile
 errors. Card and CIS signatures and algorithms stay unchanged.
 
 Use one shared bank status projection for all readers:
 
 - Full reconciliation: existing ready status.
-- Running checks passed, review missing/stale: `needs_source_review`, terminal
-  waiting state, not a parse failure eligible for automatic re-upload.
-- Running checks plus current source review: `running_balances_reviewed`, usable
+- Running checks passed, verification missing/stale: `source_verification_pending`,
+  a local processing step, not a reason to re-send the PDF to AI or auto-reupload.
+- Running checks plus current automated source verification: `running_balances_verified`, usable
   for categorisation, explicitly not full reconciliation.
 - Arithmetic or other evidence failure: existing rejection behaviour with a
   precise reason. Unavailable evidence reads never become an empty success.
@@ -185,9 +229,9 @@ Do not widen the generic CIS/card summariser just to accommodate the bank path.
 Keep existing holds and family isolation intact.
 
 The parse ledger's old `failed/missing_balances` attempt stays immutable. Store
-the new reviewed validation separately and show the current assessment alongside
+the new automatic validation separately and show the current assessment alongside
 the historical result. No fake reconciled parse attempt or model call is written.
-Already-saved eligible parses can reach review without re-parsing or re-pinning.
+Already-saved eligible parses can be verified locally without re-parsing or re-pinning.
 
 ### Multiple statements and partial coverage
 
@@ -200,39 +244,48 @@ touching periods, check the join against the actual available evidence:
   last verified balance plus the next earliest movement against the next earliest
   running balance. This is a cross-document movement check, not a printed opening.
 - A prior running statement contributes its final printed transaction balance
-  only after source review establishes its complete displayed period. Prefer a
+  only after automated source verification establishes its complete displayed period. Prefer a
   genuine closing endpoint when available and require agreement if both exist.
 - Fail on a contradictory or uncheckable touching boundary. For a genuine date
   gap, retain current partial-coverage disclosure and do not invent a bridge.
 
 Retain conservative overlap handling; do not add a heuristic transaction deduper.
-Source review cannot authorise overlap. Every applicable consumer receives the
+Automated source verification cannot authorise overlap. Every applicable consumer receives the
 validation mode and coverage information, not only a generic success boolean.
 
-After review, normal categorisation creates proposals, and ordinary customer
-questions determine allowed claims. If review becomes stale, affected proposals
+After automatic verification, normal categorisation creates proposals, and ordinary customer
+questions determine allowed claims. If verification becomes stale, affected proposals
 must not feed Questions/recompute even if their stored rows still exist. Ensure
 proposal reuse, task completion, payment readiness and frozen return behaviour
-all use the same current evidence assessment. A held file is excluded, not reviewed.
+all use the same current evidence assessment. A held file is excluded, not verified.
 
 ## UI and processing behaviour
 
-Use existing admin components and source-viewing actions. Text distinguishes
-"Running balances checked; source review needed" from "Running balances checked
-and source reviewed". Never display these documents as fully reconciled.
-The customer sees a clear pending-review state, then normal document readiness
-with the validation/coverage distinction available. They are not told to upload
-missing endpoint pages when their complete document intentionally has none.
+Use existing progress/admin components. Show "Checking statement against source"
+while verification runs and "Running balances verified" after success. Never call
+that full reconciliation. Failed verification gives its actionable reason; it does
+not say "awaiting staff approval" or ask for endpoint pages the format never had.
+No approval button, checkbox, admin note or manual-release route is introduced.
 
-No automatic model re-send, remove/re-upload or retry allowance is triggered by
-`needs_source_review`. Review itself sends no model request and no customer message.
-After successful review the existing pipeline may be resumed explicitly through
-the UI; its normal claims/admission limits still apply. Prompt recovery must
-refuse a batch with currently usable reviewed evidence, just as it refuses full
-reconciliation, so it cannot invalidate evidence underneath categorisation.
+Add a bounded local verification stage to the existing automatic pipeline after a
+running-balance candidate is parsed and durably saved, before categorisation. It
+performs no model request and uses the existing canonical ownership/storage path.
+Once validation is committed, normal categorisation proceeds automatically under
+existing claim, admission and cost protections. Both queue and legacy HTTP runners
+must handle this stage and record completion without retry loops or model resends.
 
-Questions remains gated on all other required evidence, including CIS. Do not
-record a customer journey visit while performing admin verification.
+Missing/stale verification schedules a fresh local check for the current snapshot.
+Deterministic rejections are terminal for that snapshot; transient storage errors
+use bounded infrastructure retry, never an unbounded every-minute retry. A changed
+input/version is a new snapshot. Customer automatic reupload must not run for a
+pending local verification. Prompt recovery must refuse currently usable verified
+bank evidence just as it refuses fully reconciled evidence.
+
+Existing eligible parses may be re-evaluated through the governed admin retry/
+resume UI, which schedules the same automatic stage rather than approving evidence.
+The source verification and subsequent categorisation need no per-file staff action.
+Keep Questions' unrelated gates, including CIS, and never manufacture a customer
+journey visit during admin validation. No WhatsApp or SMS sends.
 
 ## Fixtures and validation
 
@@ -246,40 +299,40 @@ Positive coverage: ascending and descending multi-page statements without either
 endpoint; same-day rows whose printed order is unambiguous; negative balances;
 one available endpoint; a touching pair checked across documents; a genuine date
 gap with visible partial coverage. Include both income and categorisable/non-allowable
-spending. Review evidence is a distinct scenario step, not an implicit success.
+spending. Automatic source verification is a distinct scenario step, not an implicit success.
 
 Negative coverage: wrong interior amount or balance; missing running anchor;
 ambiguous order; one-row document; unreadable row; non-GBP; invalid/out-of-period
 dates; overlap/duplicate documents; contradictory endpoint; bad touching boundary;
-missing page/row; corrupted earliest movement; absent/stale review; audit failure.
+missing page/row; corrupted earliest movement; absent/stale verification; evidence write failure.
 The last two document errors may pass internal arithmetic and must remain blocked
-by the source-review requirement. Tests explicitly demonstrate that limitation.
+by the independent source-row comparison. Tests explicitly demonstrate that limitation.
 
-Extend the existing corpus engine to report `needs_source_review`,
-`running_balances_reviewed` and full reconciliation separately. It must exercise
-the same validation and grouping functions and record the exact review evidence.
-Synthetic test-only review input is scoped to an explicitly test run and cannot
-authorise a live document or be accepted through a customer API. A successful
+Extend the existing corpus engine to report `source_verification_pending`,
+`running_balances_verified` and full reconciliation separately. It must exercise
+the same validation and grouping functions and record the exact source verification evidence. The corpus must run the real local
+verifier on the fixture PDF; expected JSON or injected approval flags cannot stand
+in for source verification. Test-run evidence cannot authorise live documents. A successful
 extraction is never counted as successful categorisation.
 
 Run the complete 22 current fixtures plus every new scenario live in staging;
 inspect per-document actuals, PDF hashes, counts and proposals. Separately exercise
-the actual source-review UI on a wholly synthetic staging non-test case, including
-normal categorisation and review invalidation. The test harness cannot replace
-that live authorisation-path check.
+the automatic live pipeline on a wholly synthetic staging non-test case, including
+normal categorisation and verification invalidation, without any per-document
+admin approval. Test that an operator never needs to intervene on supported input.
 
 Use regression tests for currency/identity persistence, orientation, boundary
 errors, anti-retry behaviour, stale proposal use and all status consumers. Execute
 real PostgreSQL races against concurrent parse attempts, admission/recovery,
-replacement/removal and payment/authorisation. Verify no successful stale approval
+replacement/removal and payment/authorisation. Verify no successful stale verification
 or stale candidate use can cross those boundaries. Run full tests, lint, typecheck,
 build and Worker preview; visually inspect new PDFs and Edge desktop/mobile states.
 
 ## Rollout and recovery
 
-Add a default-closed `BANK_RUNNING_BALANCE_REVIEW_ENABLED` runtime flag governing
-candidate acceptance and review controls. With it off, old behaviour remains and
-no reviewed-only transactions can enter new claims. Flag rollback after a claim
+Add a default-closed `BANK_RUNNING_BALANCE_VALIDATION_ENABLED` runtime flag governing
+automatic verification and candidate acceptance. With it off, old behaviour remains and
+no running-balance-only transactions can enter new claims. Flag rollback after a claim
 is frozen preserves the frozen paid/authorised artefact; editable cases fail closed.
 
 Apply the additive migration, deploy code closed, then enable in staging after
@@ -293,22 +346,32 @@ address it in the same governed prompt-testing workflow: validate against the fu
 corpus and publish only through production AI Testing. Never repin or re-send a
 customer document as an incidental effect of validation.
 
-For the authorised customer, review the existing latest attempts through the
-governed UI only after rollout. Verify actual source evidence before attesting;
-if it cannot be established, report the specific outstanding check. When both
-documents are eligible and reviewed, categorise through the normal UI and inspect
-durable results. Report bank readiness and the separate CIS/Questions state
-honestly. No WhatsApp/SMS, automatic uploads or invented CIS evidence.
+For the authorised customer, trigger the existing latest attempts through the
+governed UI after rollout, then let source verification and categorisation run
+automatically. Inspect the durable per-document verdicts. If the source layout is
+not supported, report the exact reason rather than promising acceptance or asking
+for routine staff checks. Report bank readiness and the separate CIS/Questions
+state honestly. No direct production SQL writes, messaging or invented evidence.
 
 ## Builder discretion and acceptance
 
 Builder chooses internal module splitting and exact component composition within
-existing conventions. Evidence semantics, review requirements, immutable snapshot
+existing conventions. Evidence semantics, automated source verification, immutable snapshot
 binding, no invented endpoints, no retry side effects and explicit validation
 modes are not discretionary. Keep this a general bank-layout feature.
 
-Success means supported running-balance documents become usable after source
-review, corrupt or incomplete evidence stays blocked, the original 22 fixtures
+Success means supported running-balance documents become usable after automated source
+verification, corrupt or incomplete evidence stays blocked, the original 22 fixtures
 retain full reconciliation, and no reader turns a weaker or stale result into an
 unqualified reconciled claim. Synthetic coverage is evidence for tested layouts,
 not a promise of universal bank-format compatibility.
+
+## Technical sources
+
+The installed library exposes page/line/character geometry through `PDFPage.extractText`.
+Its documented limitations include image-only pages and missing font maps; those
+are reasons to refuse this path, not to silently accept partial extracted text.
+See [LibPDF text extraction](https://github.com/libpdf-js/core/blob/main/content/docs/guides/text-extraction.mdx).
+The source verifier is a new application algorithm; the library alone does not
+provide a bank-table completeness guarantee. Its supported geometry must be proven
+with fixtures and the Worker runtime before deployment.
