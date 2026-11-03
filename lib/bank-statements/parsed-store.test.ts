@@ -6,6 +6,8 @@ const canonical = vi.hoisted(() => ({
   listAttempts: vi.fn(),
   record: vi.fn(),
   holds: vi.fn(),
+  enabled: vi.fn(),
+  validations: vi.fn(),
 }));
 vi.mock("@/lib/documents/parse-store", () => ({
   findParseDocumentByPath: canonical.find,
@@ -15,6 +17,13 @@ vi.mock("@/lib/documents/parse-store", () => ({
 }));
 vi.mock("./file-decision-store", () => ({
   listHeldFileDecisions: canonical.holds,
+}));
+
+vi.mock("@/config/bank-source-validation", () => ({
+  isBankSourceValidationEnabled: canonical.enabled,
+}));
+vi.mock("./source-validation-store", () => ({
+  getCurrentBankValidations: canonical.validations,
 }));
 
 import {
@@ -50,6 +59,8 @@ beforeEach(() => {
   canonical.listAttempts.mockResolvedValue([]);
   canonical.record.mockResolvedValue("attempt-1");
   canonical.holds.mockResolvedValue([]);
+  canonical.enabled.mockReturnValue(false);
+  canonical.validations.mockResolvedValue([]);
 });
 
 it("records a card failure on the exact canonical file with provenance", async () => {
@@ -169,4 +180,55 @@ it("fails closed on a stored attempt with a different document family", async ()
     },
   ]);
   expect(await getParsedStatementsForBatch("batch-1")).toBeNull();
+});
+
+it("retains canonical identity and binds source evidence to the exact attempt", async () => {
+  canonical.enabled.mockReturnValue(true);
+  canonical.listFiles.mockResolvedValue([
+    { ...file, documentType: "bank", sha256: "a".repeat(64) },
+  ]);
+  canonical.listAttempts.mockResolvedValue([
+    {
+      id: "attempt-1",
+      documentType: "bank",
+      leadId: "lead-1",
+      parsed: { transactions: [] },
+      parsedAt: "2026-11-03",
+      schemaSha256: "b".repeat(64),
+      ruleVersion: "v1",
+    },
+  ]);
+  const validation = {
+    id: "validation-1",
+    snapshot: {
+      documentId: file.id,
+      attemptId: "attempt-1",
+      sha256: "a".repeat(64),
+    },
+    result: { kind: "verified" },
+  };
+  canonical.validations.mockResolvedValue([validation]);
+  expect((await getParsedStatementsForBatch("batch-1"))?.[0]).toMatchObject({
+    documentId: file.id,
+    attemptId: "attempt-1",
+    sourceSha256: "a".repeat(64),
+    schemaSha256: "b".repeat(64),
+    sourceValidation: validation,
+    sourceValidationEnabled: true,
+  });
+  canonical.validations.mockResolvedValue([
+    { ...validation, snapshot: { ...validation.snapshot, attemptId: "stale" } },
+  ]);
+  expect(
+    (await getParsedStatementsForBatch("batch-1"))?.[0].sourceValidation,
+  ).toBeUndefined();
+});
+it("fails closed on verification-store failure only while enabled", async () => {
+  canonical.enabled.mockReturnValue(true);
+  canonical.validations.mockResolvedValue(null);
+  expect(await getParsedStatementsForBatch("batch-1")).toBeNull();
+  canonical.enabled.mockReturnValue(false);
+  canonical.validations.mockClear();
+  expect(await getParsedStatementsForBatch("batch-1")).toEqual([]);
+  expect(canonical.validations).not.toHaveBeenCalled();
 });

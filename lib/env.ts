@@ -279,6 +279,8 @@ export interface AppEnv {
   AI_PARSE_ENABLED?: string;
   /** Audited failed-bank repinning; enable only after execution tracking is deployed. */
   BANK_PROMPT_RECOVERY_ENABLED?: string;
+  /** Local source verification; default closed until corpus and rollout gates pass. */
+  BANK_RUNNING_BALANCE_VALIDATION_ENABLED?: string;
   /**
    * Gate for the admin categorise route (config/expense-categorize.ts). Unset/absent ⇒
    * off. NON-secret. DELIBERATELY SEPARATE from AI_PARSE_ENABLED — parsing and

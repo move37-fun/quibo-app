@@ -38,7 +38,7 @@ const MONTHS = [
 ];
 
 export interface BankSourceEvidence {
-  validatorVersion: string;
+  validatorVersion: typeof BANK_SOURCE_VALIDATOR_VERSION;
   pageCount: number;
   rowCount: number;
   pageNumberCue: boolean;

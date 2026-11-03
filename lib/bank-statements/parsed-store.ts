@@ -1,4 +1,5 @@
 /** Canonical, append-only parse evidence for bank and card documents. */
+import { isBankSourceValidationEnabled } from "@/config/bank-source-validation";
 import { aiEvidenceFor } from "@/lib/ai/evidence";
 import {
   findParseDocumentByPath,
@@ -11,6 +12,8 @@ import type {
   ParsedCardStatement,
 } from "@/lib/statement-parse/types";
 import { listHeldFileDecisions } from "./file-decision-store";
+import { getCurrentBankValidations } from "./source-validation-store";
+import type { CurrentBankValidation } from "./source-validation-types";
 
 export type StatementSourceType = "bank" | "credit_card";
 export interface ParsedStatementRow {
@@ -35,6 +38,13 @@ export interface ParsedStatementRecord
   extends Omit<ParsedStatementRow, "outcome"> {
   outcome: ParsedStatementRow["outcome"] | "held";
   parsedAt: string;
+  documentId?: string;
+  attemptId?: string;
+  sourceSha256?: string | null;
+  schemaSha256?: string | null;
+  parseRuleVersion?: string | null;
+  sourceValidationEnabled?: boolean;
+  sourceValidation?: CurrentBankValidation;
 }
 
 /** Never throws after a model call: the caller must report persistence failure separately. */
@@ -83,6 +93,11 @@ export async function getParsedStatementsForBatch(
 ): Promise<ParsedStatementRecord[] | null> {
   try {
     const files = await listParseDocumentsForBatch(batchId);
+    const sourceValidationEnabled = isBankSourceValidationEnabled();
+    const validations = sourceValidationEnabled
+      ? await getCurrentBankValidations(batchId, testRunId)
+      : [];
+    if (validations === null) return null;
     const attemptGroups = await Promise.all(
       files.map((file) =>
         listDocumentParseAttempts({ documentId: file.id, testRunId }),
@@ -118,6 +133,23 @@ export async function getParsedStatementsForBatch(
           model: attempt.model,
           usage: attempt.usage,
           parsedAt: attempt.parsedAt,
+          documentId: file.id,
+          attemptId: attempt.id,
+          sourceSha256: file.sha256,
+          schemaSha256: attempt.schemaSha256,
+          parseRuleVersion: attempt.ruleVersion,
+          testRunId,
+          ...(sourceValidationEnabled && file.documentType === "bank"
+            ? {
+                sourceValidationEnabled: true,
+                sourceValidation: validations.find(
+                  (v) =>
+                    v.snapshot.documentId === file.id &&
+                    v.snapshot.attemptId === attempt.id &&
+                    v.snapshot.sha256 === file.sha256,
+                ),
+              }
+            : {}),
         }));
       },
     );
