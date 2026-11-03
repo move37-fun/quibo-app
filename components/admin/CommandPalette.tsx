@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 import { useAdminTheme } from "@/components/admin/AdminThemeProvider";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Command,
   CommandDialog,
@@ -175,20 +176,33 @@ export function CommandPalette() {
   return (
     <>
       {/* Hidden form so "Log out" can POST /auth/signout, same endpoint as the
-          sidebar account menu. */}
+          top-bar account menu. */}
       <form ref={signOutRef} action="/auth/signout" method="post" hidden />
 
-      <button
+      <Button
         type="button"
+        variant="ghost"
+        className="hidden px-2.5 font-normal hover:bg-transparent sm:flex"
         onClick={() => setOpen(true)}
-        className="ml-auto flex h-8 items-center gap-2 rounded-lg border border-border px-2.5 text-sm text-muted-foreground transition-colors hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <SearchIcon className="size-4" />
-        <span className="hidden sm:inline">Search…</span>
-        <kbd className="hidden rounded border border-border px-1 font-sans text-xs sm:inline">
-          {isMac ? "⌘K" : "Ctrl K"}
-        </kbd>
-      </button>
+        <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <SearchIcon aria-hidden="true" />
+          <span>Type to search...</span>
+          <kbd className="rounded border border-border px-1 font-sans text-xs">
+            {isMac ? "⌘K" : "Ctrl K"}
+          </kbd>
+        </span>
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="sm:hidden"
+        aria-label="Search"
+        onClick={() => setOpen(true)}
+      >
+        <SearchIcon aria-hidden="true" />
+      </Button>
 
       <CommandDialog open={open} onOpenChange={handleOpenChange}>
         <Command shouldFilter={false} loop>
