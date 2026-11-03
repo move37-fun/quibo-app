@@ -13,6 +13,8 @@ import {
 import { ADMIN_ROW_LIMITS, adminRowLimit } from "@/config/admin-tables";
 import { usePagination } from "@/hooks/use-pagination";
 
+const COMPACT_PAGE_NUMBERS_WIDTH = 300;
+
 /** One footer for loaded collections and server-paged admin tables. */
 export function AdminTablePagination({
   page,
@@ -38,7 +40,8 @@ export function AdminTablePagination({
     const node = navRef.current;
     if (!node || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
-      if (entry) setCompact(entry.contentRect.width <= 520);
+      if (entry)
+        setCompact(entry.contentRect.width <= COMPACT_PAGE_NUMBERS_WIDTH);
     });
     observer.observe(node);
     return () => observer.disconnect();

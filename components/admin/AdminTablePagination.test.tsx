@@ -35,7 +35,7 @@ it("uses numbered navigation and supports a table-specific notice", () => {
   expect(onPageChange).toHaveBeenCalledWith(1);
 });
 
-it("shows fewer page numbers when its container is narrow", () => {
+it("shows five page numbers at a 360px viewport and three only when narrower", () => {
   let onResize: ResizeObserverCallback | undefined;
   vi.stubGlobal(
     "ResizeObserver",
@@ -59,10 +59,24 @@ it("shows fewer page numbers when its container is narrow", () => {
   expect(screen.getByRole("button", { name: "Page 5" })).toBeTruthy();
   act(() => {
     onResize?.(
-      [{ contentRect: { width: 423 } } as ResizeObserverEntry],
+      [{ contentRect: { width: 302 } } as ResizeObserverEntry],
+      {} as ResizeObserver,
+    );
+  });
+  expect(screen.getByRole("button", { name: "Page 5" })).toBeTruthy();
+  act(() => {
+    onResize?.(
+      [{ contentRect: { width: 280 } } as ResizeObserverEntry],
       {} as ResizeObserver,
     );
   });
   expect(screen.getByRole("button", { name: "Page 3" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Page 4" })).toBeNull();
+  act(() => {
+    onResize?.(
+      [{ contentRect: { width: 517 } } as ResizeObserverEntry],
+      {} as ResizeObserver,
+    );
+  });
+  expect(screen.getByRole("button", { name: "Page 5" })).toBeTruthy();
 });
