@@ -98,6 +98,8 @@ it("registers every synthetic UK provider statement and explicitly rejects non-G
   const safeRejects = [
     "bank-of-scotland",
     "handelsbanken",
+    "halifax",
+    "the-co-operative-bank",
     "kroo-bank",
     "metro-bank",
     "monzo",
@@ -128,13 +130,11 @@ it("registers every synthetic UK provider statement and explicitly rejects non-G
   const processableStatements = [
     "barclays",
     "first-direct",
-    "halifax",
     "hsbc",
     "lloyds",
     "natwest",
     "revolut",
     "starling-bank",
-    "the-co-operative-bank",
     "ulster-bank",
     "virgin-money",
   ];
@@ -272,4 +272,26 @@ it("makes static corpus validation fail for an assertionless scenario", async ()
   expect(result.errors).toContain(
     "Oracle invalid: 06-hard-failures/count-13-bank: No executable assertions",
   );
+});
+
+it("requires categorization of valid partial coverage without accepting missing balance evidence", () => {
+  const gap = loadCorpusScenario(root, "03-reconciliation/gap-set");
+  for (const [path, expected] of [
+    ["/runStatus", "completed"],
+    ["/proposalCount", 3],
+    ["/batchCodes", []],
+  ] as const) {
+    expect(gap.assertions).toContainEqual(
+      expect.objectContaining({ path, operator: "eq", expected }),
+    );
+  }
+  for (const provider of ["halifax", "the-co-operative-bank"]) {
+    const source = loadCorpusScenario(
+      root,
+      `10-uk-bank-statements/${provider}`,
+    );
+    expect(source.assertions).toContainEqual(
+      expect.objectContaining({ path: "/documents/0/code" }),
+    );
+  }
 });

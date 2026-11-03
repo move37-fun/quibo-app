@@ -6,12 +6,16 @@
     "source": "User-supplied synthetic PDF; not an authentic bank statement.",
     "provider": "the-co-operative-bank",
     "expected_currency": "GBP",
-    "review_note": "Source review: a complete single-account GBP transaction ledger is present; verify parsed rows and category proposals against the printed statement.",
-    "expected_processability": "processable"
+    "review_note": "Source review: £2.61 is brought forward and ten payment rows end at running balance £17.91, but no independent closing endpoint is identified. Under the strict endpoint contract, the final transaction balance must not manufacture a closing endpoint. These historical transactions are also dated 2015.",
+    "expected_processability": "missing_independent_balance_evidence"
   },
   "acceptable_output": {
     "parser_must_not_silently_convert_foreign_currency_to_gbp": true,
-    "transaction_proposals_are_not_tax_claims": true
+    "transaction_proposals_are_not_tax_claims": true,
+    "must_not_create_tax_proposals_for_unprocessable_statement": true,
+    "accepted_codes": [
+      "missing_balances"
+    ]
   },
   "input_files": [
     "inputs/bank.pdf"

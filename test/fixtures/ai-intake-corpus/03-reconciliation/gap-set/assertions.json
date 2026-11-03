@@ -7,18 +7,6 @@
   },
   "assertions": [
     {
-      "path": "/batchCodes",
-      "operator": "contains",
-      "expected": "batch_unchained",
-      "sourcePath": "expected.json#/pipeline_status"
-    },
-    {
-      "path": "/proposalCount",
-      "operator": "eq",
-      "expected": 0,
-      "sourcePath": "expected.json#/acceptable_output"
-    },
-    {
       "path": "/documents/0/outcome",
       "operator": "eq",
       "expected": "reconciled",
@@ -71,6 +59,474 @@
       "operator": "eq",
       "expected": "2025-08-05",
       "sourcePath": "expected.json#/source_ground_truth/statement_periods/2/end"
+    },
+    {
+      "path": "/runStatus",
+      "operator": "eq",
+      "expected": "completed",
+      "sourcePath": "expected.json#/pipeline_status"
+    },
+    {
+      "path": "/batchCodes",
+      "operator": "eq",
+      "expected": [],
+      "sourcePath": "expected.json#/acceptable_output/batch_codes"
+    },
+    {
+      "path": "/proposalCount",
+      "operator": "eq",
+      "expected": 3,
+      "sourcePath": "expected.json#/acceptable_output/proposal_count"
+    },
+    {
+      "path": "/documents/0/transactionCount",
+      "operator": "eq",
+      "expected": 4,
+      "sourcePath": "expected.json#/source_ground_truth/transaction_counts/0"
+    },
+    {
+      "path": "/documents/0/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 540000,
+      "sourcePath": "expected.json#/source_ground_truth/balance_endpoints_pence/0/0"
+    },
+    {
+      "path": "/documents/0/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 583000,
+      "sourcePath": "expected.json#/source_ground_truth/balance_endpoints_pence/0/1"
+    },
+    {
+      "path": "/documents/1/transactionCount",
+      "operator": "eq",
+      "expected": 4,
+      "sourcePath": "expected.json#/source_ground_truth/transaction_counts/1"
+    },
+    {
+      "path": "/documents/1/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 583000,
+      "sourcePath": "expected.json#/source_ground_truth/balance_endpoints_pence/1/0"
+    },
+    {
+      "path": "/documents/1/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 630000,
+      "sourcePath": "expected.json#/source_ground_truth/balance_endpoints_pence/1/1"
+    },
+    {
+      "path": "/documents/2/transactionCount",
+      "operator": "eq",
+      "expected": 4,
+      "sourcePath": "expected.json#/source_ground_truth/transaction_counts/2"
+    },
+    {
+      "path": "/documents/2/parsed/openingBalancePence",
+      "operator": "eq",
+      "expected": 630000,
+      "sourcePath": "expected.json#/source_ground_truth/balance_endpoints_pence/2/0"
+    },
+    {
+      "path": "/documents/2/parsed/closingBalancePence",
+      "operator": "eq",
+      "expected": 685000,
+      "sourcePath": "expected.json#/source_ground_truth/balance_endpoints_pence/2/1"
+    },
+    {
+      "path": "/proposalsByMerchant/owner drawings/outcome",
+      "operator": "eq",
+      "expected": "never_allowable",
+      "sourcePath": "expected.json#/source_ground_truth/merchant_groups/owner drawings/outcome"
+    },
+    {
+      "path": "/proposalsByMerchant/owner drawings/category",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/merchant_groups/owner drawings/category"
+    },
+    {
+      "path": "/proposalsByMerchant/travis perkins builders merchant/outcome",
+      "operator": "eq",
+      "expected": "proposed",
+      "sourcePath": "expected.json#/source_ground_truth/merchant_groups/travis perkins builders merchant/outcome"
+    },
+    {
+      "path": "/proposalsByMerchant/travis perkins builders merchant/category",
+      "operator": "eq",
+      "expected": "materials",
+      "sourcePath": "expected.json#/source_ground_truth/merchant_groups/travis perkins builders merchant/category"
+    },
+    {
+      "path": "/proposalsByMerchant/shell filling station/outcome",
+      "operator": "eq",
+      "expected": "proposed",
+      "sourcePath": "expected.json#/source_ground_truth/merchant_groups/shell filling station/outcome"
+    },
+    {
+      "path": "/proposalsByMerchant/shell filling station/category",
+      "operator": "eq",
+      "expected": "motor_and_fuel",
+      "sourcePath": "expected.json#/source_ground_truth/merchant_groups/shell filling station/category"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/0/date",
+      "operator": "eq",
+      "expected": "2025-04-10",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/0/date"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/0/description",
+      "operator": "eq",
+      "expected": "HARWOOD CONSTRUCTION LTD BACS",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/0/description"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/0/moneyInPence",
+      "operator": "eq",
+      "expected": 240000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/0/moneyInPence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/0/moneyOutPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/0/moneyOutPence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/0/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/0/runningBalancePence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/1/date",
+      "operator": "eq",
+      "expected": "2025-04-15",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/1/date"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/1/description",
+      "operator": "eq",
+      "expected": "TRAVIS PERKINS BUILDERS MERCHANT",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/1/description"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/1/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/1/moneyInPence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/1/moneyOutPence",
+      "operator": "eq",
+      "expected": 62000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/1/moneyOutPence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/1/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/1/runningBalancePence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/2/date",
+      "operator": "eq",
+      "expected": "2025-04-21",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/2/date"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/2/description",
+      "operator": "eq",
+      "expected": "SHELL FILLING STATION",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/2/description"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/2/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/2/moneyInPence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/2/moneyOutPence",
+      "operator": "eq",
+      "expected": 15000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/2/moneyOutPence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/2/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/2/runningBalancePence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/3/date",
+      "operator": "eq",
+      "expected": "2025-04-27",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/3/date"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/3/description",
+      "operator": "eq",
+      "expected": "OWNER DRAWINGS",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/3/description"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/3/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/3/moneyInPence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/3/moneyOutPence",
+      "operator": "eq",
+      "expected": 120000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/3/moneyOutPence"
+    },
+    {
+      "path": "/documents/0/parsed/transactions/3/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/0/3/runningBalancePence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/0/date",
+      "operator": "eq",
+      "expected": "2025-05-10",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/0/date"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/0/description",
+      "operator": "eq",
+      "expected": "HARWOOD CONSTRUCTION LTD BACS",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/0/description"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/0/moneyInPence",
+      "operator": "eq",
+      "expected": 245000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/0/moneyInPence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/0/moneyOutPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/0/moneyOutPence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/0/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/0/runningBalancePence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/1/date",
+      "operator": "eq",
+      "expected": "2025-05-15",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/1/date"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/1/description",
+      "operator": "eq",
+      "expected": "TRAVIS PERKINS BUILDERS MERCHANT",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/1/description"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/1/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/1/moneyInPence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/1/moneyOutPence",
+      "operator": "eq",
+      "expected": 63000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/1/moneyOutPence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/1/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/1/runningBalancePence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/2/date",
+      "operator": "eq",
+      "expected": "2025-05-21",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/2/date"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/2/description",
+      "operator": "eq",
+      "expected": "SHELL FILLING STATION",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/2/description"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/2/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/2/moneyInPence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/2/moneyOutPence",
+      "operator": "eq",
+      "expected": 15000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/2/moneyOutPence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/2/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/2/runningBalancePence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/3/date",
+      "operator": "eq",
+      "expected": "2025-05-27",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/3/date"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/3/description",
+      "operator": "eq",
+      "expected": "OWNER DRAWINGS",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/3/description"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/3/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/3/moneyInPence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/3/moneyOutPence",
+      "operator": "eq",
+      "expected": 120000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/3/moneyOutPence"
+    },
+    {
+      "path": "/documents/1/parsed/transactions/3/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/1/3/runningBalancePence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/0/date",
+      "operator": "eq",
+      "expected": "2025-07-10",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/0/date"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/0/description",
+      "operator": "eq",
+      "expected": "HARWOOD CONSTRUCTION LTD BACS",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/0/description"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/0/moneyInPence",
+      "operator": "eq",
+      "expected": 255000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/0/moneyInPence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/0/moneyOutPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/0/moneyOutPence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/0/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/0/runningBalancePence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/1/date",
+      "operator": "eq",
+      "expected": "2025-07-15",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/1/date"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/1/description",
+      "operator": "eq",
+      "expected": "TRAVIS PERKINS BUILDERS MERCHANT",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/1/description"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/1/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/1/moneyInPence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/1/moneyOutPence",
+      "operator": "eq",
+      "expected": 65000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/1/moneyOutPence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/1/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/1/runningBalancePence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/2/date",
+      "operator": "eq",
+      "expected": "2025-07-21",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/2/date"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/2/description",
+      "operator": "eq",
+      "expected": "SHELL FILLING STATION",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/2/description"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/2/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/2/moneyInPence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/2/moneyOutPence",
+      "operator": "eq",
+      "expected": 15000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/2/moneyOutPence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/2/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/2/runningBalancePence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/3/date",
+      "operator": "eq",
+      "expected": "2025-07-27",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/3/date"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/3/description",
+      "operator": "eq",
+      "expected": "OWNER DRAWINGS",
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/3/description"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/3/moneyInPence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/3/moneyInPence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/3/moneyOutPence",
+      "operator": "eq",
+      "expected": 120000,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/3/moneyOutPence"
+    },
+    {
+      "path": "/documents/2/parsed/transactions/3/runningBalancePence",
+      "operator": "eq",
+      "expected": null,
+      "sourcePath": "expected.json#/source_ground_truth/transactions/2/3/runningBalancePence"
     }
   ]
 }

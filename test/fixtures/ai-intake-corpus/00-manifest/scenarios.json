@@ -113,7 +113,7 @@
     },
     {
       "id": "03-reconciliation/gap-set",
-      "title": "Missing month",
+      "title": "Valid partial statement coverage",
       "path": "03-reconciliation/gap-set",
       "result_type": "expected"
     },
