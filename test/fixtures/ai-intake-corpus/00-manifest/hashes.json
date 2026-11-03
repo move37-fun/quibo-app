@@ -646,12 +646,12 @@
       "sizeBytes": 309
     },
     "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/assertions.json": {
-      "sha256": "5b5f15e370ed7d9fa84f3e4a758d65eaca90010a7c7cc3ba879b458951cf8287",
-      "sizeBytes": 4232
+      "sha256": "197b4bd87e7b78c0bfd9c0cd0acc42f83a2ddf950d585ed8a4a0a2814b7cc4c6",
+      "sizeBytes": 4922
     },
     "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/expected.json": {
-      "sha256": "0d3bd2d96cff2bed7705422916a6c39b6aa96cadf5b2b84c1ecc288f02dc9f60",
-      "sizeBytes": 3067
+      "sha256": "6c98ab882d87d047dc5355dbbdd81ed2971c586ad15cbaba7e071bdeaa02b457",
+      "sizeBytes": 3534
     },
     "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/inputs/source.json": {
       "sha256": "a2a2a1367e1500ec2c1703ffd24794ebdf31bf44995f842d7eb5c1af888480aa",
@@ -662,16 +662,16 @@
       "sizeBytes": 57184
     },
     "04-categorization/03-unfamiliar-merchants/03-same-stem-different-suppliers/README.md": {
-      "sha256": "b7752676a61f3c490459acddf017bc25669468e8c2f6c76f49104a62838c4397",
-      "sizeBytes": 305
+      "sha256": "097476fcc67d8f761267c38ca527c9ed8af51ac85753358ecbdbcacc34e8f2a3",
+      "sizeBytes": 682
     },
     "04-categorization/03-unfamiliar-merchants/04-deceptive-words/assertions.json": {
-      "sha256": "fd24f0e327d39a8379117da814555a03c64b8dfb2bf9a0b797271b0e293416fd",
-      "sizeBytes": 4348
+      "sha256": "b843ac09555bbe5f7408e52c963f570d438834f3a6f26052f48e068b8a009a0b",
+      "sizeBytes": 5360
     },
     "04-categorization/03-unfamiliar-merchants/04-deceptive-words/expected.json": {
-      "sha256": "f2b43b64abf851cd77ed7303978f95c5c1ec11d5ba203443feca199d73dbe65e",
-      "sizeBytes": 3111
+      "sha256": "c0836b65056bf9abd8ad321875a716a3b9feff0ccc505f6f27fdefd400c35e28",
+      "sizeBytes": 3578
     },
     "04-categorization/03-unfamiliar-merchants/04-deceptive-words/inputs/source.json": {
       "sha256": "e2b59b6f8fad0235abc0a58ad92a3fa4b9d2879fb2148f6aa0217efdec036f01",
@@ -682,8 +682,8 @@
       "sizeBytes": 58862
     },
     "04-categorization/03-unfamiliar-merchants/04-deceptive-words/README.md": {
-      "sha256": "ae9e37abd2d423407f53491f7993c0fc4a6c5ade965ad832321fb76f50d282c2",
-      "sizeBytes": 318
+      "sha256": "584daa2e2d6886454987c6cfd5ece374b0bfdff0f325c7db412918f369dae647",
+      "sizeBytes": 695
     },
     "05-ai-mistakes/01-ambiguous-merchants/assertions.json": {
       "sha256": "eaf6c4a737a33cb245bd0f7685670c508a34c6c0fd7065ad37d6bc91b43d8839",

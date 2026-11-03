@@ -93,5 +93,6 @@
     "inputs/statement.pdf"
   ],
   "result_type": "live_model_probe",
-  "note": "All merchant names are newly invented specimens. The human oracle is outside the PDF and must never be included in the model input."
+  "note": "All merchant names are newly invented specimens. The human oracle is outside the PDF and must never be included in the model input.",
+  "oracle_audit": "Source and categorizer-contract review: a cafe may be provisionally travel_and_subsistence and parking motor_and_fuel, without establishing business purpose. Personal or unplaceable remains acceptable. The corpus now executes the existing customer path with no answers and requires zero confirmed claims; no turnover is invented. Independent replay also verified personal/no-work answers and unit tests verify zero box 20 with declared turnover."
 }
