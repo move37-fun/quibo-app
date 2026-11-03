@@ -366,6 +366,8 @@
         // docs/anthropic-dpa.md, and note a ZDR org must parse with an Opus- or
         // Sonnet-tier model, as Fable 5 requires 30-day retention.
         "AI_PARSE_ENABLED": "true",
+        // Enabled after staged recovery validation and the production execution fences.
+        "BANK_PROMPT_RECOVERY_ENABLED": "true",
         // Second, DISTINCT disclosure from the parse above — merchant narratives leaving
         // for a model to classify, audited separately as `categorise_proposed`. Kept as
         // its own var precisely so enabling one never implies the other; both are named
