@@ -83,6 +83,8 @@ beforeAll(async () => {
   const downstream =
     "supabase/migrations/20261103121000_bank_source_proposal_binding.sql";
   if (existsSync(downstream)) await db.exec(readFileSync(downstream, "utf8"));
+  const resume = "supabase/migrations/20261103122000_bank_source_resume.sql";
+  if (existsSync(resume)) await db.exec(readFileSync(resume, "utf8"));
 }, 20000);
 beforeEach(async () => {
   await db.exec("begin");
@@ -99,6 +101,100 @@ beforeEach(async () => {
     "insert into document_parse_attempts(id,document_id,lead_id,outcome,recon_code,parsed) values($1,$2,$3,'failed','missing_balances',$4::jsonb)",
     [attempt, document, lead, JSON.stringify(sourceStatement())],
   );
+});
+
+it("audits and reenrolls saved evidence without resetting source attempts or AI budgets", async () => {
+  await db.query(
+    "insert into profiles values($1,'synthetic@example.invalid','admin')",
+    [id(90)],
+  );
+  await db.query(
+    "insert into document_pipeline_queue(batch_id,state,give_up_at) values($1,'blocked',now()-interval '1 day')",
+    [batch],
+  );
+  const s = await snapshot();
+  const claim = await begin(s);
+  const resumed = await value(
+    "select resume_bank_source_validation($1,$2::jsonb,$3) as value",
+    [batch, JSON.stringify([s]), id(90)],
+  );
+  expect(resumed).toMatchObject({ kind: "queued" });
+  expect(
+    (
+      await db.query(
+        "select state,give_up_at>now() as active from document_pipeline_queue",
+      )
+    ).rows,
+  ).toEqual([{ state: "pending", active: true }]);
+  expect(
+    (await db.query("select id from bank_source_validation_attempts")).rows,
+  ).toEqual([{ id: claim.id }]);
+  expect((await db.query("select action from admin_audit_log")).rows).toEqual([
+    { action: "bank_source_validation_resumed" },
+  ]);
+  expect(
+    (await db.query("select count(*)::int as count from ai_api_requests"))
+      .rows[0].count,
+  ).toBe(0);
+});
+
+it("refuses resume for terminal source evidence", async () => {
+  await db.query(
+    "insert into profiles values($1,'synthetic@example.invalid','admin')",
+    [id(90)],
+  );
+  const s = await snapshot();
+  const resume = () =>
+    value("select resume_bank_source_validation($1,$2::jsonb,$3) as value", [
+      batch,
+      JSON.stringify([s]),
+      id(90),
+    ]);
+  const claim = await begin(s);
+  await finish(claim.id, { kind: "rejected", reason: "unsupported_pdf" });
+  expect(await resume()).toMatchObject({ kind: "refused" });
+  expect(
+    (await db.query("select * from document_pipeline_queue")).rows,
+  ).toHaveLength(0);
+});
+
+it.each([
+  [
+    "stale parse",
+    `insert into document_parse_attempts(document_id,lead_id,parsed) values('${document}','${lead}',null)`,
+  ],
+  [
+    "held source",
+    `insert into statement_file_decisions values('${batch}','synthetic.pdf','hold')`,
+  ],
+  [
+    "frozen return",
+    `insert into return_authorizations(lead_id) values('${lead}')`,
+  ],
+  [
+    "unread sibling",
+    `insert into documents(id,batch_id,lead_id,sha256) values('${id(91)}','${batch}','${lead}','${hash}')`,
+  ],
+  [
+    "requested parse retry",
+    `insert into document_parse_retries(document_id,batch_id) values('${document}','${batch}')`,
+  ],
+])("refuses historical resume after %s", async (_name, mutation) => {
+  await db.query(
+    "insert into profiles values($1,'synthetic@example.invalid','admin')",
+    [id(90)],
+  );
+  const s = await snapshot();
+  await db.exec(mutation);
+  expect(
+    await value(
+      "select resume_bank_source_validation($1,$2::jsonb,$3) as value",
+      [batch, JSON.stringify([s]), id(90)],
+    ),
+  ).toMatchObject({ kind: "refused" });
+  expect(
+    (await db.query("select * from document_pipeline_queue")).rows,
+  ).toHaveLength(0);
 });
 afterEach(async () => {
   await db.exec("rollback");

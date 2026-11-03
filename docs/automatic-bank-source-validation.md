@@ -44,13 +44,20 @@ refresh action only refreshes/resumes the normal pipeline; it is not source appr
 ## Rollout and rollback
 
 Deploy both `20261103120000_bank_source_validation.sql` and
-`20261103121000_bank_source_proposal_binding.sql` through the normal GitHub deploy
+`20261103121000_bank_source_proposal_binding.sql`, plus the audited resume action in
+`20261103122000_bank_source_resume.sql`, through the normal GitHub deploy
 workflow with the flag closed. Then enable staging in a reviewed configuration PR.
 Run all 22 current provider fixtures and eight source fixtures through the live
 corpus, inspect actual per-document outcomes, and exercise a synthetic automatic
 case outside AI Testing. Expected new results: four categorized and four safe
 rejections. Production remains closed until those release gates and the production
 GitHub environment gate pass. Enable production in its release configuration.
+
+Historical retired batches can use **Resume automatic checks** in the admin document
+details. The server checks the current saved evidence and atomically audits/enrolls
+the batch. It refuses source verdicts already recorded, held/frozen/stale evidence,
+unread siblings and requested parse retries. It preserves source execution and AI
+budgets. New uploads need no administrative action.
 
 No new parser prompt is required by this change. Prompt publication, if needed,
 uses the governed AI Testing UI. Existing cases resume local validation against

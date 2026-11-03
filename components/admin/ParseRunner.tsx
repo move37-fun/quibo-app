@@ -118,6 +118,7 @@ function isOutstanding(f: ParseFileView, live: LiveState | undefined): boolean {
 export function ParseRunner({
   endpoint,
   chainEndpoint,
+  sourceResumeEndpoint,
   files,
   readFailed,
   enabled = true,
@@ -125,6 +126,7 @@ export function ParseRunner({
 }: {
   endpoint: string;
   chainEndpoint?: string;
+  sourceResumeEndpoint?: string;
   files: ParseFileView[];
   readFailed: boolean;
   enabled?: boolean;
@@ -138,9 +140,29 @@ export function ParseRunner({
   const [live, setLive] = React.useState<Record<number, LiveState>>({});
   const [running, setRunning] = React.useState(false);
   const [batchVerdict, setBatchVerdict] = React.useState<string | null>(null);
+  const [sourceMessage, setSourceMessage] = React.useState<string | null>(null);
+  const [sourceResuming, setSourceResuming] = React.useState(false);
   // A ref, not state: the loop reads it between awaits, and a state read there would
   // close over the value from the render that started the run.
   const stopRef = React.useRef(false);
+
+  async function resumeSource() {
+    if (!sourceResumeEndpoint) return;
+    setSourceResuming(true);
+    try {
+      const response = await fetch(sourceResumeEndpoint, { method: "POST" });
+      setSourceMessage(
+        response.ok
+          ? "Automatic checks queued."
+          : "Could not resume checks. Refresh to see the current processing state.",
+      );
+      router.refresh();
+    } catch {
+      setSourceMessage("Could not resume checks. Try again.");
+    } finally {
+      setSourceResuming(false);
+    }
+  }
 
   /** Send one file. Returns nothing — the outcome lands in `live`. */
   async function parseOne(index: number, force: boolean) {
@@ -240,6 +262,24 @@ export function ParseRunner({
           {batchVerdict ? `: batch ${batchVerdict}` : ""}
         </span>
         <div className="flex items-center gap-2">
+          {sourceResumeEndpoint &&
+          files.some((f) => f.status === "source_verification_pending") &&
+          !files.some((f) => f.status === "unparsed") ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={running || sourceResuming}
+              onClick={resumeSource}
+            >
+              {sourceResuming ? "Resuming…" : "Resume automatic checks"}
+            </Button>
+          ) : null}
+          {sourceMessage ? (
+            <span role="status" className="text-xs text-muted-foreground">
+              {sourceMessage}
+            </span>
+          ) : null}
           {running ? (
             <Button
               type="button"

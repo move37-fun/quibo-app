@@ -301,6 +301,7 @@ export function DocumentsPreview() {
         >
           <h2 className="font-semibold">Admin status preview</h2>
           <ParseRunner
+            sourceResumeEndpoint="/api/admin/bank-statements/synthetic-preview/resume-source"
             endpoint="/api/preview-disabled"
             readFailed={false}
             files={[

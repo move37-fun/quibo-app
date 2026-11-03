@@ -283,6 +283,7 @@ function requireVisibleTextPage(pdf: PDF, page: PDFPage) {
       )
         refuse("unsupported_pdf");
   let bytes = 0;
+  const streams: string[] = [];
   const check = (object: PdfObject | undefined, depth = 0): void => {
     if (depth > 8) refuse("unsupported_pdf");
     if (object?.type === "ref") {
@@ -297,37 +298,40 @@ function requireVisibleTextPage(pdf: PDF, page: PDFPage) {
     const decoded = object.getDecodedData();
     bytes += decoded.byteLength;
     if (bytes > 20 * 1024 * 1024) refuse("resource_limit");
-    const content = new TextDecoder("latin1").decode(decoded);
-    // Raw lexical screening deliberately also rejects suspicious tokens in strings.
-    // This cannot silently interpret unsupported paint/clipping/opacity as visible.
-    if (
-      content.includes("%") ||
-      /(?:^|[\s\0()[\]<>/])(?:Tr|gs|W\*?|f\*?|F|B\*?|b\*?|sh|Do|BI|BDC|BMC|scn?|SCN?|cs|CS)(?=$|[\s\0()[\]<>/])/.test(
-        content,
-      )
-    )
-      refuse("unsupported_pdf");
-    const num = "([+-]?(?:\\d*\\.\\d+|\\d+))";
-    const color = new RegExp(
-      `(?:^|[\\s\\0])${num}(?:[\\s\\0]+${num})?(?:[\\s\\0]+${num})?(?:[\\s\\0]+${num})?[\\s\\0]+(g|rg|k)(?=$|[\\s\\0])`,
-      "g",
-    );
-    for (const match of content.matchAll(color)) {
-      const values = match
-        .slice(1, 5)
-        .filter((value) => value !== undefined)
-        .map(Number);
-      if (
-        match[5] === "g"
-          ? values.length !== 1 || values[0] > 0.8
-          : match[5] === "rg"
-            ? values.length !== 3 || values.every((value) => value > 0.8)
-            : values.length !== 4 || values[3] < 0.2
-      )
-        refuse("unsupported_pdf");
-    }
+    streams.push(new TextDecoder("latin1").decode(decoded));
   };
   check(page.dict.get("Contents"));
+  // Contents arrays share operands and graphics state. Inspect the complete
+  // logical stream, never each physical object in isolation.
+  const content = streams.join("\n");
+  // Raw lexical screening deliberately also rejects suspicious tokens in strings.
+  // This cannot silently interpret unsupported paint/clipping/opacity as visible.
+  if (
+    content.includes("%") ||
+    /(?:^|[\s\0()[\]<>/])(?:Tr|gs|W\*?|f\*?|F|B\*?|b\*?|S|s|sh|Do|BI|BDC|BMC|scn?|SCN?|cs|CS)(?=$|[\s\0()[\]<>/])/.test(
+      content,
+    )
+  )
+    refuse("unsupported_pdf");
+  const num = "([+-]?(?:\\d*\\.\\d+|\\d+))";
+  const color = new RegExp(
+    `(?:^|[\\s\\0])${num}(?:[\\s\\0]+${num})?(?:[\\s\\0]+${num})?(?:[\\s\\0]+${num})?[\\s\\0]+(g|rg|k)(?=$|[\\s\\0])`,
+    "g",
+  );
+  for (const match of content.matchAll(color)) {
+    const values = match
+      .slice(1, 5)
+      .filter((value) => value !== undefined)
+      .map(Number);
+    if (
+      match[5] === "g"
+        ? values.length !== 1 || values[0] > 0.8
+        : match[5] === "rg"
+          ? values.length !== 3 || values.every((value) => value > 0.8)
+          : values.length !== 4 || values[3] < 0.2
+    )
+      refuse("unsupported_pdf");
+  }
 }
 
 async function extractSource(
@@ -354,6 +358,26 @@ async function extractSource(
     // contain an additional unenumerated ledger, so they cannot be ignored.
     requireVisibleTextPage(pdf, page);
     const extracted = page.extractText();
+    const box = page.getCropBox();
+    for (const line of extracted.lines) {
+      for (const span of line.spans) {
+        for (const char of span.chars) {
+          if (!char.char.trim()) continue;
+          const { x, y, width, height } = char.bbox;
+          if (
+            ![x, y, width, height, char.fontSize].every(Number.isFinite) ||
+            width <= 0 ||
+            height <= 0 ||
+            char.fontSize <= 0 ||
+            x < box.x ||
+            y < box.y ||
+            x + width > box.x + box.width ||
+            y + height > box.y + box.height
+          )
+            refuse("unsupported_pdf");
+        }
+      }
+    }
     characters += extracted.lines.reduce(
       (sum, l) => sum + l.spans.reduce((n, s) => n + s.chars.length, 0),
       0,

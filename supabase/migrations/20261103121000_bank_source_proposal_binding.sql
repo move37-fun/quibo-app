@@ -12,6 +12,21 @@ $$;
 revoke all on function public.current_bank_source_validation_ids(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.current_bank_source_validation_ids(uuid,uuid) to service_role;
 
+-- Consumers must hold the same admission, fingerprint, batch and lead domains
+-- as verification itself. A hold/request not yet committed is otherwise invisible
+-- to the snapshot query even though it is about to invalidate these figures.
+create function public.lock_bank_source_evidence_ids(p_ids uuid[]) returns void
+language plpgsql security invoker set search_path='' as $$
+declare evidence public.bank_running_balance_validations;
+begin
+  for evidence in select * from public.bank_running_balance_validations
+    where id=any(p_ids) order by batch_id,document_id loop
+    perform public.lock_bank_source_validation(evidence.snapshot);
+  end loop;
+end $$;
+revoke all on function public.lock_bank_source_evidence_ids(uuid[]) from public,anon,authenticated;
+grant execute on function public.lock_bank_source_evidence_ids(uuid[]) to service_role;
+
 create function public.guard_bank_source_proposals() returns trigger
 language plpgsql security invoker set search_path='' as $$
 declare expected uuid[]; supplied uuid[]; lead uuid;
@@ -22,6 +37,7 @@ begin
   ) then raise exception 'Bank source evidence cannot be copied across manifests'; end if;
   -- Existing batches without this evidence retain the old contract and schema compatibility.
   if new.bank_source_validation_ids is null and not exists(select 1 from public.bank_running_balance_validations where batch_id=new.batch_id) then return new; end if;
+  perform public.lock_bank_source_evidence_ids(new.bank_source_validation_ids);
   perform public.lock_bank_execution_batch(new.batch_id);
   expected:=public.current_bank_source_validation_ids(new.batch_id,new.test_run_id);
   select coalesce(array_agg(x order by x),'{}'::uuid[]) into supplied from unnest(new.bank_source_validation_ids) x;
@@ -73,6 +89,7 @@ create function public.guard_bank_source_authorization() returns trigger
 language plpgsql security invoker set search_path='' as $$
 declare expected uuid[]; supplied uuid[];
 begin
+ perform public.lock_bank_source_evidence_ids(new.bank_source_validation_ids);
  perform pg_advisory_xact_lock(hashtextextended(new.lead_id::text,9172026));
  expected:=public.current_lead_bank_source_validation_ids(new.lead_id);
  select coalesce(array_agg(x order by x),'{}'::uuid[]) into supplied from unnest(new.bank_source_validation_ids) x;

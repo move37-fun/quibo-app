@@ -202,3 +202,52 @@ it("refuses a crop hiding the transaction table", async () => {
     reason: "unsupported_pdf",
   });
 });
+
+it.each(["stroke", "split-white", "off-page"])(
+  "refuses %s content that extraction can read but the page cannot display",
+  async (kind) => {
+    const statement = sourceStatement();
+    const pdf = await PDF.load(await bankSourcePdf(statement));
+    const page = pdf.getPages()[0];
+    const streams: string[] = [];
+    const collect = (object: PdfObject | undefined): void => {
+      if (object?.type === "ref") {
+        collect(pdf.context.resolve(object) ?? undefined);
+      } else if (object instanceof PdfArray) {
+        for (const item of object) collect(item);
+      } else if (object instanceof PdfStream) {
+        streams.push(new TextDecoder().decode(object.getDecodedData()));
+      }
+    };
+    collect(page.dict.get("Contents"));
+    let content = streams.join("\n");
+    let parts: string[];
+    if (kind === "split-white") {
+      content = content
+        .replace(/[\d.]+\s+[\d.]+\s+[\d.]+\s+rg\b/g, "1 g")
+        .replace(/[\d.]+\s+g\b/g, "1 g");
+      // PDF page content is one logical stream, even across object boundaries.
+      parts = content.split(/(?=g\b)/);
+    } else {
+      parts = [
+        kind === "stroke"
+          ? `${content}\n0 G 800 w 0 400 m 600 400 l S`
+          : `q 1 0 0 1 0 -1000 cm\n${content}\nQ`,
+      ];
+    }
+    page.dict.set(
+      "Contents",
+      PdfArray.of(
+        ...parts.map((part) =>
+          pdf.context.register(
+            PdfStream.fromDict({}, new TextEncoder().encode(part)),
+          ),
+        ),
+      ),
+    );
+    expect(await verifyBankSource(await pdf.save(), statement)).toEqual({
+      kind: "rejected",
+      reason: "unsupported_pdf",
+    });
+  },
+);

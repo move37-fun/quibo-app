@@ -153,6 +153,12 @@ try {
       "utf8",
     ),
   );
+  sql(
+    readFileSync(
+      "supabase/migrations/20261103122000_bank_source_resume.sql",
+      "utf8",
+    ),
+  );
   seed();
   let s = snapshot();
   let release = await hold(request);
@@ -254,6 +260,44 @@ try {
   console.log(
     "PASS: concurrent parse invalidation refuses proposal commit and authorisation.",
   );
+
+  for (const [name, mutation] of [
+    [
+      "processing hold",
+      `select record_processing_hold('${id(3)}','${id(1)}','bank','${hash}','uncertain_ai');`,
+    ],
+    ["bank request", request],
+  ]) {
+    seed();
+    const claimed = JSON.parse(sql(begin(snapshot())));
+    const verified = JSON.parse(sql(finish(claimed.id)));
+    release = await hold(mutation);
+    try {
+      for (const table of ["categorize_proposals", "return_authorizations"]) {
+        const column =
+          table === "categorize_proposals" ? "batch_id" : "lead_id";
+        const identity = table === "categorize_proposals" ? id(2) : id(1);
+        const insert = `insert into ${table}(bank_source_validation_ids,${column}) values(array['${verified.validationId}']::uuid[],'${identity}');`;
+        assert.throws(
+          () => sql(insert),
+          /busy|lock/i,
+          `${name}: ${table} must serialize before the mutation commits`,
+        );
+      }
+    } finally {
+      await release();
+    }
+    assert.equal(
+      sql(
+        `select cardinality(current_lead_bank_source_validation_ids('${id(1)}'));`,
+      ),
+      "0",
+    );
+    assert.equal(sql("select count(*) from return_authorizations"), "0");
+    console.log(
+      `PASS: uncommitted ${name} refuses stale proposals and authorizations.`,
+    );
+  }
 
   seed();
   s = snapshot();

@@ -120,3 +120,34 @@ it.each([
     ).toBeNull();
   },
 );
+
+it("resumes automatic source checks without invoking the parse endpoint", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValue({ ok: true, json: async () => ({ kind: "queued" }) });
+  vi.stubGlobal("fetch", fetch);
+  render(
+    <ParseRunner
+      endpoint="/parse"
+      sourceResumeEndpoint="/resume-source"
+      readFailed={false}
+      files={[
+        {
+          path: "synthetic.pdf",
+          name: "Synthetic.pdf",
+          status: "source_verification_pending",
+          reconCode: null,
+          detail: null,
+        },
+      ]}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Resume automatic checks" }),
+  );
+  await waitFor(() =>
+    expect(fetch).toHaveBeenCalledWith("/resume-source", { method: "POST" }),
+  );
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalled();
+});
