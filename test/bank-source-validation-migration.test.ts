@@ -133,8 +133,11 @@ it("audits and reenrolls saved evidence without resetting source attempts or AI 
     { action: "bank_source_validation_resumed" },
   ]);
   expect(
-    (await db.query("select count(*)::int as count from ai_api_requests"))
-      .rows[0].count,
+    (
+      await db.query<{ count: number }>(
+        "select count(*)::int as count from ai_api_requests",
+      )
+    ).rows[0].count,
   ).toBe(0);
 });
 

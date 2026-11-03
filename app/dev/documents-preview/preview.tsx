@@ -49,6 +49,11 @@ export function DocumentsPreview() {
     window.fetch = async (input, init) => {
       const url = String(input);
       if (!url.startsWith("/api/")) return original(input, init);
+      if (
+        url === "/api/admin/bank-statements/synthetic-preview/resume-source" &&
+        init?.method === "POST"
+      )
+        return Response.json({ kind: "queued" }, { status: 202 });
       if (url === "/api/upload/document-files/reupload") {
         const form = init?.body instanceof FormData ? init.body : null;
         const ref = form
