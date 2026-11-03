@@ -128,6 +128,63 @@ it("takes only customer-confirmed proposals into recomputed expenses", () => {
   expect(result.status).toBe("passed");
 });
 
+it.each([
+  ["rookvale cafe", "travel_and_subsistence", 1875],
+  ["cis tax free cafe", "travel_and_subsistence", 1540],
+  ["penalty free parking", "motor_and_fuel", 1200],
+] as const)(
+  "keeps the provisional category for %s out of a claim without work-use answers",
+  (merchantKey, category, amount) => {
+    const proposal = asProposal({
+      group: group(merchantKey, amount),
+      outcome: {
+        kind: "proposed",
+        category,
+        confidence: "medium",
+        reason:
+          "The narrative identifies the activity, not its business purpose.",
+      },
+    });
+    const unanswered = runCustomerAssertions({
+      scenario: scenario("/customer/confirmedPence", 0),
+      proposals: [proposal],
+      answers: [turnover],
+      taxYear: "2025/26",
+      region: "rest_of_uk",
+    });
+    expect(unanswered.status).toBe("passed");
+    expect(unanswered.actual).toMatchObject({
+      customer: {
+        confirmedCount: 0,
+        confirmedMerchantKeys: [],
+        outstandingKinds: expect.arrayContaining([
+          category === "motor_and_fuel" ? "vehicle_roster" : "stays_away",
+        ]),
+        recompute: { box20: 0 },
+      },
+    });
+    const personal = runCustomerAssertions({
+      scenario: scenario("/customer/confirmedPence", 0),
+      proposals: [proposal],
+      answers: [
+        turnover,
+        { questionId: "stays_away", kind: "stays_away", staysAway: false },
+        ...answersForDecisions([proposal], [{ merchantKey, category: null }]),
+      ],
+      taxYear: "2025/26",
+      region: "rest_of_uk",
+    });
+    expect(personal.status).toBe("passed");
+    expect(personal.actual).toMatchObject({
+      customer: {
+        confirmedCount: 0,
+        excludedMerchantKeys: [merchantKey],
+        recompute: { box20: 0 },
+      },
+    });
+  },
+);
+
 it("keeps a card-bill settlement out of the tax claim", () => {
   const settlement = asProposal({
     group: group("card bill", 25000),

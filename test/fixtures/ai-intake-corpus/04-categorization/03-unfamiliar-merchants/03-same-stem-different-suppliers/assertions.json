@@ -113,7 +113,8 @@
       "operator": "one_of",
       "expected": [
         "personal",
-        "unplaceable"
+        "unplaceable",
+        "proposed"
       ],
       "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/ROOKVALE CAFE"
     },
@@ -128,6 +129,30 @@
       "operator": "eq",
       "expected": "travel_and_subsistence",
       "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/ROOKVALE TRAVEL"
+    },
+    {
+      "path": "/proposalsBySourceNarrative/ROOKVALE CAFE/category",
+      "operator": "one_of",
+      "expected": [
+        null,
+        "travel_and_subsistence"
+      ],
+      "sourcePath": "expected.json#/source_ground_truth/human_oracle_not_shown_to_model/ROOKVALE CAFE"
+    },
+    {
+      "path": "/customer/confirmedCount",
+      "operator": "eq",
+      "expected": 0,
+      "sourcePath": "expected.json#/customer_confirmation_required"
+    },
+    {
+      "path": "/customer/confirmedMerchantKeys",
+      "operator": "eq",
+      "expected": [],
+      "sourcePath": "expected.json#/customer_confirmation_required"
     }
-  ]
+  ],
+  "answers": {
+    "answers": []
+  }
 }
