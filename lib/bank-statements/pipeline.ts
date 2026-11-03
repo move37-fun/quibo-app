@@ -522,7 +522,11 @@ export async function runParseFile(
     batch.files.map((f) => f.path ?? null),
     rows,
   );
-  if (statuses[index]?.kind === "reconciled" && !force) {
+  if (
+    (statuses[index]?.kind === "reconciled" ||
+      statuses[index]?.kind === "running_balances_verified") &&
+    !force
+  ) {
     // Best-effort, deliberately NOT fail-closed: a refusal discloses nothing, so
     // withholding it protects nothing. The transmission path below still fails closed.
     await logAdminAction({
@@ -1095,6 +1099,13 @@ export async function runCategorize(
     batch.files.map((f) => f.path ?? null),
     rows,
   );
+  const bankSourceValidationIds = statuses
+    .flatMap((status) =>
+      status.kind === "running_balances_verified"
+        ? [status.statement.bankSourceVerification.validation.id]
+        : [],
+    )
+    .sort();
   const verdict = assessBatchForGrouping(statuses);
   if (verdict.kind === "incomplete") {
     return {
@@ -1307,6 +1318,7 @@ export async function runCategorize(
       modelReason: assignment?.reason ?? null,
       modelPersonalReason: assignment?.personalReason ?? null,
       codeOverride,
+      ...(bankSourceValidationIds.length ? { bankSourceValidationIds } : {}),
     };
     if (outcome.kind === "proposed") {
       return {

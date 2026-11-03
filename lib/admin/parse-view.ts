@@ -13,7 +13,15 @@ export interface ParseFileView {
   /** Null when the stored entry carries no path — that file cannot be parsed. */
   path: string | null;
   name: string;
-  status: "no_file" | "unparsed" | "reconciled" | "failed" | "held";
+  status:
+    | "no_file"
+    | "unparsed"
+    | "reconciled"
+    | "failed"
+    | "held"
+    | "source_verification_pending"
+    | "source_verification_failed"
+    | "running_balances_verified";
   reconCode: string | null;
   /**
    * Operator-facing diagnostic. MAY name a transcribed figure — that is what makes a

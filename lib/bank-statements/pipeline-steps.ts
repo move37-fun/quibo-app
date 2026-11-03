@@ -34,6 +34,7 @@ import type { BatchProposalSummary } from "./proposal-status";
 // insert is keyed on — rather than being re-declared here. A second declaration
 // would typecheck on both sides and only fail at the lease insert.
 export type PipelineStep =
+  | { kind: "verify_bank_source"; fileIndex: number }
   | { kind: Extract<PipelineStepName, "parse">; fileIndex: number }
   | { kind: Extract<PipelineStepName, "categorise"> };
 
@@ -60,6 +61,15 @@ export function nextStep(
   if (unparsed !== -1) {
     return { kind: "run", step: { kind: "parse", fileIndex: unparsed } };
   }
+
+  const sourcePending = statuses.findIndex(
+    (status) => status.kind === "source_verification_pending",
+  );
+  if (sourcePending !== -1)
+    return {
+      kind: "run",
+      step: { kind: "verify_bank_source", fileIndex: sourcePending },
+    };
 
   // `no_file` is still terminal on its own, unconditionally: it carries no `source`
   // (see FileParseStatus's own comment), so it can never be a per-family question —

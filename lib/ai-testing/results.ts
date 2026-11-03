@@ -1,12 +1,19 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Profile } from "@/lib/admin/session";
+import { getCurrentBankValidations } from "@/lib/bank-statements/source-validation-store";
+import type { BankValidationResult } from "@/lib/bank-statements/source-validation-types";
+import { bankSourceRowsDigest } from "@/lib/statement-parse/bank-source-digest";
+import { assessRunningBalance } from "@/lib/statement-parse/running-balance";
+import type { ParsedBankStatement } from "@/lib/statement-parse/types";
 import { loadTestRun, requireAdminActor, TestRunError } from "./runs";
 import type { TestRunDocument } from "./types";
 
 export interface TestFileResult {
   document: TestRunDocument;
-  outcome: "reconciled" | "failed" | "pending";
+  outcome: "reconciled" | "running_balances_verified" | "failed" | "pending";
+  validationMode?: "running_balances" | "source_rejected";
+  sourceVerification?: BankValidationResult;
   code: string | null;
   parsed: unknown;
   promptSha256: string | null;
@@ -72,37 +79,78 @@ export async function loadRunResults(
     rows.push(row);
     grouped.set(row.document_id, rows);
   }
-  const files: TestFileResult[] = run.manifest.map((document) => {
-    const attempts = grouped.get(document.documentId) ?? [];
-    const latest = attempts[attempts.length - 1];
-    const step = [...run.stepResults]
-      .reverse()
-      .find(
-        (result) =>
-          result.kind === "parse" && result.documentId === document.documentId,
-      );
-    return {
-      document,
-      outcome:
-        latest?.outcome === "reconciled"
-          ? "reconciled"
-          : latest || step?.outcome === "failed"
-            ? "failed"
-            : "pending",
-      code:
-        typeof latest?.recon_code === "string"
-          ? latest.recon_code
-          : typeof step?.code === "string"
-            ? step.code
+  const validationGroups = await Promise.all(
+    batchIds.map((batchId) => getCurrentBankValidations(batchId, run.id)),
+  );
+  if (validationGroups.some((group) => group === null))
+    throw new TestRunError("unavailable");
+  const validations = validationGroups.flatMap((group) => group ?? []);
+  const files: TestFileResult[] = await Promise.all(
+    run.manifest.map(async (document) => {
+      const attempts = grouped.get(document.documentId) ?? [];
+      const latest = attempts[attempts.length - 1];
+      const step = [...run.stepResults]
+        .reverse()
+        .find(
+          (result) =>
+            result.kind === "parse" &&
+            result.documentId === document.documentId,
+        );
+      const source = validations.find(
+        (v) =>
+          v.snapshot.documentId === document.documentId &&
+          v.snapshot.attemptId === latest?.id &&
+          v.snapshot.sha256 === document.sha256,
+      )?.result;
+      const verified =
+        latest !== undefined &&
+        source?.kind === "verified" &&
+        assessRunningBalance(latest?.parsed).kind === "candidate" &&
+        (await bankSourceRowsDigest(
+          (latest.parsed as ParsedBankStatement).transactions,
+        )) === source.evidence.orderedRowsDigest;
+      return {
+        ...(verified
+          ? {
+              validationMode: "running_balances" as const,
+              sourceVerification: source,
+            }
+          : source?.kind === "rejected"
+            ? {
+                validationMode: "source_rejected" as const,
+                sourceVerification: source,
+              }
+            : {}),
+        document,
+        outcome: verified
+          ? "running_balances_verified"
+          : latest?.outcome === "reconciled"
+            ? "reconciled"
+            : latest || step?.outcome === "failed"
+              ? "failed"
+              : "pending",
+        code: verified
+          ? null
+          : source?.kind === "rejected"
+            ? source.reason
+            : typeof latest?.recon_code === "string"
+              ? latest.recon_code
+              : typeof step?.code === "string"
+                ? step.code
+                : null,
+        parsed: latest?.parsed ?? null,
+        promptSha256:
+          typeof latest?.prompt_sha256 === "string"
+            ? latest.prompt_sha256
             : null,
-      parsed: latest?.parsed ?? null,
-      promptSha256:
-        typeof latest?.prompt_sha256 === "string" ? latest.prompt_sha256 : null,
-      schemaSha256:
-        typeof latest?.schema_sha256 === "string" ? latest.schema_sha256 : null,
-      attempts: attempts.length,
-    };
-  });
+        schemaSha256:
+          typeof latest?.schema_sha256 === "string"
+            ? latest.schema_sha256
+            : null,
+        attempts: attempts.length,
+      };
+    }),
+  );
   const proposals: TestProposalResult[] = (proposalResult.data ?? []).map(
     (row) => ({
       id: row.id,

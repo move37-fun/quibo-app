@@ -1,7 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ run: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  run: vi.fn(),
+  validations: vi.fn(async () => []),
+}));
+vi.mock("@/lib/bank-statements/source-validation-store", () => ({
+  getCurrentBankValidations: mocks.validations,
+}));
 vi.mock("./runs", () => ({
   TestRunError: class extends Error {
     constructor(public code: string) {
@@ -12,9 +18,11 @@ vi.mock("./runs", () => ({
   loadTestRun: mocks.run,
 }));
 
+import { bankSourceRowsDigest } from "@/lib/statement-parse/bank-source-digest";
+import { sourceStatement } from "../../test/helpers/bank-source-pdf";
 import { loadRunResults } from "./results";
 
-function database() {
+function database(source = false) {
   const filters: unknown[][] = [];
   const from = vi.fn((table: string) => {
     let orders = 0;
@@ -24,8 +32,8 @@ function database() {
             {
               id: "a1",
               document_id: "doc-1",
-              outcome: "reconciled",
-              parsed: { openingBalancePence: 100 },
+              outcome: source ? "failed" : "reconciled",
+              parsed: source ? sourceStatement() : { openingBalancePence: 100 },
               prompt_sha256: "hash-1",
               schema_sha256: "schema",
               recon_code: null,
@@ -119,4 +127,44 @@ it("projects only this run's files and keeps the model reason separate from code
     promptVersionId: "old-published",
     blocks: [{ text: "The instruction used at the time" }],
   });
+});
+
+it("reports current source verification separately from full reconciliation", async () => {
+  const statement = sourceStatement();
+  mocks.run.mockResolvedValue({
+    id: "run-2",
+    manifest: [
+      { documentId: "doc-1", batchId: "batch-1", sha256: "a".repeat(64) },
+    ],
+    stepResults: [],
+  });
+  const evidence = {
+    orderedRowsDigest: await bankSourceRowsDigest(statement.transactions),
+    rowCount: 5,
+    pageCount: 1,
+  };
+  mocks.validations.mockResolvedValue([
+    {
+      id: "validation-1",
+      snapshot: {
+        documentId: "doc-1",
+        attemptId: "a1",
+        sha256: "a".repeat(64),
+      },
+      result: { kind: "verified", evidence },
+    },
+  ] as never);
+  const result = await loadRunResults(database(true).client, "run-2", {
+    role: "admin",
+  } as never);
+  expect(result.files[0]).toMatchObject({
+    outcome: "running_balances_verified",
+    validationMode: "running_balances",
+    sourceVerification: { kind: "verified", evidence },
+  });
+  mocks.validations.mockResolvedValue([]);
+  const stale = await loadRunResults(database(true).client, "run-2", {
+    role: "admin",
+  } as never);
+  expect(stale.files[0].outcome).toBe("failed");
 });

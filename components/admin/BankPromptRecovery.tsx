@@ -14,6 +14,8 @@ const refusalMessages: Record<string, string> = {
   already_current: "This batch already uses the published bank prompt.",
   failed_documents_required:
     "Every document must have a failed attempt and no reconciled history.",
+  source_verified_evidence:
+    "Running balances already verified against the source PDF.",
   existing_proposals: "This batch already has categorization results.",
   return_locked: "This return has been authorized or paid.",
   active_execution:

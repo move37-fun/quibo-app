@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ParseRunner } from "@/components/admin/ParseRunner";
 import { Button } from "@/components/ui/button";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 
 type PreviewMode =
+  | "source_pending"
+  | "source_verified"
+  | "source_rejected"
   | "original"
   | "success"
   | "failure"
@@ -45,6 +49,11 @@ export function DocumentsPreview() {
     window.fetch = async (input, init) => {
       const url = String(input);
       if (!url.startsWith("/api/")) return original(input, init);
+      if (
+        url === "/api/admin/bank-statements/synthetic-preview/resume-source" &&
+        init?.method === "POST"
+      )
+        return Response.json({ kind: "queued" }, { status: 202 });
       if (url === "/api/upload/document-files/reupload") {
         const form = init?.body instanceof FormData ? init.body : null;
         const ref = form
@@ -73,11 +82,26 @@ export function DocumentsPreview() {
       if (mode.current !== "success" && mode.current !== "failure") {
         const scenario = mode.current;
         const processingPaused = scenario === "processing_paused";
-        const waiting = scenario === "parsing" || processingPaused;
+        const waiting =
+          scenario === "parsing" ||
+          scenario === "source_pending" ||
+          processingPaused;
         const attention =
-          scenario === "attention" || scenario === "balance_row";
+          scenario === "attention" ||
+          scenario === "balance_row" ||
+          scenario === "source_rejected";
         const file = {
           name: "Example bank statement.pdf",
+          ...(scenario.startsWith("source_")
+            ? {
+                validationMode:
+                  scenario === "source_verified"
+                    ? "running_balances"
+                    : scenario === "source_pending"
+                      ? "source_pending"
+                      : "source_rejected",
+              }
+            : {}),
           family: "bank",
           state:
             scenario === "needs_review"
@@ -116,6 +140,9 @@ export function DocumentsPreview() {
               ]
             : [file];
         const sortingState = {
+          source_pending: "pending",
+          source_verified: "done",
+          source_rejected: "blocked",
           original: "done",
           parsing: "pending",
           categorizing: "running",
@@ -232,6 +259,9 @@ export function DocumentsPreview() {
       <div className="flex flex-wrap gap-2">
         {(
           [
+            ["source_pending", "Checking source"],
+            ["source_verified", "Source verified"],
+            ["source_rejected", "Source rejected"],
             ["parsing", "Parsing"],
             ["categorizing", "Categorizing"],
             ["original", "Completed"],
@@ -268,6 +298,42 @@ export function DocumentsPreview() {
           familiesDefaultOpen
           nextHref="#questions"
         />
+      )}
+      {ready && mode.current.startsWith("source_") && (
+        <section
+          aria-label="Synthetic admin source status"
+          className="rounded-xl border p-5"
+        >
+          <h2 className="font-semibold">Admin status preview</h2>
+          <ParseRunner
+            sourceResumeEndpoint="/api/admin/bank-statements/synthetic-preview/resume-source"
+            endpoint="/api/preview-disabled"
+            readFailed={false}
+            files={[
+              {
+                name: "Checking example.pdf",
+                path: "synthetic-pending.pdf",
+                status: "source_verification_pending",
+                reconCode: null,
+                detail: null,
+              },
+              {
+                name: "Verified example.pdf",
+                path: "synthetic-verified.pdf",
+                status: "running_balances_verified",
+                reconCode: null,
+                detail: null,
+              },
+              {
+                name: "Rejected example.pdf",
+                path: "synthetic-rejected.pdf",
+                status: "source_verification_failed",
+                reconCode: "unsupported_layout",
+                detail: null,
+              },
+            ]}
+          />
+        </section>
       )}
     </main>
   );

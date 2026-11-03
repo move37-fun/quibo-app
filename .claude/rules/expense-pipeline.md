@@ -17,10 +17,19 @@ paths:
 > [document-intake.md](document-intake.md) (upload doors, storage, declarations, statement parsing),
 > [expense-pipeline.md](expense-pipeline.md) (categorise + ask), and
 > [recompute.md](recompute.md) (recompute, capital allowances, second-check).
-> The invariants that join them stay in [CLAUDE.md](../../CLAUDE.md): an unreconciled statement cannot
-> reach categorisation (`Reconciled<T>`), and categorisation emits `Proposal`, never `Confirmed`.
+> The invariants that join them stay in [CLAUDE.md](../../CLAUDE.md): bank inputs need full reconciliation or independently source-verified running balances
+> (`UsableBankStatement`); cards still require `Reconciled<T>`, and categorisation emits `Proposal`, never `Confirmed`.
 
 - **Treating an unticked travel merchant as a mileage double claim, or grouping excluded costs by reason labels** — zero selected payments do not mean a cost was claimed elsewhere. Keep that reason distinct, retain the payment controls, and use the same visible cost categories in both counted and excluded sections. Food guidance is “Tick only food expenses that happened while you stayed overnight.” above each food merchant's payment table, below the divider, with no separate overnight-food alert. Incident: [corrections log](../../docs/corrections-log.md).
+
+## Bank evidence without printed endpoints
+
+Bank candidate constructors accept `UsableBankStatement`: either full
+`Reconciled<ParsedBankStatement>` or the distinct source-verified running-balance
+brand. The default-closed automatic verifier checks actual PDF bytes and exact rows;
+no manual source approval is required. Card/CIS brands are unchanged. Current source
+IDs bind proposals and return authorization, so stale evidence is excluded.
+[Runbook](../../docs/automatic-bank-source-validation.md).
 
 ## Expense categorisation — wired behind EXPENSE_CATEGORIZE_ENABLED
 

@@ -61,6 +61,8 @@ export interface ParsedBankTransaction {
 
 /** One bank statement, transcribed. Nothing here is computed. */
 export interface ParsedBankStatement {
+  /** Validated GBP on new parses; legacy absence requires independent source proof. */
+  statementCurrency?: "GBP";
   /** Account label as printed, e.g. "Current Account". */
   accountLabel: string | null;
   /** Last four digits of the account number, when printed. Never the full number. */

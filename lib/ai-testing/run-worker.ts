@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AI_PARSE_ENABLED } from "@/config/ai-parse";
+import { isBankSourceValidationEnabled } from "@/config/bank-source-validation";
 import { logAdminAction } from "@/lib/admin/audit";
 import type { Profile } from "@/lib/admin/session";
 import { saveCorpusModelResponse } from "@/lib/ai-corpus/store";
@@ -10,6 +11,7 @@ import {
 } from "@/lib/anthropic/parse-statement";
 import { runCategorize, runParseFile } from "@/lib/bank-statements/pipeline";
 import { getProposalsForBatch } from "@/lib/bank-statements/proposal-store";
+import { runBankSourceValidation } from "@/lib/bank-statements/source-validation";
 import { recordParsedCisStatement } from "@/lib/cis-documents/parsed-store";
 import { listDocumentParseAttempts } from "@/lib/documents/parse-store";
 import { readEnv } from "@/lib/env";
@@ -17,6 +19,7 @@ import {
   parseCisStatementResponse,
   reconcileCisStatement,
 } from "@/lib/statement-parse/cis-statement";
+import { assessRunningBalance } from "@/lib/statement-parse/running-balance";
 import { resolveTestPromptVersion } from "./prompts";
 import type { RequestSnapshot } from "./request-snapshot";
 import { sha256Bytes } from "./request-snapshot";
@@ -33,10 +36,16 @@ import {
 } from "./types";
 
 type StepResult = {
-  kind: "parse" | "categorize" | "complete";
+  kind: "parse" | "verify_bank_source" | "categorize" | "complete";
   documentId?: string;
   batchId?: string;
-  outcome: "reconciled" | "proposed" | "skipped" | "failed" | "completed";
+  outcome:
+    | "reconciled"
+    | "running_balances_verified"
+    | "proposed"
+    | "skipped"
+    | "failed"
+    | "completed";
   code?: string;
 };
 
@@ -435,6 +444,45 @@ export async function advanceTestRun(
       });
     }
 
+    if (isBankSourceValidationEnabled()) {
+      for (const file of run.manifest) {
+        if (
+          file.documentType !== "bank" ||
+          run.stepResults.some(
+            (step) =>
+              step.kind === "verify_bank_source" &&
+              step.documentId === file.documentId,
+          )
+        )
+          continue;
+        const attempts = await listDocumentParseAttempts(
+          { documentId: file.documentId, testRunId: run.id },
+          client,
+        );
+        const latest = attempts.at(-1);
+        if (
+          latest?.outcome === "reconciled" ||
+          assessRunningBalance(latest?.parsed).kind !== "candidate"
+        )
+          continue;
+        const result = await runBankSourceValidation({
+          batchId: file.batchId,
+          index: file.fileIndex,
+          testRunId: run.id,
+        });
+        if (result.kind !== "verified" && result.kind !== "rejected")
+          throw new TestRunError("unavailable");
+        return finishStep(client, runId, token, {
+          kind: "verify_bank_source",
+          documentId: file.documentId,
+          batchId: file.batchId,
+          outcome:
+            result.kind === "verified" ? "running_balances_verified" : "failed",
+          ...(result.kind === "rejected" ? { code: result.reason } : {}),
+        });
+      }
+    }
+
     const bankBatchIds = [
       ...new Set(
         run.manifest
@@ -500,7 +548,18 @@ export async function advanceTestRun(
     }
 
     const failed = run.stepResults.some(
-      (result) => result.outcome === "failed",
+      (result) =>
+        result.outcome === "failed" &&
+        !(
+          isBankSourceValidationEnabled() &&
+          result.kind === "parse" &&
+          run.stepResults.some(
+            (step) =>
+              step.kind === "verify_bank_source" &&
+              step.documentId === result.documentId &&
+              step.outcome === "running_balances_verified",
+          )
+        ),
     );
     return finishStep(
       client,

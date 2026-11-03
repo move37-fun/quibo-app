@@ -1,3 +1,4 @@
+import type { UsableBankStatement } from "@/lib/bank-statements/running-balance-usable";
 /**
  * Build the reviewable line list from a batch's reconciled statements and its stored
  * proposal rows. PURE: no database, no network, no clock.
@@ -27,7 +28,6 @@ import type { ProposalRecord } from "@/lib/bank-statements/proposal-store";
 import type { MerchantGroup, Proposal } from "@/lib/expense-categorize/types";
 import type { Pence } from "@/lib/statement-parse/money";
 import type {
-  ParsedBankStatement,
   ParsedCardStatement,
   Reconciled,
 } from "@/lib/statement-parse/types";
@@ -99,7 +99,7 @@ export function buildCategorizeReview(input: {
    * the money-in lines. `load.ts` extracts just `verdict.chains`' bank member
    * before calling this, and a card-only batch passes an empty array here.
    */
-  statements: readonly Reconciled<ParsedBankStatement>[];
+  statements: readonly UsableBankStatement[];
   /**
    * The reconciled statements from the BATCH'S CARD CHAIN, if any — the source of
    * the payment/credit lines. A card statement's `paymentOrCreditPence` (a bill
@@ -123,9 +123,7 @@ export function buildCategorizeReview(input: {
    * statement type since this builder now resolves both bank and card statements.
    */
   resolveSourceIndex?: (
-    statement:
-      | Reconciled<ParsedBankStatement>
-      | Reconciled<ParsedCardStatement>,
+    statement: UsableBankStatement | Reconciled<ParsedCardStatement>,
   ) => number | null;
 }): CategorizeReview {
   const {

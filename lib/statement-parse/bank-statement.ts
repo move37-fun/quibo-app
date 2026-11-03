@@ -324,6 +324,7 @@ export function parseBankStatementResponse(
   return {
     ok: true,
     value: {
+      statementCurrency: "GBP",
       accountLabel: body.accountLabel?.trim() || null,
       accountNumberLast4: body.accountNumberLast4?.trim() || null,
       periodStart: periodStart.value,
