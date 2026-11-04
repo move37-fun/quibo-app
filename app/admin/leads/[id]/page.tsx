@@ -212,7 +212,7 @@ export default async function LeadDetailPage({
   }
 
   return (
-    <div className="space-y-6">
+    <div data-slot="lead-detail-page" className="space-y-6">
       <PageHeader
         icon={User}
         title={fmt(lead.name)}
@@ -232,7 +232,10 @@ export default async function LeadDetailPage({
 
       {/* The profile panel and tabs follow the supplied User View block's layout.
           Every control below is backed by this lead's real records and routes. */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div
+        data-slot="lead-detail-body"
+        className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]"
+      >
         <aside className="space-y-4 xl:sticky xl:top-6">
           <LeadProfilePanel
             name={typeof lead.name === "string" ? lead.name : null}
@@ -549,7 +552,7 @@ export default async function LeadDetailPage({
             </Card>
           </TabsContent>
 
-          <TabsContent value="messages">
+          <TabsContent value="messages" data-lead-messages="">
             <ChatPanel variant="lead" className="flex flex-col">
               <ChatThread
                 contact={waContact}

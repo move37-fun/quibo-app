@@ -185,7 +185,7 @@ export function ChatThread({
   const [templateVars, setTemplateVars] = React.useState<
     Record<string, string>
   >({});
-  const endRef = React.useRef<HTMLDivElement>(null);
+  const messageListRef = React.useRef<HTMLDivElement>(null);
 
   // Server props are truth, but carry forward any optimistic row the server will never
   // have (see mergeThreadMessages). This runs on every re-render of the parent — including
@@ -202,11 +202,13 @@ export function ChatThread({
     // "fix" it, which would instead pin the button to a stale value indefinitely.
     setPendingHandled(null);
   }, [initialMessages]);
-  // Auto-scroll to the newest message. messages.length is an intentional trigger
-  // (the effect body reads no reactive value) so it re-runs whenever a message arrives.
+  // Keep auto-scroll inside the message list so opening a thread cannot scroll
+  // the entire lead page to its bottom.
+  // messages.length is the intentional trigger for newly arrived messages.
   // biome-ignore lint/correctness/useExhaustiveDependencies: length is the intended scroll trigger
   React.useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
+    const list = messageListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages.length]);
 
   async function send() {
@@ -507,7 +509,10 @@ export function ChatThread({
         />
       ) : null}
 
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4 md:px-5">
+      <div
+        ref={messageListRef}
+        className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4 md:px-5"
+      >
         {messages.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No messages in this thread yet.
@@ -603,7 +608,6 @@ export function ChatThread({
             );
           })
         )}
-        <div ref={endRef} />
       </div>
 
       {/* Composer */}

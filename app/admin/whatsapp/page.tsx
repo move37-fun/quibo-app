@@ -39,10 +39,10 @@ export default async function WhatsAppPage({
   const thread = selected ? threadFor(all, selected) : [];
   const clickStatuses = await loadClickStatuses(thread);
 
-  // The admin shell begins page content 7.625rem below the viewport top and
-  // reserves 1.5rem below it. Let the header take its natural wrapped height.
+  // The shared chat page height reserves the admin chrome and bottom padding;
+  // the header keeps its natural height when its description wraps.
   return (
-    <div className="flex h-[calc(100dvh-9.125rem)] min-h-0 flex-col gap-4">
+    <div className="flex h-[var(--admin-chat-page-height)] min-h-0 flex-col gap-4">
       {/* AutoRefresh belongs in the actions slot — it's a status affordance for this
           page, not part of the title. */}
       <PageHeader

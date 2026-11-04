@@ -289,6 +289,54 @@ body:has(.admin-theme) [data-slot="admin-table-frame"] {
   margin-inline: calc(-1 * var(--admin-table-footer-inset, 0px));
 }
 
+/* The lead's Messages tab uses the same viewport budget as the inbox. Its
+   profile cards are available in the other tabs; showing them here would push
+   the conversation below the fold on compact screens. */
+.admin-theme {
+  /* Admin chrome starts content 7.625rem down and reserves 1.5rem below it. */
+  --admin-chat-page-height: calc(100dvh - 9.125rem);
+}
+
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"]) {
+  display: flex;
+  height: var(--admin-chat-page-height);
+  min-height: 0;
+  flex-direction: column;
+}
+
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  > [data-slot="lead-detail-body"] {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  align-items: stretch;
+}
+
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  > [data-slot="lead-detail-body"] > aside {
+  display: none;
+}
+
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  [data-slot="tabs"] {
+  min-height: 0;
+  flex: 1;
+}
+
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  [data-lead-messages] {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  [data-slot="chat-panel"] {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+}
+
 @layer base {
   /* Monetary number inputs use pence-sized steps; native arrows are too small
      to be useful. Keep the numeric keyboard and validation semantics. */
