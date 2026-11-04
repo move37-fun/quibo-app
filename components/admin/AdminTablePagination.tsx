@@ -13,7 +13,7 @@ import {
 import { ADMIN_ROW_LIMITS, adminRowLimit } from "@/config/admin-tables";
 import { usePagination } from "@/hooks/use-pagination";
 
-const COMPACT_PAGE_NUMBERS_WIDTH = 300;
+const COMPACT_PAGE_NUMBERS_WIDTH = 265;
 
 /** One footer for loaded collections and server-paged admin tables. */
 export function AdminTablePagination({
@@ -96,7 +96,7 @@ export function AdminTablePagination({
           </span>
         ) : null}
       </div>
-      <div className="flex w-fit items-center justify-center gap-1 @max-[720px]:mx-auto @max-[720px]:w-full">
+      <div className="flex w-fit items-center justify-center gap-0.5 @max-[720px]:mx-auto @max-[720px]:w-full">
         <Button
           variant="outline"
           size="icon-sm"
@@ -106,7 +106,7 @@ export function AdminTablePagination({
         >
           <ChevronLeft />
         </Button>
-        {showLeftEllipsis ? <span className="px-1">…</span> : null}
+        {showLeftEllipsis ? <span className="px-0.5">…</span> : null}
         {pages.map((number) => (
           <Button
             key={number}
@@ -120,7 +120,7 @@ export function AdminTablePagination({
             {number}
           </Button>
         ))}
-        {showRightEllipsis ? <span className="px-1">…</span> : null}
+        {showRightEllipsis ? <span className="px-0.5">…</span> : null}
         <Button
           variant="outline"
           size="icon-sm"

@@ -66,7 +66,14 @@ it("shows five page numbers at a 360px viewport and three only when narrower", (
   expect(screen.getByRole("button", { name: "Page 5" })).toBeTruthy();
   act(() => {
     onResize?.(
-      [{ contentRect: { width: 280 } } as ResizeObserverEntry],
+      [{ contentRect: { width: 270 } } as ResizeObserverEntry],
+      {} as ResizeObserver,
+    );
+  });
+  expect(screen.getByRole("button", { name: "Page 5" })).toBeTruthy();
+  act(() => {
+    onResize?.(
+      [{ contentRect: { width: 250 } } as ResizeObserverEntry],
       {} as ResizeObserver,
     );
   });

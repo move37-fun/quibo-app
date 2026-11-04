@@ -178,10 +178,7 @@ export function ParseFieldReview({
         <p className="text-xs text-muted-foreground">
           {shown.length} matching fields. Amount values are stored in pence.
         </p>
-        <div
-          data-slot="admin-table-frame"
-          className="max-h-[36rem] overflow-auto"
-        >
+        <div className="max-h-[36rem] overflow-auto">
           <Table columns={["field", "ai", "verified", "actions"]}>
             <AdminTableHeader>
               <TableRow>
