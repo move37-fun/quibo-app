@@ -302,6 +302,23 @@ body:has(.admin-theme) [data-slot="admin-table-frame"] {
   }
   * {
     @apply border-border outline-ring/50;
+    /* Theme-aware thumb for page and nested scroll areas; a clear track keeps it quiet. */
+    scrollbar-color: color-mix(in srgb, var(--muted-foreground) 55%, transparent)
+      transparent;
+    scrollbar-width: thin;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
   }
   html {
     -webkit-text-size-adjust: 100%;
