@@ -7,6 +7,15 @@ or by email and the code only carries the outcome.
 Companion docs: [stripe-go-live.md](stripe-go-live.md) for the account and go-live runbook,
 [terms-fee-wording-draft.md](terms-fee-wording-draft.md) for the customer-facing wording.
 
+## Current price — 4 Nov 2026
+
+Every new Quibo mandate is £99, regardless of refund size or chargeable cohort.
+`createMandate` uses `QUIBO_FEE_AMOUNT` directly. The old £49/£99 band calculator
+and £10 launch price are retired from executable pricing code. Existing payment
+rows keep their authorised amounts; an unpaid mandate at an old price needs a new
+£99 confirmation before charge. The `first-20-free` and `internal` cohorts remain
+unchargeable. The dated decisions below describe the earlier pricing history.
+
 ## Why this file exists
 
 This history lived in the note of the Things task "Build the Stripe flat-fee charge for the
@@ -25,7 +34,7 @@ entry's own framing was lost, and it was headed "ALSO NEW, NOT A BILLING ITEM", 
 routing the stop-loss elsewhere — which is where it duly ended up. So no decision was lost
 here, only a signpost.
 
-## Current state — 29 Aug 2026
+## Historical state — 29 Aug 2026
 
 **Four cohorts. The £10 launch offer is CLOSED; new leads pay the published bands.** Price
 follows the cohort and nothing else ([config/billing.ts](../config/billing.ts)).

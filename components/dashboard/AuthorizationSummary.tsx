@@ -270,7 +270,7 @@ export function AuthorizationSummary({
    * ⚠️ THIS IS THE AMOUNT ON THE STORED MANDATE, and it must stay that way. The
    * caller reads it off the payment row (`latestMandateForLead(...).amountPence`) —
    * the SAME row `chargeFilingFee` bills. It must NEVER be re-derived here from
-   * `feeToChargePence` or `bandedFeePence`: the fee is resolved and persisted when
+   * current fee config: the fee is resolved and persisted when
    * the mandate is created, so a fresh lookup against a claim that has moved since
    * would quote a price the customer never authorised. `app/api/dashboard/authorize`
    * makes the same point about its own `feePence`, for the same reason.

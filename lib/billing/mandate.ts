@@ -95,7 +95,7 @@ export async function createMandate(
   // Resolve the cohort from the LEAD, never from the caller. This is the whole
   // safety property, and it now decides the PRICE as well as eligibility: a
   // request naming the paid cohort for a launch-cohort lead cannot talk itself
-  // into the £99 band, because the value used comes out of our own database. Same
+  // into a charge, because the value used comes out of our own database. Same
   // reasoning as `campaign` and `consentMethod` in lib/leads/store.ts, with money
   // at stake instead of attribution. An unknown lead resolves to null, which the
   // gate refuses.
@@ -104,9 +104,8 @@ export async function createMandate(
   const cohort = await resolveCohortForLead(input.leadId);
 
   // Safety gate — an absent or unrecognised cohort gets no mandate. Passing it
-  // also NARROWS `cohort` to `ChargeableCohort`, which is what lets it be handed
-  // to `feeToChargePence` below: the type system will not let this function price
-  // a claim it has not gated first.
+  // also NARROWS `cohort` to `ChargeableCohort`. Both eligible cohorts use the
+  // same £99 price; the cohort controls eligibility, not the amount.
   if (!isBillingEligible(cohort)) {
     return { ok: false, error: "Billing is not enabled for this flow." };
   }

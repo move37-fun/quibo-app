@@ -3,12 +3,12 @@ import { isBillingEligible } from "@/config/billing";
 /**
  * The filing fee to SHOW a customer against the authorise action, in pence.
  *
- * Pure, and deliberately a sibling of `isBillingEligible` / `feeToChargePence`
+ * Pure, and deliberately a sibling of `isBillingEligible`
  * rather than a ternary inline in a page: this is a money decision, and this repo
  * keeps money decisions in pure functions with tests on them.
  *
- * ⚠️ THE FIGURE COMES FROM THE STORED MANDATE, NEVER FROM CONFIG. `feeToChargePence`
- * and `bandedFeePence` resolve a price at MANDATE-CREATION time, that resolved amount
+ * ⚠️ THE FIGURE COMES FROM THE STORED MANDATE, NEVER FROM CONFIG. The price is
+ * resolved at MANDATE-CREATION time, and that resolved amount
  * is persisted on the payment row, and `chargeFilingFee` bills the stored value. So
  * re-deriving a price at display time — against a claim that may have moved since the
  * card was saved — would quote the customer a figure they never authorised and then

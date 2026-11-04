@@ -314,7 +314,7 @@ export async function POST(request: Request) {
     email,
     // The refund this case actually computes to. A negative one (a subbie who
     // owes tax rather than being owed) is refused downstream by
-    // `bandedFeePence`, which throws rather than pricing nonsense.
+    // createMandate, which validates the claim before saving the flat fee.
     claimPence,
   });
 

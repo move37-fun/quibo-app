@@ -7,12 +7,6 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  feeToChargePence,
-  PAID_COHORT,
-  QUIBO_FEE_AMOUNT,
-  QUIBO_FEE_LOWER_BAND_AMOUNT,
-} from "@/config/billing";
 
 /**
  * `TOKEN_JOURNEY_STEPPED`, which gates the TOKEN branch and nothing else.
@@ -50,11 +44,8 @@ const state = vi.hoisted(() => ({
   /** The lead an upload token resolves to, or null for unknown/expired/revoked. */
   tokenLead: null as string | null,
   /**
-   * The refund this case computes to, in pence — the ONLY thing the fee band is
-   * allowed to be chosen from since 16 Sep 2026.
-   *
-   * The default sits ABOVE `FEE_BAND_BOUNDARY_PENCE` so the band a test is
-   * asserting is never the same as the band a zeroed body would have produced.
+   * The refund this case computes to, in pence. The body must not override the
+   * case's figure, even though new fees are flat £99.
    */
   overpaidPence: 500_000,
   authorization: null as { overpaidPence: number } | null,
@@ -86,8 +77,7 @@ vi.mock("@/lib/cis-documents/store", () => ({
 }));
 
 /**
- * The case's OWN computed figure, which is what the fee band is chosen from
- * since 16 Sep 2026. `overpaidPence` is the refund; everything else on the
+ * The case's OWN computed figure. `overpaidPence` is the refund; everything else on the
  * result is irrelevant to this route.
  */
 const loadCaseFigure = vi.fn(
@@ -464,8 +454,8 @@ describe("POST /api/billing/setup-intent — the two ownership proofs", () => {
  * over its own lead before Stage 4; the token proof widens that to anyone
  * holding the link.
  */
-describe("POST /api/billing/setup-intent — the fee basis comes from the CASE", () => {
-  it("prices the HIGHER band from the real figure even when the body claims zero", async () => {
+describe("POST /api/billing/setup-intent — the claim comes from the case", () => {
+  it("passes the real figure even when the body claims zero", async () => {
     // The attack, spelled out: a £5,000 refund with `claimPence: 0` beside it.
     state.overpaidPence = 500_000;
     state.authorization = null;
@@ -475,14 +465,8 @@ describe("POST /api/billing/setup-intent — the fee basis comes from the CASE",
 
     expect(res.status).toBe(201);
     const [args] = createMandate.mock.calls[0] as [{ claimPence: number }];
-    // ⚠️ ASSERTED THROUGH THE REAL PRICING FUNCTION, not by re-stating the
-    // band boundary here. What the route hands down must band at £99, and the
-    // body's own value would have banded at £49 — which is what makes this
-    // about the PRICE rather than about a field being copied.
-    expect(feeToChargePence(PAID_COHORT, args.claimPence)).toBe(
-      QUIBO_FEE_AMOUNT,
-    );
-    expect(feeToChargePence(PAID_COHORT, 0)).toBe(QUIBO_FEE_LOWER_BAND_AMOUNT);
+    // The route still passes the case's own figure to mandate creation.
+    expect(args.claimPence).toBe(500_000);
   });
 
   it("ignores a body claiming MORE than the case is worth, too", async () => {
@@ -494,9 +478,6 @@ describe("POST /api/billing/setup-intent — the fee basis comes from the CASE",
 
     const [args] = createMandate.mock.calls[0] as [{ claimPence: number }];
     expect(args.claimPence).toBe(50_000);
-    expect(feeToChargePence(PAID_COHORT, args.claimPence)).toBe(
-      QUIBO_FEE_LOWER_BAND_AMOUNT,
-    );
   });
 
   it("derives the figure from the lead the TOKEN resolved, not from the body", async () => {

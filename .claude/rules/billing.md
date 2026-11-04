@@ -8,7 +8,13 @@ paths:
   - "components/billing/**"
 ---
 
-# Billing (Stripe) — two prices, one per cohort
+# Billing (Stripe) — £99 for every new mandate
+
+As of 4 Nov 2026, `createMandate` uses `QUIBO_FEE_AMOUNT` (£99) for every
+chargeable cohort and every claim size. Old £10/£49 payment rows retain their
+stored amount; an unpaid old-price mandate requires a new £99 confirmation.
+`first-20-free` and `internal` remain unchargeable. Dated pricing decisions
+below describe history, not the current price.
 
 ## WhatsApp payment confirmations (October 2026)
 

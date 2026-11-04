@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   BILLING_ENABLED,
-  bandedFeePence,
   cohortForServedCount,
-  FEE_BAND_BOUNDARY_PENCE,
-  feeToChargePence,
   INTERNAL_COHORT,
-  INTRODUCTORY_FEE_AMOUNT,
   INTRODUCTORY_PRICING_ACTIVE,
   isBillingEligible,
   isFreeFilingCohort,
@@ -17,7 +13,6 @@ import {
   PAID_COHORT_ASSIGNMENT_ENABLED,
   QUIBO_FEE_AMOUNT,
   QUIBO_FEE_CURRENCY,
-  QUIBO_FEE_LOWER_BAND_AMOUNT,
 } from "./billing";
 
 describe("billing eligibility gate", () => {
@@ -67,15 +62,8 @@ describe("billing eligibility gate", () => {
     }
   });
 
-  // ⚠️ THE DELIBERATE WIDENING — read before "simplifying" this gate back.
-  // It used to admit the paid cohort ALONE, and that was the whole mechanism
-  // behind "the first 20 can never be charged". Rich, 12 Aug 2026: "We give them
-  // the discount as long as they do us video review" — the £10 IS the launch
-  // cohort's price, so they must be chargeable for it to reach them at all.
-  // Charging them £10 rather than nothing is a product decision (see the Things
-  // task "Wire the agreed £10 first-20 discount to the right cohort"), pinned by
-  // a test so it can never read as an accident.
-  it("admits the launch cohort while the £10 discount is running", () => {
+  // Historic launch leads remain eligible, but a newly saved mandate is £99.
+  it("admits the historic launch cohort while its eligibility gate is open", () => {
     if (BILLING_ENABLED && INTRODUCTORY_PRICING_ACTIVE) {
       expect(isBillingEligible(LAUNCH_COHORT)).toBe(true);
     }
@@ -83,9 +71,7 @@ describe("billing eligibility gate", () => {
 
   it("shuts the launch cohort out again the moment the discount ends", () => {
     // The one-line way back to a free first-20. The launch cohort is chargeable
-    // ONLY through the introductory price and never through the bands, so ending
-    // the introductory phase makes them free again rather than re-pricing them at
-    // £49/£99 — the failure that would charge a testimonial customer full price.
+    // ONLY while the legacy eligibility flag is on; this does not change price.
     if (!INTRODUCTORY_PRICING_ACTIVE) {
       expect(isBillingEligible(LAUNCH_COHORT)).toBe(false);
     }
@@ -111,7 +97,7 @@ describe("cohort constants", () => {
   // cohort was free — LAUNCH_COHORT_ALLOWANCE is a promise about how many real
   // subbies we serve at the launch price, so filing our own walk-through rows under
   // it would spend that allowance on us — and it matters MORE now that the launch
-  // cohort is chargeable at £10: the internal rows would be billable too.
+  // cohort is chargeable: the internal rows would be billable too.
   it("keeps the internal cohort distinct from the launch and paid ones, and unchargeable", () => {
     expect(INTERNAL_COHORT).not.toBe(LAUNCH_COHORT);
     expect(INTERNAL_COHORT).not.toBe(PAID_COHORT);
@@ -119,9 +105,8 @@ describe("cohort constants", () => {
   });
 
   // The July 2026 Meta cohort is held apart from the launch cohort precisely BECAUSE
-  // the launch cohort is now chargeable at £10 and `resolveCohortForLead` hands it to
-  // every new lead. One string cannot mean both "promised something in July we cannot
-  // reconstruct" and "new lead who pays £10", so this asserts the separation rather
+  // the launch cohort became chargeable. One string cannot mean both "promised
+  // something in July we cannot reconstruct" and "eligible for a £99 mandate", so this asserts the separation rather
   // than trusting the string to stay distinct through a later rename.
   it("keeps the legacy free cohort distinct from every other cohort, and unchargeable", () => {
     expect(LEGACY_FREE_COHORT).not.toBe(LAUNCH_COHORT);
@@ -177,7 +162,7 @@ describe("cohortForServedCount", () => {
   // this read "puts an empty ledger on the launch price, not the bands". That was the
   // behaviour the £10 rested on — a lead arriving before anyone had been served got
   // the discount — and closing the offer is exactly what removes it.
-  it("puts an empty ledger on the bands, now the launch offer is closed", () => {
+  it("puts an empty ledger on the paid cohort, now the launch offer is closed", () => {
     expect(cohortForServedCount(0, true)).toBe(PAID_COHORT);
   });
 
@@ -189,12 +174,10 @@ describe("cohortForServedCount", () => {
   });
 
   // ⚠️ THE NET EFFECT, asserted end to end because no single constant states it.
-  // REPLACES "makes £10 the ONLY price a real lead can be charged today", which was
-  // true from 19 Aug 2026 until Rich ended the £10 in the "Update" thread on 29 Aug.
-  // Note what is deliberately NOT asserted: that the £10 is unreachable. It remains a
-  // real price for a lead ALREADY holding the launch cohort, because assignment is
-  // write-once — closing the offer stops it being handed out, it reprices nobody.
-  it("makes the published bands the price a NEW lead is charged, at any count", () => {
+  // The cohort is write-once, while new mandates use the same £99 price for both
+  // eligible cohorts.
+  it("assigns every new lead to the paid cohort with the £99 purchase price", () => {
+    expect(QUIBO_FEE_AMOUNT).toBe(9_900);
     for (const served of [0, 1, LAUNCH_COHORT_ALLOWANCE, 9_999]) {
       const assigned = cohortForServedCount(
         served,
@@ -202,100 +185,6 @@ describe("cohortForServedCount", () => {
       );
       expect(assigned).toBe(PAID_COHORT);
       expect(isBillingEligible(assigned)).toBe(true);
-      expect(feeToChargePence(assigned, 250_000)).toBe(QUIBO_FEE_AMOUNT);
-      expect(feeToChargePence(assigned, 50_000)).toBe(
-        QUIBO_FEE_LOWER_BAND_AMOUNT,
-      );
     }
-  });
-});
-
-describe("bandedFeePence", () => {
-  // Rich, 12 Aug: £49 for a claim under £999, £99 at £999 and over. The boundary
-  // is INCLUSIVE of the higher band — he moved it down from £2,000 because a £49
-  // fee cannot pay for its own acquisition at the measured cost per lead.
-  it("charges the lower band below the boundary and the higher band at or on it", () => {
-    expect(bandedFeePence(FEE_BAND_BOUNDARY_PENCE - 1)).toBe(
-      QUIBO_FEE_LOWER_BAND_AMOUNT,
-    );
-    expect(bandedFeePence(FEE_BAND_BOUNDARY_PENCE)).toBe(QUIBO_FEE_AMOUNT);
-    expect(bandedFeePence(FEE_BAND_BOUNDARY_PENCE + 1)).toBe(QUIBO_FEE_AMOUNT);
-  });
-
-  it("puts the boundary at £999 and the bands at £49 / £99", () => {
-    // Pinned in pence so a "tidy-up" of the constants cannot silently re-price.
-    expect(FEE_BAND_BOUNDARY_PENCE).toBe(99_900);
-    expect(QUIBO_FEE_LOWER_BAND_AMOUNT).toBe(4_900);
-    expect(QUIBO_FEE_AMOUNT).toBe(9_900);
-  });
-
-  it("charges the lower band on a zero claim rather than nothing", () => {
-    expect(bandedFeePence(0)).toBe(QUIBO_FEE_LOWER_BAND_AMOUNT);
-  });
-
-  // Throwing matches lib/engine/calculator.ts, which rejects a non-finite or
-  // negative total rather than computing from it. A pricing function that
-  // silently returned a figure for rubbish input would charge someone that figure.
-  it("throws on an invalid claim instead of guessing a price", () => {
-    expect(() => bandedFeePence(-1)).toThrow();
-    expect(() => bandedFeePence(Number.NaN)).toThrow();
-    expect(() => bandedFeePence(Number.POSITIVE_INFINITY)).toThrow();
-    expect(() => bandedFeePence(1.5)).toThrow();
-  });
-});
-
-describe("feeToChargePence", () => {
-  // THE DEFECT THIS REPLACED, worth stating because both halves were inverted:
-  // the introductory price was returned for EVERY cohort, so the paid cohort —
-  // whose £49/£99 bands are published on the homepage and in Terms — would have
-  // been charged £10, while the launch cohort Rich agreed should pay £10 could not
-  // be charged at all. Price now follows the cohort, and only the cohort.
-  it("charges the launch cohort the £10 review discount, whatever the claim", () => {
-    for (const claim of [0, 50_000, FEE_BAND_BOUNDARY_PENCE, 1_000_000]) {
-      expect(feeToChargePence(LAUNCH_COHORT, claim)).toBe(
-        INTRODUCTORY_FEE_AMOUNT,
-      );
-    }
-    expect(INTRODUCTORY_FEE_AMOUNT).toBe(1_000);
-  });
-
-  it("charges the paid cohort its published band, never the discount", () => {
-    expect(feeToChargePence(PAID_COHORT, FEE_BAND_BOUNDARY_PENCE - 1)).toBe(
-      QUIBO_FEE_LOWER_BAND_AMOUNT,
-    );
-    expect(feeToChargePence(PAID_COHORT, FEE_BAND_BOUNDARY_PENCE)).toBe(
-      QUIBO_FEE_AMOUNT,
-    );
-    // The regression that matters: £10 is the launch cohort's price and nobody
-    // else's, so it must not surface here even while the discount is running.
-    expect(feeToChargePence(PAID_COHORT, FEE_BAND_BOUNDARY_PENCE)).not.toBe(
-      INTRODUCTORY_FEE_AMOUNT,
-    );
-  });
-
-  it("prices the two cohorts differently on the same claim", () => {
-    // A typical CIS claim (low thousands) sits in the upper band, so this is the
-    // everyday case: £10 for a launch customer, £99 for a paid one.
-    const claim = 250_000;
-    expect(feeToChargePence(LAUNCH_COHORT, claim)).toBe(1_000);
-    expect(feeToChargePence(PAID_COHORT, claim)).toBe(9_900);
-  });
-
-  it("never returns a non-positive or fractional amount for either cohort", () => {
-    for (const cohort of [LAUNCH_COHORT, PAID_COHORT] as const) {
-      for (const claim of [0, 1, 99_899, 99_900, 5_000_000]) {
-        const fee = feeToChargePence(cohort, claim);
-        expect(Number.isInteger(fee)).toBe(true);
-        expect(fee).toBeGreaterThan(0);
-      }
-    }
-  });
-
-  it("rejects an invalid claim even for the flat £10 launch price", () => {
-    // The £10 ignores the claim, so it would be easy to skip validation here —
-    // and then a bad claim would only start failing once the discount ended.
-    expect(() => feeToChargePence(LAUNCH_COHORT, -1)).toThrow();
-    expect(() => feeToChargePence(LAUNCH_COHORT, Number.NaN)).toThrow();
-    expect(() => feeToChargePence(PAID_COHORT, 1.5)).toThrow();
   });
 });

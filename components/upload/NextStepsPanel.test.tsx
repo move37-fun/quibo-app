@@ -21,7 +21,7 @@
 
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { INTRODUCTORY_FEE_AMOUNT, QUIBO_FEE_AMOUNT } from "@/config/billing";
+import { QUIBO_FEE_AMOUNT } from "@/config/billing";
 import { NextStepsPanel } from "./NextStepsPanel";
 
 // NB: this repo has no `@testing-library/jest-dom`, so assertions use
@@ -61,9 +61,7 @@ describe("NextStepsPanel", () => {
     // unconditional, so this must hold whether or not the dashboard is lit.
     render(<NextStepsPanel token="tok_1" />);
 
-    expect(
-      screen.queryByText(new RegExp(`£${INTRODUCTORY_FEE_AMOUNT / 100}\\b`)),
-    ).toBeNull();
+    expect(screen.queryByText(/£10\b/)).toBeNull();
   });
 
   // Campaign-3 decision 4. This is the moment Rich's doubt lands: documents handed
