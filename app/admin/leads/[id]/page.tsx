@@ -386,7 +386,7 @@ export default async function LeadDetailPage({
             </Card>
           </TabsContent>
 
-          <TabsContent value="answers">
+          <TabsContent value="answers" className="space-y-4">
             <LeadAnswers data={leadAnswers} submissions={submissions} />
             <ReturnScopeHistory records={scopeHistory} />
           </TabsContent>
@@ -484,10 +484,13 @@ export default async function LeadDetailPage({
                     Couldn't load all documents. Reload to try again.
                   </p>
                 ) : null}
-                <LeadDocuments
-                  batches={documentBatches}
-                  parsingEnabled={AI_PARSE_ENABLED}
-                />
+                {/* Keep this inventory inside the card's own horizontal padding. */}
+                <div className="[--admin-table-inset:0px]">
+                  <LeadDocuments
+                    batches={documentBatches}
+                    parsingEnabled={AI_PARSE_ENABLED}
+                  />
+                </div>
               </CardContent>
             </Card>
 
