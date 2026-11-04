@@ -255,40 +255,6 @@ body:has(.admin-theme) :is(
   background-color: var(--background);
 }
 
-/* Table viewports meet their enclosing card/panel edges. Keep the surrounding
-   copy and controls inset, and give table-owned pagination that same inset.
-   The shared table owns horizontal scrolling; clipping wrappers must opt into
-   admin-table-frame so they expand once rather than clipping the table bleed. */
-body:has(.admin-theme) [data-slot="card-content"] {
-  --admin-table-inset: var(--card-spacing);
-  --admin-table-footer-inset: var(--card-spacing);
-}
-
-body:has(.admin-theme) :is([data-slot="dialog-content"], [data-slot="admin-table-panel"]) {
-  --admin-table-inset: 1rem;
-  --admin-table-footer-inset: 1rem;
-}
-
-body:has(.admin-theme) [data-slot="table-cell"] {
-  --admin-table-inset: 0px;
-  --admin-table-footer-inset: 0px;
-}
-
-body:has(.admin-theme) [data-slot="admin-table"] {
-  width: calc(100% + 2 * var(--admin-table-inset, 0px));
-  margin-inline: calc(-1 * var(--admin-table-inset, 0px));
-}
-
-body:has(.admin-theme) [data-slot="admin-table"] > nav {
-  padding-inline: var(--admin-table-footer-inset, 0px);
-}
-
-body:has(.admin-theme) [data-slot="admin-table-frame"] {
-  --admin-table-inset: 0px;
-  width: calc(100% + 2 * var(--admin-table-footer-inset, 0px));
-  margin-inline: calc(-1 * var(--admin-table-footer-inset, 0px));
-}
-
 /* The lead's Messages tab uses the inbox's viewport budget. The profile column
    stays beside the chat at desktop widths and gives way on compact screens. */
 .admin-theme {

@@ -211,7 +211,7 @@ function TransactionTable({
 
 function MerchantDisclosure({ merchant }: { merchant: AdminExpenseMerchant }) {
   return (
-    <details data-slot="admin-table-panel" className="rounded-lg border px-4">
+    <details className="rounded-lg border px-4">
       <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 py-3 [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1 font-medium">{merchant.name}</span>
         <span className="text-sm text-muted-foreground">
@@ -233,8 +233,8 @@ function MerchantDisclosure({ merchant }: { merchant: AdminExpenseMerchant }) {
             No individual payments are available.
           </p>
         ) : (
-          // Preserve the disclosure's side inset and separate the table from its divider.
-          <div className="pt-3 [--admin-table-inset:0px]">
+          // Keep the transaction table separated from the disclosure divider.
+          <div className="pt-3">
             <TransactionTable transactions={merchant.transactions} />
           </div>
         )}

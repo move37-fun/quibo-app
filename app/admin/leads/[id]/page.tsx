@@ -487,13 +487,10 @@ export default async function LeadDetailPage({
                     Couldn't load all documents. Reload to try again.
                   </p>
                 ) : null}
-                {/* Keep this inventory inside the card's own horizontal padding. */}
-                <div className="[--admin-table-inset:0px]">
-                  <LeadDocuments
-                    batches={documentBatches}
-                    parsingEnabled={AI_PARSE_ENABLED}
-                  />
-                </div>
+                <LeadDocuments
+                  batches={documentBatches}
+                  parsingEnabled={AI_PARSE_ENABLED}
+                />
               </CardContent>
             </Card>
 

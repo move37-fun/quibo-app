@@ -166,8 +166,7 @@ function CostCard({ leadId, initialData }: Props) {
                 Request details
                 <ChevronDown className="size-4" />
               </CollapsibleTrigger>
-              {/* Keep the expanded table inside the card's horizontal padding. */}
-              <CollapsibleContent className="space-y-3 pt-3 [--admin-table-inset:0px]">
+              <CollapsibleContent className="space-y-3 pt-3">
                 <RequestTable rows={available.requests} />
                 {error && (
                   <p role="alert" className="text-sm text-destructive">
