@@ -31,6 +31,8 @@ Costs real Claude API spend and about fifteen minutes.
 
 ```sh
 npm run shots:cohort                       # 20 synthetic leads
+npm run shots:chat                         # synthetic WhatsApp/SMS conversations for admin UI review
+npm run shots:chat -- --remove             # remove only those synthetic messages
 # mint an upload link for the hero lead (POST /api/cis-documents/link with CIS_OPS_TOKEN)
 npm run shots:manifest -- <token>          # record the case for the capture stage
 npm run shots:seed -- <token>              # upload fixtures, wait for the AI pipeline
@@ -52,6 +54,15 @@ Production and any unrecognised project both abort.
 **Nothing can message a real person.** Twilio credentials are blanked for seeding, every
 fixture address is at `example.com`, and every mobile is in Ofcom's reserved 07700 900xxx
 drama range.
+
+**Admin chat fixtures use the existing cohort.** Run `shots:cohort` first if its leads are
+missing, then `shots:chat`. This adds 48 synthetic messages across 12 reserved numbers,
+including recent and closed reply windows, SMS, a failed delivery and a handled thread.
+The command writes database rows only; it does not call a messaging provider. Repeating it
+refreshes timestamps without adding duplicates. `shots:chat -- --dry-run` checks the
+cohort without writing, and `shots:chat -- --remove` deletes only rows carrying its
+dedicated fixture ID prefix. Remove chat fixtures before removing the cohort, since the
+message table otherwise retains orphaned rows after a lead is deleted.
 
 **The cast is synthetic for a reason.** Staging holds real colleague records. The admin
 tables sort newest first, so twenty freshly dated fixtures fill the visible rows and no real

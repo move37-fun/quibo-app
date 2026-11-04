@@ -185,7 +185,7 @@ export function ChatThread({
   const [templateVars, setTemplateVars] = React.useState<
     Record<string, string>
   >({});
-  const endRef = React.useRef<HTMLDivElement>(null);
+  const messageListRef = React.useRef<HTMLDivElement>(null);
 
   // Server props are truth, but carry forward any optimistic row the server will never
   // have (see mergeThreadMessages). This runs on every re-render of the parent — including
@@ -202,11 +202,13 @@ export function ChatThread({
     // "fix" it, which would instead pin the button to a stale value indefinitely.
     setPendingHandled(null);
   }, [initialMessages]);
-  // Auto-scroll to the newest message. messages.length is an intentional trigger
-  // (the effect body reads no reactive value) so it re-runs whenever a message arrives.
+  // Keep auto-scroll inside the message list so opening a thread cannot scroll
+  // the entire lead page to its bottom.
+  // messages.length is the intentional trigger for newly arrived messages.
   // biome-ignore lint/correctness/useExhaustiveDependencies: length is the intended scroll trigger
   React.useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
+    const list = messageListRef.current;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages.length]);
 
   async function send() {
@@ -507,7 +509,10 @@ export function ChatThread({
         />
       ) : null}
 
-      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4 md:px-5">
+      <div
+        ref={messageListRef}
+        className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-4 md:px-5"
+      >
         {messages.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             No messages in this thread yet.
@@ -603,7 +608,6 @@ export function ChatThread({
             );
           })
         )}
-        <div ref={endRef} />
       </div>
 
       {/* Composer */}
@@ -611,30 +615,33 @@ export function ChatThread({
         <div className="max-h-[60%] shrink-0 overflow-y-auto border-t border-border bg-background p-3 md:p-4">
           {/* Keep both channels selectable so staff can inspect the SMS state in local
               development; sending remains gated by the configured sender. */}
-          <ChannelToggle
-            channel={channel}
-            smsConfigured={smsConfigured}
-            disabled={sending}
-            onChange={(next) => {
-              setChannel(next);
-              setConfirming(false);
-              setError(null);
-            }}
-          />
-          {channel === "whatsapp" && windowOpen ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="mt-3"
-              onClick={() => {
-                setTemplateMode((current) => !current);
+          {/* Keep the mode action aligned with the channel picker, with room to
+              wrap on narrow screens instead of touching the segmented control. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <ChannelToggle
+              channel={channel}
+              smsConfigured={smsConfigured}
+              disabled={sending}
+              onChange={(next) => {
+                setChannel(next);
                 setConfirming(false);
                 setError(null);
               }}
-            >
-              {templateMode ? "Write reply" : "Use template"}
-            </Button>
-          ) : null}
+            />
+            {channel === "whatsapp" && windowOpen ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setTemplateMode((current) => !current);
+                  setConfirming(false);
+                  setError(null);
+                }}
+              >
+                {templateMode ? "Write reply" : "Use template"}
+              </Button>
+            ) : null}
+          </div>
           {channel === "sms" && !smsConfigured ? (
             <p role="status" className="mt-3 text-sm text-muted-foreground">
               SMS sending isn't configured in this environment.
@@ -761,7 +768,7 @@ function ChatThreadHeader({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="md:hidden"
+          className="lg:hidden"
           render={<Link href={backHref} aria-label="Back to conversations" />}
         >
           <ChevronLeft aria-hidden="true" />

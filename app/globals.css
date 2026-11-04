@@ -255,38 +255,72 @@ body:has(.admin-theme) :is(
   background-color: var(--background);
 }
 
-/* Table viewports meet their enclosing card/panel edges. Keep the surrounding
-   copy and controls inset, and give table-owned pagination that same inset.
-   The shared table owns horizontal scrolling; clipping wrappers must opt into
-   admin-table-frame so they expand once rather than clipping the table bleed. */
-body:has(.admin-theme) [data-slot="card-content"] {
-  --admin-table-inset: var(--card-spacing);
-  --admin-table-footer-inset: var(--card-spacing);
+/* The lead's Messages tab uses the inbox's viewport budget. The profile column
+   stays beside the chat at desktop widths and gives way on compact screens. */
+.admin-theme {
+  /* Admin chrome starts content 7.625rem down and reserves 1.5rem below it. */
+  --admin-chat-page-height: calc(100dvh - 9.125rem);
 }
 
-body:has(.admin-theme) :is([data-slot="dialog-content"], [data-slot="admin-table-panel"]) {
-  --admin-table-inset: 1rem;
-  --admin-table-footer-inset: 1rem;
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"]) {
+  display: flex;
+  height: var(--admin-chat-page-height);
+  min-height: 0;
+  flex-direction: column;
 }
 
-body:has(.admin-theme) [data-slot="table-cell"] {
-  --admin-table-inset: 0px;
-  --admin-table-footer-inset: 0px;
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  > [data-slot="lead-detail-body"] {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  align-items: stretch;
 }
 
-body:has(.admin-theme) [data-slot="admin-table"] {
-  width: calc(100% + 2 * var(--admin-table-inset, 0px));
-  margin-inline: calc(-1 * var(--admin-table-inset, 0px));
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  > [data-slot="lead-detail-body"] > aside {
+  display: none;
 }
 
-body:has(.admin-theme) [data-slot="admin-table"] > nav {
-  padding-inline: var(--admin-table-footer-inset, 0px);
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  [data-slot="tabs"] {
+  min-height: 0;
+  flex: 1;
 }
 
-body:has(.admin-theme) [data-slot="admin-table-frame"] {
-  --admin-table-inset: 0px;
-  width: calc(100% + 2 * var(--admin-table-footer-inset, 0px));
-  margin-inline: calc(-1 * var(--admin-table-footer-inset, 0px));
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  [data-lead-messages] {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+[data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+  [data-slot="chat-panel"] {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+}
+
+@media (min-width: 80rem) {
+  /* Match the other lead tabs' 320px profile column. The profile can scroll
+     within that column when a shorter viewport cannot show all its details. */
+  [data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+    > [data-slot="lead-detail-body"] {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  [data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+    > [data-slot="lead-detail-body"] > aside {
+    display: block;
+    position: static;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    /* Leave room for the cards' one-pixel ring inside the scroll clipping edge. */
+    padding: 1px;
+  }
 }
 
 @layer base {
@@ -302,6 +336,23 @@ body:has(.admin-theme) [data-slot="admin-table-frame"] {
   }
   * {
     @apply border-border outline-ring/50;
+    /* Theme-aware thumb for page and nested scroll areas; a clear track keeps it quiet. */
+    scrollbar-color: color-mix(in srgb, var(--muted-foreground) 55%, transparent)
+      transparent;
+    scrollbar-width: thin;
+  }
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background-color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+    background-clip: padding-box;
+    border: 2px solid transparent;
+    border-radius: 999px;
+  }
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
   }
   html {
     -webkit-text-size-adjust: 100%;
