@@ -233,7 +233,10 @@ function MerchantDisclosure({ merchant }: { merchant: AdminExpenseMerchant }) {
             No individual payments are available.
           </p>
         ) : (
-          <TransactionTable transactions={merchant.transactions} />
+          // Preserve the disclosure's side inset and separate the table from its divider.
+          <div className="pt-3 [--admin-table-inset:0px]">
+            <TransactionTable transactions={merchant.transactions} />
+          </div>
         )}
       </div>
     </details>
