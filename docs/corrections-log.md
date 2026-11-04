@@ -1,5 +1,9 @@
 # Corrections log — full narratives
 
+## 4 Nov 2026: Viewport-height lead Messages hid the desktop profile card
+
+The first viewport-height pass for the lead Messages tab changed the profile grid to a flex row and hid its aside at every width. It kept the page within the viewport but made the chat span the full content width, unlike the other lead tabs, and removed the user card on desktop. Gabriel clarified that Messages should fill the available **height within the existing two-column layout**. At `xl` widths the Messages view now retains the 320px profile column and confines the chat to the right column. At 1440px wide, Edge measured a 320px aside and a chat starting at x=624; at 900px and 700px viewport heights the document stays exactly viewport-height. On the shorter screen, the profile column and message list scroll internally. Below `xl`, the focused chat layout remains to avoid stacking the full profile above the conversation. The live rule is in `.claude/rules/admin-dashboard.md`.
+
 ## 3 Nov 2026: Lead Messages did not look like the Chat pane
 
 The main Chat view and lead Messages tab already rendered the same `ChatThread`, but the lead page surrounded it with an extra Card heading and a separate 384px scroll box. Gabriel asked for the Chat pane's layout in the lead tab. Both surfaces now use `ChatPanel` for the outlined, viewport-height surface; the lead tab renders one thread directly inside it. Message filtering remains lead-specific, and the shared `ChatThread` continues to own the contact header, message scroll area and composer. A development-only synthetic preview uses the same pane for desktop and mobile visual review.

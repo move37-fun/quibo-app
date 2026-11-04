@@ -289,9 +289,8 @@ body:has(.admin-theme) [data-slot="admin-table-frame"] {
   margin-inline: calc(-1 * var(--admin-table-footer-inset, 0px));
 }
 
-/* The lead's Messages tab uses the same viewport budget as the inbox. Its
-   profile cards are available in the other tabs; showing them here would push
-   the conversation below the fold on compact screens. */
+/* The lead's Messages tab uses the inbox's viewport budget. The profile column
+   stays beside the chat at desktop widths and gives way on compact screens. */
 .admin-theme {
   /* Admin chrome starts content 7.625rem down and reserves 1.5rem below it. */
   --admin-chat-page-height: calc(100dvh - 9.125rem);
@@ -335,6 +334,27 @@ body:has(.admin-theme) [data-slot="admin-table-frame"] {
   height: auto;
   min-height: 0;
   flex: 1;
+}
+
+@media (min-width: 80rem) {
+  /* Match the other lead tabs' 320px profile column. The profile can scroll
+     within that column when a shorter viewport cannot show all its details. */
+  [data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+    > [data-slot="lead-detail-body"] {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  [data-slot="lead-detail-page"]:has([data-active-tab="messages"])
+    > [data-slot="lead-detail-body"] > aside {
+    display: block;
+    position: static;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+    /* Leave room for the cards' one-pixel ring inside the scroll clipping edge. */
+    padding: 1px;
+  }
 }
 
 @layer base {
