@@ -39,8 +39,10 @@ export default async function WhatsAppPage({
   const thread = selected ? threadFor(all, selected) : [];
   const clickStatuses = await loadClickStatuses(thread);
 
+  // The admin shell begins page content 7.625rem below the viewport top and
+  // reserves 1.5rem below it. Let the header take its natural wrapped height.
   return (
-    <div className="space-y-4">
+    <div className="flex h-[calc(100dvh-9.125rem)] min-h-0 flex-col gap-4">
       {/* AutoRefresh belongs in the actions slot — it's a status affordance for this
           page, not part of the title. */}
       <PageHeader
@@ -49,11 +51,11 @@ export default async function WhatsAppPage({
         icon={MessageCircle}
         actions={<AutoRefresh />}
       />
-      <ChatPanel className="grid grid-cols-1 md:grid-cols-[19rem_minmax(0,1fr)] lg:grid-cols-[22rem_minmax(0,1fr)]">
-        {/* The two panes occupy the same mobile grid cell, as in Studio's chat.
-            Only the requested thread opens on phones; desktop keeps both visible. */}
+      <ChatPanel className="grid grid-cols-1 lg:grid-cols-[19rem_minmax(0,1fr)] xl:grid-cols-[22rem_minmax(0,1fr)]">
+        {/* The panes share a cell until the content area is wide enough for both.
+            A requested thread opens alone on compact screens with a back button. */}
         <div
-          className={`${mobileThreadOpen ? "hidden" : "flex chat-list-enter"} min-h-0 min-w-0 flex-col bg-muted/25 md:flex md:border-r md:border-border md:animate-none`}
+          className={`${mobileThreadOpen ? "hidden" : "flex chat-list-enter"} min-h-0 min-w-0 flex-col bg-muted/25 lg:flex lg:border-r lg:border-border lg:animate-none`}
         >
           <ConversationList
             conversations={conversations.map((c) => ({
@@ -75,7 +77,7 @@ export default async function WhatsAppPage({
           />
         </div>
         <div
-          className={`${mobileThreadOpen ? "flex chat-thread-enter" : "hidden"} min-h-0 min-w-0 flex-col bg-background md:flex md:animate-none`}
+          className={`${mobileThreadOpen ? "flex chat-thread-enter" : "hidden"} min-h-0 min-w-0 flex-col bg-background lg:flex lg:animate-none`}
         >
           {selected && active ? (
             <ChatThread

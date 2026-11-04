@@ -611,30 +611,33 @@ export function ChatThread({
         <div className="max-h-[60%] shrink-0 overflow-y-auto border-t border-border bg-background p-3 md:p-4">
           {/* Keep both channels selectable so staff can inspect the SMS state in local
               development; sending remains gated by the configured sender. */}
-          <ChannelToggle
-            channel={channel}
-            smsConfigured={smsConfigured}
-            disabled={sending}
-            onChange={(next) => {
-              setChannel(next);
-              setConfirming(false);
-              setError(null);
-            }}
-          />
-          {channel === "whatsapp" && windowOpen ? (
-            <Button
-              size="sm"
-              variant="outline"
-              className="mt-3"
-              onClick={() => {
-                setTemplateMode((current) => !current);
+          {/* Keep the mode action aligned with the channel picker, with room to
+              wrap on narrow screens instead of touching the segmented control. */}
+          <div className="flex flex-wrap items-center gap-2">
+            <ChannelToggle
+              channel={channel}
+              smsConfigured={smsConfigured}
+              disabled={sending}
+              onChange={(next) => {
+                setChannel(next);
                 setConfirming(false);
                 setError(null);
               }}
-            >
-              {templateMode ? "Write reply" : "Use template"}
-            </Button>
-          ) : null}
+            />
+            {channel === "whatsapp" && windowOpen ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setTemplateMode((current) => !current);
+                  setConfirming(false);
+                  setError(null);
+                }}
+              >
+                {templateMode ? "Write reply" : "Use template"}
+              </Button>
+            ) : null}
+          </div>
           {channel === "sms" && !smsConfigured ? (
             <p role="status" className="mt-3 text-sm text-muted-foreground">
               SMS sending isn't configured in this environment.
@@ -761,7 +764,7 @@ function ChatThreadHeader({
         <Button
           variant="ghost"
           size="icon-sm"
-          className="md:hidden"
+          className="lg:hidden"
           render={<Link href={backHref} aria-label="Back to conversations" />}
         >
           <ChevronLeft aria-hidden="true" />
