@@ -29,6 +29,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { AddMoreStatements } from "@/components/upload/AddMoreStatements";
+import { BankStatementExportHelp } from "@/components/upload/BankStatementExportHelp";
 import { DocumentFamilyGroup } from "@/components/upload/DocumentFamilyGroup";
 import {
   DocumentProcessingAlert,
@@ -1024,6 +1025,10 @@ function DocumentFamilyGroups({
           defaultOpen={emptyUploadersOpen || familiesDefaultOpen}
           trailing={showAddMore ? bankUploader : undefined}
         >
+          {/* One guide entry point for the family, including cases with several accounts. */}
+          <div className="mb-3">
+            <BankStatementExportHelp />
+          </div>
           <UploadBatchFiles
             groups={bankGroups}
             holdOwnership={holdOwnership}
