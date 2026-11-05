@@ -1490,7 +1490,7 @@ describe("ParseProgressList — the link onward", () => {
 
       const cisGroup = screen.getByRole("button", { name: /cis statements/i });
       const bankGroup = screen.getByRole("button", {
-        name: /bank statements/i,
+        name: "Toggle Bank statements",
       });
       const card = cisGroup.closest(".bg-card");
       expect(card).not.toBeNull();
@@ -2007,7 +2007,7 @@ describe("grouped by family", () => {
     // (16 Sep 2026), which stamps `data-slot="collapsible-section"` on its
     // root rather than `document-family-group`.
     const bankGroup = (
-      await screen.findByRole("button", { name: /bank statements/i })
+      await screen.findByRole("button", { name: "Toggle Bank statements" })
     ).closest('[data-slot="collapsible-section"]');
     const cardGroup = screen
       .getByRole("button", { name: /credit card statements/i })
@@ -2141,7 +2141,7 @@ describe("grouped by family", () => {
     render(<ParseProgressList familiesDefaultOpen={true} token="tok" />);
 
     expect(
-      await screen.findByRole("button", { name: /bank statements/i }),
+      await screen.findByRole("button", { name: "Toggle Bank statements" }),
     ).toBeTruthy();
     expect(screen.getByText("march.pdf")).toBeTruthy();
   });
@@ -2717,6 +2717,88 @@ it("uses account ownership for polling, opening and failed-file decisions", asyn
     ),
   );
   windowOpen.mockRestore();
+});
+
+it("offers bank PDF help next to the empty Documents bank uploader", async () => {
+  answer(progress({ files: [], total: 0, cis: null }));
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      showAddMore
+      initiallyEmpty
+    />,
+  );
+  const bank = await screen.findByRole("button", {
+    name: "Toggle Bank statements",
+  });
+  const section = bank.closest('[data-slot="collapsible-section"]');
+  if (!section) throw new Error("Missing bank section");
+  expect(
+    within(section as HTMLElement).getByRole("button", {
+      name: "How do I download my bank statements?",
+    }),
+  ).toBeTruthy();
+  expect(
+    screen.getAllByRole("button", {
+      name: "How do I download my bank statements?",
+    }),
+  ).toHaveLength(1);
+});
+
+it("keeps one bank PDF help control for multiple bank accounts and read-only review", async () => {
+  answer(
+    progress({
+      files: [
+        { name: "one.pdf", state: "read", family: "bank" },
+        { name: "two.pdf", state: "read", family: "bank" },
+      ],
+      uploads: [
+        {
+          receivedAt: null,
+          bankAccount: { id: "bank-1", label: "Account 1" },
+          files: [{ name: "one.pdf", state: "read", family: "bank" }],
+        },
+        {
+          receivedAt: null,
+          bankAccount: { id: "bank-2", label: "Account 2" },
+          files: [{ name: "two.pdf", state: "read", family: "bank" }],
+        },
+      ],
+      read: 2,
+      total: 2,
+    }),
+  );
+  render(
+    <ParseProgressList
+      token="tok"
+      presentation="documents"
+      familiesDefaultOpen
+    />,
+  );
+  await screen.findByText("Account 2");
+  expect(
+    screen.getAllByRole("button", {
+      name: "How do I download my bank statements?",
+    }),
+  ).toHaveLength(1);
+});
+
+it("does not offer bank PDF help when only a CIS family is shown", async () => {
+  answer(
+    progress({
+      files: [],
+      total: 0,
+      cis: { files: [{ name: "cis.pdf", state: "read" }], receivedAt: null },
+    }),
+  );
+  render(<ParseProgressList token="tok" presentation="documents" />);
+  await screen.findByRole("button", { name: "Toggle CIS statements" });
+  expect(
+    screen.queryByRole("button", {
+      name: "How do I download my bank statements?",
+    }),
+  ).toBeNull();
 });
 
 it("shows empty uploaders without account buttons", async () => {
