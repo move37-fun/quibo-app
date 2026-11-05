@@ -186,6 +186,7 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
         "employerRef",
         "grossAmountPaid",
         "netAmountPaid",
+        "nonCisAdjustment",
         "paymentRows",
         "periodEnd",
         "unreadable",
@@ -203,6 +204,7 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
       "amountLiableToDeduction",
       "amountDeducted",
       "netAmountPaid",
+      "nonCisAdjustment",
       "deductionRate",
     ]) {
       expect(JSON.stringify(props[field])).not.toContain('"number"');
@@ -210,9 +212,22 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
     }
     const rows = JSON.stringify(props.paymentRows);
     expect(rows).toContain('"grossAmountPaid"');
+    expect(rows).toContain('"nonCisAdjustment"');
     expect(rows).toContain('"amountDeducted"');
     expect(rows).toContain('"netAmountPaid"');
     expect(rows).not.toContain('"number"');
+  });
+
+  it("requires plain-string non-CIS adjustments on the wire", () => {
+    expect(props.nonCisAdjustment).toEqual({ type: "string" });
+    expect(CIS_RESPONSE_JSON_SCHEMA.required as string[]).toContain(
+      "nonCisAdjustment",
+    );
+    const rows = props.paymentRows as {
+      items: { properties: Record<string, unknown>; required: string[] };
+    };
+    expect(rows.items.properties.nonCisAdjustment).toEqual({ type: "string" });
+    expect(rows.items.required).toContain("nonCisAdjustment");
   });
 
   it("emits anyOf for nullable fields, never a type ARRAY", () => {
