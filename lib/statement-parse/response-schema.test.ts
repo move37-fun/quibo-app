@@ -186,6 +186,7 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
         "employerRef",
         "grossAmountPaid",
         "netAmountPaid",
+        "nonCisAdjustment",
         "paymentRows",
         "periodEnd",
         "unreadable",
@@ -203,6 +204,7 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
       "amountLiableToDeduction",
       "amountDeducted",
       "netAmountPaid",
+      "nonCisAdjustment",
       "deductionRate",
     ]) {
       expect(JSON.stringify(props[field])).not.toContain('"number"');
@@ -210,6 +212,7 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
     }
     const rows = JSON.stringify(props.paymentRows);
     expect(rows).toContain('"grossAmountPaid"');
+    expect(rows).toContain('"nonCisAdjustment"');
     expect(rows).toContain('"amountDeducted"');
     expect(rows).toContain('"netAmountPaid"');
     expect(rows).not.toContain('"number"');

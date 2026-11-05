@@ -152,6 +152,8 @@ export interface ParsedCisStatement {
   grossPence: Pence | null;
   /** Cost of materials, excluding VAT. "0.00" when the statement shows none. */
   materialsPence: Pence | null;
+  /** Printed non-CIS adjustment, signed; absent on older stored parses. */
+  nonCisAdjustmentPence?: Pence;
   /** Amount liable to deduction, as printed (NOT derived here). */
   liablePence: Pence | null;
   /** Amount actually deducted, as printed. The authoritative figure — never overwritten. */
@@ -168,6 +170,8 @@ export interface ParsedCisStatement {
 export interface ParsedCisPaymentRow {
   date: string;
   grossPence: Pence;
+  /** Printed non-CIS adjustment for this payment, signed. */
+  nonCisAdjustmentPence?: Pence;
   deductedPence: Pence;
   netPence: Pence;
 }
@@ -215,7 +219,7 @@ export type BatchReconCode =
 
 /** Why a CIS statement failed its deduction gate. */
 export type CisReconCode =
-  /** liable ≠ gross − materials. */
+  /** liable ≠ gross − materials − signed non-CIS adjustment. */
   | "liable_mismatch"
   /** deducted ≠ liable × rate, beyond the 1p rounding allowance. */
   | "deduction_mismatch"
