@@ -1,8 +1,8 @@
 /** Site navbar — shared chrome on every page (home, About, trade/town).
  *  Brandmark + wordmark linking home, an account link when accounts are lit,
  *  plus the "Check your refund" CTA.
- *  CTA is root-relative (`/#trades`) so it jumps to the homepage trade picker
- *  from any page, not just the homepage where the anchor lives. */
+ *  CTA defaults to root-relative (`/#trades`) so it jumps to the homepage trade
+ *  picker from any page. A page can override it for its own journey. */
 
 import Link from "next/link";
 import { AccountNavLink } from "@/components/site/AccountNavLink";
@@ -10,7 +10,13 @@ import { Button } from "@/components/ui/button";
 import { CUSTOMER_DASHBOARD_ENABLED } from "@/config/customer-dashboard";
 import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
 
-export function Navbar() {
+export function Navbar({
+  ctaHref = "/#trades",
+  ctaLabel = "Check your refund",
+}: {
+  ctaHref?: string;
+  ctaLabel?: string;
+} = {}) {
   // Read at RENDER time, not module scope: a module-level read is captured once
   // and baked into any page Next prerenders (the trap that left the Sign in link
   // dead on six marketing pages — guarded by
@@ -72,9 +78,9 @@ export function Navbar() {
           ))}
         <Button
           className="rounded-full px-4 font-bold sm:px-5"
-          render={<Link href="/#trades" />}
+          render={<Link href={ctaHref} />}
         >
-          Check your refund
+          {ctaLabel}
         </Button>
       </div>
     </header>

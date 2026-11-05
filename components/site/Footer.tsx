@@ -35,7 +35,13 @@ const linkClass =
 const headingClass = "mb-4 text-sm font-semibold uppercase tracking-wide";
 
 /** Case pages pass ownership through so footer support can reuse saved details. */
-export function Footer({ ownership }: { ownership?: CaseOwnership } = {}) {
+export function Footer({
+  ownership,
+  showCancellationPolicy = true,
+}: {
+  ownership?: CaseOwnership;
+  showCancellationPolicy?: boolean;
+} = {}) {
   const year = new Date().getFullYear();
 
   return (
@@ -126,16 +132,17 @@ export function Footer({ ownership }: { ownership?: CaseOwnership } = {}) {
           </div>
         </div>
 
-        {/* Legal/compliance disclaimer — kept verbatim. */}
+        {/* Keep the live cancellation line off previews with unapproved terms. */}
         <p className="text-muted-foreground/70 mt-10 max-w-3xl text-xs leading-relaxed">
           Figures shown are conservative estimates, not tax advice or a
           guarantee of a refund: your final figure is subject to HMRC review.
           Quibo is software that helps you prepare and file your own claim; we
           are not a tax agent and the refund is always paid to your own account.
-          We charge a fixed fee, never a percentage, and you can cancel for a
-          full refund any time before you open your filing guide. You can claim
-          a CIS refund yourself for free at gov.uk. Quibo is registered with the
-          ICO (data protection).
+          We charge a fixed fee, never a percentage.
+          {showCancellationPolicy &&
+            " You can cancel for a full refund any time before you open your filing guide."}{" "}
+          You can claim a CIS refund yourself for free at gov.uk. Quibo is
+          registered with the ICO (data protection).
         </p>
 
         <div className="border-border mt-8 border-t pt-6">
