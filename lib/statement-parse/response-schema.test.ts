@@ -218,6 +218,18 @@ describe("CIS_RESPONSE_JSON_SCHEMA", () => {
     expect(rows).not.toContain('"number"');
   });
 
+  it("requires plain-string non-CIS adjustments on the wire", () => {
+    expect(props.nonCisAdjustment).toEqual({ type: "string" });
+    expect(CIS_RESPONSE_JSON_SCHEMA.required as string[]).toContain(
+      "nonCisAdjustment",
+    );
+    const rows = props.paymentRows as {
+      items: { properties: Record<string, unknown>; required: string[] };
+    };
+    expect(rows.items.properties.nonCisAdjustment).toEqual({ type: "string" });
+    expect(rows.items.required).toContain("nonCisAdjustment");
+  });
+
   it("emits anyOf for nullable fields, never a type ARRAY", () => {
     // Not cosmetic: an array-valued `type` is on Anthropic's published list of
     // constructs structured outputs do NOT support, so the API rejects it. zod emitted

@@ -78,13 +78,13 @@ const CIS_SHAPE = `{
   "periodEnd": "YYYY-MM-DD" | null,
   "grossAmountPaid": string | null,
   "costOfMaterials": string | null,
-  "nonCisAdjustment": string | null,
+  "nonCisAdjustment": string,
   "amountLiableToDeduction": string | null,
   "deductionRate": string | null,
   "amountDeducted": string | null,
   "netAmountPaid": string | null,
   "paymentRows": [
-    { "date": "YYYY-MM-DD", "grossAmountPaid": string, "nonCisAdjustment": string | null, "amountDeducted": string, "netAmountPaid": string }
+    { "date": "YYYY-MM-DD", "grossAmountPaid": string, "nonCisAdjustment": string, "amountDeducted": string, "netAmountPaid": string }
   ],
   "unreadable": [ { "where": string, "reason": string } ]
 }`;
