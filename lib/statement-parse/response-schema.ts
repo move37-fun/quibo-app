@@ -121,6 +121,7 @@ function deepFreeze(node: unknown): void {
 // pass here.
 function buildSchema(
   source: Parameters<typeof z.toJSONSchema<z.core.$ZodType>>[0],
+  prepare?: (schema: Record<string, unknown>) => void,
 ): Record<string, unknown> {
   // `io: "input"` emits the shape we want the MODEL to produce (pre-transform), which
   // is the shape the validator will then read. The output variant would describe the
@@ -140,6 +141,7 @@ function buildSchema(
   // `{ type: "object" }` branch that still needs additionalProperties: false.
   expandTypeArrays(schema);
   closeObjects(schema);
+  prepare?.(schema);
   deepFreeze(schema);
   return schema;
 }
@@ -158,8 +160,23 @@ export const BANK_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
  * send, and hand-writing a second schema would step straight back into the zod 4.5
  * `type: []` regression the expandTypeArrays header records.
  */
-export const CIS_RESPONSE_JSON_SCHEMA: Record<string, unknown> =
-  buildSchema(cisResponseSchema);
+export const CIS_RESPONSE_JSON_SCHEMA: Record<string, unknown> = buildSchema(
+  cisResponseSchema,
+  (schema) => {
+    // Old saved responses may omit these fields, so the Zod reader remains nullish.
+    // On the wire the prompt always supplies "0.00" when absent. Requiring plain
+    // strings here removes two optional/union grammar branches; the optional nested
+    // branch pushed Anthropic's structured-output compiler into an HTTP 400.
+    const properties = schema.properties as Record<string, unknown>;
+    properties.nonCisAdjustment = { type: "string" };
+    (schema.required as string[]).push("nonCisAdjustment");
+    const paymentRows = properties.paymentRows as {
+      items: { properties: Record<string, unknown>; required: string[] };
+    };
+    paymentRows.items.properties.nonCisAdjustment = { type: "string" };
+    paymentRows.items.required.push("nonCisAdjustment");
+  },
+);
 
 /**
  * The credit-card equivalent, derived the same way. `documentKind` is a plain
