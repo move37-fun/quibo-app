@@ -86,6 +86,11 @@ describe("buildCisStatementPrompt", () => {
     expect(prompt).toContain("excludes VAT");
   });
 
+  it("asks for a signed non-CIS adjustment as printed", () => {
+    expect(prompt).toContain('"nonCisAdjustment"');
+    expect(prompt).toContain("negative");
+  });
+
   it("asks for printed net figures and dated rows without treating absent fields as unreadable", () => {
     expect(prompt).toContain('"netAmountPaid"');
     expect(prompt).toContain('"paymentRows"');
@@ -104,6 +109,44 @@ describe("buildCisStatementPrompt", () => {
 /* ──────────────────────────────── response parse ──────────────────────────────── */
 
 describe("parseCisStatementResponse", () => {
+  it("keeps a negative non-CIS adjustment from the supplied statement", () => {
+    const result = parseCisStatementResponse(
+      response({
+        grossAmountPaid: "465.00",
+        costOfMaterials: "0.00",
+        nonCisAdjustment: "-15.00",
+        amountLiableToDeduction: "480.00",
+        amountDeducted: "144.00",
+        netAmountPaid: "321.00",
+        deductionRate: null,
+        paymentRows: [
+          {
+            date: "2026-04-02",
+            grossAmountPaid: "465.00",
+            nonCisAdjustment: "-15.00",
+            amountDeducted: "144.00",
+            netAmountPaid: "321.00",
+          },
+        ],
+      }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.nonCisAdjustmentPence).toBe(-1_500);
+    expect(result.value.paymentRows?.[0].nonCisAdjustmentPence).toBe(-1_500);
+    expect(reconcileCisStatement(result.value).status).toBe("reconciled");
+    const row = result.value.paymentRows?.[0];
+    if (!row) throw new Error("Expected the dated payment row");
+    expect(
+      codes(
+        reconcileCisStatement({
+          ...result.value,
+          paymentRows: [{ ...row, nonCisAdjustmentPence: 0 }],
+        }),
+      ),
+    ).toContain("row_total_mismatch");
+  });
+
   it("transcribes a printed net amount and dated payment rows", () => {
     const result = parseCisStatementResponse(
       response({
@@ -125,6 +168,7 @@ describe("parseCisStatementResponse", () => {
       {
         date: "2025-04-17",
         grossPence: 78_900,
+        nonCisAdjustmentPence: 0,
         deductedPence: 15_780,
         netPence: 63_120,
       },
@@ -221,6 +265,20 @@ describe("parseCisStatementResponse", () => {
 /* ──────────────────────────────── the deduction gate ──────────────────────────────── */
 
 describe("reconcileCisStatement", () => {
+  it("holds a non-CIS adjustment that does not explain the liable figure", () => {
+    const outcome = reconcileCisStatement(
+      cisStatement({
+        grossPence: 46_500,
+        materialsPence: 0,
+        nonCisAdjustmentPence: -1_400,
+        liablePence: 48_000,
+        deductedPence: 14_400,
+        netPaidPence: 32_100,
+        deductionRateBasisPoints: null,
+      }),
+    );
+    expect(codes(outcome)).toContain("liable_mismatch");
+  });
   it("accepts a printed net cross-check when the percentage is absent", () => {
     const outcome = reconcileCisStatement(
       cisStatement({
