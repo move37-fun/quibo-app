@@ -48,6 +48,11 @@ export const ADMIN_NAV_MAIN: NavLink[] = [
   { label: "AI testing", href: "/admin/ai-testing", icon: FlaskConical },
   { label: "Messaging", href: WHATSAPP_NAV_HREF, icon: MessageCircle },
   { label: "Journey video", href: "/admin/journey-video", icon: PlayCircle },
+  {
+    label: "Offer hero video",
+    href: "/admin/offer-hero-video",
+    icon: PlayCircle,
+  },
 ];
 
 /** Collapsible group of read-only record tables. */

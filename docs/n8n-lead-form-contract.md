@@ -43,7 +43,12 @@ refund range. Their dynamic URL button takes the private link as the third
 application variable. Meta receives only the suffix after the template's fixed
 `https://quibo.co.uk/` prefix. For an outcome without a quotable refund range,
 the shared `META_WHATSAPP_INTAKE_TEMPLATE` supplies the existing figure-free
-message for Ad1. The paid offers use `META_WHATSAPP_AD_PAYMENT_TEMPLATE` when
+message for Ad1. That generic message does not name £99. A known Ad1 lead with
+no usable monthly-pay answer therefore receives no price in WhatsApp; guaranteeing
+£99 wording for that case needs a separately approved figure-free £99 Meta
+template configured as Ad1's `fallbackSid`. Do not put £99 in the shared default,
+which also serves missing and unknown ad IDs. The paid offers use
+`META_WHATSAPP_AD_PAYMENT_TEMPLATE` when
 no range can be quoted. Quibo derives the £49 and £149 offer from the exact
 ad mapping; n8n must not decide a price from a Sheet row. The configuration
 keys retain their legacy `Sid` names, but values
@@ -56,6 +61,12 @@ selection. A missing or invalid map returns 503 when a nonblank `adId` is
 supplied; that is a configuration failure, not an unknown ad. Other forms
 retain the legacy template routing. The map is separate
 from `LEAD_FORM_CONSENT_CONFIG`; both must be configured for the finalized form.
+
+Staff can change the video shared by the £49 and £149 offer-page heroes at
+`/admin/offer-hero-video` without a deployment. Paste a publicly viewable YouTube
+or Vimeo URL and save. Clearing the URL restores the stock-image placeholder.
+The video player loads only after a visitor clicks the hero. This setting is
+separate from `/admin/journey-video`, which controls the customer walkthrough.
 
 The form's contact-information statement shown in Meta on November 6, 2026 was:
 "We’ll send your estimate by WhatsApp to the phone number below. By submitting,
