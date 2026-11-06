@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  baseUrl: "https://staging.quibo.co.uk",
+  secretKey: "sk_test_example",
   session: null as Record<string, unknown> | null,
   entry: null as Record<string, unknown> | null,
   save: vi.fn(),
@@ -16,7 +18,11 @@ const h = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) =>
-    key === "STRIPE_SECRET_KEY" ? "sk_test_example" : undefined,
+    key === "STRIPE_SECRET_KEY"
+      ? h.secretKey
+      : key === "BASE_URL"
+        ? h.baseUrl
+        : undefined,
 }));
 vi.mock("@/lib/stripe/server", () => ({
   getStripe: () => ({
@@ -52,6 +58,8 @@ import { completeAdCheckout } from "./complete-ad-checkout";
 
 beforeEach(() => {
   vi.resetAllMocks();
+  h.baseUrl = "https://staging.quibo.co.uk";
+  h.secretKey = "sk_test_example";
   h.session = {
     id: "cs_test_1",
     metadata: {
@@ -91,6 +99,32 @@ beforeEach(() => {
 });
 
 describe("paid ad checkout fulfillment", () => {
+  it("fulfills a live paid session even after new checkout is disabled", async () => {
+    h.baseUrl = "https://quibo.co.uk";
+    h.secretKey = "sk_live_example";
+    h.session = { ...h.session, id: "cs_live_1", livemode: true };
+    expect(
+      await completeAdCheckout("cs_live_1", "upfront_49", { kind: "webhook" }),
+    ).toMatchObject({ kind: "documents", leadId: "lead-1" });
+  });
+
+  it("rejects a test session in the live environment", async () => {
+    h.baseUrl = "https://quibo.co.uk";
+    h.secretKey = "sk_live_example";
+    expect(
+      await completeAdCheckout("cs_test_1", "upfront_49", { kind: "webhook" }),
+    ).toEqual({ kind: "invalid" });
+  });
+
+  it("rejects a session whose Stripe mode disagrees with the key", async () => {
+    h.baseUrl = "https://quibo.co.uk";
+    h.secretKey = "sk_live_example";
+    h.session = { ...h.session, id: "cs_live_1", livemode: false };
+    expect(
+      await completeAdCheckout("cs_live_1", "upfront_49", { kind: "webhook" }),
+    ).toEqual({ kind: "invalid" });
+  });
+
   it("gives the paid £49 Facebook buyer a tokenized Documents link", async () => {
     h.entry = { ...h.entry, expiresAt: "2020-01-01" };
     expect(

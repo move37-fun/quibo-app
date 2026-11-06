@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AdCheckoutCompletion } from "@/components/site/AdCheckoutCompletion";
 import { readEnv } from "@/lib/env";
-import { canShowStagingAdPage } from "@/lib/marketing/staging-ad-page";
+import { adCheckoutMode } from "@/lib/marketing/ad-page-access";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -13,8 +13,7 @@ export default async function Page({
 }: {
   searchParams: Promise<{ session_id?: string }>;
 }) {
-  if (!canShowStagingAdPage(process.env.NODE_ENV, readEnv("BASE_URL")))
-    notFound();
+  if (!adCheckoutMode(process.env.NODE_ENV, readEnv("BASE_URL"))) notFound();
   return (
     <AdCheckoutCompletion
       offer="upfront_49"

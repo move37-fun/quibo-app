@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { AdCheckoutPage } from "@/components/site/AdCheckoutPage";
 import { readEnv } from "@/lib/env";
-import { canShowStagingAdPage } from "@/lib/marketing/staging-ad-page";
+import { adCheckoutMode, canShowAdPage } from "@/lib/marketing/ad-page-access";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -9,7 +9,20 @@ export const metadata = {
   title: "Pay £149 and start | Quibo",
 };
 export default function Page() {
-  if (!canShowStagingAdPage(process.env.NODE_ENV, readEnv("BASE_URL")))
+  if (
+    !canShowAdPage(
+      process.env.NODE_ENV,
+      readEnv("BASE_URL"),
+      readEnv("AD_CHECKOUT_LIVE_ENABLED"),
+    )
+  )
     notFound();
-  return <AdCheckoutPage offer="guided_149" />;
+  return (
+    <AdCheckoutPage
+      checkoutMode={
+        adCheckoutMode(process.env.NODE_ENV, readEnv("BASE_URL")) ?? "test"
+      }
+      offer="guided_149"
+    />
+  );
 }

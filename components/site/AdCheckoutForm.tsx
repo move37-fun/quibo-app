@@ -10,15 +10,18 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import type { PaidAdOffer } from "@/lib/marketing/ad-offer";
+import type { AdCheckoutMode } from "@/lib/marketing/ad-page-access";
 
 export function AdCheckoutForm({
   offer,
   token,
   prefill,
+  checkoutMode = "test",
 }: {
   offer: PaidAdOffer;
   token?: string;
   prefill?: { name: string; email: string; phone: string };
+  checkoutMode?: AdCheckoutMode;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -116,7 +119,9 @@ export function AdCheckoutForm({
         </EmbeddedCheckoutProvider>
       )}
       <p className="mt-5 text-center text-xs text-muted-foreground">
-        Stripe test payment. No real money is taken in this preview.
+        {checkoutMode === "live"
+          ? "Your card payment is processed securely by Stripe."
+          : "Stripe test payment. No real money is taken in this preview."}
       </p>
     </div>
   );

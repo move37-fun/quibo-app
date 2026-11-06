@@ -18,6 +18,7 @@ import {
   isPaidAdOffer,
   type PaidAdOffer,
 } from "@/lib/marketing/ad-offer";
+import { adCheckoutMode } from "@/lib/marketing/ad-page-access";
 import { getStripe } from "@/lib/stripe/server";
 
 export type CompleteAdCheckoutResult =
@@ -31,9 +32,11 @@ export async function completeAdCheckout(
   expectedOffer: PaidAdOffer,
   context: { kind: "webhook" } | { kind: "browser"; proof: string | undefined },
 ): Promise<CompleteAdCheckoutResult> {
+  const mode = adCheckoutMode(process.env.NODE_ENV, readEnv("BASE_URL"));
   if (
-    !sessionId.startsWith("cs_test_") ||
-    !readEnv("STRIPE_SECRET_KEY")?.startsWith("sk_test_")
+    !mode ||
+    !sessionId.startsWith(`cs_${mode}_`) ||
+    !readEnv("STRIPE_SECRET_KEY")?.startsWith(`sk_${mode}_`)
   )
     return { kind: "invalid" };
   const stripe = getStripe();
@@ -66,7 +69,7 @@ export async function completeAdCheckout(
       session.client_reference_id !== entryId ||
       !customerId ||
       !intentId ||
-      session.livemode ||
+      session.livemode !== (mode === "live") ||
       session.currency !== "gbp" ||
       session.amount_total !== AD_OFFER[offer].amountPence
     )

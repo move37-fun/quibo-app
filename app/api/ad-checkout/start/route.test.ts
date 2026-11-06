@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
+  baseUrl: "https://staging.quibo.co.uk",
+  liveEnabled: undefined as string | undefined,
+  secretKey: "sk_test_example",
+  publishableKey: "pk_test_example",
   resolve: vi.fn(),
   pending: vi.fn(),
   emailFor: vi.fn(),
@@ -31,20 +35,27 @@ vi.mock("@/lib/stripe/server", () => ({
 vi.mock("@/lib/env", () => ({
   readEnv: (key: string) =>
     ({
-      BASE_URL: "https://staging.quibo.co.uk",
-      STRIPE_SECRET_KEY: "sk_test_example",
-      STRIPE_PUBLISHABLE_KEY: "pk_test_example",
-    })[key as "BASE_URL" | "STRIPE_SECRET_KEY" | "STRIPE_PUBLISHABLE_KEY"],
+      BASE_URL: h.baseUrl,
+      AD_CHECKOUT_LIVE_ENABLED: h.liveEnabled,
+      STRIPE_SECRET_KEY: h.secretKey,
+      STRIPE_PUBLISHABLE_KEY: h.publishableKey,
+    })[
+      key as
+        | "BASE_URL"
+        | "AD_CHECKOUT_LIVE_ENABLED"
+        | "STRIPE_SECRET_KEY"
+        | "STRIPE_PUBLISHABLE_KEY"
+    ],
 }));
 
 import { NextRequest } from "next/server";
 import { POST } from "./route";
 
 const request = (body: unknown) =>
-  new NextRequest("https://staging.quibo.co.uk/api/ad-checkout/start", {
+  new NextRequest(`${h.baseUrl}/api/ad-checkout/start`, {
     method: "POST",
     headers: {
-      origin: "https://staging.quibo.co.uk",
+      origin: h.baseUrl,
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
@@ -52,6 +63,10 @@ const request = (body: unknown) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
+  h.baseUrl = "https://staging.quibo.co.uk";
+  h.liveEnabled = undefined;
+  h.secretKey = "sk_test_example";
+  h.publishableKey = "pk_test_example";
   h.pending.mockResolvedValue({ id: "pending-1" });
   h.resolve.mockResolvedValue({
     id: "entry-1",
@@ -70,6 +85,45 @@ beforeEach(() => {
 });
 
 describe("ad embedded checkout", () => {
+  it("keeps production closed before the launch switch is enabled", async () => {
+    h.baseUrl = "https://quibo.co.uk";
+    h.secretKey = "sk_live_example";
+    h.publishableKey = "pk_live_example";
+    expect(
+      (await POST(request({ offer: "upfront_49", consent: true }))).status,
+    ).toBe(404);
+    expect(h.sessionCreate).not.toHaveBeenCalled();
+  });
+
+  it("starts live checkout with matching live keys after enablement", async () => {
+    h.baseUrl = "https://quibo.co.uk";
+    h.liveEnabled = "true";
+    h.secretKey = "sk_live_example";
+    h.publishableKey = "pk_live_example";
+    h.sessionCreate.mockResolvedValue({
+      id: "cs_live_1",
+      client_secret: "cs_live_secret",
+    });
+    const response = await POST(
+      request({ offer: "upfront_49", consent: true }),
+    );
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({
+      publishableKey: "pk_live_example",
+    });
+    expect(h.sessionCreate).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a test secret key on production", async () => {
+    h.baseUrl = "https://quibo.co.uk";
+    h.liveEnabled = "true";
+    h.publishableKey = "pk_live_example";
+    expect(
+      (await POST(request({ offer: "upfront_49", consent: true }))).status,
+    ).toBe(503);
+    expect(h.sessionCreate).not.toHaveBeenCalled();
+  });
+
   it("prefills a Facebook buyer from their stored lead and charges £49", async () => {
     const response = await POST(
       request({ offer: "upfront_49", token: "private-payment-token" }),
