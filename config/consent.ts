@@ -85,6 +85,9 @@ export const CONSENT = {
     "/cis-refund-upfront/checkout/complete",
     "/cis-refund-guided/checkout/complete",
     "/cis-refund-guided/thank-you",
+    // Development offer previews may carry the same private upload token.
+    "/dev/upfront-payment-preview",
+    "/dev/guided-payment-preview",
   ],
 
   /**

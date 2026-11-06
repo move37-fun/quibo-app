@@ -73,6 +73,12 @@ describe("isCredentialBearingRoute", () => {
     expect(isCredentialBearingRoute("/connect/tok_abcdef")).toBe(true);
     expect(isCredentialBearingRoute("/go/opaque-message-link")).toBe(true);
     expect(isCredentialBearingRoute("/upload")).toBe(true);
+    expect(
+      isCredentialBearingRoute("/dev/upfront-payment-preview/tok_abcdef"),
+    ).toBe(true);
+    expect(
+      isCredentialBearingRoute("/dev/guided-payment-preview/tok_abcdef"),
+    ).toBe(true);
   });
 
   // The split of /upload/[token] into a CIS page and a bank page (14 Sep 2026)
