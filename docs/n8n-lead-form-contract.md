@@ -159,7 +159,9 @@ dynamic `https://quibo.co.uk/` prefix, so the £49 ad can use the actual
 checkout paid in Stripe test mode and returned to Documents; the £149 checkout
 paid in Stripe test mode and returned to the guided thank-you page. The standard
 £99 calculator showed the same £3,144–£3,843 range for £3,000 monthly net pay,
-captured a lead and opened Documents. Complete the production launch gate and
+captured a lead and opened Documents. Its existing Meta WhatsApp message reached
+provider status `read` in the staging outbound log. This does not verify delivery
+of the three ad-specific templates. Complete the production launch gate and
 payment configuration before activating the production Sheet workflow.
 
 Retries retain the same `leadgenId`; the existing idempotency rule prevents
