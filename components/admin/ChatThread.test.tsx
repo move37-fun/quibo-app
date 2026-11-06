@@ -61,6 +61,58 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("inbound WhatsApp documents", () => {
+  it("renders a stored document's filename as an accessible new-tab opener", () => {
+    renderThread([
+      msg({
+        id: "00000000-0000-4000-8000-000000000001",
+        body: "[WhatsApp document]",
+        media_state: "ready",
+        media_filename: "statement.pdf",
+      }),
+    ]);
+    expect(
+      screen.getByRole("button", { name: "statement.pdf, opens in a new tab" }),
+    ).not.toBeNull();
+    expect(screen.queryByText("[WhatsApp document]")).toBeNull();
+  });
+
+  it("uses a useful label when Meta supplied no filename", () => {
+    renderThread([
+      msg({
+        id: "00000000-0000-4000-8000-000000000001",
+        body: "[WhatsApp document]",
+        media_state: "ready",
+        media_filename: null,
+      }),
+    ]);
+    expect(
+      screen.getByRole("button", { name: "Open document, opens in a new tab" }),
+    ).not.toBeNull();
+  });
+
+  it.each(["pending", "unavailable", null] as const)(
+    "does not offer a broken link for %s media state",
+    (media_state) => {
+      renderThread([
+        msg({
+          id: "00000000-0000-4000-8000-000000000001",
+          body: "[WhatsApp document]",
+          media_state,
+        }),
+      ]);
+      expect(
+        screen.queryByRole("button", { name: /opens in a new tab/i }),
+      ).toBeNull();
+      expect(screen.getByText("[WhatsApp document]")).not.toBeNull();
+      if (media_state === "pending")
+        expect(screen.getByText("Saving document…")).not.toBeNull();
+      if (media_state === "unavailable")
+        expect(screen.getByText("Document unavailable")).not.toBeNull();
+    },
+  );
+});
+
 describe("outbound link click status", () => {
   it("shows a separate status for each WhatsApp message", () => {
     renderThread([
