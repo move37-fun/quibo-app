@@ -485,3 +485,17 @@ The initial sidebar pass changed active states and group labels but retained Qui
 ### 3 November 2026: selected chat still had its own shadow
 
 The first chat refresh removed `shadow-sm` from the outer inbox frame, but the selected conversation in `ConversationList` still used `shadow-xs`. Gabriel found the remaining elevation when reviewing the live UI. The selected row now follows the default template's flat muted fill and inset ring, with a focused test that rejects shadow classes. The live rule is in `.claude/rules/admin-dashboard.md`.
+
+### 6 November 2026: Campaign 3 WhatsApp uses Meta Cloud API
+
+The first Campaign 3 ad-routing draft described the three submitted WhatsApp
+templates as Twilio Content SIDs and deferred configuration on a Twilio login.
+Gabriel corrected that Quibo now uses the Facebook/Meta API for this campaign.
+Meta WhatsApp Manager showed the three templates active on the production
+business account. Each uses first name and refund range in its body plus a
+dynamic private-link button. The routing configuration now uses
+`meta:<name>:en`, and the Meta sender supplies the button's URL suffix. The
+£49 and £149 sample destinations initially lacked the guided offer route and
+payment behavior. Those journeys subsequently landed on `develop` behind a
+staging-only gate; this branch combines them with exact ad routing and keeps
+the Sheet workflow inactive until the combined paths can be tested.

@@ -104,6 +104,100 @@ it("sends an approved Meta utility template and preserves rendered history", asy
   expect(init.headers.Authorization).toBe("Bearer test-secret");
 });
 
+it("sends a refund template with a dynamic private-link button", async () => {
+  const refund = {
+    name: "lead_form_intake_refund_99_v1",
+    language: "en",
+    status: "APPROVED",
+    category: "UTILITY",
+    components: [
+      { type: "HEADER", format: "TEXT", text: "Your estimate is ready" },
+      { type: "BODY", text: "Hi {{1}}, your estimate is {{2}}." },
+      { type: "FOOTER", text: "Reply STOP" },
+      {
+        type: "BUTTONS",
+        buttons: [
+          {
+            type: "URL",
+            text: "Upload my statements",
+            url: "https://quibo.co.uk/{{1}}",
+          },
+        ],
+      },
+    ],
+  };
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ data: [refund] }))
+    .mockResolvedValueOnce(
+      Response.json({ messages: [{ id: "wamid.refund" }] }),
+    );
+  vi.stubGlobal("fetch", fetcher);
+  const choice = metaTemplates({ data: [refund] });
+  expect(choice).toMatchObject([
+    {
+      sid: "meta:lead_form_intake_refund_99_v1:en",
+      variables: { "1": "", "2": "", "3": "" },
+    },
+  ]);
+  expect(
+    await sendWhatsAppTemplate(
+      "+33695409569",
+      "meta:lead_form_intake_refund_99_v1:en",
+      {
+        "1": "Test",
+        "2": "£2,000 - £3,000",
+        "3": "https://quibo.co.uk/upload/private-token/documents",
+      },
+    ),
+  ).toMatchObject({
+    ok: true,
+    body: "Hi Test, your estimate is £2,000 - £3,000.",
+  });
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).template.components).toEqual(
+    [
+      {
+        type: "body",
+        parameters: [
+          { type: "text", text: "Test" },
+          { type: "text", text: "£2,000 - £3,000" },
+        ],
+      },
+      {
+        type: "button",
+        sub_type: "url",
+        index: "0",
+        parameters: [{ type: "text", text: "upload/private-token/documents" }],
+      },
+    ],
+  );
+});
+
+it("refuses a refund button link outside the template's approved origin", async () => {
+  const refund = {
+    ...template,
+    components: [
+      { type: "BODY", text: "Hi {{1}}, estimate {{2}}" },
+      {
+        type: "BUTTONS",
+        buttons: [
+          { type: "URL", text: "Continue", url: "https://quibo.co.uk/{{1}}" },
+        ],
+      },
+    ],
+  };
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ data: [refund] }));
+  vi.stubGlobal("fetch", fetcher);
+  expect(
+    await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+      "1": "Test",
+      "2": "£2,000 - £3,000",
+      "3": "https://quibo.co.uk.evil.test/upload/private-token",
+    }),
+  ).toMatchObject({ ok: false, submission: "not_submitted" });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
 it("refuses an automated Meta template with a fixed Quibo URL", async () => {
   const fixed = {
     ...template,

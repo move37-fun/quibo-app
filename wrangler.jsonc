@@ -119,6 +119,10 @@
         "META_WHATSAPP_RETURN_TEMPLATE": "meta:returning_case_link_v1:en_GB",
         "META_WHATSAPP_CALCULATOR_TEMPLATE": "meta:calculator_intake_link_v1:en_GB",
         "META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE": "meta:calculator_intake_refund_v1:en_GB",
+        // Campaign 3's one form is shared by three ads; Quibo owns price and template selection.
+        "LEAD_FORM_AD_FORM_ID": "1607155283985948",
+        "LEAD_FORM_AD_TEMPLATES": "{\"ads\":{\"52552654771940\":{\"estimateSid\":\"meta:lead_form_intake_refund_99_v1:en\"},\"52552670745940\":{\"estimateSid\":\"meta:lead_form_intake_refund_49_v1:en\",\"offer\":\"upfront_49\"},\"52552670745740\":{\"estimateSid\":\"meta:lead_form_intake_refund_149_v1:en\",\"offer\":\"guided_149\"}}}",
+        "LEAD_FORM_CONSENT_CONFIG": "{\"version\":\"2026-11-06-price-test-v1\",\"forms\":{\"1607155283985948\":{\"statement\":\"We’ll send your estimate by WhatsApp to the phone number below. By submitting, you agree Quibo can use your details to work out your CIS refund estimate and contact you about it by WhatsApp or email. Withdraw any time.\",\"statementSource\":\"meta_form_definition\",\"whatsappNamedInConsent\":true,\"formName\":\"Quibo_UK_Campaign3_MonthlyPay_v2\",\"campaignId\":\"52552654771540\",\"campaignName\":\"Quibo_UK_Leads_PriceTest_2026-11\"}}}",
         // Admin dashboard ON for production. Requires (out-of-band): the admin_profiles
         // migration applied to quibo-live + admins seeded (npm run seed:admins) + the
         // quibo.co.uk/auth/callback redirect allow-listed in the quibo-live Auth settings.
@@ -517,6 +521,10 @@
         "META_WHATSAPP_CALCULATOR_TEMPLATE": "meta:calculator_intake_link_v1:en_GB",
         "META_WHATSAPP_CALCULATOR_ESTIMATE_TEMPLATE": "meta:calculator_intake_refund_v1:en_GB",
         "AI_CORPUS_TARGET": "staging",
+        // Mirror production's reviewed Campaign 3 ad and consent contract for testing.
+        "LEAD_FORM_AD_FORM_ID": "1607155283985948",
+        "LEAD_FORM_AD_TEMPLATES": "{\"ads\":{\"52552654771940\":{\"estimateSid\":\"meta:lead_form_intake_refund_99_v1:en\"},\"52552670745940\":{\"estimateSid\":\"meta:lead_form_intake_refund_49_v1:en\",\"offer\":\"upfront_49\"},\"52552670745740\":{\"estimateSid\":\"meta:lead_form_intake_refund_149_v1:en\",\"offer\":\"guided_149\"}}}",
+        "LEAD_FORM_CONSENT_CONFIG": "{\"version\":\"2026-11-06-price-test-v1\",\"forms\":{\"1607155283985948\":{\"statement\":\"We’ll send your estimate by WhatsApp to the phone number below. By submitting, you agree Quibo can use your details to work out your CIS refund estimate and contact you about it by WhatsApp or email. Withdraw any time.\",\"statementSource\":\"meta_form_definition\",\"whatsappNamedInConsent\":true,\"formName\":\"Quibo_UK_Campaign3_MonthlyPay_v2\",\"campaignId\":\"52552654771540\",\"campaignName\":\"Quibo_UK_Leads_PriceTest_2026-11\"}}}",
         // Admin dashboard ON for staging (quibo-test already has admins seeded).
         "ADMIN_DASHBOARD_ENABLED": "true",
         // Admin-dashboard login — TEST (quibo-test) non-secret publishable key.

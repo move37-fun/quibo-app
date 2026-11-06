@@ -41,6 +41,7 @@ import {
 import { logAdminAction } from "@/lib/admin/audit";
 import { sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
+import type { AdTemplates } from "@/lib/lead-form/ad-templates";
 import { intakeTemplateFor } from "@/lib/lead-form/intake-template";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { whatsAppSendAllowed } from "@/lib/whatsapp/opt-in";
@@ -83,6 +84,8 @@ const AUDIT_VIA: Record<IntakeSendSource, string> = {
 };
 
 export interface IntakeSendInput {
+  /** Server-allowlisted Facebook ad templates; absent for legacy and web capture. */
+  adTemplates?: AdTemplates;
   leadId: string;
   /** The mobile as stored, free text ("07…", "+44 7…", spaced). */
   mobile: string;
@@ -230,6 +233,7 @@ export async function sendIntakeLink(
     link,
     whatsappNamedInConsent,
     source,
+    adTemplates,
   } = input;
   const prefix = LOG_PREFIX[source];
 
@@ -239,19 +243,17 @@ export async function sendIntakeLink(
 
   // GATE 1 — WHICH TEMPLATE, and it is a choice about the MESSAGE, not just a variable.
   //
-  // The estimate template quotes a refund range in its own placeholder, and Twilio
-  // substitutes a variable's SAMPLE when that variable is undefined at send time. So
-  // sending it with no figure would deliver the sample range to a subbie we never
-  // calculated anything for. Four of the five outcomes `declaredEstimateFrom` can
-  // return have no figure to put in the placeholder, and intakeTemplateFor routes
-  // those to the figure-free wording instead.
+  // Estimate templates quote a refund range, so only send one for a quotable outcome.
+  // The ad map may supply just the estimate template; other outcomes use the
+  // existing Facebook message so no sample or invented amount reaches a customer.
   //
   // Decided BEFORE the consent gates because it is pure and cheap, so an unconfigured
   // template is reported without two Supabase reads first.
   // Free Meta test accounts may lack a custom template. This explicit staging mode
   // sends only inside a verified customer-service window; sendWhatsAppMessage enforces it.
   // This legacy Facebook-only test mode has no calculator estimate/expiry wording.
-  const sessionIntake = source === "lead_form" && metaSessionIntakeEnabled();
+  const sessionIntake =
+    source === "lead_form" && !adTemplates && metaSessionIntakeEnabled();
   // A returning case needs its own wording, without new-signup claims or amounts.
   const returnSid =
     source === "returning" ? returnLinkTemplateSid() : undefined;
@@ -261,12 +263,12 @@ export async function sendIntakeLink(
         ? { contentSid: returnSid, variables: { "1": link } }
         : null
       : source === "ad_payment"
-        ? adPaymentTemplateSid()
-          ? {
-              contentSid: adPaymentTemplateSid() as string,
-              variables: { "1": firstName, "2": link },
-            }
-          : null
+        ? intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
+            firstName,
+            link,
+            estimateSid: adTemplates?.estimateSid,
+            fallbackSid: adTemplates?.fallbackSid ?? adPaymentTemplateSid(),
+          })
         : sessionIntake
           ? {
               contentSid: "meta:session-intake",
@@ -279,11 +281,13 @@ export async function sendIntakeLink(
               estimateSid:
                 source === "web_capture"
                   ? calculatorEstimateTemplateSid()
-                  : estimateTemplateSid(),
+                  : adTemplates
+                    ? adTemplates.estimateSid
+                    : estimateTemplateSid(),
               fallbackSid:
                 source === "web_capture"
                   ? calculatorIntakeTemplateSid()
-                  : intakeTemplateSid(),
+                  : (adTemplates?.fallbackSid ?? intakeTemplateSid()),
             });
 
   if (!template) {

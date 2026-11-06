@@ -12,6 +12,13 @@ paths:
 
 # Lead Capture
 
+- **Treating a new Campaign 3 WhatsApp template as a Twilio Content SID** — the
+  current campaign sends through Meta WhatsApp Cloud API, and its approved
+  templates use `meta:<name>:en` references with a dynamic URL button. **Do
+  instead:** inspect the Meta template components and configure
+  `LEAD_FORM_AD_TEMPLATES` with Meta references; keep the default message for
+  missing or unknown ad IDs and no-figure estimates.
+
 Trade questions use `components/forms/TradeQuestion.tsx` and the alphabetical
 `CAPTURE_TRADE_OPTIONS` list. Other reveals a required, trimmed description capped
 at 80 characters. Calculator capture uses `captureTradeSchema`; contact forms use

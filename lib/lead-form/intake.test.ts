@@ -180,6 +180,28 @@ describe("runLeadFormIntake", () => {
     );
   });
 
+  it("sends the £49 ad's approved refund template with its payment link", async () => {
+    const result = await runLeadFormIntake({
+      ...input,
+      offer: "upfront_49",
+      declaredMonthlyPay: 3000,
+      adTemplates: {
+        estimateSid: "meta:lead_form_intake_refund_49_v1:en",
+        offer: "upfront_49",
+      },
+    });
+    expect(result.status).toBe("created");
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      input.mobile,
+      "meta:lead_form_intake_refund_49_v1:en",
+      {
+        "1": "Dave",
+        "2": expect.stringContaining("£"),
+        "3": "https://quibo.co.uk/cis-refund-upfront/payment-token",
+      },
+    );
+  });
+
   it("does not send a second £149 payment link for a repeated leadgen id", async () => {
     const first = await runLeadFormIntake({ ...input, offer: "guided_149" });
     expect(first.status).toBe("created");
@@ -372,6 +394,20 @@ describe("runLeadFormIntake", () => {
       messageSent: false,
     });
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
+
+  it("uses the server-selected ad template throughout the intake sequence", async () => {
+    h.templateSid = "HX_legacy";
+    const result = await runLeadFormIntake({
+      ...input,
+      adTemplates: { fallbackSid: "HX_ad_1" },
+    });
+    expect(result).toMatchObject({ status: "created", messageSent: true });
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      input.mobile,
+      "HX_ad_1",
+      { "1": "Dave", "2": DOCUMENTS_LINK },
+    );
   });
 
   // THREE-STATE, and the absent case is the point: false means WITHDRAWN, so a form

@@ -31,6 +31,7 @@ import { createAdPaymentLink } from "@/lib/billing/ad-payment-link";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { estimateLinkFor } from "@/lib/estimate/link";
+import type { AdTemplates } from "@/lib/lead-form/ad-templates";
 import { LEAD_FORM_PRODUCT, LEAD_FORM_SOURCE } from "@/lib/lead-form/source";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 import { getLeadStore } from "@/lib/leads/store";
@@ -40,6 +41,8 @@ import { AD_OFFER, type PaidAdOffer } from "@/lib/marketing/ad-offer";
 import { sendIntakeLink } from "@/lib/whatsapp/intake-send";
 
 export interface LeadFormIntakeInput {
+  /** Trusted ad-specific template selection resolved from server configuration. */
+  adTemplates?: AdTemplates;
   /** Trusted n8n campaign offer. Absent keeps the existing pay-at-end journey. */
   offer?: PaidAdOffer;
   /** Meta's own id for the submission — the consent evidence, and the idempotency key. */
@@ -249,6 +252,7 @@ export async function runLeadFormIntake(
       link: paymentLink.url,
       whatsappNamedInConsent: input.whatsappNamedInConsent,
       source: "ad_payment",
+      adTemplates: input.adTemplates,
     });
     return {
       status: "created",
@@ -346,6 +350,7 @@ export async function runLeadFormIntake(
     link,
     whatsappNamedInConsent: input.whatsappNamedInConsent,
     source: "lead_form",
+    adTemplates: input.adTemplates,
   });
 
   // A failed send must NEVER roll back a captured lead or a minted link. The caller
