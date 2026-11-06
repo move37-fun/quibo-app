@@ -318,6 +318,20 @@ describe("runLeadFormIntake", () => {
     expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
   });
 
+  it("uses the server-selected ad template throughout the intake sequence", async () => {
+    h.templateSid = "HX_legacy";
+    const result = await runLeadFormIntake({
+      ...input,
+      adTemplates: { fallbackSid: "HX_ad_1" },
+    });
+    expect(result).toMatchObject({ status: "created", messageSent: true });
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      input.mobile,
+      "HX_ad_1",
+      { "1": "Dave", "2": DOCUMENTS_LINK },
+    );
+  });
+
   // THREE-STATE, and the absent case is the point: false means WITHDRAWN, so a form
   // that simply never mentioned WhatsApp must leave this undefined (never asked), not
   // false.

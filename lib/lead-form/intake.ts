@@ -30,6 +30,7 @@ import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { estimateLinkFor } from "@/lib/estimate/link";
+import type { AdTemplates } from "@/lib/lead-form/ad-templates";
 import { LEAD_FORM_PRODUCT, LEAD_FORM_SOURCE } from "@/lib/lead-form/source";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 import { getLeadStore } from "@/lib/leads/store";
@@ -38,6 +39,8 @@ import { getLeadStore } from "@/lib/leads/store";
 import { sendIntakeLink } from "@/lib/whatsapp/intake-send";
 
 export interface LeadFormIntakeInput {
+  /** Trusted ad-specific template selection resolved from server configuration. */
+  adTemplates?: AdTemplates;
   /** Meta's own id for the submission — the consent evidence, and the idempotency key. */
   leadgenId: string;
   name: string;
@@ -303,6 +306,7 @@ export async function runLeadFormIntake(
     link,
     whatsappNamedInConsent: input.whatsappNamedInConsent,
     source: "lead_form",
+    adTemplates: input.adTemplates,
   });
 
   // A failed send must NEVER roll back a captured lead or a minted link. The caller

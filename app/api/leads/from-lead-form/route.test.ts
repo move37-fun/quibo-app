@@ -52,6 +52,134 @@ vi.mock("@/lib/lead-form/intake", () => ({
 import { POST } from "./route";
 
 describe("form-based intake without import batches", () => {
+  it("passes only the trusted templates for a known ad", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "We will contact you on WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: { "101": { fallbackSid: "HX_ad_1" } },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({
+          batchId: undefined,
+          formId: "f:1",
+          adId: "101",
+          templateSid: "HX_untrusted",
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adTemplates: { fallbackSid: "HX_ad_1" },
+      }),
+    );
+  });
+
+  it.each([
+    { adId: "999", expectedStatus: 400 },
+    { adId: "", expectedStatus: 400 },
+  ])(
+    "refuses unmapped ad ID $adId before capturing",
+    async ({ adId, expectedStatus }) => {
+      h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+        version: "v1",
+        forms: {
+          "f:1": {
+            statement: "WhatsApp about your claim.",
+            statementSource: "meta_form_definition",
+            whatsappNamedInConsent: true,
+          },
+        },
+      });
+      h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+        ads: { "101": { fallbackSid: "HX_ad_1" } },
+      });
+      h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+      const res = await POST(
+        authed(SECRET, validBody({ batchId: undefined, formId: "f:1", adId })),
+      );
+      expect(res.status).toBe(expectedStatus);
+      expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+    },
+  );
+
+  it("refuses an ad ID when its template map is absent", async () => {
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({ batchId: undefined, formId: "f:1", adId: "101" }),
+      ),
+    );
+    expect(res.status).toBe(503);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("requires adId when its form has an ad-specific template map", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: { "101": { fallbackSid: "HX_ad_1" } },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    const res = await POST(
+      authed(SECRET, validBody({ batchId: undefined, formId: "f:1" })),
+    );
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unrelated form working if the ad map is malformed", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:legacy": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:campaign-3";
+    h.env.LEAD_FORM_AD_TEMPLATES = "{";
+    const res = await POST(
+      authed(SECRET, validBody({ batchId: undefined, formId: "f:legacy" })),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.not.objectContaining({ adTemplates: expect.anything() }),
+    );
+  });
+
   it.each([true, false, null])(
     "uses trusted form permission %s instead of the payload",
     async (permission) => {

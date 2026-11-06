@@ -40,6 +40,7 @@ import {
 import { logAdminAction } from "@/lib/admin/audit";
 import { sendAuditMetadata } from "@/lib/admin/audit-fields";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
+import type { AdTemplates } from "@/lib/lead-form/ad-templates";
 import { intakeTemplateFor } from "@/lib/lead-form/intake-template";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { whatsAppSendAllowed } from "@/lib/whatsapp/opt-in";
@@ -76,6 +77,8 @@ const AUDIT_VIA: Record<IntakeSendSource, string> = {
 };
 
 export interface IntakeSendInput {
+  /** Server-allowlisted Facebook ad templates; absent for legacy and web capture. */
+  adTemplates?: AdTemplates;
   leadId: string;
   /** The mobile as stored, free text ("07…", "+44 7…", spaced). */
   mobile: string;
@@ -223,6 +226,7 @@ export async function sendIntakeLink(
     link,
     whatsappNamedInConsent,
     source,
+    adTemplates,
   } = input;
   const prefix = LOG_PREFIX[source];
 
@@ -244,7 +248,8 @@ export async function sendIntakeLink(
   // Free Meta test accounts may lack a custom template. This explicit staging mode
   // sends only inside a verified customer-service window; sendWhatsAppMessage enforces it.
   // This legacy Facebook-only test mode has no calculator estimate/expiry wording.
-  const sessionIntake = source === "lead_form" && metaSessionIntakeEnabled();
+  const sessionIntake =
+    source === "lead_form" && !adTemplates && metaSessionIntakeEnabled();
   // A returning case needs its own wording, without new-signup claims or amounts.
   const returnSid =
     source === "returning" ? returnLinkTemplateSid() : undefined;
@@ -265,11 +270,15 @@ export async function sendIntakeLink(
             estimateSid:
               source === "web_capture"
                 ? calculatorEstimateTemplateSid()
-                : estimateTemplateSid(),
+                : adTemplates
+                  ? adTemplates.estimateSid
+                  : estimateTemplateSid(),
             fallbackSid:
               source === "web_capture"
                 ? calculatorIntakeTemplateSid()
-                : intakeTemplateSid(),
+                : adTemplates
+                  ? adTemplates.fallbackSid
+                  : intakeTemplateSid(),
           });
 
   if (!template) {
