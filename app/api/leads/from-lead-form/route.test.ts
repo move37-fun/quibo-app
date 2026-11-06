@@ -86,12 +86,9 @@ describe("form-based intake without import batches", () => {
     );
   });
 
-  it.each([
-    { adId: "999", expectedStatus: 400 },
-    { adId: "", expectedStatus: 400 },
-  ])(
-    "refuses unmapped ad ID $adId before capturing",
-    async ({ adId, expectedStatus }) => {
+  it.each(["999", "", "not-an-id", null])(
+    "uses the existing template for unmapped ad ID %s",
+    async (adId) => {
       h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
         version: "v1",
         forms: {
@@ -109,8 +106,10 @@ describe("form-based intake without import batches", () => {
       const res = await POST(
         authed(SECRET, validBody({ batchId: undefined, formId: "f:1", adId })),
       );
-      expect(res.status).toBe(expectedStatus);
-      expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+      expect(res.status).toBe(200);
+      expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+        expect.not.objectContaining({ adTemplates: expect.anything() }),
+      );
     },
   );
 
@@ -136,7 +135,7 @@ describe("form-based intake without import batches", () => {
     expect(h.runLeadFormIntake).not.toHaveBeenCalled();
   });
 
-  it("requires adId when its form has an ad-specific template map", async () => {
+  it("uses the existing template when adId is missing", async () => {
     h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
       version: "v1",
       forms: {
@@ -153,6 +152,23 @@ describe("form-based intake without import batches", () => {
     h.env.LEAD_FORM_AD_FORM_ID = "f:1";
     const res = await POST(
       authed(SECRET, validBody({ batchId: undefined, formId: "f:1" })),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.not.objectContaining({ adTemplates: expect.anything() }),
+    );
+  });
+
+  it("rejects a numeric ad ID before it can be rounded by JavaScript", async () => {
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({
+          batchId: undefined,
+          formId: "f:1",
+          adId: 1234567890123456,
+        }),
+      ),
     );
     expect(res.status).toBe(400);
     expect(h.runLeadFormIntake).not.toHaveBeenCalled();

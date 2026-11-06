@@ -39,21 +39,19 @@ it("selects only the templates allowlisted for the exact ad and form", () => {
     templates: config.ads["102"],
   });
   expect(loadAdTemplates("f:other", "101")).toEqual({
-    status: "error",
-    reason: "form_mismatch",
+    status: "legacy",
   });
   expect(loadAdTemplates("f:campaign-3", "999")).toEqual({
-    status: "error",
-    reason: "unknown_ad",
+    status: "legacy",
   });
 });
 
-it("requires an ad ID for the configured form but preserves legacy forms", () => {
+it("uses the existing template for missing or unknown ad IDs", () => {
   env.formId = "f:campaign-3";
   env.value = JSON.stringify(config);
-  expect(loadAdTemplates("f:campaign-3")).toEqual({
-    status: "error",
-    reason: "missing_ad",
+  expect(loadAdTemplates("f:campaign-3")).toEqual({ status: "legacy" });
+  expect(loadAdTemplates("f:campaign-3", " ")).toEqual({
+    status: "legacy",
   });
   expect(loadAdTemplates("f:legacy")).toEqual({ status: "legacy" });
   env.value = undefined;
@@ -65,10 +63,7 @@ it("keeps unrelated legacy forms working when the ad map is malformed", () => {
   env.formId = "f:campaign-3";
   env.value = "{";
   expect(loadAdTemplates("f:legacy")).toEqual({ status: "legacy" });
-  expect(loadAdTemplates("f:campaign-3")).toEqual({
-    status: "error",
-    reason: "missing_ad",
-  });
+  expect(loadAdTemplates("f:campaign-3")).toEqual({ status: "legacy" });
   expect(loadAdTemplates("f:campaign-3", "101")).toEqual({
     status: "error",
     reason: "not_configured",

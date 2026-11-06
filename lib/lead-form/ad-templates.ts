@@ -38,28 +38,21 @@ export function loadAdTemplates(
   | { status: "selected"; templates: AdTemplates }
   | {
       status: "error";
-      reason: "not_configured" | "form_mismatch" | "missing_ad" | "unknown_ad";
+      reason: "not_configured";
     } {
   const configuredFormId = readEnv("LEAD_FORM_AD_FORM_ID")?.trim();
-  if (!configuredFormId)
-    return adId
-      ? { status: "error", reason: "not_configured" }
-      : { status: "legacy" };
-  if (configuredFormId !== formId)
-    return adId
-      ? { status: "error", reason: "form_mismatch" }
-      : { status: "legacy" };
-  if (!adId) return { status: "error", reason: "missing_ad" };
+  if (!configuredFormId || configuredFormId !== formId)
+    return { status: "legacy" };
+  const normalizedAdId = adId?.trim();
+  if (!normalizedAdId) return { status: "legacy" };
 
   const raw = readEnv("LEAD_FORM_AD_TEMPLATES");
   if (!raw) return { status: "error", reason: "not_configured" };
   try {
     const parsed = configSchema.safeParse(JSON.parse(raw));
     if (!parsed.success) return { status: "error", reason: "not_configured" };
-    const templates = parsed.data.ads[adId];
-    return templates
-      ? { status: "selected", templates }
-      : { status: "error", reason: "unknown_ad" };
+    const templates = parsed.data.ads[normalizedAdId];
+    return templates ? { status: "selected", templates } : { status: "legacy" };
   } catch {
     return { status: "error", reason: "not_configured" };
   }

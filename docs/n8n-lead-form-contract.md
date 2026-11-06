@@ -8,8 +8,7 @@ command and admin import list are retired.
 For the three Campaign 3 ads sharing one Instant Form and one Sheet, n8n must
 send the exact Meta `ad_id` as the string `adId` alongside `formId`. The existing
 production Sheet has an `ad_id` column. Map it as
-`{{ String($json.ad_id ?? '') }}`; an empty value is rejected before a lead is
-created. The caller never supplies a template SID.
+`{{ String($json.ad_id ?? '') }}`. The caller never supplies a template SID.
 
 Set `LEAD_FORM_AD_FORM_ID` on the Quibo Worker to the finalized form's exact ID.
 Configure `LEAD_FORM_AD_TEMPLATES` with the three exact ad IDs and their approved
@@ -33,16 +32,18 @@ figure-free `fallbackSid` for every outcome. Template IDs must be distinct
 across ads. The selected template still passes through Quibo's consent,
 suppression, provider and outbound-audit checks.
 
-For the form named by `LEAD_FORM_AD_FORM_ID`, an absent or unknown `adId` is a 400 before lead
-creation. A missing or invalid map returns 503 when `adId` is supplied. Other
-forms without `adId` retain the legacy template routing. The map is separate
+For the form named by `LEAD_FORM_AD_FORM_ID`, an absent or unknown `adId` uses
+the existing Facebook intake template, including its existing estimate/no-figure
+selection. A missing or invalid map returns 503 when a nonblank `adId` is
+supplied; that is a configuration failure, not an unknown ad. Other forms
+retain the legacy template routing. The map is separate
 from `LEAD_FORM_CONSENT_CONFIG`; both must be configured for the finalized form.
 
-Do not set `LEAD_FORM_AD_FORM_ID` for the live form until n8n sends `adId`. The current
-production importer does not send it. Finish and test the three-ad workflow,
+The current production importer does not send `adId`, so it keeps using the
+default message even after this configuration is set. Finish and test the three-ad workflow,
 then replace the current importer rather than publishing both Sheet watchers.
 Use synthetic rows to verify all three selected template IDs, unknown-ad
-refusal, consent suppression and Sheet status write-back before activation.
+fallback, consent suppression and Sheet status write-back before activation.
 
 Deploy the additive consent migration and compatible worker before configuring
 `LEAD_FORM_CONSENT_CONFIG` or changing the workflow. The configuration is a JSON

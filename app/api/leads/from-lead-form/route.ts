@@ -93,10 +93,11 @@ export async function POST(request: Request) {
   }
   if (
     body.adId !== undefined &&
-    (!isNonEmpty(body.adId) || !/^\d+$/.test(body.adId.trim()))
+    body.adId !== null &&
+    typeof body.adId !== "string"
   ) {
     return NextResponse.json(
-      { ok: false, error: "adId must be a Meta ad ID." },
+      { ok: false, error: "adId must be text." },
       { status: 400 },
     );
   }
@@ -207,10 +208,9 @@ export async function POST(request: Request) {
       )
     : null;
   if (adSelection?.status === "error") {
-    const unavailable = adSelection.reason === "not_configured";
     return NextResponse.json(
       { ok: false, error: `Ad template ${adSelection.reason}.` },
-      { status: unavailable ? 503 : 400 },
+      { status: 503 },
     );
   }
 
