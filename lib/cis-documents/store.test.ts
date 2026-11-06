@@ -1,6 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { MAX_STATEMENT_FILES } from "@/config/uploads";
+
+const adAccess = vi.hoisted(() => vi.fn(async () => "allowed"));
+vi.mock("@/lib/billing/ad-access", () => ({ requireAdPurchase: adAccess }));
+
 import type { UploadFile } from "@/lib/uploads/files";
 import {
   cisFileMetadata,
@@ -209,6 +213,7 @@ it("resolves a customer token from canonical upload links when no legacy CIS row
               data:
                 table === "upload_links"
                   ? {
+                      lead_id: "lead-1",
                       token_expires_at: "2099-01-01T00:00:00Z",
                       identity_claimed: false,
                       revoked_at: null,
@@ -225,6 +230,30 @@ it("resolves a customer token from canonical upload links when no legacy CIS row
   expect(
     await new SupabaseCisDocumentStore(client).resolveToken("token"),
   ).toEqual({ status: "valid" });
+});
+
+it("refuses an unpaid ad lead's canonical upload token", async () => {
+  adAccess.mockResolvedValueOnce("payment_required");
+  const client = {
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: {
+              lead_id: "lead-unpaid",
+              token_expires_at: "2099-01-01T00:00:00Z",
+              identity_claimed: false,
+              revoked_at: null,
+            },
+            error: null,
+          }),
+        }),
+      }),
+    }),
+  } as unknown as SupabaseClient;
+  expect(
+    await new SupabaseCisDocumentStore(client).resolveToken("token"),
+  ).toEqual({ status: "not_found" });
 });
 
 it("finds the lead from a claimed canonical link for repeatable uploads", async () => {

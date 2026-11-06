@@ -80,6 +80,10 @@
             {
               "name": "monthlyPay",
               "value": "={{ String($json.monthly_pay_net_cis ?? '') }}"
+            },
+            {
+              "name": "offer",
+              "value": "={{ String($json.offer ?? '') }}"
             }
           ]
         },

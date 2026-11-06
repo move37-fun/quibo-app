@@ -16,5 +16,5 @@ export default function CisRefundGuidedPage() {
     notFound();
   }
 
-  return <UpfrontOfferLandingPage offer="guided" />;
+  return <UpfrontOfferLandingPage offer="guided_149" />;
 }

@@ -26,6 +26,7 @@ import { loadImportBatch } from "@/lib/lead-form/import-batch";
 import { runLeadFormIntake } from "@/lib/lead-form/intake";
 import { looksLikeEmail } from "@/lib/leads/email";
 import { parsedMonthlyPay } from "@/lib/leads/monthly-pay";
+import { isPaidAdOffer } from "@/lib/marketing/ad-offer";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -79,6 +80,17 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json(
       { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
+  }
+
+  const offer =
+    typeof body.offer === "string" && body.offer.trim()
+      ? body.offer.trim()
+      : undefined;
+  if (offer !== undefined && !isPaidAdOffer(offer)) {
+    return NextResponse.json(
+      { ok: false, error: "Unknown offer." },
       { status: 400 },
     );
   }
@@ -204,6 +216,7 @@ export async function POST(request: Request) {
     // Undefined when the form did not ask — the intake sequence then sends the upload
     // link rather than an estimate link to a page with no figure to show.
     declaredMonthlyPay: monthlyPay.value,
+    offer: isPaidAdOffer(offer) ? offer : undefined,
   });
 
   if (result.status === "refused") {

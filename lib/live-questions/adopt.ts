@@ -39,6 +39,7 @@
 
 import "server-only";
 import { isTaxRegion, type TaxRegion } from "@/config/tax-rates";
+import { requireAdPurchase } from "@/lib/billing/ad-access";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 /** Neutral placeholder for a lead with no name on file (never throws). */
@@ -164,14 +165,22 @@ export async function findAdoptableCases(
     return [];
   }
 
-  return ((data ?? []) as LeadRow[]).map((row) => ({
-    leadId: String(row.id),
-    taxYear: row.tax_year,
-    // Validated, never cast: the column is free-form text at the DB level, and
-    // an unrecognised value must read as "not captured" rather than smuggle a
-    // bogus region past `isSupportedTaxRegion`.
-    taxRegion: isTaxRegion(row.tax_region) ? row.tax_region : null,
-    maskedName: maskName(row.name),
-    capturedAt: row.created_at,
-  }));
+  const accessible = await Promise.all(
+    ((data ?? []) as LeadRow[]).map(async (row) => ({
+      row,
+      access: await requireAdPurchase(String(row.id)),
+    })),
+  );
+  return accessible
+    .filter(({ access }) => access === "allowed")
+    .map(({ row }) => ({
+      leadId: String(row.id),
+      taxYear: row.tax_year,
+      // Validated, never cast: the column is free-form text at the DB level, and
+      // an unrecognised value must read as "not captured" rather than smuggle a
+      // bogus region past `isSupportedTaxRegion`.
+      taxRegion: isTaxRegion(row.tax_region) ? row.tax_region : null,
+      maskedName: maskName(row.name),
+      capturedAt: row.created_at,
+    }));
 }

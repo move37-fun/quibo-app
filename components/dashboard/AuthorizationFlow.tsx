@@ -47,10 +47,12 @@ function RefreshingAuthorizationSummary(
 function FlowSummary({
   compact,
   busy = false,
+  alreadyPaid = false,
   ...props
 }: ComponentProps<typeof AuthorizationSummary> & {
   compact?: boolean;
   busy?: boolean;
+  alreadyPaid?: boolean;
 }) {
   // The final Form already owns a collapsed calculation explanation.
   if (compact)
@@ -62,11 +64,15 @@ function FlowSummary({
         aria-busy={busy}
       >
         {busy && <LoaderCircle aria-hidden className="animate-spin" />}
-        {busy
-          ? "Processing payment…"
-          : props.savedFeePence === 9900
-            ? "Pay £99 and open my filing guide"
-            : `Pay ${formatPence(props.savedFeePence ?? 0)} and open my filing guide`}
+        {alreadyPaid
+          ? busy
+            ? "Opening filing guide…"
+            : "Confirm and open my filing guide"
+          : busy
+            ? "Processing payment…"
+            : props.savedFeePence === 9900
+              ? "Pay £99 and open my filing guide"
+              : `Pay ${formatPence(props.savedFeePence ?? 0)} and open my filing guide`}
       </Button>
     ) : null;
   return props.ledgerRows && props.ledgerRows.length > 0 ? (
@@ -107,6 +113,7 @@ export function AuthorizationFlow({
   ledgerEditable = true,
   payToDownload = false,
   compact = false,
+  alreadyPaid = false,
   onCardSaved,
   reviewHref,
   onAuthorized,
@@ -202,6 +209,7 @@ export function AuthorizationFlow({
   payToDownload?: boolean;
   /** Payment controls only; the parent supplies its own calculation explanation. */
   compact?: boolean;
+  alreadyPaid?: boolean;
   /** Gives the page the exact fee returned by the saved mandate. */
   onCardSaved?: (amountPence: number) => void;
   /** Review surface for group-wide corrections. */
@@ -380,8 +388,9 @@ export function AuthorizationFlow({
             the decline branch below is the only place a customer whose card
             failed is ever told. Both were previously invisible: the route
             already reported this and the client discarded it. */}
-        {(outcome?.charge === "succeeded" ||
-          outcome?.charge === "processing") &&
+        {!alreadyPaid &&
+          (outcome?.charge === "succeeded" ||
+            outcome?.charge === "processing") &&
           outcome.feePence !== null && (
             <p data-slot="charge-receipt" className="text-sm">
               {outcome.charge === "processing"
@@ -553,6 +562,7 @@ export function AuthorizationFlow({
       <FlowSummary
         compact={compact}
         busy={state === "saving"}
+        alreadyPaid={alreadyPaid}
         result={result}
         applied={applied}
         flags={flags}

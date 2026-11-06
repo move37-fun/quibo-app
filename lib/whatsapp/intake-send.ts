@@ -31,6 +31,7 @@
 
 import "server-only";
 import {
+  adPaymentTemplateSid,
   calculatorEstimateTemplateSid,
   calculatorIntakeTemplateSid,
   estimateTemplateSid,
@@ -59,11 +60,16 @@ import { metaSessionIntakeEnabled } from "./provider";
  * operator greps, and the audit row's `via`, which is the only record of whether a
  * message was sent by the Facebook automation or by web capture.
  */
-export type IntakeSendSource = "lead_form" | "web_capture" | "returning";
+export type IntakeSendSource =
+  | "lead_form"
+  | "ad_payment"
+  | "web_capture"
+  | "returning";
 
 /** Log prefixes, preserved verbatim per source so existing log searches still match. */
 const LOG_PREFIX: Record<IntakeSendSource, string> = {
   lead_form: "[lead-form]",
+  ad_payment: "[lead-form-ad-payment]",
   web_capture: "[leads]",
   returning: "[leads-return]",
 };
@@ -71,6 +77,7 @@ const LOG_PREFIX: Record<IntakeSendSource, string> = {
 /** `admin_audit_log.metadata.via`, naming the automation rather than a member of staff. */
 const AUDIT_VIA: Record<IntakeSendSource, string> = {
   lead_form: "lead_form_automation",
+  ad_payment: "lead_form_ad_payment_automation",
   web_capture: "web_capture_automation",
   returning: "return_link_automation",
 };
@@ -253,24 +260,31 @@ export async function sendIntakeLink(
       ? returnSid
         ? { contentSid: returnSid, variables: { "1": link } }
         : null
-      : sessionIntake
-        ? {
-            contentSid: "meta:session-intake",
-            variables: { "1": firstName, "2": link },
-          }
-        : intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
-            firstName,
-            link,
-            // Share consent and transport, but never Facebook's wording for web capture.
-            estimateSid:
-              source === "web_capture"
-                ? calculatorEstimateTemplateSid()
-                : estimateTemplateSid(),
-            fallbackSid:
-              source === "web_capture"
-                ? calculatorIntakeTemplateSid()
-                : intakeTemplateSid(),
-          });
+      : source === "ad_payment"
+        ? adPaymentTemplateSid()
+          ? {
+              contentSid: adPaymentTemplateSid() as string,
+              variables: { "1": firstName, "2": link },
+            }
+          : null
+        : sessionIntake
+          ? {
+              contentSid: "meta:session-intake",
+              variables: { "1": firstName, "2": link },
+            }
+          : intakeTemplateFor(declaredEstimateFrom(declaredMonthlyPay), {
+              firstName,
+              link,
+              // Share consent and transport, but never Facebook's wording for web capture.
+              estimateSid:
+                source === "web_capture"
+                  ? calculatorEstimateTemplateSid()
+                  : estimateTemplateSid(),
+              fallbackSid:
+                source === "web_capture"
+                  ? calculatorIntakeTemplateSid()
+                  : intakeTemplateSid(),
+            });
 
   if (!template) {
     console.error(`${prefix} no WhatsApp intake template is configured`, {

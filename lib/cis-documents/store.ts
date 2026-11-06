@@ -15,6 +15,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MAX_STATEMENT_FILES, UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
+import { requireAdPurchase } from "@/lib/billing/ad-access";
 import { kickOffCisStatementPipeline } from "@/lib/cis-documents/pipeline-kickoff";
 import {
   isNonEmptyText,
@@ -589,7 +590,7 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // Lifecycle metadata only; no encrypted identity fields are read.
     const { data, error } = await this.client
       .from("upload_links")
-      .select("token_expires_at, identity_claimed, revoked_at")
+      .select("lead_id, token_expires_at, identity_claimed, revoked_at")
       .eq("upload_token", token)
       .maybeSingle();
 
@@ -604,6 +605,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     if (data.identity_claimed) return { status: "used" };
     if (new Date(data.token_expires_at).getTime() <= Date.now())
       return { status: "expired" };
+    if ((await requireAdPurchase(String(data.lead_id))) !== "allowed")
+      return { status: "not_found" };
     return { status: "valid" };
   }
 
@@ -632,7 +635,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     // bank-statement door too, or it would only half withdraw the link.
     if (data.revoked_at) return null;
     if (new Date(data.token_expires_at).getTime() <= Date.now()) return null;
-    return String(data.lead_id);
+    const leadId = String(data.lead_id);
+    return (await requireAdPurchase(leadId)) === "allowed" ? leadId : null;
   }
 
   /**
@@ -729,6 +733,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
     ) {
       return { ok: false, error: INVALID_TOKEN_MESSAGE };
     }
+    if ((await requireAdPurchase(String(row.lead_id))) !== "allowed")
+      return { ok: false, error: INVALID_TOKEN_MESSAGE };
 
     // Reuse the same atomic, fingerprinted file append as the files-only doors.
     // Identity is still encrypted and the token claimed by its existing RPC below.
@@ -822,6 +828,8 @@ export class SupabaseCisDocumentStore implements CisDocumentStore {
       sessionId: "verified-case",
     });
     if (validationError) return { ok: false, error: validationError };
+    if ((await requireAdPurchase(input.leadId)) !== "allowed")
+      return { ok: false, error: "This case is not available yet." };
 
     // The row to fill: the most recent live link for this lead. Nothing dedupes
     // unspent tokens, so "most recent unexpired and unrevoked" is the rule — a

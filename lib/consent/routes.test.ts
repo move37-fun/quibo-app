@@ -53,6 +53,20 @@ describe("isInternalRoute", () => {
  * carries the bank-feed link token.
  */
 describe("isCredentialBearingRoute", () => {
+  it("keeps campaign tokens and paid session URLs away from the Pixel", () => {
+    expect(isCredentialBearingRoute("/cis-refund-upfront/private-token")).toBe(
+      true,
+    );
+    expect(
+      isCredentialBearingRoute("/cis-refund-guided/private-token/checkout"),
+    ).toBe(true);
+    expect(
+      isCredentialBearingRoute("/cis-refund-upfront/checkout/complete"),
+    ).toBe(true);
+    expect(isCredentialBearingRoute("/cis-refund-guided/thank-you")).toBe(true);
+    expect(isCredentialBearingRoute("/cis-refund-upfront")).toBe(false);
+    expect(isCredentialBearingRoute("/cis-refund-guided/checkout")).toBe(false);
+  });
   it("matches every route whose path is itself a secret", () => {
     expect(isCredentialBearingRoute("/upload/tok_abcdef")).toBe(true);
     expect(isCredentialBearingRoute("/estimate/tok_abcdef")).toBe(true);

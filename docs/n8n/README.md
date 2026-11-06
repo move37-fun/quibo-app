@@ -65,6 +65,13 @@ them all):
 | `email` | `email` | **yes** |
 | `consent_at` | `consentAt` | no |
 | `campaign_name` | `campaign` | no |
+| `offer` | `offer` | no; `upfront_49` or `guided_149` for paid-first ads, blank for the existing £99 pay-at-end journey |
+
+Paid-first Facebook links require a separately approved WhatsApp template, configured as
+`META_WHATSAPP_AD_PAYMENT_TEMPLATE` or `AD_PAYMENT_TEMPLATE_SID` in the target environment.
+The existing document-first template has £99 pay-at-end instructions and must not be reused.
+The £149 purchases appear in the guided follow-up panel on `/admin/payments`; staff must
+review that panel and record their calls and messages in the lead notes.
 
 ⚠️ **`id` is the idempotency key, not a nicety.** It is stored verbatim (Meta's `l:`
 prefix included) in `leads.consent_evidence_ref`, which carries a partial unique index
