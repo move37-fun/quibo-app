@@ -118,8 +118,16 @@ outbound log and per-template audit show provider status `delivered` for all
 three. This verifies template rendering and delivery, but it does not verify
 the paid private links through the Sheet-triggered path. Test those buttons
 after the paid routes are available on the production domain or after
-staging-domain template copies are approved. Test unknown-ad fallback before
-activation as well.
+staging-domain template copies are approved.
+
+An additional atomic append on the same QA tab then exercised the unknown-ad
+default all the way through the active polling workflow (executions `570` and
+`571`). The complete row triggered n8n, Quibo created a lead with the existing
+figure-free Meta template, and the Sheet write-back recorded `created`, the
+lead ID, private link and `message_sent = TRUE`. The Meta outbound log shows
+`delivered`. The temporary append nodes were removed; the campaign workflow
+was again unpublished and restored to its original production tab, endpoint
+and credential. The QA tab retains only synthetic test evidence.
 
 Deploy the additive consent migration and compatible worker before configuring
 `LEAD_FORM_CONSENT_CONFIG` or changing the workflow. The configuration is a JSON
