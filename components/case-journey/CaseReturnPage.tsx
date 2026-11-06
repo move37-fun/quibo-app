@@ -15,6 +15,7 @@ import { UPLOAD_TOKEN_TTL_DAYS } from "@/config/uploads";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { returnEntitlement } from "@/lib/billing/return-entitlement";
 import { getPaymentStore } from "@/lib/billing/store";
+import { upfrontPurchaseForLead } from "@/lib/billing/upfront-purchase";
 import { loadCaseArtefacts } from "@/lib/case-status/store";
 import { recordStationVisit } from "@/lib/events/station-visit";
 import { formCalculationExplanation } from "@/lib/filing/form-calculation-explanation";
@@ -76,6 +77,8 @@ export async function CaseReturnPage({
   revisionSelector?: string;
 }) {
   const leadId = context?.leadId ?? null;
+  if (leadId && (await upfrontPurchaseForLead(leadId))?.offer === "guided_149")
+    notFound();
   const authorization = leadId
     ? await getAuthorizationStore().latestForLead(leadId)
     : null;
@@ -174,6 +177,7 @@ export async function CaseReturnPage({
     const cohort = await resolveCohortForLead(leadId);
     const mandate = await getPaymentStore().latestMandateForLead(leadId);
     const pending = await getPaymentStore().pendingPaymentForLead(leadId);
+    const upfront = await upfrontPurchaseForLead(leadId);
     body = (
       <ReturnCloseBody
         ownership={ownership}
@@ -181,6 +185,7 @@ export async function CaseReturnPage({
         refundPence={authorizedRefundPence(authorization)}
         calculationRows={authorizedCalculationRows(authorization)}
         needsCard={
+          !upfront &&
           !pending &&
           (!mandate ||
             mandate.amountPence !== QUIBO_FEE_AMOUNT ||
@@ -188,7 +193,8 @@ export async function CaseReturnPage({
               mandate.status !== "charge_pending"))
         }
         feePence={QUIBO_FEE_AMOUNT}
-        billingAvailable={isBillingEligible(cohort)}
+        billingAvailable={!!upfront || isBillingEligible(cohort)}
+        upfrontFeePence={upfront?.amountPence}
         alreadyAuthorized
         initialPaymentState={(await returnEntitlement(leadId)).kind}
       />
@@ -257,7 +263,8 @@ export async function CaseReturnPage({
     // the served-client count — but a reader would otherwise take this for a
     // read. It sits on the `ready` branch deliberately: a subbie whose figure
     // is not finished must not be priced by looking at a page.
-    const cohort = await resolveCohortForLead(leadId);
+    const upfront = await upfrontPurchaseForLead(leadId);
+    const cohort = upfront ? null : await resolveCohortForLead(leadId);
     // ONE read, two answers: whether a mandate is still missing, and what the
     // one we DO hold is worth. Reading the row twice would let the two answers
     // disagree about the same person in the same render.
@@ -266,13 +273,14 @@ export async function CaseReturnPage({
     // New purchases need a £99 mandate. Pending charges finish at their
     // existing price; successful historical purchases remain downloadable.
     const needsCard =
+      !upfront &&
       !pending &&
       isBillingEligible(cohort) &&
       mandate?.status !== "charge_pending" &&
       (!mandate ||
         mandate.amountPence !== QUIBO_FEE_AMOUNT ||
         mandate.status !== "mandate_saved");
-    const feePence = QUIBO_FEE_AMOUNT;
+    const feePence = upfront?.amountPence ?? QUIBO_FEE_AMOUNT;
     const initialPaymentState = alreadyAuthorized
       ? (await returnEntitlement(leadId)).kind
       : "card_required";
@@ -301,7 +309,8 @@ export async function CaseReturnPage({
         )}
         needsCard={needsCard}
         feePence={feePence}
-        billingAvailable={isBillingEligible(cohort)}
+        billingAvailable={!!upfront || isBillingEligible(cohort)}
+        upfrontFeePence={upfront?.amountPence}
         initialPaymentState={initialPaymentState}
         alreadyAuthorized={alreadyAuthorized}
       />

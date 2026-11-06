@@ -40,6 +40,7 @@ import { chargeFilingFee } from "@/lib/billing/charge";
 import { resolveCohortForLead } from "@/lib/billing/cohort";
 import { confirmedMandateForLead } from "@/lib/billing/confirmed-mandate";
 import { getPaymentStore } from "@/lib/billing/store";
+import { upfrontPurchaseForLead } from "@/lib/billing/upfront-purchase";
 import { getCisReviewDraft } from "@/lib/cis-documents/review";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { getDeclarationStore } from "@/lib/declarations/store";
@@ -611,26 +612,45 @@ export async function POST(request: Request) {
   // The form's payment id selects its completed setup, which can be older than
   // an unused concurrent setup. The shared resolver verifies case ownership and
   // Stripe success before persisting it; an id alone never permits a charge.
-  const cohort = await resolveCohortForLead(leadId);
-  if (cohort === null) {
+  const upfront = await upfrontPurchaseForLead(leadId);
+  if (upfront?.offer === "guided_149") {
+    return NextResponse.json({ error: "guided_handoff" }, { status: 403 });
+  }
+  const cohort = upfront ? null : await resolveCohortForLead(leadId);
+  if (!upfront && cohort === null) {
     return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
   }
-  if (!isBillingEligible(cohort) && !isFreeFilingCohort(cohort)) {
+  if (!upfront && !isBillingEligible(cohort) && !isFreeFilingCohort(cohort)) {
     return NextResponse.json({ error: "price_unavailable" }, { status: 409 });
   }
-  const payment = await confirmedMandateForLead(
-    leadId,
-    typeof body.paymentId === "string" ? body.paymentId : undefined,
-  );
-  if (isBillingEligible(cohort) && payment === null) {
+  const payment = upfront
+    ? await getPaymentStore().get(upfront.id)
+    : await confirmedMandateForLead(
+        leadId,
+        typeof body.paymentId === "string" ? body.paymentId : undefined,
+      );
+  if (
+    upfront &&
+    (!payment || payment.leadId !== leadId || payment.status !== "succeeded")
+  ) {
+    return NextResponse.json(
+      { error: "purchase_unavailable" },
+      { status: 503 },
+    );
+  }
+  if (!upfront && isBillingEligible(cohort) && payment === null) {
     return NextResponse.json({ error: "card_required" }, { status: 409 });
   }
-  if (isBillingEligible(cohort) && payment?.status !== "mandate_saved") {
+  if (
+    !upfront &&
+    isBillingEligible(cohort) &&
+    payment?.status !== "mandate_saved"
+  ) {
     return NextResponse.json({ error: "card_not_ready" }, { status: 409 });
   }
 
   // Never charge an old discounted mandate beneath the new £99 confirmation.
-  if (payment && payment.amountPence !== QUIBO_FEE_AMOUNT) {
+  if (!upfront && payment && payment.amountPence !== QUIBO_FEE_AMOUNT) {
     return NextResponse.json({ error: "new_card_required" }, { status: 409 });
   }
 
@@ -659,7 +679,7 @@ export async function POST(request: Request) {
     calculationBreakdown,
   };
   const saved =
-    RETURN_REVISIONS_ENABLED && payment
+    (RETURN_REVISIONS_ENABLED || !!upfront) && payment
       ? await getAuthorizationStore().saveAuthorizationRecord(saveInput)
       : await getAuthorizationStore().saveAuthorization(saveInput);
 
@@ -672,7 +692,7 @@ export async function POST(request: Request) {
 
   // A failed binding is recoverable, but it must stop before taking any money.
   if (
-    RETURN_REVISIONS_ENABLED &&
+    (RETURN_REVISIONS_ENABLED || !!upfront) &&
     payment &&
     (typeof saved !== "object" ||
       !(await getPaymentStore().bindPaymentAuthorization(
@@ -711,9 +731,11 @@ export async function POST(request: Request) {
   // used to be read here for the first time; reading it twice would let the guard
   // that decided this request may proceed and the row that is actually billed
   // disagree about the same person in the same request.
-  const charge = payment
-    ? await chargeFilingFee({ paymentId: payment.id })
-    : null;
+  const charge = upfront
+    ? { status: "succeeded" as const }
+    : payment
+      ? await chargeFilingFee({ paymentId: payment.id })
+      : null;
   if (RETURN_REVISIONS_ENABLED && payment && charge?.status === "succeeded") {
     // Recovery also runs on paid page reads; a storage outage never retries a charge.
     await resolvePaidPurchase(leadId, taxYear);

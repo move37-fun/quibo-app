@@ -15,8 +15,9 @@ import { Button } from "@/components/ui/button";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { STATEMENT_PERIOD_LABEL } from "@/config/uploads";
 import { formatGBP } from "@/lib/format";
+import { AD_OFFER, type PaidAdOffer } from "@/lib/marketing/ad-offer";
 
-type OfferKind = "return-preparation" | "guided";
+type OfferKind = "return-preparation" | "guided" | PaidAdOffer;
 
 const commonDeliverables = [
   {
@@ -35,11 +36,20 @@ const commonDeliverables = [
 export function UpfrontOfferLandingPage({
   offer,
   estimate,
+  token,
 }: {
   offer: OfferKind;
   estimate?: { low: number; high: number } | null;
+  token?: string;
 }) {
-  const guided = offer === "guided";
+  const paidOffer: PaidAdOffer | null =
+    offer === "upfront_49" || offer === "guided_149" ? offer : null;
+  const checkoutHref = paidOffer
+    ? token
+      ? `${AD_OFFER[paidOffer].path}/${token}/checkout`
+      : `${AD_OFFER[paidOffer].path}/checkout`
+    : "#pricing";
+  const guided = offer === "guided" || offer === "guided_149";
   const price = guided ? "£149" : "£49";
   const ctaLabel = guided ? "Do it for me for £149" : "Start my refund for £49";
   const deliverables = guided
@@ -94,9 +104,11 @@ export function UpfrontOfferLandingPage({
     [
       "Is my information secure?",
       <>
-        You {guided ? "send" : "upload"} PDFs through a private Quibo return
-        link. The files are kept in private storage and used to prepare your
-        return. Our{" "}
+        {guided
+          ? "We contact you after payment and explain how to send your statements."
+          : "You upload PDFs through a private Quibo return link."}{" "}
+        The files are kept in private storage and used to prepare your return.
+        Our{" "}
         <Link className="underline underline-offset-4" href="/privacy">
           Privacy Policy
         </Link>{" "}
@@ -118,11 +130,12 @@ export function UpfrontOfferLandingPage({
   return (
     <main className="min-h-dvh bg-background text-foreground">
       <div className="bg-foreground px-4 py-2 text-center text-xs font-semibold text-background">
-        Internal concept preview. No payment is taken here. The upfront and
-        fee-back terms are not yet live.
+        {paidOffer
+          ? "Stripe sandbox preview. Test cards only. The upfront and fee-back terms are still under review."
+          : "Internal concept preview. No payment is taken here. The upfront and fee-back terms are not yet live."}
       </div>
 
-      <Navbar ctaHref="#pricing" ctaLabel={ctaLabel} />
+      <Navbar ctaHref={checkoutHref} ctaLabel={ctaLabel} hideAccountLink />
 
       <section className="border-y border-border/20 bg-background">
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-12 sm:py-16 lg:grid-cols-12 lg:gap-12 lg:py-20">
@@ -157,7 +170,7 @@ export function UpfrontOfferLandingPage({
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start">
               <Button
                 className="w-full sm:w-auto"
-                render={<a href="#pricing" />}
+                render={<a href={checkoutHref} />}
                 size="lg"
               >
                 {ctaLabel}
@@ -349,18 +362,26 @@ export function UpfrontOfferLandingPage({
               </p>
               <Button
                 className="mt-6 h-12 w-full font-semibold"
-                disabled
+                disabled={!paidOffer}
+                render={
+                  paidOffer ? (
+                    // biome-ignore lint/a11y/useAnchorContent: Base UI merges the Button's visible label into this render target.
+                    <a aria-label={ctaLabel} href={checkoutHref} />
+                  ) : undefined
+                }
                 size="lg"
               >
                 {ctaLabel}
               </Button>
               <p className="mt-3 text-xs text-muted-foreground">
-                Checkout is disabled in this concept preview.
+                {paidOffer
+                  ? "Secure Stripe test checkout. No real money is taken."
+                  : "Checkout is disabled in this concept preview."}
               </p>
             </div>
           </div>
           {/* The HMRC-outcome fee refund is absent from live Terms and billing.
-              Keep checkout disabled until its terms and fulfilment are approved. */}
+              Staging payment uses Stripe test mode while terms are reviewed. */}
           <div className="mt-6 rounded-2xl border border-primary/40 bg-primary/20 p-6 text-center sm:p-8">
             <p className="text-2xl font-bold">Your full {price} fee back</p>
             <p className="mx-auto mt-2 max-w-2xl text-muted-foreground">
@@ -409,14 +430,15 @@ export function UpfrontOfferLandingPage({
           </p>
           <Button
             className="mt-8 h-12 px-7 font-semibold"
-            render={<a href="#pricing" />}
+            render={<a href={checkoutHref} />}
             size="lg"
           >
             {ctaLabel}
           </Button>
           <p className="mt-3 text-xs text-muted-foreground">
-            Concept preview. Payment is disabled until the offer terms are
-            confirmed.
+            {paidOffer
+              ? "Payment is collected through Stripe test checkout in this staging preview."
+              : "Concept preview. Payment is disabled until the offer terms are confirmed."}
           </p>
         </div>
       </section>

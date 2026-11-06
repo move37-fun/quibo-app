@@ -15,6 +15,26 @@ export type OfferEstimate =
   | { kind: "expired" }
   | { kind: "not_found" };
 
+/** Resolve a lead's captured monthly pay without putting the figure in a URL. */
+export async function loadOfferEstimateForLead(
+  leadId: string,
+): Promise<
+  Extract<OfferEstimate, { kind: "estimate" | "generic" | "unavailable" }>
+> {
+  const monthlyPay = await loadDeclaredMonthlyPay(leadId);
+  if (monthlyPay === null) return { kind: "generic" };
+
+  const outcome = declaredEstimateFrom(String(monthlyPay));
+  if (outcome.kind !== "estimate" || outcome.estimate.noRefundDue)
+    return { kind: "unavailable" };
+
+  return {
+    kind: "estimate",
+    low: outcome.estimate.low,
+    high: outcome.estimate.high,
+  };
+}
+
 /** Unknown and expired links stay distinct, matching the existing estimate page. */
 export async function loadOfferEstimate(token: string): Promise<OfferEstimate> {
   const store = getCisDocumentStore();
@@ -26,18 +46,6 @@ export async function loadOfferEstimate(token: string): Promise<OfferEstimate> {
   const leadId = await store.findLeadForUnexpiredToken(token);
   if (!leadId) return { kind: "expired" };
 
-  const monthlyPay = await loadDeclaredMonthlyPay(leadId);
-  if (monthlyPay === null) return { kind: "generic" };
-
-  const outcome = declaredEstimateFrom(String(monthlyPay));
-  // A gated or no-refund outcome must not fall back to an illustrative
-  // positive range, which would read as a promise to this token holder.
-  if (outcome.kind !== "estimate" || outcome.estimate.noRefundDue)
-    return { kind: "unavailable" };
-
-  return {
-    kind: "estimate",
-    low: outcome.estimate.low,
-    high: outcome.estimate.high,
-  };
+  // A gated or no-refund outcome must not fall back to an illustrative range.
+  return loadOfferEstimateForLead(leadId);
 }

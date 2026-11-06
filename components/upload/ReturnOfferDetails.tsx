@@ -6,11 +6,14 @@ import { cn } from "@/lib/utils";
 export function ReturnOfferDetails({
   refundPence,
   paid,
+  upfrontFeePence,
 }: {
   refundPence: number;
   paid: boolean;
+  upfrontFeePence?: number | null;
 }) {
   const balanceDue = refundPence < 0;
+  const feeLabel = upfrontFeePence ? formatPence(upfrontFeePence) : "£99";
   return (
     <div className="space-y-6">
       <div
@@ -39,15 +42,17 @@ export function ReturnOfferDetails({
           <div className="min-w-0 space-y-2 p-2 sm:p-4">
             <p className="text-base font-semibold">Your online filing guide</p>
             <p className="font-heading text-3xl font-semibold tracking-tight">
-              £99
+              {feeLabel}
             </p>
-            <p className="mt-2 text-base font-medium">One-time fee</p>
+            <p className="mt-2 text-base font-medium">
+              {upfrontFeePence ? "Already paid" : "One-time fee"}
+            </p>
             <p className="mt-3 flex items-start gap-2 text-base font-medium leading-relaxed text-foreground">
               <ShieldCheck aria-hidden className="mt-1 size-4 shrink-0" />
               <span>
                 No subscription. No percentage of your refund. Claim a full
-                refund of your £99 fee within three months of your filing date
-                if HMRC pays you nothing or less than £99.
+                refund of your {feeLabel} fee within three months of your filing
+                date if HMRC pays you nothing or less than {feeLabel}.
               </span>
             </p>
           </div>
