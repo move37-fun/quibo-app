@@ -64,6 +64,7 @@ export type AuditAction =
   // single-use, so a leaked link can file batches against the lead until it expires —
   // which is what this row, and the TTL, are the controls for.
   | "upload_link_generated"
+  | "ad_payment_link_generated"
   // A customer's bank statement was transmitted to Anthropic for transcription.
   // Recorded because it is the moment financial data leaves this system for a
   // third-party processor — a larger event than a staff member reading the file,

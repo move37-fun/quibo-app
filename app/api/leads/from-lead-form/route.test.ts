@@ -52,6 +52,18 @@ vi.mock("@/lib/lead-form/intake", () => ({
 import { POST } from "./route";
 
 describe("form-based intake without import batches", () => {
+  it("passes a validated upfront offer to intake", async () => {
+    const res = await POST(authed(SECRET, validBody({ offer: "upfront_49" })));
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ offer: "upfront_49" }),
+    );
+  });
+  it("rejects an unknown offer before creating a lead", async () => {
+    const res = await POST(authed(SECRET, validBody({ offer: "upfront_99" })));
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
   it.each([true, false, null])(
     "uses trusted form permission %s instead of the payload",
     async (permission) => {
