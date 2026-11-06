@@ -1,3 +1,4 @@
+import { requireAdPurchase } from "@/lib/billing/ad-access";
 import type { UploadAccountSelection } from "./account-selection";
 /**
  * Bank-statement upload persistence (the concierge "get real transaction data in" flow).
@@ -663,6 +664,8 @@ export class SupabaseBankStatementStore implements BankStatementStore {
     flow: VerifiedCustomerUpload["flow"],
     uploadToken?: string,
   ): Promise<SubmitStatementsResult> {
+    if ((await requireAdPurchase(leadId)) !== "allowed")
+      return { ok: false, error: "This case is not available yet." };
     const prepared = await prepareUniqueFiles(this.client, leadId, input.files);
     if (!prepared.ok) return prepared;
     if (prepared.files.length === 0)

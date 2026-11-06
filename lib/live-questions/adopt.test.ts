@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 // lib/bank-statements/parsed-store.test.ts, lib/content/store.test.ts and
 // lib/live-questions/store.test.ts.
 vi.mock("@/lib/supabase/server", () => ({ getServiceSupabase: vi.fn() }));
+const adAccess = vi.hoisted(() => vi.fn(async () => "allowed"));
+vi.mock("@/lib/billing/ad-access", () => ({ requireAdPurchase: adAccess }));
 
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { findAdoptableCases, maskName } from "./adopt";
@@ -76,6 +78,7 @@ function fakeLeadsClient(
 describe("findAdoptableCases", () => {
   afterEach(() => {
     vi.resetAllMocks();
+    adAccess.mockResolvedValue("allowed");
   });
 
   it("returns [] when Supabase is unconfigured (no service-role client)", async () => {
@@ -142,6 +145,24 @@ describe("findAdoptableCases", () => {
     ]);
     // The raw name must not appear anywhere in the returned value.
     expect(JSON.stringify(cases)).not.toContain("James Sutherland");
+  });
+
+  it("hides an unpaid case from the signed-in dashboard", async () => {
+    mockGetClient.mockReturnValue(
+      fakeLeadsClient({
+        data: [
+          {
+            id: "lead-unpaid",
+            tax_year: "2025/26",
+            name: "Alex",
+            created_at: "2026-11-06",
+          },
+        ],
+        error: null,
+      }),
+    );
+    adAccess.mockResolvedValueOnce("payment_required");
+    await expect(findAdoptableCases("alex@example.com")).resolves.toEqual([]);
   });
 
   it("carries a recognised region through, and nulls anything else", async () => {
