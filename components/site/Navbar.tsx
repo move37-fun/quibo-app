@@ -13,9 +13,11 @@ import { getSupabaseAnonConfig } from "@/lib/supabase/auth-server";
 export function Navbar({
   ctaHref = "/#trades",
   ctaLabel = "Check your refund",
+  hideAccountLink = false,
 }: {
   ctaHref?: string;
   ctaLabel?: string;
+  hideAccountLink?: boolean;
 } = {}) {
   // Read at RENDER time, not module scope: a module-level read is captured once
   // and baked into any page Next prerenders (the trap that left the Sign in link
@@ -59,7 +61,8 @@ export function Navbar({
          * this is a customer surface, and when the customer dashboard is dark
          * signing in only degrades to /admin, which is no use to a subbie.
          */}
-        {CUSTOMER_DASHBOARD_ENABLED &&
+        {!hideAccountLink &&
+          CUSTOMER_DASHBOARD_ENABLED &&
           (supabase ? (
             <AccountNavLink url={supabase.url} anonKey={supabase.anonKey} />
           ) : (

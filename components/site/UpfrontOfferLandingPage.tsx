@@ -135,7 +135,7 @@ export function UpfrontOfferLandingPage({
           : "Internal concept preview. No payment is taken here. The upfront and fee-back terms are not yet live."}
       </div>
 
-      <Navbar ctaHref={checkoutHref} ctaLabel={ctaLabel} />
+      <Navbar ctaHref={checkoutHref} ctaLabel={ctaLabel} hideAccountLink />
 
       <section className="border-y border-border/20 bg-background">
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-5 py-12 sm:py-16 lg:grid-cols-12 lg:gap-12 lg:py-20">
