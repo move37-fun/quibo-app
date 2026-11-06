@@ -47,6 +47,7 @@ export function ReturnCloseBody({
   ledgerRows = [],
   initialPaymentState = "card_required",
   billingAvailable = true,
+  upfrontFeePence = null,
 }: {
   token?: string;
   revisionId?: string;
@@ -64,6 +65,7 @@ export function ReturnCloseBody({
   ledgerRows?: readonly LedgerRow[];
   initialPaymentState?: PaymentState;
   billingAvailable?: boolean;
+  upfrontFeePence?: number | null;
   // Wire compatibility for older page callers; these never enter a PDF request.
   declarationRecorded?: boolean;
   figures?: FilingFigures;
@@ -158,7 +160,11 @@ export function ReturnCloseBody({
         <Badge variant={paid ? "success" : "warning"}>
           {paid ? "Payment complete" : "Your 2025/26 return"}
         </Badge>
-        <ReturnOfferDetails refundPence={calculatedRefundPence} paid={paid} />
+        <ReturnOfferDetails
+          refundPence={calculatedRefundPence}
+          paid={paid}
+          upfrontFeePence={upfrontFeePence}
+        />
         {!paid && (
           <p className="text-sm leading-relaxed text-muted-foreground">
             {filed
@@ -222,8 +228,16 @@ export function ReturnCloseBody({
           <DeclarationGate
             ownership={proof}
             heading="Confirm your declaration"
-            intro="Check your figures, then confirm all four statements before continuing to secure payment."
-            ctaLabel="Confirm and continue to payment"
+            intro={
+              upfrontFeePence
+                ? "Check your figures, then confirm all four statements to open the filing guide you have paid for."
+                : "Check your figures, then confirm all four statements before continuing to secure payment."
+            }
+            ctaLabel={
+              upfrontFeePence
+                ? "Confirm and continue"
+                : "Confirm and continue to payment"
+            }
             source="return-form"
             framed={false}
             onConfirmed={() => setDeclared(true)}
@@ -235,7 +249,8 @@ export function ReturnCloseBody({
             applied={applied}
             flags={flags}
             needsCard={needsCard}
-            savedFeePence={9900}
+            savedFeePence={upfrontFeePence ? null : 9900}
+            alreadyPaid={!!upfrontFeePence}
             alreadyAuthorized={false}
             ledgerRows={ledgerRows}
             ledgerEditable={false}

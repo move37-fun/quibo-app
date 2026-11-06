@@ -27,6 +27,7 @@ import { loadImportBatch } from "@/lib/lead-form/import-batch";
 import { runLeadFormIntake } from "@/lib/lead-form/intake";
 import { looksLikeEmail } from "@/lib/leads/email";
 import { parsedMonthlyPay } from "@/lib/leads/monthly-pay";
+import { isPaidAdOffer } from "@/lib/marketing/ad-offer";
 
 // Never prerender / cache — this mutates.
 export const dynamic = "force-dynamic";
@@ -80,6 +81,17 @@ export async function POST(request: Request) {
   } catch {
     return NextResponse.json(
       { ok: false, error: "Invalid request." },
+      { status: 400 },
+    );
+  }
+
+  const offer =
+    typeof body.offer === "string" && body.offer.trim()
+      ? body.offer.trim()
+      : undefined;
+  if (offer !== undefined && !isPaidAdOffer(offer)) {
+    return NextResponse.json(
+      { ok: false, error: "Unknown offer." },
       { status: 400 },
     );
   }
@@ -214,6 +226,30 @@ export async function POST(request: Request) {
     );
   }
 
+  // This campaign's payment path is bound to the server-owned ad map. A stale or
+  // unknown Sheet ad ID keeps the existing pay-at-end journey and default message.
+  const mappedForm =
+    formRequest &&
+    String(body.formId).trim() === readEnv("LEAD_FORM_AD_FORM_ID")?.trim();
+  const selectedOffer = mappedForm
+    ? adSelection?.status === "selected"
+      ? adSelection.templates.offer
+      : undefined
+    : isPaidAdOffer(offer)
+      ? offer
+      : undefined;
+  if (
+    mappedForm &&
+    adSelection?.status === "selected" &&
+    offer !== undefined &&
+    offer !== selectedOffer
+  ) {
+    return NextResponse.json(
+      { ok: false, error: "Offer does not match ad ID." },
+      { status: 400 },
+    );
+  }
+
   const result = await runLeadFormIntake({
     // Stored VERBATIM, `l:` tag included — it is the idempotency key, and stripping it
     // would let the same submission insert twice under two different evidence refs
@@ -237,6 +273,7 @@ export async function POST(request: Request) {
     ...(adSelection?.status === "selected"
       ? { adTemplates: adSelection.templates }
       : {}),
+    offer: selectedOffer,
   });
 
   if (result.status === "refused") {

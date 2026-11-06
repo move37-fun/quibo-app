@@ -212,7 +212,7 @@ export default async function LeadDetailPage({
   }
 
   return (
-    <div className="space-y-6">
+    <div data-slot="lead-detail-page" className="space-y-6">
       <PageHeader
         icon={User}
         title={fmt(lead.name)}
@@ -232,7 +232,10 @@ export default async function LeadDetailPage({
 
       {/* The profile panel and tabs follow the supplied User View block's layout.
           Every control below is backed by this lead's real records and routes. */}
-      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div
+        data-slot="lead-detail-body"
+        className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[320px_minmax(0,1fr)]"
+      >
         <aside className="space-y-4 xl:sticky xl:top-6">
           <LeadProfilePanel
             name={typeof lead.name === "string" ? lead.name : null}
@@ -386,7 +389,7 @@ export default async function LeadDetailPage({
             </Card>
           </TabsContent>
 
-          <TabsContent value="answers">
+          <TabsContent value="answers" className="space-y-4">
             <LeadAnswers data={leadAnswers} submissions={submissions} />
             <ReturnScopeHistory records={scopeHistory} />
           </TabsContent>
@@ -546,7 +549,7 @@ export default async function LeadDetailPage({
             </Card>
           </TabsContent>
 
-          <TabsContent value="messages">
+          <TabsContent value="messages" data-lead-messages="">
             <ChatPanel variant="lead" className="flex flex-col">
               <ChatThread
                 contact={waContact}
@@ -571,6 +574,13 @@ export default async function LeadDetailPage({
                   direction: m.direction as "inbound" | "outbound",
                   channel: (m.channel as string) ?? null,
                   body: (m.body as string) ?? null,
+                  media_state:
+                    (m.media_state as
+                      | "pending"
+                      | "ready"
+                      | "unavailable"
+                      | null) ?? null,
+                  media_filename: (m.media_filename as string) ?? null,
                   status: (m.status as string) ?? null,
                   sent_at: (m.sent_at as string) ?? null,
                   handled_at: (m.handled_at as string) ?? null,

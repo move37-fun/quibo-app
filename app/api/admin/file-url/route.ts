@@ -29,8 +29,13 @@ import { type NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/admin/api-guard";
 import { logAdminAction } from "@/lib/admin/audit";
 import { leadIdFromStoragePath } from "@/lib/admin/audit-fields";
-import { createSignedUrl, isAdminBucket } from "@/lib/admin/files";
+import {
+  createSignedUrl,
+  createWhatsAppDocumentSignedUrl,
+  isAdminBucket,
+} from "@/lib/admin/files";
 import { getDocumentStore } from "@/lib/documents/store";
+import { getServiceSupabase } from "@/lib/supabase/server";
 
 export async function POST(request: NextRequest) {
   const gate = await requireAdminApi();
@@ -38,10 +43,73 @@ export async function POST(request: NextRequest) {
   const { profile } = gate.session;
 
   const body = (await request.json().catch(() => null)) as {
+    messageId?: unknown;
     documentId?: unknown;
     bucket?: unknown;
     path?: unknown;
   } | null;
+  if (body?.messageId !== undefined) {
+    if (
+      typeof body.messageId !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        body.messageId,
+      )
+    )
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
+    const client = getServiceSupabase();
+    if (!client)
+      return NextResponse.json({ error: "read_failed" }, { status: 503 });
+    const { data: message, error: readError } = await client
+      .from("whatsapp_messages")
+      .select(
+        "id,lead_id,direction,channel,twilio_sid,media_state,media_storage_path",
+      )
+      .eq("id", body.messageId)
+      .maybeSingle();
+    if (readError)
+      return NextResponse.json({ error: "read_failed" }, { status: 503 });
+    if (
+      !message ||
+      message.direction !== "inbound" ||
+      message.channel !== "whatsapp" ||
+      !message.twilio_sid?.startsWith("meta:wamid.") ||
+      message.media_state !== "ready" ||
+      message.media_storage_path !== `messages/${message.id}`
+    )
+      return NextResponse.json({ error: "not_available" }, { status: 404 });
+
+    const url = await createWhatsAppDocumentSignedUrl(
+      message.media_storage_path,
+      60,
+    );
+    if (!url) {
+      await logAdminAction({
+        action: "file_opened",
+        actor: profile,
+        subjectType: "file",
+        subjectId: message.id,
+        leadId: message.lead_id,
+        outcome: "failed",
+        metadata: { bucket: "whatsapp-documents", reason: "not_available" },
+      });
+      return NextResponse.json({ error: "not_available" }, { status: 404 });
+    }
+    const recorded = await logAdminAction({
+      action: "file_opened",
+      actor: profile,
+      subjectType: "file",
+      subjectId: message.id,
+      leadId: message.lead_id,
+      metadata: { bucket: "whatsapp-documents" },
+    });
+    if (!recorded) {
+      console.error(
+        "[audit] WhatsApp document access withheld: audit row could not be written",
+      );
+      return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });
+    }
+    return NextResponse.json({ url });
+  }
   let bucket = body?.bucket;
   let path = body?.path;
   let documentLeadId: string | null | undefined;

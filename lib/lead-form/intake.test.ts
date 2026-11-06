@@ -28,10 +28,12 @@ const h = vi.hoisted(() => ({
   },
   save: vi.fn(),
   createUploadLink: vi.fn(),
+  createAdPaymentLink: vi.fn(),
   logAdminAction: vi.fn(),
   sendWhatsAppTemplate: vi.fn(),
   sendWhatsAppMessage: vi.fn(),
   templateSid: "HX_intake" as string | undefined,
+  adPaymentTemplateSid: "HX_ad_payment" as string | undefined,
   /**
    * The three-variable template that quotes a refund range. UNDEFINED BY DEFAULT, so
    * every test that does not opt in asserts the pre-routing behaviour — which is what
@@ -67,6 +69,9 @@ vi.mock("@/lib/leads/store", () => ({
 vi.mock("@/lib/cis-documents/store", () => ({
   getCisDocumentStore: () => ({ createUploadLink: h.createUploadLink }),
 }));
+vi.mock("@/lib/billing/ad-payment-link", () => ({
+  createAdPaymentLink: (...args: unknown[]) => h.createAdPaymentLink(...args),
+}));
 vi.mock("@/lib/admin/audit", () => ({
   logAdminAction: (entry: unknown) => h.logAdminAction(entry),
 }));
@@ -77,6 +82,7 @@ vi.mock("@/lib/whatsapp/send", () => ({
 }));
 vi.mock("@/config/lead-form", () => ({
   intakeTemplateSid: () => h.templateSid,
+  adPaymentTemplateSid: () => h.adPaymentTemplateSid,
   estimateTemplateSid: () => h.estimateTemplateSid,
 }));
 // Only the CLIENT is faked: whatsAppOptInFor and whatsAppSendAllowed run for real, so
@@ -133,9 +139,14 @@ beforeEach(() => {
   h.env = { BASE_URL: "https://quibo.co.uk" };
   h.account = { ok: true, userId: "user-1" };
   h.templateSid = "HX_intake";
+  h.adPaymentTemplateSid = "HX_ad_payment";
   h.estimateTemplateSid = undefined;
   h.save.mockReset().mockResolvedValue({ ok: true, id: LEAD_ID });
   h.createUploadLink.mockReset().mockResolvedValue({ ok: true, link: LINK });
+  h.createAdPaymentLink.mockReset().mockResolvedValue({
+    token: "payment-token",
+    url: "https://quibo.co.uk/cis-refund-upfront/payment-token",
+  });
   h.logAdminAction.mockReset().mockResolvedValue(true);
   h.sendWhatsAppTemplate
     .mockReset()
@@ -148,6 +159,73 @@ beforeEach(() => {
 });
 
 describe("runLeadFormIntake", () => {
+  it("sends the £49 payment link and never mints an upload token before payment", async () => {
+    const result = await runLeadFormIntake({ ...input, offer: "upfront_49" });
+    expect(result).toMatchObject({
+      status: "created",
+      link: "https://quibo.co.uk/cis-refund-upfront/payment-token",
+    });
+    expect(h.save).toHaveBeenCalledWith(
+      expect.objectContaining({ cohort: "ad-upfront-49" }),
+    );
+    expect(h.createUploadLink).not.toHaveBeenCalled();
+    expect(h.createAdPaymentLink).toHaveBeenCalledWith(LEAD_ID, "upfront_49");
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      "+447911123456",
+      "HX_ad_payment",
+      {
+        "1": "Dave",
+        "2": "https://quibo.co.uk/cis-refund-upfront/payment-token",
+      },
+    );
+  });
+
+  it("sends the £49 ad's approved refund template with its payment link", async () => {
+    const result = await runLeadFormIntake({
+      ...input,
+      offer: "upfront_49",
+      declaredMonthlyPay: 3000,
+      adTemplates: {
+        estimateSid: "meta:lead_form_intake_refund_49_v1:en",
+        offer: "upfront_49",
+      },
+    });
+    expect(result.status).toBe("created");
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledWith(
+      input.mobile,
+      "meta:lead_form_intake_refund_49_v1:en",
+      {
+        "1": "Dave",
+        "2": expect.stringContaining("£"),
+        "3": "https://quibo.co.uk/cis-refund-upfront/payment-token",
+      },
+    );
+  });
+
+  it("does not send a second £149 payment link for a repeated leadgen id", async () => {
+    const first = await runLeadFormIntake({ ...input, offer: "guided_149" });
+    expect(first.status).toBe("created");
+    h.save.mockResolvedValueOnce({
+      ok: false,
+      duplicateEvidenceRef: true,
+      id: LEAD_ID,
+    });
+    const second = await runLeadFormIntake({ ...input, offer: "guided_149" });
+    expect(second).toEqual({ status: "duplicate", leadId: LEAD_ID });
+    expect(h.createAdPaymentLink).toHaveBeenCalledTimes(1);
+    expect(h.sendWhatsAppTemplate).toHaveBeenCalledTimes(1);
+  });
+
+  it("withholds a new payment link when its audit row cannot be saved", async () => {
+    h.logAdminAction.mockResolvedValue(false);
+    const result = await runLeadFormIntake({ ...input, offer: "upfront_49" });
+    expect(result).toMatchObject({
+      status: "refused",
+      reason: "audit_unavailable",
+      retryable: false,
+    });
+    expect(h.sendWhatsAppTemplate).not.toHaveBeenCalled();
+  });
   it("captures the lead, mints a link, audits it, then sends", async () => {
     const result = await runLeadFormIntake(input);
 

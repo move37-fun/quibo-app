@@ -31,8 +31,8 @@ template references:
 {
   "ads": {
     "52552654771940": { "estimateSid": "meta:lead_form_intake_refund_99_v1:en" },
-    "52552670745940": { "estimateSid": "meta:lead_form_intake_refund_49_v1:en" },
-    "52552670745740": { "estimateSid": "meta:lead_form_intake_refund_149_v1:en" }
+    "52552670745940": { "estimateSid": "meta:lead_form_intake_refund_49_v1:en", "offer": "upfront_49" },
+    "52552670745740": { "estimateSid": "meta:lead_form_intake_refund_149_v1:en", "offer": "guided_149" }
   }
 }
 ```
@@ -43,7 +43,10 @@ refund range. Their dynamic URL button takes the private link as the third
 application variable. Meta receives only the suffix after the template's fixed
 `https://quibo.co.uk/` prefix. For an outcome without a quotable refund range,
 the shared `META_WHATSAPP_INTAKE_TEMPLATE` supplies the existing figure-free
-message. The configuration keys retain their legacy `Sid` names, but values
+message for Ad1. The paid offers use `META_WHATSAPP_AD_PAYMENT_TEMPLATE` when
+no range can be quoted. Quibo derives the £49 and £149 offer from the exact
+ad mapping; n8n must not decide a price from a Sheet row. The configuration
+keys retain their legacy `Sid` names, but values
 here are Meta references, not Twilio Content SIDs. The selected template still
 passes through Quibo's consent, suppression, provider and outbound-audit checks.
 
@@ -135,8 +138,12 @@ before activation; the earlier [£99 draft](n8n/whatsapp-refund-template.txt)
 is not the source for the £49 or £149 offers.
 
 Meta's £99 template samples an `/upload/<token>/documents` URL. The £49 and
-£149 templates sample `/cis-refund-guided/<token>`. That guided route and its
-distinct payment behavior must exist before those two ad paths can be made live.
+£149 templates sample `/cis-refund-guided/<token>`; both templates have a
+dynamic `https://quibo.co.uk/` prefix, so the £49 ad can use the actual
+`/cis-refund-upfront/<token>` destination. The paid journeys now exist on
+`develop` behind a staging-only gate and require Stripe test keys. Test both
+prices and destinations there, then complete the production launch gate and
+payment configuration before activating the production Sheet workflow.
 
 Retries retain the same `leadgenId`; the existing idempotency rule prevents
 a second lead or automatic message. Do not use this sample to contact anyone.

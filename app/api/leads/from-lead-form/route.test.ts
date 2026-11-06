@@ -86,6 +86,44 @@ describe("form-based intake without import batches", () => {
     );
   });
 
+  it("derives the paid offer from the exact ad map", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: {
+        "102": {
+          estimateSid: "meta:lead_form_intake_refund_49_v1:en",
+          offer: "upfront_49",
+        },
+      },
+    });
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({ batchId: undefined, formId: "f:1", adId: "102" }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({
+        offer: "upfront_49",
+        adTemplates: {
+          estimateSid: "meta:lead_form_intake_refund_49_v1:en",
+          offer: "upfront_49",
+        },
+      }),
+    );
+  });
+
   it.each(["999", "", "not-an-id", null])(
     "uses the existing template for unmapped ad ID %s",
     async (adId) => {
@@ -112,6 +150,43 @@ describe("form-based intake without import batches", () => {
       );
     },
   );
+
+  it("keeps an unknown ad on the default journey even if a stale offer is supplied", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: {
+        "102": {
+          estimateSid: "meta:lead_form_intake_refund_49_v1:en",
+          offer: "upfront_49",
+        },
+      },
+    });
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({
+          batchId: undefined,
+          formId: "f:1",
+          adId: "999",
+          offer: "upfront_49",
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ offer: undefined }),
+    );
+  });
 
   it("refuses an ad ID when its template map is absent", async () => {
     h.env.LEAD_FORM_AD_FORM_ID = "f:1";
@@ -196,6 +271,18 @@ describe("form-based intake without import batches", () => {
     );
   });
 
+  it("passes a validated upfront offer to intake", async () => {
+    const res = await POST(authed(SECRET, validBody({ offer: "upfront_49" })));
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ offer: "upfront_49" }),
+    );
+  });
+  it("rejects an unknown offer before creating a lead", async () => {
+    const res = await POST(authed(SECRET, validBody({ offer: "upfront_99" })));
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
   it.each([true, false, null])(
     "uses trusted form permission %s instead of the payload",
     async (permission) => {

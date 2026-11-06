@@ -60,5 +60,12 @@ export function isCredentialBearingRoute(
   pathname: string | null | undefined,
 ): boolean {
   if (!pathname) return false;
-  return matchesPrefix(pathname, CONSENT.CREDENTIAL_ROUTE_PREFIXES);
+  if (matchesPrefix(pathname, CONSENT.CREDENTIAL_ROUTE_PREFIXES)) return true;
+  // The second segment is a bearer payment token. Public offer and checkout
+  // routes are kept measurable; tokenised campaign routes never load the Pixel.
+  return (
+    /^\/cis-refund-(upfront|guided)\/[^/]+(?:\/|$)/.test(pathname) &&
+    !/^\/cis-refund-(upfront|guided)\/checkout(?:\/|$)/.test(pathname) &&
+    !/^\/cis-refund-guided\/thank-you(?:\/|$)/.test(pathname)
+  );
 }

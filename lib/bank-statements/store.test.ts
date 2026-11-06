@@ -7,6 +7,9 @@ import {
 } from "@/config/uploads";
 import type { UploadFile } from "@/lib/uploads/files";
 
+const adAccess = vi.hoisted(() => vi.fn(async () => "allowed"));
+vi.mock("@/lib/billing/ad-access", () => ({ requireAdPurchase: adAccess }));
+
 // Both side effects `writeBatch` fires are mocked here so the door-coverage tests
 // below can assert on them directly, rather than on the real ops SMS / pipeline
 // dispatch (which are already covered by lib/ops/notify.test.ts and
@@ -199,6 +202,20 @@ function fakeClient(opts: {
 }
 
 describe("SupabaseBankStatementStore.submitStatements (binding + storage)", () => {
+  it("does not write bank statements for an unpaid upfront case", async () => {
+    const captured: { row?: Record<string, unknown>; rpc?: string } = {};
+    adAccess.mockResolvedValueOnce("payment_required");
+    const store = new SupabaseBankStatementStore(
+      fakeClient({
+        lead: { id: "lead-123", session_id: "sess-abc" },
+        captured,
+      }),
+    );
+    const result = await store.submitStatements(input());
+    expect(result.ok).toBe(false);
+    expect(captured.rpc).toBeUndefined();
+  });
+
   it("commits the proven session flow to canonical inventory", async () => {
     const captured: { row?: Record<string, unknown>; rpc?: string } = {};
     const store = new SupabaseBankStatementStore(

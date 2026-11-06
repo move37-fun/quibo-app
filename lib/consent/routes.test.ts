@@ -53,12 +53,32 @@ describe("isInternalRoute", () => {
  * carries the bank-feed link token.
  */
 describe("isCredentialBearingRoute", () => {
+  it("keeps campaign tokens and paid session URLs away from the Pixel", () => {
+    expect(isCredentialBearingRoute("/cis-refund-upfront/private-token")).toBe(
+      true,
+    );
+    expect(
+      isCredentialBearingRoute("/cis-refund-guided/private-token/checkout"),
+    ).toBe(true);
+    expect(
+      isCredentialBearingRoute("/cis-refund-upfront/checkout/complete"),
+    ).toBe(true);
+    expect(isCredentialBearingRoute("/cis-refund-guided/thank-you")).toBe(true);
+    expect(isCredentialBearingRoute("/cis-refund-upfront")).toBe(false);
+    expect(isCredentialBearingRoute("/cis-refund-guided/checkout")).toBe(false);
+  });
   it("matches every route whose path is itself a secret", () => {
     expect(isCredentialBearingRoute("/upload/tok_abcdef")).toBe(true);
     expect(isCredentialBearingRoute("/estimate/tok_abcdef")).toBe(true);
     expect(isCredentialBearingRoute("/connect/tok_abcdef")).toBe(true);
     expect(isCredentialBearingRoute("/go/opaque-message-link")).toBe(true);
     expect(isCredentialBearingRoute("/upload")).toBe(true);
+    expect(
+      isCredentialBearingRoute("/dev/upfront-payment-preview/tok_abcdef"),
+    ).toBe(true);
+    expect(
+      isCredentialBearingRoute("/dev/guided-payment-preview/tok_abcdef"),
+    ).toBe(true);
   });
 
   // The split of /upload/[token] into a CIS page and a bank page (14 Sep 2026)

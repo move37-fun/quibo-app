@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   client: null as unknown,
   apply: vi.fn(),
   send: vi.fn(),
+  copy: vi.fn(),
 }));
 vi.mock("@/lib/env", () => ({ readEnv: (key: string) => state.env[key] }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -14,6 +15,7 @@ vi.mock("@/lib/whatsapp/apply-opt-out", () => ({
   applyOptOutKeyword: state.apply,
 }));
 vi.mock("@/lib/whatsapp/send", () => ({ sendWhatsAppMessage: state.send }));
+vi.mock("@/lib/whatsapp/meta-media", () => ({ copyMetaDocument: state.copy }));
 
 import { GET, POST } from "./route";
 
@@ -31,6 +33,167 @@ beforeEach(() => {
   state.client = null;
   state.apply.mockReset();
   state.send.mockReset().mockResolvedValue({ ok: false });
+  state.copy.mockReset().mockResolvedValue({
+    storagePath: "messages/00000000-0000-4000-8000-000000000001",
+    mimeType: "application/pdf",
+  });
+});
+
+function documentFixture(document: Record<string, unknown> = {}) {
+  return event({
+    messages: [
+      {
+        id: "wamid.document",
+        from: "33695409569",
+        timestamp: String(Math.floor(Date.now() / 1000) - 30),
+        type: "document",
+        document: {
+          id: "123456789",
+          filename: "statement.pdf",
+          mime_type: "application/pdf",
+          ...document,
+        },
+      },
+    ],
+  });
+}
+
+function documentClient() {
+  let row: Record<string, unknown> | null = null;
+  let leadRows: { id: string; mobile: string }[] = [];
+  const updates: Record<string, unknown>[] = [];
+  const client = {
+    from: (table: string) =>
+      table === "leads"
+        ? { select: async () => ({ data: leadRows, error: null }) }
+        : {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: row, error: null }),
+              }),
+            }),
+            upsert: async (values: Record<string, unknown>) => {
+              if (!row)
+                row = { id: "00000000-0000-4000-8000-000000000001", ...values };
+              return { error: null };
+            },
+            update: (values: Record<string, unknown>) => {
+              const predicates: Record<string, unknown> = {};
+              const query = {
+                eq: (key: string, value: unknown) => {
+                  predicates[key] = value;
+                  return query;
+                },
+                select: async () => {
+                  if (
+                    !row ||
+                    Object.entries(predicates).some(
+                      ([key, value]) => row?.[key] !== value,
+                    )
+                  )
+                    return { data: [], error: null };
+                  updates.push(values);
+                  row = { ...row, ...values };
+                  return { data: [{ id: row.id }], error: null };
+                },
+              };
+              return query;
+            },
+          },
+  };
+  return {
+    client,
+    get row() {
+      return row;
+    },
+    updates,
+    setLeads: (rows: typeof leadRows) => {
+      leadRows = rows;
+    },
+  };
+}
+
+it("copies a new document from an unmatched sender and skips a completed duplicate", async () => {
+  const db = documentClient();
+  state.client = db.client;
+  expect((await POST(await request(documentFixture()))).status).toBe(200);
+  expect(state.copy).toHaveBeenCalledWith(db.client, {
+    mediaId: "123456789",
+    messageId: "00000000-0000-4000-8000-000000000001",
+    claimedMimeType: "application/pdf",
+  });
+  expect(db.row).toMatchObject({
+    lead_id: null,
+    body: "[WhatsApp document]",
+    media_id: "123456789",
+    media_filename: "statement.pdf",
+    media_state: "ready",
+    status: "received",
+    media_storage_path: "messages/00000000-0000-4000-8000-000000000001",
+  });
+  expect((await POST(await request(documentFixture()))).status).toBe(200);
+  expect(state.copy).toHaveBeenCalledTimes(1);
+});
+
+it("retries a transient failed document copy against the same message row", async () => {
+  const db = documentClient();
+  state.client = db.client;
+  state.copy.mockRejectedValueOnce(new Error("temporary"));
+  expect((await POST(await request(documentFixture()))).status).toBe(500);
+  expect(db.row).toMatchObject({
+    media_state: "unavailable",
+    status: "receiving",
+  });
+  expect((await POST(await request(documentFixture()))).status).toBe(200);
+  expect(state.copy).toHaveBeenCalledTimes(2);
+  expect(state.copy.mock.calls[0][1].messageId).toBe(
+    state.copy.mock.calls[1][1].messageId,
+  );
+  expect(db.row).toMatchObject({ media_state: "ready", status: "received" });
+});
+
+it("does not downgrade a successful concurrent document copy when another delivery fails", async () => {
+  const db = documentClient();
+  state.client = db.client;
+  let rejectFirst: (error: Error) => void = () => {};
+  state.copy.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectFirst = reject;
+      }),
+  );
+  const first = POST(await request(documentFixture()));
+  await vi.waitFor(() => expect(state.copy).toHaveBeenCalledTimes(1));
+  const second = POST(await request(documentFixture()));
+  expect((await second).status).toBe(200);
+  rejectFirst(new Error("temporary"));
+  expect((await first).status).toBe(500);
+  expect(db.row).toMatchObject({ media_state: "ready", status: "received" });
+  expect(
+    db.updates.filter((update) => update.media_state === "unavailable"),
+  ).toHaveLength(0);
+});
+
+it("keeps oversized and malformed document messages visible without a link", async () => {
+  const oversized = documentClient();
+  state.client = oversized.client;
+  state.copy.mockResolvedValue({ unavailable: true, reason: "too_large" });
+  expect((await POST(await request(documentFixture()))).status).toBe(200);
+  expect(oversized.row).toMatchObject({
+    media_state: "unavailable",
+    status: "received",
+  });
+  expect(oversized.row?.media_storage_path).toBeNull();
+
+  const malformed = documentClient();
+  state.client = malformed.client;
+  expect(
+    (await POST(await request(documentFixture({ id: undefined })))).status,
+  ).toBe(200);
+  expect(malformed.row).toMatchObject({
+    media_state: "unavailable",
+    status: "received",
+  });
 });
 async function request(payload: unknown, secret = "app-secret") {
   const body = JSON.stringify(payload);

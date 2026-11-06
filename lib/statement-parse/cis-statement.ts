@@ -78,12 +78,13 @@ const CIS_SHAPE = `{
   "periodEnd": "YYYY-MM-DD" | null,
   "grossAmountPaid": string | null,
   "costOfMaterials": string | null,
+  "nonCisAdjustment": string,
   "amountLiableToDeduction": string | null,
   "deductionRate": string | null,
   "amountDeducted": string | null,
   "netAmountPaid": string | null,
   "paymentRows": [
-    { "date": "YYYY-MM-DD", "grossAmountPaid": string, "amountDeducted": string, "netAmountPaid": string }
+    { "date": "YYYY-MM-DD", "grossAmountPaid": string, "nonCisAdjustment": string, "amountDeducted": string, "netAmountPaid": string }
   ],
   "unreadable": [ { "where": string, "reason": string } ]
 }`;
@@ -102,6 +103,7 @@ const CIS_RULES = `CIS statement rules:
 - "employerRef" is the CONTRACTOR's PAYE employer reference, if printed.
 - If the statement prints a materials figure of zero, or shows no materials line at all, write "0.00" for "costOfMaterials". If you cannot tell which, set it to null and record it in "unreadable".
 - For a dated income table with no materials line or column, write "0.00" for "costOfMaterials". The absence of that line is not unreadable.
+- Exception to the money format above: transcribe a printed "Less non-CIS" amount into "nonCisAdjustment", preserving a printed negative sign. Use "0.00" if no non-CIS adjustment is printed. The same rule applies to each dated payment row. This is the only money field here that may be negative.
 - Write "deductionRate" as the percentage printed on the statement, e.g. "20" or "20%".
 - Write "netAmountPaid" from the printed net remittance, net payment, or amount payable excluding VAT. Leave it null if none is printed.
 - For a dated payment table, put every individual payment in "paymentRows" and omit its total row. Otherwise use an empty array. Keep "periodEnd" null if no period end is printed.
@@ -132,6 +134,7 @@ export const cisResponseSchema = z.object({
   periodEnd: z.string().nullish(),
   grossAmountPaid: z.string().nullish(),
   costOfMaterials: z.string().nullish(),
+  nonCisAdjustment: z.string().nullish(),
   amountLiableToDeduction: z.string().nullish(),
   deductionRate: z.string().nullish(),
   amountDeducted: z.string().nullish(),
@@ -141,6 +144,7 @@ export const cisResponseSchema = z.object({
       z.object({
         date: z.string(),
         grossAmountPaid: z.string(),
+        nonCisAdjustment: z.string().nullish(),
         amountDeducted: z.string(),
         netAmountPaid: z.string(),
       }),
@@ -154,8 +158,8 @@ export const cisResponseSchema = z.object({
 /**
  * Parse an optional CIS money field.
  *
- * Every figure on a CIS statement is a payment or a deduction, so none may be
- * negative — a signed value means a misread, not a credit. Malformed is an
+ * Payment and CIS deduction figures cannot be negative. The separately parsed
+ * non-CIS adjustment can be signed. Malformed is an
  * error rather than a silent null, and the error names only the field: the value
  * itself is transcribed financial data.
  */
@@ -177,6 +181,20 @@ function optionalUnsignedAmount(
     };
   }
   return { ok: true, value: pence };
+}
+
+/** Non-CIS adjustments can be signed, unlike payment and deduction amounts. */
+function optionalSignedAdjustment(
+  raw: string | null | undefined,
+  field: string,
+): { ok: true; value: Pence } | { ok: false; error: string } {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return { ok: true, value: 0 };
+  }
+  const value = parseAmountToPence(raw);
+  if (value === null)
+    return { ok: false, error: `${field} was not a valid amount` };
+  return { ok: true, value };
 }
 
 /**
@@ -216,6 +234,11 @@ export function parseCisStatementResponse(
     "costOfMaterials",
   );
   if (!materials.ok) return { ok: false, error: materials.error };
+  const nonCisAdjustment = optionalSignedAdjustment(
+    body.nonCisAdjustment,
+    "nonCisAdjustment",
+  );
+  if (!nonCisAdjustment.ok) return { ok: false, error: nonCisAdjustment.error };
   const liable = optionalUnsignedAmount(
     body.amountLiableToDeduction,
     "amountLiableToDeduction",
@@ -241,6 +264,12 @@ export function parseCisStatementResponse(
       `paymentRows.${index}.grossAmountPaid`,
     );
     if (!rowGross.ok) return { ok: false, error: rowGross.error };
+    const rowNonCisAdjustment = optionalSignedAdjustment(
+      row.nonCisAdjustment,
+      `paymentRows.${index}.nonCisAdjustment`,
+    );
+    if (!rowNonCisAdjustment.ok)
+      return { ok: false, error: rowNonCisAdjustment.error };
     const rowDeducted = optionalUnsignedAmount(
       row.amountDeducted,
       `paymentRows.${index}.amountDeducted`,
@@ -263,6 +292,7 @@ export function parseCisStatementResponse(
     paymentRows.push({
       date: row.date,
       grossPence: rowGross.value,
+      nonCisAdjustmentPence: rowNonCisAdjustment.value,
       deductedPence: rowDeducted.value,
       netPence: rowNet.value,
     });
@@ -288,6 +318,7 @@ export function parseCisStatementResponse(
       periodEnd,
       grossPence: gross.value,
       materialsPence: materials.value,
+      nonCisAdjustmentPence: nonCisAdjustment.value,
       liablePence: liable.value,
       deductedPence: deducted.value,
       deductionRateBasisPoints: rateBasisPoints,
@@ -322,6 +353,7 @@ export function reconcileCisStatement(
 
   const gross = statement.grossPence;
   const materials = statement.materialsPence;
+  const nonCisAdjustment = statement.nonCisAdjustmentPence ?? 0;
   const liable = statement.liablePence;
   const deducted = statement.deductedPence;
   const rate = statement.deductionRateBasisPoints;
@@ -360,14 +392,15 @@ export function reconcileCisStatement(
       discrepancyPence: materials - gross,
     });
   } else {
-    const expectedLiable = gross - materials;
+    // "Less non-CIS -15.00" increases liable pay by £15; keep the sign printed.
+    const expectedLiable = gross - materials - nonCisAdjustment;
     const liableDrift = liable === null ? 0 : liable - expectedLiable;
     if (liable !== null && liableDrift !== 0) {
       issues.push({
         code: "liable_mismatch",
         detail: `the printed amount liable to deduction is ${formatPence(
           Math.abs(liableDrift),
-        )} ${liableDrift > 0 ? "more" : "less"} than the gross payment less materials`,
+        )} ${liableDrift > 0 ? "more" : "less"} than the gross payment less materials and non-CIS adjustment`,
         discrepancyPence: liableDrift,
       });
     }
@@ -436,6 +469,8 @@ export function reconcileCisStatement(
     }
     if (
       sumPence(rows.map((row) => row.grossPence)) !== gross ||
+      sumPence(rows.map((row) => row.nonCisAdjustmentPence ?? 0)) !==
+        nonCisAdjustment ||
       sumPence(rows.map((row) => row.deductedPence)) !== deducted ||
       sumPence(rows.map((row) => row.netPence)) !== netPaid
     ) {
@@ -464,7 +499,11 @@ export function reconcileCisStatement(
           (basisPoints) =>
             Math.abs(
               row.deductedPence -
-                Math.round((row.grossPence * (basisPoints / 100)) / 100),
+                Math.round(
+                  ((row.grossPence - (row.nonCisAdjustmentPence ?? 0)) *
+                    (basisPoints / 100)) /
+                    100,
+                ),
             ) <= DEDUCTION_ROUNDING_ALLOWANCE_PENCE,
         )
       ) {

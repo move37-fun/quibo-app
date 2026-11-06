@@ -24,10 +24,12 @@ export function FileLink({
   bucket,
   path,
   documentId,
+  messageId,
   name,
   appearance = "button",
 }: {
   documentId?: string;
+  messageId?: string;
   bucket?: AdminBucket;
   path?: string;
   name?: string;
@@ -56,7 +58,13 @@ export function FileLink({
       const res = await fetch("/api/admin/file-url", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(documentId ? { documentId } : { bucket, path }),
+        body: JSON.stringify(
+          messageId
+            ? { messageId }
+            : documentId
+              ? { documentId }
+              : { bucket, path },
+        ),
       });
       const data = (await res.json().catch(() => null)) as {
         url?: string;
@@ -128,6 +136,11 @@ export function FileLink({
       size="sm"
       onClick={open}
       disabled={loading}
+      aria-label={
+        appearance === "link" && messageId
+          ? `${name ?? "Open file"}, opens in a new tab`
+          : undefined
+      }
       className={
         appearance === "link"
           ? "h-auto max-w-full justify-start whitespace-normal p-0 text-left underline underline-offset-4"

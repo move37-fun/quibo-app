@@ -77,7 +77,18 @@ export const CONSENT = {
    * test/no-soft-nav-into-internal-routes.test.ts is what stops a public page
    * carrying a resident pixel into one.
    */
-  CREDENTIAL_ROUTE_PREFIXES: ["/upload", "/estimate", "/connect", "/go"],
+  CREDENTIAL_ROUTE_PREFIXES: [
+    "/upload",
+    "/estimate",
+    "/connect",
+    "/go",
+    "/cis-refund-upfront/checkout/complete",
+    "/cis-refund-guided/checkout/complete",
+    "/cis-refund-guided/thank-you",
+    // Development offer previews may carry the same private upload token.
+    "/dev/upfront-payment-preview",
+    "/dev/guided-payment-preview",
+  ],
 
   /**
    * Categories. `necessary` is always on and shown locked (no toggle);

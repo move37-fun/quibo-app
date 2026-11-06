@@ -7,6 +7,7 @@ const templateSchema = z
   .object({
     fallbackSid: z.string().trim().min(1).optional(),
     estimateSid: z.string().trim().min(1).optional(),
+    offer: z.enum(["upfront_49", "guided_149"]).optional(),
   })
   .refine((templates) =>
     Boolean(templates.fallbackSid || templates.estimateSid),

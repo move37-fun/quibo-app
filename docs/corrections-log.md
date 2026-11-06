@@ -1,5 +1,13 @@
 # Corrections log — full narratives
 
+## 4 Nov 2026: Admin tables need consistent inner padding
+
+Several admin tables touched the horizontal edges of their containing cards, disclosure panels or dialogs. A shared CSS rule expanded every `admin-table` beyond the parent's padding with negative margins; local overrides had only fixed the lead Documents, AI cost Request Details and merchant transaction tables. Gabriel clarified that the same inner spacing is needed wherever this pattern occurs. Removing the shared expansion lets card and dialog padding apply consistently, and makes the local overrides unnecessary. The merchant disclosure keeps a separate top gap below its divider. At 360px viewport width, the narrower footer initially reduced pagination from five page numbers to three; tighter navigation spacing and a 265px compact threshold retain five numbers without page overflow. Edge checks covered the admin home card, lead Documents, AI cost and merchant disclosures, document details dialog, batch review card and mobile widths. The live rule is in `.claude/rules/admin-dashboard.md`.
+
+## 4 Nov 2026: Viewport-height lead Messages hid the desktop profile card
+
+The first viewport-height pass for the lead Messages tab changed the profile grid to a flex row and hid its aside at every width. It kept the page within the viewport but made the chat span the full content width, unlike the other lead tabs, and removed the user card on desktop. Gabriel clarified that Messages should fill the available **height within the existing two-column layout**. At `xl` widths the Messages view now retains the 320px profile column and confines the chat to the right column. At 1440px wide, Edge measured a 320px aside and a chat starting at x=624; at 900px and 700px viewport heights the document stays exactly viewport-height. On the shorter screen, the profile column and message list scroll internally. Below `xl`, the focused chat layout remains to avoid stacking the full profile above the conversation. The live rule is in `.claude/rules/admin-dashboard.md`.
+
 ## 3 Nov 2026: Lead Messages did not look like the Chat pane
 
 The main Chat view and lead Messages tab already rendered the same `ChatThread`, but the lead page surrounded it with an extra Card heading and a separate 384px scroll box. Gabriel asked for the Chat pane's layout in the lead tab. Both surfaces now use `ChatPanel` for the outlined, viewport-height surface; the lead tab renders one thread directly inside it. Message filtering remains lead-specific, and the shared `ChatThread` continues to own the contact header, message scroll area and composer. A development-only synthetic preview uses the same pane for desktop and mobile visual review.
@@ -487,6 +495,7 @@ Meta WhatsApp Manager showed the three templates active on the production
 business account. Each uses first name and refund range in its body plus a
 dynamic private-link button. The routing configuration now uses
 `meta:<name>:en`, and the Meta sender supplies the button's URL suffix. The
-£49 and £149 sample destinations require a guided offer route and payment
-behavior that are not yet present in this branch, so the Sheet workflow stays
-inactive until those paths can be tested.
+£49 and £149 sample destinations initially lacked the guided offer route and
+payment behavior. Those journeys subsequently landed on `develop` behind a
+staging-only gate; this branch combines them with exact ad routing and keeps
+the Sheet workflow inactive until the combined paths can be tested.

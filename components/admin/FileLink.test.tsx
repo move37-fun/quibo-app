@@ -73,3 +73,32 @@ it("closes the waiting tab when auditing refuses access", async () => {
   ).toBeTruthy();
   expect(tab.location.href).toBe("about:blank");
 });
+
+it("requests a WhatsApp file by message ID without sending its storage path", async () => {
+  const fetcher = vi.fn(async (_url: string, _init: RequestInit) => ({
+    ok: false,
+    json: async () => ({ error: "not_available" }),
+  }));
+  vi.stubGlobal("fetch", fetcher);
+  const tab = {
+    document: document.implementation.createHTMLDocument(),
+    opener: window,
+    location: { href: "about:blank" },
+    close: vi.fn(),
+  };
+  vi.spyOn(window, "open").mockReturnValue(tab as unknown as Window);
+  render(
+    <FileLink
+      messageId="00000000-0000-4000-8000-000000000001"
+      name="statement.pdf"
+      appearance="link"
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "statement.pdf, opens in a new tab" }),
+  );
+  await waitFor(() => expect(fetcher).toHaveBeenCalled());
+  expect(JSON.parse(String(fetcher.mock.calls[0][1].body))).toEqual({
+    messageId: "00000000-0000-4000-8000-000000000001",
+  });
+});

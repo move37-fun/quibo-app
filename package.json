@@ -58,6 +58,7 @@
     "deploy:renderer:staging": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env staging",
     "deploy:renderer:production": "wrangler deploy --config worker/gotenberg/wrangler.jsonc --env production",
     "shots:cohort": "tsx scripts/case-study/seed-cohort.mts",
+    "shots:chat": "tsx scripts/case-study/seed-admin-chat.mts",
     "shots:seed": "tsx scripts/case-study/seed-journey.mts",
     "shots:manifest": "tsx scripts/case-study/write-manifest.mts",
     "shots:capture": "tsx scripts/case-study/shoot.mts",

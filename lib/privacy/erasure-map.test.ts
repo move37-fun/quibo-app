@@ -55,6 +55,7 @@ const KNOWN_LEAD_LINKED_STORES = [
   "tr2_refusals",
   "cis-statements",
   "bank-statements",
+  "whatsapp-documents",
   "admin_audit_log",
   "payments",
   "leads",

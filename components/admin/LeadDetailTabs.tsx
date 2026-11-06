@@ -38,6 +38,7 @@ export default function LeadDetailTabs({
     <Tabs
       value={activeTab}
       onValueChange={handleTabChange}
+      data-active-tab={activeTab}
       className="min-w-0 gap-5"
     >
       {children}
