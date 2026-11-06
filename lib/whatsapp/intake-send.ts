@@ -236,12 +236,9 @@ export async function sendIntakeLink(
 
   // GATE 1 — WHICH TEMPLATE, and it is a choice about the MESSAGE, not just a variable.
   //
-  // The estimate template quotes a refund range in its own placeholder, and Twilio
-  // substitutes a variable's SAMPLE when that variable is undefined at send time. So
-  // sending it with no figure would deliver the sample range to a subbie we never
-  // calculated anything for. Four of the five outcomes `declaredEstimateFrom` can
-  // return have no figure to put in the placeholder, and intakeTemplateFor routes
-  // those to the figure-free wording instead.
+  // Estimate templates quote a refund range, so only send one for a quotable outcome.
+  // The ad map may supply just the estimate template; other outcomes use the
+  // existing Facebook message so no sample or invented amount reaches a customer.
   //
   // Decided BEFORE the consent gates because it is pure and cheap, so an unconfigured
   // template is reported without two Supabase reads first.
@@ -276,9 +273,7 @@ export async function sendIntakeLink(
             fallbackSid:
               source === "web_capture"
                 ? calculatorIntakeTemplateSid()
-                : adTemplates
-                  ? adTemplates.fallbackSid
-                  : intakeTemplateSid(),
+                : (adTemplates?.fallbackSid ?? intakeTemplateSid()),
           });
 
   if (!template) {

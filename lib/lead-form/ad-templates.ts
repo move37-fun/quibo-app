@@ -2,10 +2,15 @@ import "server-only";
 import { z } from "zod";
 import { readEnv } from "@/lib/env";
 
-const templateSchema = z.object({
-  fallbackSid: z.string().trim().min(1),
-  estimateSid: z.string().trim().min(1).optional(),
-});
+// An ad can supply only a refund template; no-figure outcomes use the shared default.
+const templateSchema = z
+  .object({
+    fallbackSid: z.string().trim().min(1).optional(),
+    estimateSid: z.string().trim().min(1).optional(),
+  })
+  .refine((templates) =>
+    Boolean(templates.fallbackSid || templates.estimateSid),
+  );
 
 const configSchema = z
   .object({
@@ -17,14 +22,11 @@ const configSchema = z
       return false;
     const allSids = adIds.flatMap((id) => {
       const templates = config.ads[id];
-      return templates?.estimateSid
-        ? [templates.fallbackSid, templates.estimateSid]
-        : [templates?.fallbackSid];
+      return [templates?.fallbackSid, templates?.estimateSid].filter(
+        (sid): sid is string => Boolean(sid),
+      );
     });
-    return (
-      allSids.every((sid) => sid !== undefined) &&
-      new Set(allSids).size === allSids.length
-    );
+    return new Set(allSids).size === allSids.length;
   });
 
 export type AdTemplates = z.infer<typeof templateSchema>;

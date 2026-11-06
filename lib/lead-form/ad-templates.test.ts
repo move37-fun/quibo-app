@@ -59,6 +59,21 @@ it("uses the existing template for missing or unknown ad IDs", () => {
   expect(loadAdTemplates("f:legacy")).toEqual({ status: "legacy" });
 });
 
+it("accepts an approved Meta estimate template without an ad-specific no-figure template", () => {
+  env.formId = "1607155283985948";
+  env.value = JSON.stringify({
+    ads: {
+      "52552654771940": {
+        estimateSid: "meta:lead_form_intake_refund_99_v1:en",
+      },
+    },
+  });
+  expect(loadAdTemplates("1607155283985948", "52552654771940")).toEqual({
+    status: "selected",
+    templates: { estimateSid: "meta:lead_form_intake_refund_99_v1:en" },
+  });
+});
+
 it("keeps unrelated legacy forms working when the ad map is malformed", () => {
   env.formId = "f:campaign-3";
   env.value = "{";

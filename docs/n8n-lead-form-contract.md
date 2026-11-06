@@ -17,34 +17,35 @@ Meta Ads Manager showed all three draft ads selecting
 2026. The form itself was listed as **Active**. The verified ad IDs and submitted
 template names are:
 
-| Ad | Meta ad ID | Submitted Twilio template name |
+| Ad | Meta ad ID | Approved Meta WhatsApp template |
 | --- | --- | --- |
 | `Ad1_£99_WhenReady` | `52552654771940` | `lead_form_intake_refund_99_v1` |
 | `Ad2_£49_Upfront` | `52552670745940` | `lead_form_intake_refund_49_v1` |
 | `Ad3_£149_DoneForYou` | `52552670745740` | `lead_form_intake_refund_149_v1` |
 
 Set `LEAD_FORM_AD_FORM_ID=1607155283985948` on the Quibo Worker. Configure
-`LEAD_FORM_AD_TEMPLATES` with these ad IDs and the corresponding **approved**
-per-environment Twilio Content SIDs. Submitted names are insufficient to send:
+`LEAD_FORM_AD_TEMPLATES` with these ad IDs and the approved Meta Cloud API
+template references:
 
 ```json
 {
   "ads": {
-    "52552654771940": { "fallbackSid": "HX_APPROVED_99" },
-    "52552670745940": { "fallbackSid": "HX_APPROVED_49" },
-    "52552670745740": { "fallbackSid": "HX_APPROVED_149" }
+    "52552654771940": { "estimateSid": "meta:lead_form_intake_refund_99_v1:en" },
+    "52552670745940": { "estimateSid": "meta:lead_form_intake_refund_49_v1:en" },
+    "52552670745740": { "estimateSid": "meta:lead_form_intake_refund_149_v1:en" }
   }
 }
 ```
 
-Replace the SID placeholders only after confirming approval and variable
-positions in Twilio. Each `fallbackSid` is a
-two-variable template: `{{1}}` first name and `{{2}}` private link. An ad may
-also have an `estimateSid` with three variables: `{{1}}` first name, `{{2}}`
-refund range and `{{3}}` private link. Without it, that ad uses its own
-figure-free `fallbackSid` for every outcome. Template IDs must be distinct
-across ads. The selected template still passes through Quibo's consent,
-suppression, provider and outbound-audit checks.
+The three templates were active in the production WhatsApp Business account on
+November 6, 2026. Each has two body variables: `{{1}}` first name and `{{2}}`
+refund range. Their dynamic URL button takes the private link as the third
+application variable. Meta receives only the suffix after the template's fixed
+`https://quibo.co.uk/` prefix. For an outcome without a quotable refund range,
+the shared `META_WHATSAPP_INTAKE_TEMPLATE` supplies the existing figure-free
+message. The configuration keys retain their legacy `Sid` names, but values
+here are Meta references, not Twilio Content SIDs. The selected template still
+passes through Quibo's consent, suppression, provider and outbound-audit checks.
 
 For the form named by `LEAD_FORM_AD_FORM_ID`, an absent or unknown `adId` uses
 the existing Facebook intake template, including its existing estimate/no-figure
@@ -128,9 +129,14 @@ formatted low-to-high refund range and opaque private link as variables 1, 2 and
 The amount never enters the URL. Missing, VAT-gated or no-refund estimates use the
 existing message without an amount. Invalid or nonpositive submitted monthly pay
 is rejected by the intake endpoint with HTTP 400 before creating a lead or sending
-a message. The replacement estimate message is
-recorded verbatim in [n8n/whatsapp-refund-template.txt](n8n/whatsapp-refund-template.txt),
-including the £99 fee, tax year, preparation time, return-later wording and STOP.
+a message. The three approved ad messages are owned by the production Meta
+WhatsApp Business account. Verify their wording and button destinations there
+before activation; the earlier [£99 draft](n8n/whatsapp-refund-template.txt)
+is not the source for the £49 or £149 offers.
+
+Meta's £99 template samples an `/upload/<token>/documents` URL. The £49 and
+£149 templates sample `/cis-refund-guided/<token>`. That guided route and its
+distinct payment behavior must exist before those two ad paths can be made live.
 
 Retries retain the same `leadgenId`; the existing idempotency rule prevents
 a second lead or automatic message. Do not use this sample to contact anyone.

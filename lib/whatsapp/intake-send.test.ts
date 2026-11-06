@@ -122,6 +122,25 @@ it("uses the selected ad's estimate template when one is configured", async () =
   expect(h.send.mock.calls[0][1]).toBe("HX_ad_1_estimate");
 });
 
+it("uses the default Facebook template when an estimate-only ad has no quotable range", async () => {
+  h.env = {
+    WHATSAPP_PROVIDER: "meta",
+    BASE_URL: "http://localhost:3100",
+    META_WHATSAPP_INTAKE_TEMPLATE: "meta:lead_form_intake:en_GB",
+  };
+  await sendIntakeLink({
+    ...input,
+    source: "lead_form",
+    declaredMonthlyPay: "not entered",
+    adTemplates: { estimateSid: "meta:lead_form_intake_refund_99_v1:en" },
+  });
+  expect(h.send).toHaveBeenCalledExactlyOnceWith(
+    input.mobile,
+    "meta:lead_form_intake:en_GB",
+    { "1": "Dave", "2": input.link },
+  );
+});
+
 it("uses the selected ad's figure-free template for every outcome without an ad estimate template", async () => {
   await sendIntakeLink({
     ...input,
