@@ -51,42 +51,61 @@ export async function POST(request: NextRequest) {
   if (body?.messageId !== undefined) {
     if (
       typeof body.messageId !== "string" ||
-      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.messageId)
-    ) return NextResponse.json({ error: "bad_request" }, { status: 400 });
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        body.messageId,
+      )
+    )
+      return NextResponse.json({ error: "bad_request" }, { status: 400 });
     const client = getServiceSupabase();
     if (!client)
       return NextResponse.json({ error: "read_failed" }, { status: 503 });
     const { data: message, error: readError } = await client
       .from("whatsapp_messages")
-      .select("id,lead_id,direction,channel,twilio_sid,media_state,media_storage_path")
+      .select(
+        "id,lead_id,direction,channel,twilio_sid,media_state,media_storage_path",
+      )
       .eq("id", body.messageId)
       .maybeSingle();
     if (readError)
       return NextResponse.json({ error: "read_failed" }, { status: 503 });
     if (
-      !message || message.direction !== "inbound" ||
+      !message ||
+      message.direction !== "inbound" ||
       message.channel !== "whatsapp" ||
       !message.twilio_sid?.startsWith("meta:wamid.") ||
       message.media_state !== "ready" ||
       message.media_storage_path !== `messages/${message.id}`
-    ) return NextResponse.json({ error: "not_available" }, { status: 404 });
+    )
+      return NextResponse.json({ error: "not_available" }, { status: 404 });
 
-    const url = await createWhatsAppDocumentSignedUrl(message.media_storage_path, 60);
+    const url = await createWhatsAppDocumentSignedUrl(
+      message.media_storage_path,
+      60,
+    );
     if (!url) {
       await logAdminAction({
-        action: "file_opened", actor: profile, subjectType: "file",
-        subjectId: message.id, leadId: message.lead_id, outcome: "failed",
+        action: "file_opened",
+        actor: profile,
+        subjectType: "file",
+        subjectId: message.id,
+        leadId: message.lead_id,
+        outcome: "failed",
         metadata: { bucket: "whatsapp-documents", reason: "not_available" },
       });
       return NextResponse.json({ error: "not_available" }, { status: 404 });
     }
     const recorded = await logAdminAction({
-      action: "file_opened", actor: profile, subjectType: "file",
-      subjectId: message.id, leadId: message.lead_id,
+      action: "file_opened",
+      actor: profile,
+      subjectType: "file",
+      subjectId: message.id,
+      leadId: message.lead_id,
       metadata: { bucket: "whatsapp-documents" },
     });
     if (!recorded) {
-      console.error("[audit] WhatsApp document access withheld: audit row could not be written");
+      console.error(
+        "[audit] WhatsApp document access withheld: audit row could not be written",
+      );
       return NextResponse.json({ error: "audit_unavailable" }, { status: 503 });
     }
     return NextResponse.json({ url });

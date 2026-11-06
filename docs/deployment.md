@@ -314,6 +314,24 @@ endpoints already registered on it, four enabled — so name our endpoint `quibo
 statement descriptor is theirs too; Quibo's name reaches the customer's statement through a
 per-payment suffix instead. See [docs/stripe-go-live.md](stripe-go-live.md) §2 and §6.
 
+## Meta WhatsApp document storage
+
+For a Meta WhatsApp environment, deploy the additive
+`20261106120000_whatsapp_document_media.sql` migration before the Worker. It
+creates the private `whatsapp-documents` bucket and message media columns. The
+bucket has a 15 MiB limit and no public storage policy. Confirm
+`META_WHATSAPP_ACCESS_TOKEN` can retrieve media through the Graph API before
+enabling document intake. The signed `/api/meta/whatsapp` webhook saves each new
+inbound document under its message ID; an over-limit or failed copy leaves the
+message visible without a file link. A transient Meta/storage failure returns 500
+so Meta can retry the same message and object path.
+
+After deployment, send a synthetic PDF to the environment's Meta number. Check
+that it appears as a filename link in `/admin/whatsapp`, opens in a new tab, and
+creates a `file_opened` audit row. Check again after Meta's initial download URL
+has expired. Historical `[WhatsApp document]` rows lack media IDs and are not
+backfilled by this release. The old Twilio backfill below does not recover them.
+
 ## WhatsApp / SMS inbox (Twilio)
 
 ### Per-message Quibo link clicks

@@ -137,7 +137,7 @@ export function FileLink({
       onClick={open}
       disabled={loading}
       aria-label={
-        appearance === "link"
+        appearance === "link" && messageId
           ? `${name ?? "Open file"}, opens in a new tab`
           : undefined
       }

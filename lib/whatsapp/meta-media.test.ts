@@ -31,72 +31,155 @@ beforeEach(() => {
 });
 
 it("stores an authenticated Meta download at the message's deterministic private path", async () => {
-  const fetcher = vi.fn()
+  const fetcher = vi
+    .fn()
     .mockResolvedValueOnce(Response.json(metadata()))
-    .mockResolvedValueOnce(new Response("%PDF", { headers: { "content-type": "application/pdf" } }));
+    .mockResolvedValueOnce(
+      new Response("%PDF", { headers: { "content-type": "application/pdf" } }),
+    );
   vi.stubGlobal("fetch", fetcher);
 
-  expect(await copyMetaDocument(client, {
-    mediaId: "123456789", messageId, claimedMimeType: "application/pdf",
-  })).toEqual({ storagePath: `messages/${messageId}`, mimeType: "application/pdf" });
+  expect(
+    await copyMetaDocument(client, {
+      mediaId: "123456789",
+      messageId,
+      claimedMimeType: "application/pdf",
+    }),
+  ).toEqual({
+    storagePath: `messages/${messageId}`,
+    mimeType: "application/pdf",
+  });
   expect(fetcher).toHaveBeenCalledTimes(2);
-  expect(fetcher.mock.calls[0][0]).toBe("https://graph.facebook.com/v23.0/123456789");
+  expect(fetcher.mock.calls[0][0]).toBe(
+    "https://graph.facebook.com/v23.0/123456789",
+  );
   expect(fetcher.mock.calls[1][0]).toBe(metadata().url);
   expect(fetcher.mock.calls[1][1]).toMatchObject({
-    redirect: "manual", headers: { Authorization: "Bearer secret-token" },
+    redirect: "manual",
+    headers: { Authorization: "Bearer secret-token" },
   });
   expect(state.upload).toHaveBeenCalledWith(
-    `messages/${messageId}`, expect.any(Uint8Array),
+    `messages/${messageId}`,
+    expect.any(Uint8Array),
     expect.objectContaining({ contentType: "application/pdf", upsert: true }),
   );
 });
 
 it("rejects a media URL outside Meta's download host before sending credentials", async () => {
-  const fetcher = vi.fn().mockResolvedValue(Response.json(metadata({ url: "https://evil.example/file" })));
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json(metadata({ url: "https://evil.example/file" })),
+    );
   vi.stubGlobal("fetch", fetcher);
-  await expect(copyMetaDocument(client, {
-    mediaId: "123456789", messageId, claimedMimeType: "application/pdf",
-  })).rejects.toThrow("Meta media URL unavailable");
+  await expect(
+    copyMetaDocument(client, {
+      mediaId: "123456789",
+      messageId,
+      claimedMimeType: "application/pdf",
+    }),
+  ).rejects.toThrow("Meta media URL unavailable");
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(state.upload).not.toHaveBeenCalled();
 });
 
 it("marks over-limit media unavailable before downloading it", async () => {
-  const fetcher = vi.fn().mockResolvedValue(Response.json(metadata({ file_size: 15 * 1024 * 1024 + 1 })));
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(
+      Response.json(metadata({ file_size: 15 * 1024 * 1024 + 1 })),
+    );
   vi.stubGlobal("fetch", fetcher);
-  expect(await copyMetaDocument(client, {
-    mediaId: "123456789", messageId, claimedMimeType: "application/pdf",
-  })).toEqual({ unavailable: true, reason: "too_large" });
+  expect(
+    await copyMetaDocument(client, {
+      mediaId: "123456789",
+      messageId,
+      claimedMimeType: "application/pdf",
+    }),
+  ).toEqual({ unavailable: true, reason: "too_large" });
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
 
 it("marks a MIME mismatch unavailable without uploading unverified bytes", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(metadata({ mime_type: "image/png" }))));
-  expect(await copyMetaDocument(client, {
-    mediaId: "123456789", messageId, claimedMimeType: "application/pdf",
-  })).toEqual({ unavailable: true, reason: "unsupported" });
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValue(Response.json(metadata({ mime_type: "image/png" }))),
+  );
+  expect(
+    await copyMetaDocument(client, {
+      mediaId: "123456789",
+      messageId,
+      claimedMimeType: "application/pdf",
+    }),
+  ).toEqual({ unavailable: true, reason: "unsupported" });
   expect(state.upload).not.toHaveBeenCalled();
 });
 
+it.each(["text/html", "application/x-msdownload", "application/octet-stream"])(
+  "does not save an active or unknown document type: %s",
+  async (mediaType) => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(Response.json(metadata({ mime_type: mediaType })));
+    vi.stubGlobal("fetch", fetcher);
+    expect(
+      await copyMetaDocument(client, {
+        mediaId: "123456789",
+        messageId,
+        claimedMimeType: mediaType,
+      }),
+    ).toEqual({ unavailable: true, reason: "unsupported" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(state.upload).not.toHaveBeenCalled();
+  },
+);
+
 it("does not follow a download redirect or upload its response", async () => {
-  vi.stubGlobal("fetch", vi.fn()
-    .mockResolvedValueOnce(Response.json(metadata()))
-    .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: "https://evil.example" } })));
-  await expect(copyMetaDocument(client, {
-    mediaId: "123456789", messageId, claimedMimeType: "application/pdf",
-  })).rejects.toThrow("Meta media download failed");
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(metadata()))
+      .mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: "https://evil.example" },
+        }),
+      ),
+  );
+  await expect(
+    copyMetaDocument(client, {
+      mediaId: "123456789",
+      messageId,
+      claimedMimeType: "application/pdf",
+    }),
+  ).rejects.toThrow("Meta media download failed");
   expect(state.upload).not.toHaveBeenCalled();
 });
 
 it("throws on storage failure without logging token or contents", async () => {
   const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   state.upload.mockResolvedValue({ error: new Error("secret-token %PDF") });
-  vi.stubGlobal("fetch", vi.fn()
-    .mockResolvedValueOnce(Response.json(metadata()))
-    .mockResolvedValueOnce(new Response("%PDF", { headers: { "content-type": "application/pdf" } })));
-  await expect(copyMetaDocument(client, {
-    mediaId: "123456789", messageId, claimedMimeType: "application/pdf",
-  })).rejects.toThrow("Meta document storage failed");
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(metadata()))
+      .mockResolvedValueOnce(
+        new Response("%PDF", {
+          headers: { "content-type": "application/pdf" },
+        }),
+      ),
+  );
+  await expect(
+    copyMetaDocument(client, {
+      mediaId: "123456789",
+      messageId,
+      claimedMimeType: "application/pdf",
+    }),
+  ).rejects.toThrow("Meta document storage failed");
   expect(JSON.stringify(logged.mock.calls)).not.toContain("secret-token");
   expect(JSON.stringify(logged.mock.calls)).not.toContain("%PDF");
   logged.mockRestore();

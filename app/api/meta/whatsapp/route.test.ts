@@ -40,12 +40,22 @@ beforeEach(() => {
 });
 
 function documentFixture(document: Record<string, unknown> = {}) {
-  return event({ messages: [{
-    id: "wamid.document", from: "33695409569",
-    timestamp: String(Math.floor(Date.now() / 1000) - 30),
-    type: "document",
-    document: { id: "123456789", filename: "statement.pdf", mime_type: "application/pdf", ...document },
-  }] });
+  return event({
+    messages: [
+      {
+        id: "wamid.document",
+        from: "33695409569",
+        timestamp: String(Math.floor(Date.now() / 1000) - 30),
+        type: "document",
+        document: {
+          id: "123456789",
+          filename: "statement.pdf",
+          mime_type: "application/pdf",
+          ...document,
+        },
+      },
+    ],
+  });
 }
 
 function documentClient() {
@@ -53,26 +63,43 @@ function documentClient() {
   let leadRows: { id: string; mobile: string }[] = [];
   const updates: Record<string, unknown>[] = [];
   const client = {
-    from: (table: string) => table === "leads"
-      ? { select: async () => ({ data: leadRows, error: null }) }
-      : {
-          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: row, error: null }) }) }),
-          upsert: async (values: Record<string, unknown>) => {
-            if (!row) row = { id: "00000000-0000-4000-8000-000000000001", ...values };
-            return { error: null };
-          },
-          update: (values: Record<string, unknown>) => ({
-            eq: () => ({
-              eq: () => ({ select: async () => {
-                updates.push(values);
-                row = { ...row, ...values };
-                return { data: [{ id: row?.id }], error: null };
-              } }),
+    from: (table: string) =>
+      table === "leads"
+        ? { select: async () => ({ data: leadRows, error: null }) }
+        : {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: row, error: null }),
+              }),
             }),
-          }),
-        },
+            upsert: async (values: Record<string, unknown>) => {
+              if (!row)
+                row = { id: "00000000-0000-4000-8000-000000000001", ...values };
+              return { error: null };
+            },
+            update: (values: Record<string, unknown>) => ({
+              eq: () => ({
+                eq: () => ({
+                  select: async () => {
+                    updates.push(values);
+                    row = { ...row, ...values };
+                    return { data: [{ id: row?.id }], error: null };
+                  },
+                }),
+              }),
+            }),
+          },
   };
-  return { client, get row() { return row; }, updates, setLeads: (rows: typeof leadRows) => { leadRows = rows; } };
+  return {
+    client,
+    get row() {
+      return row;
+    },
+    updates,
+    setLeads: (rows: typeof leadRows) => {
+      leadRows = rows;
+    },
+  };
 }
 
 it("copies a new document from an unmatched sender and skips a completed duplicate", async () => {
@@ -80,12 +107,17 @@ it("copies a new document from an unmatched sender and skips a completed duplica
   state.client = db.client;
   expect((await POST(await request(documentFixture()))).status).toBe(200);
   expect(state.copy).toHaveBeenCalledWith(db.client, {
-    mediaId: "123456789", messageId: "00000000-0000-4000-8000-000000000001",
+    mediaId: "123456789",
+    messageId: "00000000-0000-4000-8000-000000000001",
     claimedMimeType: "application/pdf",
   });
   expect(db.row).toMatchObject({
-    lead_id: null, body: "[WhatsApp document]", media_id: "123456789",
-    media_filename: "statement.pdf", media_state: "ready", status: "received",
+    lead_id: null,
+    body: "[WhatsApp document]",
+    media_id: "123456789",
+    media_filename: "statement.pdf",
+    media_state: "ready",
+    status: "received",
     media_storage_path: "messages/00000000-0000-4000-8000-000000000001",
   });
   expect((await POST(await request(documentFixture()))).status).toBe(200);
@@ -100,7 +132,9 @@ it("retries a transient failed document copy against the same message row", asyn
   expect(db.row).toMatchObject({ media_state: "pending", status: "receiving" });
   expect((await POST(await request(documentFixture()))).status).toBe(200);
   expect(state.copy).toHaveBeenCalledTimes(2);
-  expect(state.copy.mock.calls[0][1].messageId).toBe(state.copy.mock.calls[1][1].messageId);
+  expect(state.copy.mock.calls[0][1].messageId).toBe(
+    state.copy.mock.calls[1][1].messageId,
+  );
   expect(db.row).toMatchObject({ media_state: "ready", status: "received" });
 });
 
@@ -109,13 +143,21 @@ it("keeps oversized and malformed document messages visible without a link", asy
   state.client = oversized.client;
   state.copy.mockResolvedValue({ unavailable: true, reason: "too_large" });
   expect((await POST(await request(documentFixture()))).status).toBe(200);
-  expect(oversized.row).toMatchObject({ media_state: "unavailable", status: "received" });
+  expect(oversized.row).toMatchObject({
+    media_state: "unavailable",
+    status: "received",
+  });
   expect(oversized.row?.media_storage_path).toBeNull();
 
   const malformed = documentClient();
   state.client = malformed.client;
-  expect((await POST(await request(documentFixture({ id: undefined })))).status).toBe(200);
-  expect(malformed.row).toMatchObject({ media_state: "unavailable", status: "received" });
+  expect(
+    (await POST(await request(documentFixture({ id: undefined })))).status,
+  ).toBe(200);
+  expect(malformed.row).toMatchObject({
+    media_state: "unavailable",
+    status: "received",
+  });
 });
 async function request(payload: unknown, secret = "app-secret") {
   const body = JSON.stringify(payload);

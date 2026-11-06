@@ -32,11 +32,13 @@ const envelope = z.object({
                   timestamp: z.string().regex(/^\d{1,12}$/),
                   type: z.string(),
                   text: z.object({ body: z.string().max(4096) }).optional(),
-                  document: z.object({
-                    id: z.string().regex(/^\d+$/).optional(),
-                    filename: z.string().optional(),
-                    mime_type: z.string().optional(),
-                  }).optional(),
+                  document: z
+                    .object({
+                      id: z.string().regex(/^\d+$/).optional(),
+                      filename: z.string().optional(),
+                      mime_type: z.string().optional(),
+                    })
+                    .optional(),
                 }),
               )
               .optional(),
@@ -195,11 +197,14 @@ export async function POST(request: Request): Promise<Response> {
               body,
               status: "receiving",
               sent_at: new Date(timestamp).toISOString(),
-              ...(isDocument ? {
-                media_id: message.document?.id ?? null,
-                media_filename: message.document?.filename?.slice(0, 255) ?? null,
-                media_state: "pending",
-              } : {}),
+              ...(isDocument
+                ? {
+                    media_id: message.document?.id ?? null,
+                    media_filename:
+                      message.document?.filename?.slice(0, 255) ?? null,
+                    media_state: "pending",
+                  }
+                : {}),
             },
             { onConflict: "twilio_sid", ignoreDuplicates: true },
           );
@@ -223,14 +228,19 @@ export async function POST(request: Request): Promise<Response> {
                   claimedMimeType: message.document?.mime_type ?? "",
                 })
               : { unavailable: true as const, reason: "unsupported" as const };
-            const update = "unavailable" in copied
-              ? { media_state: "unavailable", status: "received", media_storage_path: null }
-              : {
-                  media_state: "ready",
-                  media_storage_path: copied.storagePath,
-                  media_mime_type: copied.mimeType,
-                  status: "received",
-                };
+            const update =
+              "unavailable" in copied
+                ? {
+                    media_state: "unavailable",
+                    status: "received",
+                    media_storage_path: null,
+                  }
+                : {
+                    media_state: "ready",
+                    media_storage_path: copied.storagePath,
+                    media_mime_type: copied.mimeType,
+                    status: "received",
+                  };
             const { error: finishError } = await client
               .from("whatsapp_messages")
               .update(update)
@@ -239,7 +249,10 @@ export async function POST(request: Request): Promise<Response> {
               .select("id");
             if (finishError) throw new Error("document completion failed");
             if ("unavailable" in copied)
-              console.error({ event: "meta_document_unavailable", reason: copied.reason });
+              console.error({
+                event: "meta_document_unavailable",
+                reason: copied.reason,
+              });
             continue;
           }
           const keyword = classifyOptOutKeyword(body);
