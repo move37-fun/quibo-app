@@ -54,6 +54,10 @@ export interface AppEnv {
   GOTENBERG_LOCAL_URL?: string;
   /** Trusted, versioned Meta form consent evidence keyed by form ID. */
   LEAD_FORM_CONSENT_CONFIG?: string;
+  /** Exact Meta form ID whose leads require ad-specific WhatsApp routing. */
+  LEAD_FORM_AD_FORM_ID?: string;
+  /** Exact Meta form/ad IDs to approved, ad-specific WhatsApp templates. */
+  LEAD_FORM_AD_TEMPLATES?: string;
   /** Supabase project URL, e.g. https://abcd.supabase.co (per environment). */
   SUPABASE_URL?: string;
   /** Supabase service-role key — SERVER-ONLY secret. Never exposed to the client. */

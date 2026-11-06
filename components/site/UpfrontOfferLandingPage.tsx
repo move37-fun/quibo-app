@@ -1,9 +1,9 @@
 import { ArrowRight, Check, FileCheck2, Files, ListChecks } from "lucide-react";
-import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Footer } from "@/components/site/Footer";
 import { Navbar } from "@/components/site/Navbar";
+import { OfferHeroMedia } from "@/components/site/OfferHeroMedia";
 import { TYPICAL_REFUND_RANGE } from "@/components/site/TypicalRefundPill";
 import {
   Accordion,
@@ -37,10 +37,12 @@ export function UpfrontOfferLandingPage({
   offer,
   estimate,
   token,
+  heroVideoUrl,
 }: {
   offer: OfferKind;
   estimate?: { low: number; high: number } | null;
   token?: string;
+  heroVideoUrl?: string | null;
 }) {
   const paidOffer: PaidAdOffer | null =
     offer === "upfront_49" || offer === "guided_149" ? offer : null;
@@ -197,28 +199,7 @@ export function UpfrontOfferLandingPage({
             )}
           </div>
           <div className="lg:col-span-6">
-            <div className="relative flex aspect-video items-end overflow-hidden rounded-2xl border border-border bg-foreground p-6 text-background sm:p-8">
-              <Image
-                alt=""
-                className="object-cover opacity-30"
-                fill
-                priority
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                src="/carpenter-at-work.jpg"
-              />
-              <div className="relative max-w-sm">
-                <span className="rounded-full border border-background/40 px-3 py-1 text-xs font-bold uppercase tracking-widest">
-                  Video coming soon
-                </span>
-                <p className="mt-4 text-2xl font-bold leading-tight">
-                  See how Quibo gets your return ready.
-                </p>
-              </div>
-            </div>
-            <p className="mt-3 text-xs text-muted-foreground">
-              Video placeholder: illustrative stock photograph by Ron Lach via
-              Pexels, not a Quibo customer.
-            </p>
+            <OfferHeroMedia url={heroVideoUrl} />
           </div>
         </div>
       </section>
