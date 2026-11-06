@@ -98,6 +98,8 @@ export default async function WhatsAppPage({
                 direction: m.direction,
                 channel: m.channel,
                 body: m.body,
+                media_state: m.media_state,
+                media_filename: m.media_filename,
                 status: m.status,
                 sent_at: m.sent_at,
                 handled_at: m.handled_at,

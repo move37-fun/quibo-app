@@ -10,6 +10,7 @@
 
 import "server-only";
 import { getAdminSupabase } from "@/lib/admin/data";
+import { WHATSAPP_DOCUMENT_BUCKET } from "@/lib/whatsapp/meta-media";
 
 /** Buckets an admin may read. A hard allowlist so the signed-URL route can't be pointed elsewhere. */
 export const ADMIN_BUCKETS = [
@@ -34,6 +35,17 @@ export async function createSignedUrl(
     .createSignedUrl(path, expiresIn);
   if (error || !data) return null;
   return data.signedUrl;
+}
+
+/** WhatsApp files are opened only after the route resolves a canonical message ID. */
+export async function createWhatsAppDocumentSignedUrl(
+  path: string,
+  expiresIn = 60,
+): Promise<string | null> {
+  const { data, error } = await getAdminSupabase()
+    .storage.from(WHATSAPP_DOCUMENT_BUCKET)
+    .createSignedUrl(path, expiresIn);
+  return error || !data ? null : data.signedUrl;
 }
 
 export interface StoredFile {
