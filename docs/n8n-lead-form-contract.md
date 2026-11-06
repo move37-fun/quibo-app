@@ -84,10 +84,23 @@ the live form again before activation if it is edited.
 ```
 
 The current production importer does not send `adId`, so it keeps using the
-default message even after this configuration is set. Finish and test the three-ad workflow,
-then replace the current importer rather than publishing both Sheet watchers.
-Use synthetic rows to verify all three selected template IDs, unknown-ad
-fallback, consent suppression and Sheet status write-back before activation.
+default message even after this configuration is set. The Campaign 3 n8n workflow
+[`xUvFQnBTdHECRp0w`](https://move-37.app.n8n.cloud/workflow/xUvFQnBTdHECRp0w)
+is built but inactive. It watches the new Sheet, routes exact ad IDs and the
+unknown-ad default to Quibo's authenticated endpoint, then writes intake status,
+lead ID, private link, message status and error to columns R:V. The old importer
+watches a different Sheet and remains active. Replace it at launch rather than
+running two production Sheet watchers together.
+
+On November 6, 2026, three manual n8n executions with synthetic Sheet data
+created staging leads and resolved the expected Documents, £49 upfront and £149
+guided links. The three staging WhatsApp sends were withheld: their approved
+Meta templates fix the button prefix at `https://quibo.co.uk/`, while staging
+creates `https://staging.quibo.co.uk/` links. Quibo refuses to send a button
+whose origin differs from the approved template. These manual executions do not
+prove the Google Sheets polling trigger or actual delivery of the three templates.
+The synthetic Sheet rows were removed after the tests. Test a real row-added
+event, unknown-ad fallback, delivery and button opening before activation.
 
 Deploy the additive consent migration and compatible worker before configuring
 `LEAD_FORM_CONSENT_CONFIG` or changing the workflow. The configuration is a JSON
@@ -141,8 +154,12 @@ Meta's £99 template samples an `/upload/<token>/documents` URL. The £49 and
 £149 templates sample `/cis-refund-guided/<token>`; both templates have a
 dynamic `https://quibo.co.uk/` prefix, so the £49 ad can use the actual
 `/cis-refund-upfront/<token>` destination. The paid journeys now exist on
-`develop` behind a staging-only gate and require Stripe test keys. Test both
-prices and destinations there, then complete the production launch gate and
+`develop` behind a staging-only gate and require Stripe test keys. On November
+6, 2026, synthetic staging leads traversed both tokenised offers: the £49
+checkout paid in Stripe test mode and returned to Documents; the £149 checkout
+paid in Stripe test mode and returned to the guided thank-you page. The standard
+£99 calculator showed the same £3,144–£3,843 range for £3,000 monthly net pay,
+captured a lead and opened Documents. Complete the production launch gate and
 payment configuration before activating the production Sheet workflow.
 
 Retries retain the same `leadgenId`; the existing idempotency rule prevents
