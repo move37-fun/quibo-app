@@ -2,6 +2,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 import { SupabaseCisDocumentStore } from "./store";
 
+vi.mock("@/lib/billing/ad-access", () => ({
+  requireAdPurchase: async () => "allowed",
+}));
+
 vi.mock("@/lib/uploads/duplicates", () => ({
   prepareUniqueFiles: async (
     _client: unknown,

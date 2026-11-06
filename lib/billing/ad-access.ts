@@ -24,6 +24,8 @@ export async function requireAdPurchase(leadId: string): Promise<AdAccess> {
           ? "guided_149"
           : null;
     if (!offer) return "allowed";
+    // Guided cases are handled by staff after payment, not by the self-service journey.
+    if (offer === "guided_149") return "unavailable";
     const purchase = await upfrontPurchaseForLead(leadId);
     return purchase?.offer === offer ? "allowed" : "payment_required";
   } catch (error) {

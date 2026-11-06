@@ -84,7 +84,11 @@ export async function POST(request: Request) {
     );
   }
 
-  if (body.offer !== undefined && !isPaidAdOffer(body.offer)) {
+  const offer =
+    typeof body.offer === "string" && body.offer.trim()
+      ? body.offer.trim()
+      : undefined;
+  if (offer !== undefined && !isPaidAdOffer(offer)) {
     return NextResponse.json(
       { ok: false, error: "Unknown offer." },
       { status: 400 },
@@ -212,7 +216,7 @@ export async function POST(request: Request) {
     // Undefined when the form did not ask — the intake sequence then sends the upload
     // link rather than an estimate link to a page with no figure to show.
     declaredMonthlyPay: monthlyPay.value,
-    offer: isPaidAdOffer(body.offer) ? body.offer : undefined,
+    offer: isPaidAdOffer(offer) ? offer : undefined,
   });
 
   if (result.status === "refused") {

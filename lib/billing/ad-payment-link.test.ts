@@ -27,6 +27,7 @@ it("creates a £49 Facebook payment link that cannot be reused for another offer
   );
   expect(created?.token).toBeTruthy();
   expect(await resolveAdPaymentLink(created?.token ?? "")).toEqual({
+    id: expect.any(String),
     leadId: "lead-49",
     offer: "upfront_49",
   });

@@ -15,6 +15,7 @@ interface AdCheckoutEntry {
   consentAt: string | null;
   expiresAt: string | null;
   revokedAt: string | null;
+  completedLeadId: string | null;
 }
 
 const LINK_DAYS = 90;
@@ -82,6 +83,7 @@ class MemoryAdPaymentLinkStore {
         Date.now() + LINK_DAYS * 24 * 60 * 60 * 1000,
       ).toISOString(),
       revokedAt: null,
+      completedLeadId: null,
     });
     return true;
   }
@@ -117,8 +119,28 @@ class MemoryAdPaymentLinkStore {
       consentAt: consent.acceptedAt,
       expiresAt: null,
       revokedAt: null,
+      completedLeadId: null,
     });
     return id;
+  }
+
+  async get(id: string): Promise<AdCheckoutEntry | null> {
+    return this.rows.get(id) ?? null;
+  }
+
+  async complete(
+    id: string,
+    leadId: string,
+    sessionId: string,
+    intentId: string,
+  ): Promise<boolean> {
+    const row = this.rows.get(id);
+    if (!row || (row.completedLeadId && row.completedLeadId !== leadId))
+      return false;
+    row.completedLeadId = leadId;
+    void sessionId;
+    void intentId;
+    return true;
   }
 }
 
@@ -155,7 +177,7 @@ export async function createAdPaymentLink(
 
 export async function resolveAdPaymentLink(
   token: string,
-): Promise<{ leadId: string; offer: PaidAdOffer } | null> {
+): Promise<{ id: string; leadId: string; offer: PaidAdOffer } | null> {
   if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) return null;
   const hash = await tokenHash(token);
   const db = getServiceSupabase();
@@ -164,7 +186,7 @@ export async function resolveAdPaymentLink(
     const { data, error } = await db
       .from("ad_checkout_entries")
       .select(
-        "id, origin, offer, lead_id, token_hash, consent_version, consent_at, expires_at, revoked_at",
+        "id, origin, offer, lead_id, token_hash, consent_version, consent_at, expires_at, revoked_at, completed_lead_id",
       )
       .eq("token_hash", hash)
       .maybeSingle();
@@ -180,6 +202,7 @@ export async function resolveAdPaymentLink(
           consentAt: data.consent_at,
           expiresAt: data.expires_at,
           revokedAt: data.revoked_at,
+          completedLeadId: data.completed_lead_id,
         }
       : null;
   } else {
@@ -188,11 +211,12 @@ export async function resolveAdPaymentLink(
   if (
     row?.origin !== "facebook" ||
     !row.leadId ||
+    row.completedLeadId ||
     !isCurrent(row) ||
     (row.offer !== "upfront_49" && row.offer !== "guided_149")
   )
     return null;
-  return { leadId: row.leadId, offer: row.offer };
+  return { id: row.id, leadId: row.leadId, offer: row.offer };
 }
 
 export async function createPendingGoogleCheckout(
@@ -214,4 +238,62 @@ export async function createPendingGoogleCheckout(
     return error || !data ? null : { id: data.id };
   }
   return { id: await memoryAdPaymentLinkStore.createGoogle(offer, consent) };
+}
+
+export async function getAdCheckoutEntry(
+  id: string,
+): Promise<AdCheckoutEntry | null> {
+  const db = getServiceSupabase();
+  if (!db) return memoryAdPaymentLinkStore.get(id);
+  const { data, error } = await db
+    .from("ad_checkout_entries")
+    .select(
+      "id, origin, offer, lead_id, token_hash, consent_version, consent_at, expires_at, revoked_at, completed_lead_id",
+    )
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw new Error("Ad checkout lookup unavailable");
+  if (!data) return null;
+  return {
+    id: data.id,
+    origin: data.origin,
+    offer: data.offer,
+    leadId: data.lead_id,
+    tokenHash: data.token_hash,
+    consentVersion: data.consent_version,
+    consentAt: data.consent_at,
+    expiresAt: data.expires_at,
+    revokedAt: data.revoked_at,
+    completedLeadId: data.completed_lead_id,
+  };
+}
+
+export async function markAdCheckoutComplete(input: {
+  entryId: string;
+  leadId: string;
+  sessionId: string;
+  paymentIntentId: string;
+}): Promise<boolean> {
+  const db = getServiceSupabase();
+  if (!db)
+    return memoryAdPaymentLinkStore.complete(
+      input.entryId,
+      input.leadId,
+      input.sessionId,
+      input.paymentIntentId,
+    );
+  const { data, error } = await db
+    .from("ad_checkout_entries")
+    .update({
+      completed_lead_id: input.leadId,
+      stripe_session_id: input.sessionId,
+      stripe_payment_intent_id: input.paymentIntentId,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", input.entryId)
+    .or(`completed_lead_id.is.null,completed_lead_id.eq.${input.leadId}`)
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error("Ad checkout completion unavailable");
+  return !!data;
 }

@@ -1,16 +1,12 @@
 import "server-only";
-import {
-  AD_OFFER,
-  type AdOffer,
-  type PaidAdOffer,
-} from "@/lib/marketing/ad-offer";
+import { AD_OFFER, type PaidAdOffer } from "@/lib/marketing/ad-offer";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 export interface UpfrontPurchase {
   id: string;
   leadId: string;
   amountPence: number;
-  offer: AdOffer | PaidAdOffer;
+  offer: PaidAdOffer;
   authorizationId: string | null;
   paymentIntentId: string;
 }
@@ -28,25 +24,14 @@ export async function upfrontPurchaseForLead(
     )
     .eq("lead_id", leadId)
     .eq("status", "succeeded")
-    .in("cohort", [
-      AD_OFFER.preparation.cohort,
-      AD_OFFER.guided.cohort,
-      AD_OFFER.upfront_49.cohort,
-      AD_OFFER.guided_149.cohort,
-    ])
+    .in("cohort", [AD_OFFER.upfront_49.cohort, AD_OFFER.guided_149.cohort])
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
   if (error) throw new Error("Could not verify upfront purchase");
   if (!data) return null;
-  const offer: AdOffer | PaidAdOffer =
-    data.cohort === AD_OFFER.guided.cohort
-      ? "guided"
-      : data.cohort === AD_OFFER.upfront_49.cohort
-        ? "upfront_49"
-        : data.cohort === AD_OFFER.guided_149.cohort
-          ? "guided_149"
-          : "preparation";
+  const offer: PaidAdOffer =
+    data.cohort === AD_OFFER.guided_149.cohort ? "guided_149" : "upfront_49";
   if (
     data.currency !== "gbp" ||
     data.amount_pence !== AD_OFFER[offer].amountPence
@@ -65,7 +50,7 @@ export async function upfrontPurchaseForLead(
 /** Idempotent on Stripe's unique PaymentIntent id. No return entitlement is granted yet. */
 export async function recordUpfrontPurchase(input: {
   leadId: string;
-  offer: AdOffer | PaidAdOffer;
+  offer: PaidAdOffer;
   customerId: string;
   paymentIntentId: string;
 }): Promise<boolean> {

@@ -7,7 +7,7 @@ import { canShowStagingAdPage } from "@/lib/marketing/staging-ad-page";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Guided CIS tax return preparation for £199 | Quibo",
+  title: "Guided CIS tax return preparation for £149 | Quibo",
   robots: { index: false, follow: false },
 };
 
@@ -16,5 +16,5 @@ export default function CisRefundGuidedPage() {
     notFound();
   }
 
-  return <UpfrontOfferLandingPage offer="guided" />;
+  return <UpfrontOfferLandingPage offer="guided_149" />;
 }

@@ -54,10 +54,10 @@ describe("requireAdPurchase", () => {
     expect(await requireAdPurchase("lead-1")).toBe("allowed");
   });
 
-  it("does not accept a payment for the other offer", async () => {
+  it("keeps a paid guided case out of self-service Documents", async () => {
     state.cohort = "ad-guided-149";
-    state.purchase = { offer: "upfront_49" };
-    expect(await requireAdPurchase("lead-1")).toBe("payment_required");
+    state.purchase = { offer: "guided_149" };
+    expect(await requireAdPurchase("lead-1")).toBe("unavailable");
   });
 
   it("fails closed when either lookup fails", async () => {

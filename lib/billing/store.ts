@@ -12,6 +12,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { isAdPurchaseCohort } from "@/lib/marketing/ad-offer";
 import { getServiceSupabase } from "@/lib/supabase/server";
 
 /**
@@ -203,7 +204,12 @@ export class MemoryPaymentStore implements PaymentStore {
     leadId: string,
   ): Promise<PaymentRecord | null> {
     for (const row of this.rows.values()) {
-      if (row.leadId === leadId && row.status === "succeeded") return row;
+      if (
+        row.leadId === leadId &&
+        row.status === "succeeded" &&
+        (!isAdPurchaseCohort(row.cohort) || this.authorizationIds.has(row.id))
+      )
+        return row;
     }
     return null;
   }
@@ -443,13 +449,12 @@ export class SupabasePaymentStore implements PaymentStore {
     const { data, error } = await this.client
       .from("payments")
       .select(
-        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status, updated_at",
+        "id, lead_id, profile_id, cohort, stripe_customer_id, stripe_setup_intent_id, stripe_payment_method_id, stripe_payment_intent_id, amount_pence, currency, status, updated_at, return_authorization_id",
       )
       .eq("lead_id", leadId)
       .eq("status", "succeeded")
       .order("created_at", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .limit(10);
     if (error) {
       console.error(
         "[billing] successful payment lookup failed",
@@ -457,7 +462,10 @@ export class SupabasePaymentStore implements PaymentStore {
       );
       throw new Error("Could not verify payment status.");
     }
-    return data ? rowToRecord(data) : null;
+    const eligible = data?.find(
+      (row) => !isAdPurchaseCohort(row.cohort) || !!row.return_authorization_id,
+    );
+    return eligible ? rowToRecord(eligible) : null;
   }
 
   async pendingPaymentForLead(leadId: string): Promise<PaymentRecord | null> {

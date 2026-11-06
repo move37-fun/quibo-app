@@ -14,8 +14,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { STATEMENT_PERIOD_LABEL } from "@/config/uploads";
+import { AD_OFFER } from "@/lib/marketing/ad-offer";
 
-type OfferKind = "return-preparation" | "guided";
+type OfferKind = "upfront_49" | "guided_149";
 
 const commonDeliverables = [
   {
@@ -33,17 +34,17 @@ const commonDeliverables = [
 const commonFaqs: [string, ReactNode][] = [
   [
     "What documents will I need?",
-    `PDF copies of your CIS and bank statements covering ${STATEMENT_PERIOD_LABEL}. Add credit card statements if you used a card for work costs. If a contractor has not sent a CIS statement yet, return to your case link when you have it; the document step needs at least one CIS statement.`,
+    `PDF copies of your CIS and bank statements covering ${STATEMENT_PERIOD_LABEL}. Add credit card statements if you used a card for work costs. You will need at least one CIS statement.`,
   ],
   [
     "How much of my time will it take?",
-    "The 30 minutes covers uploading ready statements and answering the case questions. Finding your PDFs, checking the prepared figures and filing on HMRC's website can take longer. Quibo does not promise to finish processing your case in 30 minutes.",
+    "The 30 minutes covers sharing ready statements and answering the case questions. Finding your PDFs, checking the prepared figures and filing on HMRC's website can take longer. Quibo does not promise to finish processing your case in 30 minutes.",
   ],
   [
     "Is my information secure?",
     <>
-      You upload PDFs through a private Quibo case link. The files are kept in
-      private storage and used to prepare your case. Our{" "}
+      Quibo uses your statements to prepare your case. The files are kept in
+      private storage. Our{" "}
       <Link className="underline underline-offset-4" href="/privacy">
         Privacy Policy
       </Link>{" "}
@@ -53,11 +54,27 @@ const commonFaqs: [string, ReactNode][] = [
 ];
 
 /** Local concept based on Grow's section sequence, adapted to Quibo's evidence. */
-export function UpfrontOfferLandingPage({ offer }: { offer: OfferKind }) {
-  const guided = offer === "guided";
-  const price = guided ? "£199" : "£49";
+export function UpfrontOfferLandingPage({
+  offer,
+  token,
+}: {
+  offer: OfferKind;
+  token?: string;
+}) {
+  const guided = offer === "guided_149";
+  const price = guided ? "£149" : "£49";
+  const checkoutHref = token
+    ? `${AD_OFFER[offer].path}/${token}/checkout`
+    : `${AD_OFFER[offer].path}/checkout`;
   const deliverables = [
-    ...commonDeliverables,
+    guided
+      ? {
+          icon: Files,
+          title: "Get your statements ready",
+          body: "Have your CIS, bank and card statement PDFs ready. We'll explain how to send them when we contact you.",
+        }
+      : commonDeliverables[0],
+    commonDeliverables[1],
     {
       icon: FileCheck2,
       title: guided
@@ -76,13 +93,13 @@ export function UpfrontOfferLandingPage({ offer }: { offer: OfferKind }) {
     [
       "What happens after payment?",
       guided
-        ? "You upload your statements. Our AI reads them and suggests which payments may count; you check its work and answer the case questions. We prepare your figures and online filing guide, then guide you through the whole process with a call and messages. You enter the figures on HMRC's website and submit the return yourself."
+        ? "After payment, we contact you and guide you through the process by call and message. We help you prepare your statements, answer the case questions and submit your return to HMRC yourself."
         : "You upload your statements. Our AI reads them and suggests which payments may count; you check its work and answer the case questions. We prepare your figures and online filing guide. You enter the figures on HMRC's website and submit the return yourself.",
     ],
     ...commonFaqs,
     [
       "What if I’m not eligible or decide not to continue?",
-      `This offer is for a supported ${TAX_YEAR} self-employed CIS case. The upfront ineligibility and cancellation terms are still being confirmed. No payment can be made on this preview.`,
+      `This offer is for a supported ${TAX_YEAR} self-employed CIS case. The upfront ineligibility and cancellation terms are still being confirmed. This preview takes Stripe test payments only.`,
     ],
     [
       "What if HMRC refunds less than I paid Quibo?",
@@ -93,8 +110,8 @@ export function UpfrontOfferLandingPage({ offer }: { offer: OfferKind }) {
   return (
     <main className="min-h-dvh bg-background text-foreground">
       <div className="bg-foreground px-4 py-2 text-center text-xs font-semibold text-background">
-        Internal concept preview. No payment is taken here. The upfront and
-        fee-back terms are not yet live.
+        Stripe sandbox preview. No real money is taken. The upfront and fee-back
+        terms are still under review.
       </div>
 
       <Navbar ctaHref="#pricing" ctaLabel={`Pay ${price} to start`} />
@@ -111,17 +128,14 @@ export function UpfrontOfferLandingPage({ offer }: { offer: OfferKind }) {
               </span>
             </h1>
             <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground sm:text-xl lg:mx-0">
-              Upload your CIS and bank statements and answer the questions in
-              just 30 minutes. Our AI helps sort the detail, and we prepare your
-              return.
               {guided
-                ? " For £199, we guide you through the whole process."
-                : " Start your case for £49."}
+                ? "Get your CIS and bank statements ready. We contact you, guide you through the questions, and prepare your return for £149. Your part takes just 30 minutes, with AI helping sort the detail."
+                : "Upload your CIS and bank statements and answer the questions in just 30 minutes. Our AI helps sort the detail, and we prepare your return. Start your case for £49."}
             </p>
             <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row lg:justify-start">
               <Button
                 className="w-full sm:w-auto"
-                render={<a href="#pricing" />}
+                render={<a href={checkoutHref} />}
                 size="lg"
               >
                 Pay {price} and start my case
@@ -255,7 +269,7 @@ export function UpfrontOfferLandingPage({ offer }: { offer: OfferKind }) {
             </h2>
             <p className="mx-auto mt-4 max-w-2xl text-lg text-muted-foreground">
               {guided
-                ? "For £199, we prepare your return and guide you through the whole process by call and message. You submit it to HMRC yourself."
+                ? "For £149, we prepare your return and guide you through the whole process by call and message. You submit it to HMRC yourself."
                 : "For £49, we prepare your return and show you how to file it with HMRC yourself."}
             </p>
           </div>
@@ -267,7 +281,9 @@ export function UpfrontOfferLandingPage({ offer }: { offer: OfferKind }) {
               </p>
               <ul className="mt-7 grid gap-4 sm:grid-cols-2">
                 {[
-                  "Private case link for your PDFs",
+                  guided
+                    ? "Help preparing and sending your PDFs"
+                    : "Private case link for your PDFs",
                   "AI-assisted CIS and bank statement processing",
                   "Case questions and prepared figures",
                   "Online guide for filing with HMRC",
@@ -300,18 +316,18 @@ export function UpfrontOfferLandingPage({ offer }: { offer: OfferKind }) {
               </p>
               <Button
                 className="mt-6 h-12 w-full font-semibold"
-                disabled
+                render={<Link href={checkoutHref} />}
                 size="lg"
               >
                 Pay {price} and start my case
               </Button>
               <p className="mt-3 text-xs text-muted-foreground">
-                Checkout is disabled in this concept preview.
+                Secure test checkout. You send your statements after payment.
               </p>
             </div>
           </div>
           {/* The HMRC-outcome fee refund is absent from live Terms and billing.
-              Keep checkout disabled until its terms and fulfilment are approved. */}
+              Checkout remains test-mode-only until its terms are approved. */}
           <div className="mt-6 rounded-2xl border border-primary/40 bg-primary/20 p-6 text-center sm:p-8">
             <p className="text-2xl font-bold">Your full {price} fee back</p>
             <p className="mx-auto mt-2 max-w-2xl text-muted-foreground">
@@ -355,19 +371,19 @@ export function UpfrontOfferLandingPage({ offer }: { offer: OfferKind }) {
             Send your CIS and bank statements and answer the case questions.
             Quibo prepares your figures for you to check and file.
             {guided
-              ? " We guide you through the whole process for £199."
+              ? " We guide you through the whole process for £149."
               : " Get your return prepared for £49."}
           </p>
           <Button
             className="mt-8 h-12 px-7 font-semibold"
-            render={<a href="#pricing" />}
+            render={<a href={checkoutHref} />}
             size="lg"
           >
             Pay {price} and start my case
           </Button>
           <p className="mt-3 text-xs text-muted-foreground">
-            Concept preview. Payment is disabled until the offer terms are
-            confirmed.
+            Payment is collected through Stripe test checkout on this local
+            preview.
           </p>
         </div>
       </section>

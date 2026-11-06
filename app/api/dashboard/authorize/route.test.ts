@@ -8,6 +8,17 @@ const revisionBinding = vi.hoisted(() => ({ enabled: false, succeeds: true }));
 const bindPaymentAuthorization = vi.hoisted(() =>
   vi.fn(async () => revisionBinding.succeeds),
 );
+const upfrontPurchase = vi.hoisted(() => ({
+  value: null as null | {
+    id: string;
+    leadId: string;
+    amountPence: number;
+    offer: "guided_149" | "upfront_49";
+  },
+}));
+vi.mock("@/lib/billing/upfront-purchase", () => ({
+  upfrontPurchaseForLead: async () => upfrontPurchase.value,
+}));
 const saveAuthorizationRecord = vi.hoisted(() =>
   vi.fn(async () => ({ id: "exact-original" })),
 );
@@ -359,12 +370,25 @@ vi.mock("@/lib/billing/store", () => ({
     bindPaymentAuthorization,
     get: async (id: string) => ({
       id,
-      leadId: id === "confirmed-older" ? "lead-from-token" : "another-lead",
-      cohort: "test-2",
-      status: "mandate_pending",
+      leadId:
+        id === "upfront-pay"
+          ? "lead-1"
+          : id === "confirmed-older"
+            ? "lead-from-token"
+            : "another-lead",
+      cohort:
+        id === "upfront-pay"
+          ? upfrontPurchase.value?.offer === "upfront_49"
+            ? "ad-upfront-49"
+            : "ad-guided-149"
+          : "test-2",
+      status: id === "upfront-pay" ? "succeeded" : "mandate_pending",
       stripeCustomerId: "cus_confirmed",
       stripeSetupIntentId: "seti_confirmed",
-      amountPence: 9900,
+      amountPence:
+        id === "upfront-pay"
+          ? (upfrontPurchase.value?.amountPence ?? 14900)
+          : 9900,
     }),
     attachPaymentMethod: async () => ({ ok: true }),
     latestMandateForLead: async (id: string) => {
@@ -459,6 +483,7 @@ it.each(["session", "token"])(
 );
 
 beforeEach(() => {
+  upfrontPurchase.value = null;
   revisionBinding.enabled = false;
   revisionBinding.succeeds = true;
   bindPaymentAuthorization.mockClear();
@@ -692,6 +717,38 @@ describe("POST /api/dashboard/authorize — one authorisation per lead", () => {
 });
 
 describe("POST /api/dashboard/authorize — the charge at handover", () => {
+  it("opens an already-paid £49 case without revisions or another charge", async () => {
+    upfrontPurchase.value = {
+      id: "upfront-pay",
+      leadId: "lead-1",
+      amountPence: 4900,
+      offer: "upfront_49",
+    };
+    const response = await POST(post({ leadId: "lead-1" }));
+    expect(response.status).toBe(201);
+    expect(bindPaymentAuthorization).toHaveBeenCalledWith(
+      "upfront-pay",
+      "exact-original",
+      "lead-1",
+    );
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+    await expect(response.json()).resolves.toMatchObject({
+      charge: "succeeded",
+      feePence: 4900,
+    });
+  });
+  it("refuses self-service authorisation for an already-paid guided case", async () => {
+    upfrontPurchase.value = {
+      id: "upfront-pay",
+      leadId: "lead-1",
+      amountPence: 14900,
+      offer: "guided_149",
+    };
+    const response = await POST(post({ leadId: "lead-1" }));
+    expect(response.status).toBe(403);
+    expect(saveAuthorizationRecord).not.toHaveBeenCalled();
+    expect(chargeFilingFee).not.toHaveBeenCalled();
+  });
   it("binds the exact saved original before charging when revisions are enabled", async () => {
     revisionBinding.enabled = true;
     state.mandate = { id: "pay_exact", amountPence: 9900 };
