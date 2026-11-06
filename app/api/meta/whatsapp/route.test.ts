@@ -77,17 +77,28 @@ function documentClient() {
                 row = { id: "00000000-0000-4000-8000-000000000001", ...values };
               return { error: null };
             },
-            update: (values: Record<string, unknown>) => ({
-              eq: () => ({
-                eq: () => ({
-                  select: async () => {
-                    updates.push(values);
-                    row = { ...row, ...values };
-                    return { data: [{ id: row?.id }], error: null };
-                  },
-                }),
-              }),
-            }),
+            update: (values: Record<string, unknown>) => {
+              const predicates: Record<string, unknown> = {};
+              const query = {
+                eq: (key: string, value: unknown) => {
+                  predicates[key] = value;
+                  return query;
+                },
+                select: async () => {
+                  if (
+                    !row ||
+                    Object.entries(predicates).some(
+                      ([key, value]) => row?.[key] !== value,
+                    )
+                  )
+                    return { data: [], error: null };
+                  updates.push(values);
+                  row = { ...row, ...values };
+                  return { data: [{ id: row.id }], error: null };
+                },
+              };
+              return query;
+            },
           },
   };
   return {
@@ -129,13 +140,38 @@ it("retries a transient failed document copy against the same message row", asyn
   state.client = db.client;
   state.copy.mockRejectedValueOnce(new Error("temporary"));
   expect((await POST(await request(documentFixture()))).status).toBe(500);
-  expect(db.row).toMatchObject({ media_state: "pending", status: "receiving" });
+  expect(db.row).toMatchObject({
+    media_state: "unavailable",
+    status: "receiving",
+  });
   expect((await POST(await request(documentFixture()))).status).toBe(200);
   expect(state.copy).toHaveBeenCalledTimes(2);
   expect(state.copy.mock.calls[0][1].messageId).toBe(
     state.copy.mock.calls[1][1].messageId,
   );
   expect(db.row).toMatchObject({ media_state: "ready", status: "received" });
+});
+
+it("does not downgrade a successful concurrent document copy when another delivery fails", async () => {
+  const db = documentClient();
+  state.client = db.client;
+  let rejectFirst: (error: Error) => void = () => {};
+  state.copy.mockImplementationOnce(
+    () =>
+      new Promise((_resolve, reject) => {
+        rejectFirst = reject;
+      }),
+  );
+  const first = POST(await request(documentFixture()));
+  await vi.waitFor(() => expect(state.copy).toHaveBeenCalledTimes(1));
+  const second = POST(await request(documentFixture()));
+  expect((await second).status).toBe(200);
+  rejectFirst(new Error("temporary"));
+  expect((await first).status).toBe(500);
+  expect(db.row).toMatchObject({ media_state: "ready", status: "received" });
+  expect(
+    db.updates.filter((update) => update.media_state === "unavailable"),
+  ).toHaveLength(0);
 });
 
 it("keeps oversized and malformed document messages visible without a link", async () => {

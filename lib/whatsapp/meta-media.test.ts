@@ -65,6 +65,58 @@ it("stores an authenticated Meta download at the message's deterministic private
   );
 });
 
+it("accepts the hexadecimal SHA-256 Meta supplies and rejects altered bytes", async () => {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode("%PDF"),
+  );
+  const sha256 = Array.from(new Uint8Array(digest), (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(metadata({ sha256 })))
+      .mockResolvedValueOnce(
+        new Response("%PDF", {
+          headers: { "content-type": "application/pdf" },
+        }),
+      ),
+  );
+  await expect(
+    copyMetaDocument(client, {
+      mediaId: "123456789",
+      messageId,
+      claimedMimeType: "application/pdf",
+    }),
+  ).resolves.toMatchObject({ storagePath: `messages/${messageId}` });
+  expect(state.upload).toHaveBeenCalledTimes(1);
+
+  state.upload.mockClear();
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(metadata({ sha256: "0".repeat(64) })),
+      )
+      .mockResolvedValueOnce(
+        new Response("%PDF", {
+          headers: { "content-type": "application/pdf" },
+        }),
+      ),
+  );
+  await expect(
+    copyMetaDocument(client, {
+      mediaId: "123456789",
+      messageId,
+      claimedMimeType: "application/pdf",
+    }),
+  ).rejects.toThrow("Meta media hash mismatch");
+  expect(state.upload).not.toHaveBeenCalled();
+});
+
 it("rejects a media URL outside Meta's download host before sending credentials", async () => {
   const fetcher = vi
     .fn()

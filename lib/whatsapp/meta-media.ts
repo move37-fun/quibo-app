@@ -129,8 +129,11 @@ export async function copyMetaDocument(
   if (bytes.byteLength !== size) throw new Error("Meta media size mismatch");
   if (typeof metadata.sha256 === "string") {
     const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
-    if (hash !== metadata.sha256) throw new Error("Meta media hash mismatch");
+    const hash = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
+    if (hash !== metadata.sha256.toLowerCase())
+      throw new Error("Meta media hash mismatch");
   }
 
   const storagePath = `messages/${input.messageId}`;

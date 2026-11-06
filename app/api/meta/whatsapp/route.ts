@@ -220,39 +220,56 @@ export async function POST(request: Request): Promise<Response> {
             if (found.error || !found.data?.id)
               throw new Error("document message lookup failed");
             if (found.data.status === "received") continue;
-            const mediaId = message.document?.id;
-            const copied = mediaId
-              ? await copyMetaDocument(client, {
-                  mediaId,
-                  messageId: found.data.id,
-                  claimedMimeType: message.document?.mime_type ?? "",
-                })
-              : { unavailable: true as const, reason: "unsupported" as const };
-            const update =
-              "unavailable" in copied
-                ? {
-                    media_state: "unavailable",
-                    status: "received",
-                    media_storage_path: null,
-                  }
+            try {
+              const mediaId = message.document?.id;
+              const copied = mediaId
+                ? await copyMetaDocument(client, {
+                    mediaId,
+                    messageId: found.data.id,
+                    claimedMimeType: message.document?.mime_type ?? "",
+                  })
                 : {
-                    media_state: "ready",
-                    media_storage_path: copied.storagePath,
-                    media_mime_type: copied.mimeType,
-                    status: "received",
+                    unavailable: true as const,
+                    reason: "unsupported" as const,
                   };
-            const { error: finishError } = await client
-              .from("whatsapp_messages")
-              .update(update)
-              .eq("twilio_sid", id)
-              .eq("status", "receiving")
-              .select("id");
-            if (finishError) throw new Error("document completion failed");
-            if ("unavailable" in copied)
-              console.error({
-                event: "meta_document_unavailable",
-                reason: copied.reason,
-              });
+              const update =
+                "unavailable" in copied
+                  ? {
+                      media_state: "unavailable",
+                      status: "received",
+                      media_storage_path: null,
+                    }
+                  : {
+                      media_state: "ready",
+                      media_storage_path: copied.storagePath,
+                      media_mime_type: copied.mimeType,
+                      status: "received",
+                    };
+              const { error: finishError } = await client
+                .from("whatsapp_messages")
+                .update(update)
+                .eq("twilio_sid", id)
+                .eq("status", "receiving")
+                .select("id");
+              if (finishError) throw new Error("document completion failed");
+              if ("unavailable" in copied)
+                console.error({
+                  event: "meta_document_unavailable",
+                  reason: copied.reason,
+                });
+            } catch {
+              // Keep the message retryable, but show a truthful state if Meta stops retrying.
+              // A concurrent successful delivery has status received and cannot be downgraded.
+              const { error: failureError } = await client
+                .from("whatsapp_messages")
+                .update({ media_state: "unavailable" })
+                .eq("twilio_sid", id)
+                .eq("status", "receiving")
+                .select("id");
+              if (failureError)
+                throw new Error("document failure state write failed");
+              throw new Error("document transfer failed");
+            }
             continue;
           }
           const keyword = classifyOptOutKeyword(body);
