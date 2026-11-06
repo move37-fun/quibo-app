@@ -97,10 +97,29 @@ created staging leads and resolved the expected Documents, £49 upfront and £14
 guided links. The three staging WhatsApp sends were withheld: their approved
 Meta templates fix the button prefix at `https://quibo.co.uk/`, while staging
 creates `https://staging.quibo.co.uk/` links. Quibo refuses to send a button
-whose origin differs from the approved template. These manual executions do not
-prove the Google Sheets polling trigger or actual delivery of the three templates.
-The synthetic Sheet rows were removed after the tests. Test a real row-added
-event, unknown-ad fallback, delivery and button opening before activation.
+whose origin differs from the approved template. Those manual input rows were
+removed after testing.
+
+The workflow was then temporarily pointed at staging and the separate
+`Campaign3_QA_2026-11-06` tab in the same Sheet and activated. A real
+Google Sheets `rowAdded` poll ran execution `569`: it read a complete synthetic
+Ad3 row, created a staging guided lead, and wrote `needs_review`, the lead ID,
+private link and `message_sent = FALSE` to columns R:V. The review state is
+expected from the template-domain guard. A prior test row entered one cell at
+a time triggered while incomplete (execution `568`) and failed for missing
+`leadgenId`; Meta's normal whole-row append still needs live verification. The
+workflow was unpublished and restored to the original production Sheet tab,
+endpoint and credential after this isolated QA test.
+
+Separately, the staging admin sender used Meta's Cloud API to submit each of
+the three approved templates to the authorised test number with synthetic
+values and a safe `https://quibo.co.uk/plumber-tax-calculator` button. The
+outbound log and per-template audit show provider status `delivered` for all
+three. This verifies template rendering and delivery, but it does not verify
+the paid private links through the Sheet-triggered path. Test those buttons
+after the paid routes are available on the production domain or after
+staging-domain template copies are approved. Test unknown-ad fallback before
+activation as well.
 
 Deploy the additive consent migration and compatible worker before configuring
 `LEAD_FORM_CONSENT_CONFIG` or changing the workflow. The configuration is a JSON
@@ -161,8 +180,9 @@ paid in Stripe test mode and returned to the guided thank-you page. The standard
 £99 calculator showed the same £3,144–£3,843 range for £3,000 monthly net pay,
 captured a lead and opened Documents. Its existing Meta WhatsApp message reached
 provider status `read` in the staging outbound log. This does not verify delivery
-of the three ad-specific templates. Complete the production launch gate and
-payment configuration before activating the production Sheet workflow.
+of the three ad-specific templates through the intake path. Complete the
+production launch gate and payment configuration before activating the
+production Sheet workflow.
 
 Retries retain the same `leadgenId`; the existing idempotency rule prevents
 a second lead or automatic message. Do not use this sample to contact anyone.
