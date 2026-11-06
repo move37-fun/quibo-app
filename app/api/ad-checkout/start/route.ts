@@ -12,19 +12,27 @@ import {
 import { readEnv } from "@/lib/env";
 import { getLeadStore } from "@/lib/leads/store";
 import { AD_OFFER, isPaidAdOffer } from "@/lib/marketing/ad-offer";
-import { canShowStagingAdPage } from "@/lib/marketing/staging-ad-page";
+import { adCheckoutMode, canShowAdPage } from "@/lib/marketing/ad-page-access";
 import { getStripe } from "@/lib/stripe/server";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  if (!canShowStagingAdPage(process.env.NODE_ENV, readEnv("BASE_URL")))
+  const baseUrl = readEnv("BASE_URL");
+  if (
+    !canShowAdPage(
+      process.env.NODE_ENV,
+      baseUrl,
+      readEnv("AD_CHECKOUT_LIVE_ENABLED"),
+    )
+  )
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const mode = adCheckoutMode(process.env.NODE_ENV, baseUrl);
   const requestOrigin = new URL(request.url).origin;
   if (
     request.headers.get("origin") !== requestOrigin ||
     !(
-      requestOrigin === "https://staging.quibo.co.uk" ||
+      requestOrigin === baseUrl ||
       (process.env.NODE_ENV === "development" &&
         /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(requestOrigin))
     )
@@ -38,12 +46,13 @@ export async function POST(request: NextRequest) {
   const publishableKey = readEnv("STRIPE_PUBLISHABLE_KEY");
   const stripe = getStripe();
   if (
-    !secretKey?.startsWith("sk_test_") ||
-    !publishableKey?.startsWith("pk_test_") ||
+    !mode ||
+    !secretKey?.startsWith(`sk_${mode}_`) ||
+    !publishableKey?.startsWith(`pk_${mode}_`) ||
     !stripe
   )
     return NextResponse.json(
-      { error: "Test checkout is unavailable." },
+      { error: "Checkout is unavailable." },
       { status: 503 },
     );
 

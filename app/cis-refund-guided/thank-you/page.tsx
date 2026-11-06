@@ -7,7 +7,7 @@ import { BankStatementExportHelp } from "@/components/upload/BankStatementExport
 import { adCheckoutProofCookieName } from "@/lib/billing/ad-checkout-proof";
 import { completeAdCheckout } from "@/lib/billing/complete-ad-checkout";
 import { readEnv } from "@/lib/env";
-import { canShowStagingAdPage } from "@/lib/marketing/staging-ad-page";
+import { adCheckoutMode } from "@/lib/marketing/ad-page-access";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -19,8 +19,7 @@ export default async function Page({
 }: {
   searchParams: Promise<{ session_id?: string }>;
 }) {
-  if (!canShowStagingAdPage(process.env.NODE_ENV, readEnv("BASE_URL")))
-    notFound();
+  if (!adCheckoutMode(process.env.NODE_ENV, readEnv("BASE_URL"))) notFound();
   const sessionId = (await searchParams).session_id;
   if (!sessionId) notFound();
   const proof = (await cookies()).get(
