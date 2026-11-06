@@ -574,6 +574,13 @@ export default async function LeadDetailPage({
                   direction: m.direction as "inbound" | "outbound",
                   channel: (m.channel as string) ?? null,
                   body: (m.body as string) ?? null,
+                  media_state:
+                    (m.media_state as
+                      | "pending"
+                      | "ready"
+                      | "unavailable"
+                      | null) ?? null,
+                  media_filename: (m.media_filename as string) ?? null,
                   status: (m.status as string) ?? null,
                   sent_at: (m.sent_at as string) ?? null,
                   handled_at: (m.handled_at as string) ?? null,

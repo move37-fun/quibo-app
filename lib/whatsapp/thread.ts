@@ -15,6 +15,8 @@ export interface WaMessage {
   from_number: string | null;
   to_number: string | null;
   body: string | null;
+  media_state?: "pending" | "ready" | "unavailable" | null;
+  media_filename?: string | null;
   status: string | null;
   sent_at: string | null;
   /**
