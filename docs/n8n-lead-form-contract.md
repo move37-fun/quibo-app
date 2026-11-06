@@ -5,26 +5,40 @@ command and admin import list are retired.
 
 ## Ad-specific WhatsApp routing
 
-For the three Campaign 3 ads sharing one Instant Form and one Sheet, n8n must
-send the exact Meta `ad_id` as the string `adId` alongside `formId`. The existing
-production Sheet has an `ad_id` column. Map it as
+For the three `Quibo_UK_Leads_PriceTest_2026-11` ads sharing one Instant Form and
+[this Sheet](https://docs.google.com/spreadsheets/d/1HoJkUMi8m2LQmwuR70V6ibNafldDCirLPBgNs9jZ13s/edit?gid=1320596782),
+n8n must send the exact Meta `ad_id` as the string `adId` alongside `formId`.
+The supplied Sheet's `Quibo_UK_Campaign3_MonthlyPay_v2` tab has both `ad_id`
+and `form_id` columns. Map the ad ID as
 `{{ String($json.ad_id ?? '') }}`. The caller never supplies a template SID.
 
-Set `LEAD_FORM_AD_FORM_ID` on the Quibo Worker to the finalized form's exact ID.
-Configure `LEAD_FORM_AD_TEMPLATES` with the three exact ad IDs and their approved
-per-environment WhatsApp template IDs:
+Meta Ads Manager showed all three draft ads selecting
+`Quibo_UK_Campaign3_MonthlyPay_v2` (form ID `1607155283985948`) on November 6,
+2026. The form itself was listed as **Active**. The verified ad IDs and submitted
+template names are:
+
+| Ad | Meta ad ID | Submitted Twilio template name |
+| --- | --- | --- |
+| `Ad1_£99_WhenReady` | `52552654771940` | `lead_form_intake_refund_99_v1` |
+| `Ad2_£49_Upfront` | `52552670745940` | `lead_form_intake_refund_49_v1` |
+| `Ad3_£149_DoneForYou` | `52552670745740` | `lead_form_intake_refund_149_v1` |
+
+Set `LEAD_FORM_AD_FORM_ID=1607155283985948` on the Quibo Worker. Configure
+`LEAD_FORM_AD_TEMPLATES` with these ad IDs and the corresponding **approved**
+per-environment Twilio Content SIDs. Submitted names are insufficient to send:
 
 ```json
 {
   "ads": {
-    "AD_1_ID": { "fallbackSid": "HX_AD_1" },
-    "AD_2_ID": { "fallbackSid": "HX_AD_2" },
-    "AD_3_ID": { "fallbackSid": "HX_AD_3" }
+    "52552654771940": { "fallbackSid": "HX_APPROVED_99" },
+    "52552670745940": { "fallbackSid": "HX_APPROVED_49" },
+    "52552670745740": { "fallbackSid": "HX_APPROVED_149" }
   }
 }
 ```
 
-Replace every placeholder with the exact value. Each `fallbackSid` is a
+Replace the SID placeholders only after confirming approval and variable
+positions in Twilio. Each `fallbackSid` is a
 two-variable template: `{{1}}` first name and `{{2}}` private link. An ad may
 also have an `estimateSid` with three variables: `{{1}}` first name, `{{2}}`
 refund range and `{{3}}` private link. Without it, that ad uses its own
@@ -38,6 +52,32 @@ selection. A missing or invalid map returns 503 when a nonblank `adId` is
 supplied; that is a configuration failure, not an unknown ad. Other forms
 retain the legacy template routing. The map is separate
 from `LEAD_FORM_CONSENT_CONFIG`; both must be configured for the finalized form.
+
+The form's contact-information statement shown in Meta on November 6, 2026 was:
+"We’ll send your estimate by WhatsApp to the phone number below. By submitting,
+you agree Quibo can use your details to work out your CIS refund estimate and
+contact you about it by WhatsApp or email. Withdraw any time." The form also
+displayed the monthly-pay question "Roughly what do you earn each month, after
+CIS comes off? For example, £3,000". Its trusted consent entry can therefore
+use `statementSource: "meta_form_definition"` and `whatsappNamedInConsent: true`;
+keep the exact statement text and form ID together in the configuration. Verify
+the live form again before activation if it is edited.
+
+```json
+{
+  "version": "2026-11-06-price-test-v1",
+  "forms": {
+    "1607155283985948": {
+      "statement": "We’ll send your estimate by WhatsApp to the phone number below. By submitting, you agree Quibo can use your details to work out your CIS refund estimate and contact you about it by WhatsApp or email. Withdraw any time.",
+      "statementSource": "meta_form_definition",
+      "whatsappNamedInConsent": true,
+      "formName": "Quibo_UK_Campaign3_MonthlyPay_v2",
+      "campaignId": "52552654771540",
+      "campaignName": "Quibo_UK_Leads_PriceTest_2026-11"
+    }
+  }
+}
+```
 
 The current production importer does not send `adId`, so it keeps using the
 default message even after this configuration is set. Finish and test the three-ad workflow,
@@ -75,12 +115,12 @@ both identifiers. If the sheet exposes `form_id`, the n8n expression is
 
 Keep optional `campaign` and `ref` mappings where present. The monthly answer must
 be pay **after CIS deductions**, for one month, not gross revenue or annual pay.
-Use the Facebook question “What do you usually get paid each month, after CIS
-deductions?” and map its answer to the Sheet column `monthly_pay_net_cis`.
-The staging workflow now passes that column to Quibo as
-`monthlyPay = {{ String($json.monthly_pay_net_cis ?? '') }}`. Missing values remain
-blank; no gross-revenue column is used as a substitute. The future Facebook form's
-question-to-Sheet mapping must use this exact column.
+The supplied Sheet's verified answer column is
+`_roughly_what_do_you_earn_each_month,_after_cis_comes_off?`, matching the form's
+question. Map that column to Quibo's `monthlyPay`; the existing production
+importer converts a selected pay band to its midpoint. Missing values remain
+blank; no gross-revenue column is a substitute. The separate staging workflow
+uses `monthly_pay_net_cis` for its own Sheet, not for this one.
 
 Quibo stores the answer and uses `declaredEstimateFrom` for both the WhatsApp
 refund range and the private estimate page. The template receives first name,
