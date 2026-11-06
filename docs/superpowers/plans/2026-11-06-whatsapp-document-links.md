@@ -32,7 +32,7 @@
 ### Task 1: Private bucket and bounded Meta media transfer
 
 **Files:**
-- Create: `supabase/migrations/20261106120000_whatsapp_document_media.sql`
+- Create: `supabase/migrations/20261106130000_whatsapp_document_media.sql`
 - Create: `lib/whatsapp/meta-media.ts`
 - Test: `lib/whatsapp/meta-media.test.ts`
 
