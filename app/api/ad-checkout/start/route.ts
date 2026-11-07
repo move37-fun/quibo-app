@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { AD_EARLY_START_VERSION } from "@/config/ad-checkout-consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import {
   adCheckoutProofCookieName,
@@ -62,9 +63,14 @@ export async function POST(request: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
-  const { offer, token, consent } = body;
+  const { offer, token, consent, earlyStart } = body;
   if (!isPaidAdOffer(offer))
     return NextResponse.json({ error: "Unknown offer." }, { status: 400 });
+  if (mode === "live" && earlyStart !== true)
+    return NextResponse.json(
+      { error: "Please confirm that you want us to start work after payment." },
+      { status: 400 },
+    );
 
   try {
     let entryId: string;
@@ -140,6 +146,12 @@ export async function POST(request: NextRequest) {
         offer,
         origin,
         browserProofHash,
+        ...(mode === "live"
+          ? {
+              earlyStartVersion: AD_EARLY_START_VERSION,
+              earlyStartAt: new Date().toISOString(),
+            }
+          : {}),
         ...(leadId ? { leadId } : {}),
       },
       payment_intent_data: {

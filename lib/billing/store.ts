@@ -22,13 +22,15 @@ import { getServiceSupabase } from "@/lib/supabase/server";
  *  - charge_pending:  off-session PaymentIntent created; awaiting final status.
  *  - succeeded:       charge confirmed (via webhook or synchronous confirm).
  *  - failed:          charge declined / errored (via webhook or synchronous confirm).
+ *  - refunded:        full ad purchase refund; no longer grants ad access.
  */
 export type PaymentStatus =
   | "mandate_pending"
   | "mandate_saved"
   | "charge_pending"
   | "succeeded"
-  | "failed";
+  | "failed"
+  | "refunded";
 
 /** A new mandate record, created when the SetupIntent is minted. */
 export interface NewMandate {

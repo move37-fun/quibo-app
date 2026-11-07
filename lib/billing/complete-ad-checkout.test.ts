@@ -102,7 +102,19 @@ describe("paid ad checkout fulfillment", () => {
   it("fulfills a live paid session even after new checkout is disabled", async () => {
     h.baseUrl = "https://quibo.co.uk";
     h.secretKey = "sk_live_example";
-    h.session = { ...h.session, id: "cs_live_1", livemode: true };
+    h.session = {
+      ...h.session,
+      id: "cs_live_1",
+      livemode: true,
+      metadata: {
+        entryId: "entry-1",
+        offer: "upfront_49",
+        origin: "facebook",
+        leadId: "lead-1",
+        earlyStartVersion: "2026-11-06-v1",
+        earlyStartAt: "2026-11-06T12:00:00.000Z",
+      },
+    };
     expect(
       await completeAdCheckout("cs_live_1", "upfront_49", { kind: "webhook" }),
     ).toMatchObject({ kind: "documents", leadId: "lead-1" });
@@ -114,6 +126,16 @@ describe("paid ad checkout fulfillment", () => {
     expect(
       await completeAdCheckout("cs_test_1", "upfront_49", { kind: "webhook" }),
     ).toEqual({ kind: "invalid" });
+  });
+
+  it("refuses live fulfillment without the early-start request", async () => {
+    h.baseUrl = "https://quibo.co.uk";
+    h.secretKey = "sk_live_example";
+    h.session = { ...h.session, id: "cs_live_1", livemode: true };
+    expect(
+      await completeAdCheckout("cs_live_1", "upfront_49", { kind: "webhook" }),
+    ).toEqual({ kind: "invalid" });
+    expect(h.purchase).not.toHaveBeenCalled();
   });
 
   it("rejects a session whose Stripe mode disagrees with the key", async () => {

@@ -1,4 +1,5 @@
 import "server-only";
+import { AD_EARLY_START_VERSION } from "@/config/ad-checkout-consent";
 import { TAX_YEAR } from "@/config/tax-rates";
 import { createCustomerAccount } from "@/lib/auth/customer-account";
 import { hashAdCheckoutProof } from "@/lib/billing/ad-checkout-proof";
@@ -70,6 +71,10 @@ export async function completeAdCheckout(
       !customerId ||
       !intentId ||
       session.livemode !== (mode === "live") ||
+      (mode === "live" &&
+        (session.metadata?.earlyStartVersion !== AD_EARLY_START_VERSION ||
+          !session.metadata?.earlyStartAt ||
+          !Number.isFinite(Date.parse(session.metadata.earlyStartAt)))) ||
       session.currency !== "gbp" ||
       session.amount_total !== AD_OFFER[offer].amountPence
     )

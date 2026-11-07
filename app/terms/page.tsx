@@ -1,10 +1,8 @@
 /**
  * Terms of Service — static, prose-only page mirroring app/about/page.tsx.
  *
- * ⚠️ TEMPLATE COPY, NOT LEGAL ADVICE. This wording expands the commitments
- * already made in the footer disclaimer (components/site/Footer.tsx) into
- * plain-English sections, but it MUST be reviewed by a solicitor before
- * launch — the /terms + /privacy legal review is tracked as a separate task.
+ * Customer-facing contract wording. Changes to the fee-back promise or
+ * cancellation rights need named business/legal review before live checkout.
  */
 
 import type { Metadata } from "next";
@@ -21,7 +19,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Terms & Conditions | Quibo",
   description:
-    "The terms for using Quibo: software that helps UK construction subcontractors prepare and file their own CIS tax refund. Fixed fee charged at handover, full refund until you open your filing guide, refund paid to your own account.",
+    "Quibo's terms for CIS return preparation, including offer prices, payment timing, cancellation and refunds.",
 };
 
 // Stamped once, at build time, from the date the page is rendered into the
@@ -92,31 +90,38 @@ export default function Terms() {
             A fixed fee, never a percentage
           </h2>
           <p className="text-muted-foreground mt-3 max-w-xl">
-            We charge a single, fixed fee for using Quibo:{" "}
+            We charge a fixed fee for each CIS return service:{" "}
             <strong>never</strong> a percentage of your refund, and never a cut
             of what you get back.
           </p>
           <p className="text-muted-foreground mt-4 max-w-xl">
-            Our fee is <strong>£99</strong>, regardless of your refund amount.
-            The price you are shown before you commit is the price you pay, with
-            no hidden extras.
+            The standard calculator journey costs <strong>£49</strong> if the
+            claim we prepare is under £999, or <strong>£99</strong> if it is
+            £999 or more, unless you already hold a different promotional price.
+            A price already shown and saved for your case does not change. The
+            special upfront self-service offer costs <strong>£49</strong>; the
+            guided preparation offer costs <strong>£149</strong>. Your checkout
+            shows the exact one-off price before you pay. There are no hidden
+            extras.
           </p>
         </div>
       </section>
 
       {/* ── 3. When we charge ───────────────────────────────────── */}
-      {/* The priced Pay action is the charge trigger in
-          app/api/dashboard/authorize. It follows return validation and precedes
-          access to the completed document. */}
       <section className="mx-auto w-full max-w-3xl px-5 py-14">
         <h2 className="text-2xl font-bold sm:text-3xl">When we charge</h2>
         <p className="text-muted-foreground mt-3 max-w-xl">
-          We charge when you confirm the one-off fee with the Pay button. Once
-          payment succeeds, you can access your online filing guide to enter
-          your figures on HMRC’s website yourself.
+          On the standard calculator journey, we charge when you confirm the
+          one-off fee at the return step. Once payment succeeds, you can access
+          your online filing guide to enter your figures on HMRC’s website
+          yourself.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          If you review your figure and go no further, there is nothing to pay.
+          The £49 upfront and £149 guided offers are charged through Stripe
+          Checkout before work starts. On the £49 offer, payment opens the
+          document and questions journey. On the £149 offer, payment starts our
+          guided preparation and we contact you about your statements. You
+          submit your return to HMRC yourself.
         </p>
         {/* Aaron, 13 Aug 2026, Q4: "Remove this, it implies our figures can be
             wrong." The cut sentence was "Our estimate is deliberately
@@ -129,9 +134,9 @@ export default function Terms() {
             estimate caveat anywhere, which is worse for us, not better. So the
             caveat keeps its own section and this paragraph points at it. */}
         <p className="text-muted-foreground mt-4 max-w-xl">
-          We do not wait for HMRC to pay you before we charge, and we do not
-          promise that your refund will be larger than our fee: see{" "}
-          <em>Estimates, not guarantees</em> below.
+          We do not wait for HMRC to pay you before we charge. No estimate is a
+          promise of an HMRC refund. The full-fee refund promise for the two
+          upfront offers is set out below.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
           Your refund is always paid directly to your own bank account by HMRC.
@@ -175,36 +180,50 @@ export default function Terms() {
         <h2 className="text-2xl font-bold sm:text-3xl">
           Your right to cancel (14 days)
         </h2>
-        {/* Opening the paid table replaces the former document-delivery trigger.
-            The statutory cancellation statement and refund guarantee remain explicit. */}
         <p className="text-muted-foreground mt-3 max-w-xl">
-          You have a statutory right to cancel within 14 days of signing up,
-          without giving a reason.
+          You can cancel within 14 days of placing your paid order without
+          giving a reason. We refund the full Quibo fee even if you asked us to
+          start work immediately. We do not deduct the value of work done in
+          that period.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          On top of that, you can cancel for a{" "}
-          <strong>
-            full refund at any time before you open your filing guide
-          </strong>
-          {", "}
-          even after we have prepared it, and even after we have taken the fee.
-          Once you have opened your filing guide, the work has been delivered to
-          you and the fee stands.
+          After 14 days, you can still cancel for a full refund before you open
+          your filing guide on the standard and £49 journeys. On the £149 guided
+          offer, you can cancel for a full refund before we provide your
+          completed return figures and filing guidance. These extra promises do
+          not reduce your statutory rights if our service falls short.
         </p>
         <p className="text-muted-foreground mt-4 max-w-xl">
-          If you cancel before we have prepared anything, there is nothing to
-          pay.
+          For either upfront offer, we also refund your full Quibo fee if your
+          records show you are not eligible for a CIS return. If HMRC&apos;s
+          final decision on the return is no refund, or a refund smaller than
+          your Quibo fee, we refund your full Quibo fee. This is a refund of our
+          fee, not a guarantee that HMRC will pay a refund.
+        </p>
+        <p className="text-muted-foreground mt-4 max-w-xl">
+          To cancel or claim a fee refund, email{" "}
+          <a
+            className="underline underline-offset-4"
+            href="mailto:hello@quibo.co.uk"
+          >
+            hello@quibo.co.uk
+          </a>{" "}
+          from the address used for your case. For an HMRC outcome claim,
+          include the decision showing the refund amount; you may redact tax
+          identifiers. We review the request and return any refund due to the
+          original payment method. For a cancellation within 14 days, we issue
+          the refund without undue delay and within 14 days of your notice.
         </p>
       </section>
 
       {/* ── 6. Stored-card mandate ──────────────────────────────── */}
       <section className="border-border bg-card/40 border-t">
         <div className="mx-auto w-full max-w-3xl px-5 py-14">
-          <h2 className="text-2xl font-bold sm:text-3xl">Saving your card</h2>
+          <h2 className="text-2xl font-bold sm:text-3xl">Your card</h2>
           <p className="text-muted-foreground mt-3 max-w-xl">
-            Saving a payment card does not take payment. We show you the exact
-            one-off fee before the Pay button. We charge that saved card when
-            you confirm payment with that button.
+            On the standard calculator journey, saving a payment card does not
+            take payment. We show you the exact one-off fee before the Pay
+            button. We charge that saved card when you confirm payment.
           </p>
           {/* Not decoration: this describes a guarantee the code enforces. The
               fee is resolved once in createMandate and persisted as
@@ -212,10 +231,10 @@ export default function Terms() {
               so a later pricing change cannot re-price an already-saved card.
               See .claude/rules/billing.md. */}
           <p className="text-muted-foreground mt-4 max-w-xl">
-            The amount is the one shown to you at the moment you saved your
-            card, and it does not change afterwards. If we cannot provide your
-            completed return after payment, we refund the fee. If you change
-            your mind before you open your filing guide, we refund you in full.
+            The amount shown when you saved the card does not change afterwards.
+            The £49 and £149 upfront offers take payment in Stripe Checkout
+            instead of saving a card for a later fee. If we cannot provide the
+            service after payment, we refund the fee.
           </p>
         </div>
       </section>
@@ -231,8 +250,9 @@ export default function Terms() {
           to HMRC. You should review everything before you file. To the fullest
           extent permitted by law, we are not liable for the outcome of your
           claim, for any HMRC decision, or for losses arising from inaccurate or
-          incomplete information you provide. Nothing in these terms limits any
-          liability that cannot lawfully be limited.
+          incomplete information you provide. The fee-back promise above still
+          applies. Nothing in these terms limits any liability that cannot
+          lawfully be limited.
         </p>
       </section>
 
