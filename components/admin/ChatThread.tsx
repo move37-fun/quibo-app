@@ -23,6 +23,7 @@ import { ChevronLeft, Send, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as React from "react";
+import { FileLink } from "@/components/admin/FileLink";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -44,6 +45,8 @@ export interface ChatMessage {
   direction: "inbound" | "outbound";
   channel: string | null;
   body: string | null;
+  media_state?: "pending" | "ready" | "unavailable" | null;
+  media_filename?: string | null;
   status: string | null;
   sent_at: string | null;
   /** Set when staff marked this inbound message as needing no reply (see the header). */
@@ -551,7 +554,28 @@ export function ChatThread({
                         : "bg-muted text-foreground",
                     )}
                   >
-                    {m.body}
+                    {m.direction === "inbound" &&
+                    m.channel === "whatsapp" &&
+                    m.media_state === "ready" ? (
+                      <FileLink
+                        messageId={m.id}
+                        name={m.media_filename?.trim() || "Open document"}
+                        appearance="link"
+                      />
+                    ) : (
+                      <>
+                        {m.body}
+                        {m.media_state === "pending" ? (
+                          <span className="block text-xs text-muted-foreground">
+                            Saving document…
+                          </span>
+                        ) : m.media_state === "unavailable" ? (
+                          <span className="block text-xs text-muted-foreground">
+                            Document unavailable
+                          </span>
+                        ) : null}
+                      </>
+                    )}
                   </div>
                   <div className="flex items-center gap-2 text-xs text-muted-foreground">
                     <Badge

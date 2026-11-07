@@ -297,10 +297,13 @@ unset, and the webhook route answers 503, mirroring `SUPABASE_SERVICE_ROLE_KEY`.
 | Production | `https://quibo.co.uk/api/stripe/webhook` | **live** |
 | Staging | `https://staging.quibo.co.uk/api/stripe/webhook` | **test** |
 
-Subscribe each endpoint to **`payment_intent.succeeded`** and
-**`payment_intent.payment_failed`** only — that is exactly what
-[app/api/stripe/webhook/route.ts](../app/api/stripe/webhook/route.ts) handles; every other
-event type is acknowledged with a 200 and dropped. A `setup_intent` webhook is deliberately
+Subscribe each endpoint to **`payment_intent.succeeded`**,
+**`payment_intent.payment_failed`**, **`checkout.session.completed`**,
+**`refund.created`**, and **`refund.updated`**.
+The first two reconcile the existing return charge; the Checkout event fulfills
+the £49/£149 ad purchase even if the buyer closes their browser. Refund events
+close access after a confirmed full ad purchase refund. The live Quibo Stripe
+endpoint subscribed to all five on 6 Nov 2026. A `setup_intent` webhook is deliberately
 not needed: [lib/billing/charge.ts](../lib/billing/charge.ts) retrieves the payment method
 from the SetupIntent directly.
 
@@ -313,6 +316,24 @@ endpoints already registered on it, four enabled — so name our endpoint `quibo
 (or `quibo-staging`) rather than accepting a default, and never edit theirs. The account-wide
 statement descriptor is theirs too; Quibo's name reaches the customer's statement through a
 per-payment suffix instead. See [docs/stripe-go-live.md](stripe-go-live.md) §2 and §6.
+
+## Meta WhatsApp document storage
+
+For a Meta WhatsApp environment, deploy the additive
+`20261106130000_whatsapp_document_media.sql` migration before the Worker. It
+creates the private `whatsapp-documents` bucket and message media columns. The
+bucket has a 15 MiB limit and no public storage policy. Confirm
+`META_WHATSAPP_ACCESS_TOKEN` can retrieve media through the Graph API before
+enabling document intake. The signed `/api/meta/whatsapp` webhook saves each new
+inbound document under its message ID; an over-limit or failed copy leaves the
+message visible without a file link. A transient Meta/storage failure returns 500
+so Meta can retry the same message and object path.
+
+After deployment, send a synthetic PDF to the environment's Meta number. Check
+that it appears as a filename link in `/admin/whatsapp`, opens in a new tab, and
+creates a `file_opened` audit row. Check again after Meta's initial download URL
+has expired. Historical `[WhatsApp document]` rows lack media IDs and are not
+backfilled by this release. The old Twilio backfill below does not recover them.
 
 ## WhatsApp / SMS inbox (Twilio)
 

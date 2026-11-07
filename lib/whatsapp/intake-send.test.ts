@@ -110,6 +110,71 @@ it("retains Facebook template selection for Facebook submissions", async () => {
   expect(h.send.mock.calls[0][1]).toBe("HX_facebook_estimate");
 });
 
+it("uses the selected ad's estimate template when one is configured", async () => {
+  await sendIntakeLink({
+    ...input,
+    source: "lead_form",
+    adTemplates: {
+      fallbackSid: "HX_ad_1",
+      estimateSid: "HX_ad_1_estimate",
+    },
+  });
+  expect(h.send.mock.calls[0][1]).toBe("HX_ad_1_estimate");
+});
+
+it("uses the default Facebook template when an estimate-only ad has no quotable range", async () => {
+  h.env = {
+    WHATSAPP_PROVIDER: "meta",
+    BASE_URL: "http://localhost:3100",
+    META_WHATSAPP_INTAKE_TEMPLATE: "meta:lead_form_intake:en_GB",
+  };
+  await sendIntakeLink({
+    ...input,
+    source: "lead_form",
+    declaredMonthlyPay: "not entered",
+    adTemplates: { estimateSid: "meta:lead_form_intake_refund_99_v1:en" },
+  });
+  expect(h.send).toHaveBeenCalledExactlyOnceWith(
+    input.mobile,
+    "meta:lead_form_intake:en_GB",
+    { "1": "Dave", "2": input.link },
+  );
+});
+
+it("uses the selected ad's figure-free template for every outcome without an ad estimate template", async () => {
+  await sendIntakeLink({
+    ...input,
+    source: "lead_form",
+    adTemplates: { fallbackSid: "HX_ad_2" },
+  });
+  expect(h.send).toHaveBeenCalledExactlyOnceWith(input.mobile, "HX_ad_2", {
+    "1": "Dave",
+    "2": input.link,
+  });
+});
+
+it("keeps the STOP gate on an ad-specific send", async () => {
+  h.allowed = false;
+  await expect(
+    sendIntakeLink({
+      ...input,
+      source: "lead_form",
+      adTemplates: { fallbackSid: "HX_ad_2" },
+    }),
+  ).resolves.toEqual({ messageSent: false });
+  expect(h.send).not.toHaveBeenCalled();
+});
+
+it("uses the approved ad template even when staging session intake is enabled", async () => {
+  h.env.META_WHATSAPP_SESSION_INTAKE = "true";
+  await sendIntakeLink({
+    ...input,
+    source: "lead_form",
+    adTemplates: { fallbackSid: "HX_ad_2" },
+  });
+  expect(h.send.mock.calls[0][1]).toBe("HX_ad_2");
+});
+
 it("selects the dedicated calculator template for direct Meta", async () => {
   h.env = {
     WHATSAPP_PROVIDER: "meta",

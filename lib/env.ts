@@ -23,6 +23,8 @@ export interface AppEnv {
   META_WHATSAPP_GRAPH_VERSION?: string;
   META_WHATSAPP_TEST_RECIPIENTS?: string;
   META_WHATSAPP_INTAKE_TEMPLATE?: string;
+  META_WHATSAPP_AD_PAYMENT_TEMPLATE?: string;
+  AD_PAYMENT_TEMPLATE_SID?: string;
   META_WHATSAPP_ESTIMATE_TEMPLATE?: string;
   /** Approved utility receipt template; unset keeps automatic payment confirmations off. */
   META_WHATSAPP_PAYMENT_TEMPLATE?: string;
@@ -52,6 +54,10 @@ export interface AppEnv {
   GOTENBERG_LOCAL_URL?: string;
   /** Trusted, versioned Meta form consent evidence keyed by form ID. */
   LEAD_FORM_CONSENT_CONFIG?: string;
+  /** Exact Meta form ID whose leads require ad-specific WhatsApp routing. */
+  LEAD_FORM_AD_FORM_ID?: string;
+  /** Exact Meta form/ad IDs to approved, ad-specific WhatsApp templates. */
+  LEAD_FORM_AD_TEMPLATES?: string;
   /** Supabase project URL, e.g. https://abcd.supabase.co (per environment). */
   SUPABASE_URL?: string;
   /** Supabase service-role key — SERVER-ONLY secret. Never exposed to the client. */
@@ -69,6 +75,8 @@ export interface AppEnv {
    * the tokenised upload link sent over WhatsApp. Non-secret; set per environment.
    */
   BASE_URL?: string;
+  /** Opens paid ad entry on production after approved terms and webhook setup. */
+  AD_CHECKOUT_LIVE_ENABLED?: string;
   /**
    * pgcrypto symmetric key for encrypting UTR / NI at rest — SERVER-ONLY secret. Never
    * sent to the client, never logged. Rotating it makes existing ciphertext

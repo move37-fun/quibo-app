@@ -27,17 +27,24 @@ import { TAX_YEAR } from "@/config/tax-rates";
 import { UPLOAD_TOKEN_TTL_HOURS } from "@/config/uploads";
 import { logAdminAction } from "@/lib/admin/audit";
 import { createCustomerAccount } from "@/lib/auth/customer-account";
+import { createAdPaymentLink } from "@/lib/billing/ad-payment-link";
 import { getCisDocumentStore } from "@/lib/cis-documents/store";
 import { declaredEstimateFrom } from "@/lib/estimate/declared-estimate";
 import { estimateLinkFor } from "@/lib/estimate/link";
+import type { AdTemplates } from "@/lib/lead-form/ad-templates";
 import { LEAD_FORM_PRODUCT, LEAD_FORM_SOURCE } from "@/lib/lead-form/source";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 import { getLeadStore } from "@/lib/leads/store";
+import { AD_OFFER, type PaidAdOffer } from "@/lib/marketing/ad-offer";
 // The template routing, the consent gates and the outbound record all moved to this
 // one module on 22 Sep 2026 so web capture could reuse them rather than copy them.
 import { sendIntakeLink } from "@/lib/whatsapp/intake-send";
 
 export interface LeadFormIntakeInput {
+  /** Trusted ad-specific template selection resolved from server configuration. */
+  adTemplates?: AdTemplates;
+  /** Trusted n8n campaign offer. Absent keeps the existing pay-at-end journey. */
+  offer?: PaidAdOffer;
   /** Meta's own id for the submission — the consent evidence, and the idempotency key. */
   leadgenId: string;
   name: string;
@@ -152,6 +159,7 @@ export async function runLeadFormIntake(
     // defined by the shared lead-form source contract.
     product: LEAD_FORM_PRODUCT,
     source: LEAD_FORM_SOURCE,
+    cohort: input.offer ? AD_OFFER[input.offer].cohort : undefined,
     // Attribution comes from the caller; the consent provenance below never does.
     campaign: input.campaign,
     ref: input.ref,
@@ -214,6 +222,45 @@ export async function runLeadFormIntake(
   // effect, so it is the ONLY one where a retry is a normal, safe fresh attempt.
   if (!saved.ok || !saved.id)
     return { status: "refused", reason: "failed", retryable: true };
+
+  if (input.offer) {
+    const paymentLink = await createAdPaymentLink(saved.id, input.offer);
+    if (!paymentLink)
+      return { status: "refused", reason: "failed", retryable: false };
+    const recorded = await logAdminAction({
+      action: "ad_payment_link_generated",
+      actor: null,
+      subjectType: "lead",
+      subjectId: saved.id,
+      leadId: saved.id,
+      metadata: {
+        ttlHours: UPLOAD_TOKEN_TTL_HOURS,
+        via: "lead_form_automation",
+      },
+    });
+    if (!recorded)
+      return {
+        status: "refused",
+        reason: "audit_unavailable",
+        retryable: false,
+      };
+    const { messageSent } = await sendIntakeLink({
+      leadId: saved.id,
+      mobile: input.mobile,
+      name: input.name,
+      declaredMonthlyPay: String(input.declaredMonthlyPay ?? ""),
+      link: paymentLink.url,
+      whatsappNamedInConsent: input.whatsappNamedInConsent,
+      source: "ad_payment",
+      adTemplates: input.adTemplates,
+    });
+    return {
+      status: "created",
+      leadId: saved.id,
+      link: paymentLink.url,
+      messageSent,
+    };
+  }
 
   const minted = await getCisDocumentStore().createUploadLink(saved.id);
   if (!minted.ok || !minted.link) {
@@ -303,6 +350,7 @@ export async function runLeadFormIntake(
     link,
     whatsappNamedInConsent: input.whatsappNamedInConsent,
     source: "lead_form",
+    adTemplates: input.adTemplates,
   });
 
   // A failed send must NEVER roll back a captured lead or a minted link. The caller

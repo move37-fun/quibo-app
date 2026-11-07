@@ -71,9 +71,13 @@ async function graph(path: string, body?: unknown): Promise<unknown> {
   return response.json();
 }
 
-type MetaTemplate = WhatsAppTemplate & { headerImage?: true };
+type MetaTemplate = WhatsAppTemplate & {
+  headerImage?: true;
+  bodyVariableKeys: string[];
+  urlButtonPrefix?: string;
+};
 
-/** Approved positional utility bodies, optionally with one image header. */
+/** Parse approved Utility templates without losing their header or URL action. */
 export function metaTemplates(payload: unknown): MetaTemplate[] {
   const data = (payload as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) return [];
@@ -91,19 +95,45 @@ export function metaTemplates(payload: unknown): MetaTemplate[] {
     const bodies = item.components.filter(
       (c: { type?: string } | null) => c?.type === "BODY",
     );
-    const headers = item.components.filter(
+    const imageHeaders = item.components.filter(
       (c: { type?: string; format?: string } | null) =>
         c?.type === "HEADER" && c.format === "IMAGE",
     );
-    // Reject buttons, other header formats and duplicates instead of dropping content.
+    const textHeaders = item.components.filter(
+      (c: { type?: string; format?: string } | null) =>
+        c?.type === "HEADER" && c.format === "TEXT",
+    );
+    const footers = item.components.filter(
+      (c: { type?: string } | null) => c?.type === "FOOTER",
+    );
+    const buttonGroups = item.components.filter(
+      (c: { type?: string } | null) => c?.type === "BUTTONS",
+    );
+    // Reject unknown components and duplicates instead of dropping wording or actions.
     if (
       bodies.length !== 1 ||
-      headers.length > 1 ||
-      item.components.length !== bodies.length + headers.length ||
+      imageHeaders.length + textHeaders.length > 1 ||
+      footers.length > 1 ||
+      buttonGroups.length > 1 ||
+      item.components.length !==
+        bodies.length +
+          imageHeaders.length +
+          textHeaders.length +
+          footers.length +
+          buttonGroups.length ||
       typeof bodies[0].text !== "string"
     )
       return [];
     const body = bodies[0].text as string;
+    if (
+      [...textHeaders, ...footers].some(
+        (component: { text?: unknown }) =>
+          typeof component.text !== "string" ||
+          !component.text ||
+          /[{}]/.test(component.text),
+      )
+    )
+      return [];
     const keys = [
       ...new Set(Array.from(body.matchAll(/\{\{([^}]+)\}\}/g), (m) => m[1])),
     ].sort((a, b) => Number(a) - Number(b));
@@ -113,14 +143,48 @@ export function metaTemplates(payload: unknown): MetaTemplate[] {
       /[{}]/.test(body.replace(/\{\{\d+\}\}/g, ""))
     )
       return [];
+    let urlButtonPrefix: string | undefined;
+    if (buttonGroups.length) {
+      const buttons = buttonGroups[0].buttons;
+      if (!Array.isArray(buttons) || buttons.length !== 1) return [];
+      const button = buttons[0] as { type?: unknown; url?: unknown };
+      if (
+        button.type !== "URL" ||
+        typeof button.url !== "string" ||
+        !button.url.endsWith("{{1}}")
+      )
+        return [];
+      const prefix = button.url.slice(0, -"{{1}}".length);
+      try {
+        const parsed = new URL(prefix);
+        if (
+          parsed.protocol !== "https:" ||
+          parsed.username ||
+          parsed.password ||
+          parsed.search ||
+          parsed.hash ||
+          !prefix.endsWith("/")
+        )
+          return [];
+      } catch {
+        return [];
+      }
+      urlButtonPrefix = prefix;
+    }
     return [
       {
         sid: `meta:${item.name}:${item.language}`,
         name: item.name,
         language: item.language,
         body,
-        variables: Object.fromEntries(keys.map((key) => [key, ""])),
-        ...(headers.length ? { headerImage: true as const } : {}),
+        variables: Object.fromEntries(
+          [...keys, ...(urlButtonPrefix ? [String(keys.length + 1)] : [])].map(
+            (key) => [key, ""],
+          ),
+        ),
+        bodyVariableKeys: keys,
+        ...(imageHeaders.length ? { headerImage: true as const } : {}),
+        ...(urlButtonPrefix ? { urlButtonPrefix } : {}),
       },
     ];
   });
@@ -261,14 +325,44 @@ export async function sendMetaMessage(
           parameters: [{ type: "image", image: { link: image.href } }],
         });
       }
-      if (keys.length)
+      if (template.bodyVariableKeys.length)
         components.push({
           type: "body",
-          parameters: keys.map((key) => ({
+          parameters: template.bodyVariableKeys.map((key) => ({
             type: "text",
             text: payload.variables[key],
           })),
         });
+      if (template.urlButtonPrefix) {
+        // Meta owns the fixed prefix; the send supplies only the private URL suffix.
+        const link =
+          payload.variables[String(template.bodyVariableKeys.length + 1)];
+        let suffix: string;
+        try {
+          const parsed = new URL(link);
+          const expected = new URL(template.urlButtonPrefix);
+          if (
+            parsed.origin !== expected.origin ||
+            !link.startsWith(template.urlButtonPrefix)
+          )
+            throw new Error("Unexpected button URL.");
+          suffix = link.slice(template.urlButtonPrefix.length);
+          if (!suffix || suffix.startsWith("/") || suffix.includes(".."))
+            throw new Error("Invalid button URL suffix.");
+        } catch {
+          return {
+            ok: false,
+            submission: "not_submitted",
+            error: "Meta template button URL does not match the app origin.",
+          };
+        }
+        components.push({
+          type: "button",
+          sub_type: "url",
+          index: "0",
+          parameters: [{ type: "text", text: suffix }],
+        });
+      }
       message = {
         type: "template",
         template: {

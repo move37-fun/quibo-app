@@ -225,7 +225,7 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     kind: "table",
     linkedBy: "lead_id (SET NULL)",
     disposition: "orphaned",
-    why: "FREE-TEXT MESSAGE BODIES survive intact with lead_id nulled. Deleting the lead alone leaves a readable conversation with a real person behind. Must be deleted explicitly, matched on the customer's E.164 number.",
+    why: "FREE-TEXT MESSAGE BODIES and document metadata survive intact with lead_id nulled. Deleting the lead alone leaves a readable conversation with a real person behind. Must be deleted explicitly, matched on the customer's E.164 number.",
   },
   {
     name: "events",
@@ -328,6 +328,14 @@ export const ERASURE_TARGETS: readonly ErasureTarget[] = [
     linkedBy: "object path prefix {lead_id}/",
     disposition: "explicit",
     why: "As above: the subbie's actual bank statements.",
+  },
+  {
+    name: "whatsapp-documents",
+    kind: "storage",
+    linkedBy:
+      "whatsapp_messages.media_storage_path, resolving messages by lead_id or customer E.164 number before deleting them",
+    disposition: "explicit",
+    why: "Private documents sent in WhatsApp remain in Storage after their message or lead row is deleted. Remove the objects separately during eligible erasure.",
   },
   {
     name: "prepared-returns",

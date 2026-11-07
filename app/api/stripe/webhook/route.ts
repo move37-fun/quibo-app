@@ -2,9 +2,7 @@
  * POST /api/stripe/webhook — receive Stripe events (charge outcomes).
  *
  * Runs on the Cloudflare Worker (server). Verifies the Stripe signature, then
- * records the final charge status against the payment record. Minimal by design:
- * handles only payment_intent.succeeded / payment_intent.payment_failed; other
- * event types are acknowledged (200) and ignored.
+ * records standard charges, ad Checkout fulfillment, and full ad refunds.
  *
  * Cloudflare Workers: signature verification MUST use the async
  * `constructEventAsync` with a SubtleCrypto provider (the sync `constructEvent`
@@ -14,9 +12,14 @@
 
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
+import { completeAdCheckout } from "@/lib/billing/complete-ad-checkout";
 import { sendPaymentReceipt } from "@/lib/billing/payment-receipt";
 import { getPaymentStore } from "@/lib/billing/store";
+import { recordAdPurchaseRefund } from "@/lib/billing/upfront-purchase";
 import { readEnv } from "@/lib/env";
+import { sendReturnLink } from "@/lib/leads/return-link";
+import { getLeadStore } from "@/lib/leads/store";
+import { isPaidAdOffer } from "@/lib/marketing/ad-offer";
 import { getStripe } from "@/lib/stripe/server";
 
 // Never prerender / cache — this mutates.
@@ -69,11 +72,71 @@ export async function POST(request: Request) {
 
   const store = getPaymentStore();
 
+  if (event.type === "refund.created" || event.type === "refund.updated") {
+    const refund = event.data.object as Stripe.Refund;
+    const intentId =
+      typeof refund.payment_intent === "string"
+        ? refund.payment_intent
+        : refund.payment_intent?.id;
+    if (refund.status !== "succeeded" || !intentId)
+      return NextResponse.json({ received: true });
+    const reconciled = await recordAdPurchaseRefund({
+      paymentIntentId: intentId,
+      amountPence: refund.amount,
+      currency: refund.currency,
+    });
+    if (reconciled === "unavailable")
+      return NextResponse.json(
+        { error: "ad_refund_unavailable" },
+        { status: 503 },
+      );
+    return NextResponse.json({ received: true });
+  }
+
+  if (event.type === "checkout.session.completed") {
+    const session = event.data.object as Stripe.Checkout.Session;
+    const offer = session.metadata?.offer;
+    // Only the ad checkout owns this metadata. Re-read the session from Stripe
+    // before recording a purchase or minting any private case link.
+    if (isPaidAdOffer(offer)) {
+      const completed = await completeAdCheckout(session.id, offer, {
+        kind: "webhook",
+      });
+      if (completed.kind === "duplicate_refunded")
+        return NextResponse.json({ received: true });
+      if (completed.kind === "unpaid")
+        return NextResponse.json({ received: true });
+      if (completed.kind === "guided_thank_you")
+        return NextResponse.json({ received: true });
+      if (completed.kind !== "documents")
+        return NextResponse.json(
+          { error: "ad_checkout_unavailable" },
+          { status: 503 },
+        );
+      const leadId = completed.leadId;
+      const sent = await sendReturnLink({
+        leadId,
+        mobile: await getLeadStore().mobileFor(leadId),
+        declaredMonthlyPay: null,
+      });
+      if (sent.status === "failed")
+        return NextResponse.json(
+          { error: "ad_checkout_link_unavailable" },
+          { status: 503 },
+        );
+      return NextResponse.json({ received: true });
+    }
+  }
+
   if (
     event.type === "payment_intent.succeeded" ||
     event.type === "payment_intent.payment_failed"
   ) {
     const intent = event.data.object as Stripe.PaymentIntent;
+    // Checkout Session completion records ad purchases after Stripe settles.
+    // There is no pre-created payment row for this PaymentIntent to update.
+    if (isPaidAdOffer(intent.metadata?.offer) && !intent.metadata?.paymentId)
+      return NextResponse.json({ received: true });
     const status =
       event.type === "payment_intent.succeeded" ? "succeeded" : "failed";
     const reason =

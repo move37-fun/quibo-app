@@ -52,6 +52,237 @@ vi.mock("@/lib/lead-form/intake", () => ({
 import { POST } from "./route";
 
 describe("form-based intake without import batches", () => {
+  it("passes only the trusted templates for a known ad", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "We will contact you on WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: { "101": { fallbackSid: "HX_ad_1" } },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({
+          batchId: undefined,
+          formId: "f:1",
+          adId: "101",
+          templateSid: "HX_untrusted",
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adTemplates: { fallbackSid: "HX_ad_1" },
+      }),
+    );
+  });
+
+  it("derives the paid offer from the exact ad map", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: {
+        "102": {
+          estimateSid: "meta:lead_form_intake_refund_49_v1:en",
+          offer: "upfront_49",
+        },
+      },
+    });
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({ batchId: undefined, formId: "f:1", adId: "102" }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({
+        offer: "upfront_49",
+        adTemplates: {
+          estimateSid: "meta:lead_form_intake_refund_49_v1:en",
+          offer: "upfront_49",
+        },
+      }),
+    );
+  });
+
+  it.each(["999", "", "not-an-id", null])(
+    "uses the existing template for unmapped ad ID %s",
+    async (adId) => {
+      h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+        version: "v1",
+        forms: {
+          "f:1": {
+            statement: "WhatsApp about your claim.",
+            statementSource: "meta_form_definition",
+            whatsappNamedInConsent: true,
+          },
+        },
+      });
+      h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+        ads: { "101": { fallbackSid: "HX_ad_1" } },
+      });
+      h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+      const res = await POST(
+        authed(SECRET, validBody({ batchId: undefined, formId: "f:1", adId })),
+      );
+      expect(res.status).toBe(200);
+      expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+        expect.not.objectContaining({ adTemplates: expect.anything() }),
+      );
+    },
+  );
+
+  it("keeps an unknown ad on the default journey even if a stale offer is supplied", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: {
+        "102": {
+          estimateSid: "meta:lead_form_intake_refund_49_v1:en",
+          offer: "upfront_49",
+        },
+      },
+    });
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({
+          batchId: undefined,
+          formId: "f:1",
+          adId: "999",
+          offer: "upfront_49",
+        }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ offer: undefined }),
+    );
+  });
+
+  it("refuses an ad ID when its template map is absent", async () => {
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({ batchId: undefined, formId: "f:1", adId: "101" }),
+      ),
+    );
+    expect(res.status).toBe(503);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("uses the existing template when adId is missing", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: { "101": { fallbackSid: "HX_ad_1" } },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    const res = await POST(
+      authed(SECRET, validBody({ batchId: undefined, formId: "f:1" })),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.not.objectContaining({ adTemplates: expect.anything() }),
+    );
+  });
+
+  it("rejects a numeric ad ID before it can be rounded by JavaScript", async () => {
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({
+          batchId: undefined,
+          formId: "f:1",
+          adId: 1234567890123456,
+        }),
+      ),
+    );
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unrelated form working if the ad map is malformed", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:legacy": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:campaign-3";
+    h.env.LEAD_FORM_AD_TEMPLATES = "{";
+    const res = await POST(
+      authed(SECRET, validBody({ batchId: undefined, formId: "f:legacy" })),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.not.objectContaining({ adTemplates: expect.anything() }),
+    );
+  });
+
+  it("passes a validated upfront offer to intake", async () => {
+    const res = await POST(authed(SECRET, validBody({ offer: "upfront_49" })));
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({ offer: "upfront_49" }),
+    );
+  });
+  it("rejects an unknown offer before creating a lead", async () => {
+    const res = await POST(authed(SECRET, validBody({ offer: "upfront_99" })));
+    expect(res.status).toBe(400);
+    expect(h.runLeadFormIntake).not.toHaveBeenCalled();
+  });
   it.each([true, false, null])(
     "uses trusted form permission %s instead of the payload",
     async (permission) => {

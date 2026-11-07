@@ -47,6 +47,13 @@ export function intakeTemplateSid(): string | undefined {
     : readEnv("LEAD_FORM_TEMPLATE_SID");
 }
 
+/** Approved two-variable message that sends a new ad buyer to payment first. */
+export function adPaymentTemplateSid(): string | undefined {
+  return whatsappProvider() === "meta"
+    ? readEnv("META_WHATSAPP_AD_PAYMENT_TEMPLATE")
+    : readEnv("AD_PAYMENT_TEMPLATE_SID");
+}
+
 /**
  * Content SID of the intake template that QUOTES THE REFUND RANGE, or undefined
  * when unset.

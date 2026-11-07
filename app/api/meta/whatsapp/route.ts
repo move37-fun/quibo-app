@@ -5,6 +5,7 @@ import { readEnv } from "@/lib/env";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { applyOptOutKeyword } from "@/lib/whatsapp/apply-opt-out";
 import { verifyMetaSignature } from "@/lib/whatsapp/meta";
+import { copyMetaDocument } from "@/lib/whatsapp/meta-media";
 import { classifyOptOutKeyword } from "@/lib/whatsapp/opt-out";
 import {
   metaRecipientAllowed,
@@ -31,6 +32,13 @@ const envelope = z.object({
                   timestamp: z.string().regex(/^\d{1,12}$/),
                   type: z.string(),
                   text: z.object({ body: z.string().max(4096) }).optional(),
+                  document: z
+                    .object({
+                      id: z.string().regex(/^\d+$/).optional(),
+                      filename: z.string().optional(),
+                      mime_type: z.string().optional(),
+                    })
+                    .optional(),
                 }),
               )
               .optional(),
@@ -158,7 +166,7 @@ export async function POST(request: Request): Promise<Response> {
           const id = `meta:${message.id}`;
           const { data: existing, error: readError } = await client
             .from("whatsapp_messages")
-            .select("status")
+            .select("id,status,media_state")
             .eq("twilio_sid", id)
             .maybeSingle();
           if (readError) throw new Error("message lookup failed");
@@ -177,6 +185,7 @@ export async function POST(request: Request): Promise<Response> {
               ? (message.text?.body ?? "")
               : `[WhatsApp ${message.type.replace(/[^a-z_]/gi, "")}]`;
           // Preserve the provider timestamp on retries. A delayed webhook cannot reopen the reply window.
+          const isDocument = message.type === "document";
           const { error } = await client.from("whatsapp_messages").upsert(
             {
               twilio_sid: id,
@@ -188,10 +197,81 @@ export async function POST(request: Request): Promise<Response> {
               body,
               status: "receiving",
               sent_at: new Date(timestamp).toISOString(),
+              ...(isDocument
+                ? {
+                    media_id: message.document?.id ?? null,
+                    media_filename:
+                      message.document?.filename?.slice(0, 255) ?? null,
+                    media_state: "pending",
+                  }
+                : {}),
             },
             { onConflict: "twilio_sid", ignoreDuplicates: true },
           );
           if (error) throw new Error("message write failed");
+          if (isDocument) {
+            // Resolve the canonical row after an ignore-duplicate insert, so two webhook
+            // deliveries always write the same private object and update the same row.
+            const found = await client
+              .from("whatsapp_messages")
+              .select("id,status,media_state")
+              .eq("twilio_sid", id)
+              .maybeSingle();
+            if (found.error || !found.data?.id)
+              throw new Error("document message lookup failed");
+            if (found.data.status === "received") continue;
+            try {
+              const mediaId = message.document?.id;
+              const copied = mediaId
+                ? await copyMetaDocument(client, {
+                    mediaId,
+                    messageId: found.data.id,
+                    claimedMimeType: message.document?.mime_type ?? "",
+                  })
+                : {
+                    unavailable: true as const,
+                    reason: "unsupported" as const,
+                  };
+              const update =
+                "unavailable" in copied
+                  ? {
+                      media_state: "unavailable",
+                      status: "received",
+                      media_storage_path: null,
+                    }
+                  : {
+                      media_state: "ready",
+                      media_storage_path: copied.storagePath,
+                      media_mime_type: copied.mimeType,
+                      status: "received",
+                    };
+              const { error: finishError } = await client
+                .from("whatsapp_messages")
+                .update(update)
+                .eq("twilio_sid", id)
+                .eq("status", "receiving")
+                .select("id");
+              if (finishError) throw new Error("document completion failed");
+              if ("unavailable" in copied)
+                console.error({
+                  event: "meta_document_unavailable",
+                  reason: copied.reason,
+                });
+            } catch {
+              // Keep the message retryable, but show a truthful state if Meta stops retrying.
+              // A concurrent successful delivery has status received and cannot be downgraded.
+              const { error: failureError } = await client
+                .from("whatsapp_messages")
+                .update({ media_state: "unavailable" })
+                .eq("twilio_sid", id)
+                .eq("status", "receiving")
+                .select("id");
+              if (failureError)
+                throw new Error("document failure state write failed");
+              throw new Error("document transfer failed");
+            }
+            continue;
+          }
           const keyword = classifyOptOutKeyword(body);
           if (keyword) {
             const applied = await applyOptOutKeyword(

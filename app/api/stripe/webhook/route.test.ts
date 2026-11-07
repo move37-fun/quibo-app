@@ -7,6 +7,22 @@ const h = vi.hoisted(() => ({
   updateChargeStatus: vi.fn(),
   recordChargeAttempt: vi.fn(),
   receipt: vi.fn(),
+  completeAdCheckout: vi.fn(),
+  recordAdPurchaseRefund: vi.fn(),
+  mobileFor: vi.fn(),
+  sendReturnLink: vi.fn(),
+}));
+vi.mock("@/lib/billing/complete-ad-checkout", () => ({
+  completeAdCheckout: h.completeAdCheckout,
+}));
+vi.mock("@/lib/billing/upfront-purchase", () => ({
+  recordAdPurchaseRefund: h.recordAdPurchaseRefund,
+}));
+vi.mock("@/lib/leads/store", () => ({
+  getLeadStore: () => ({ mobileFor: h.mobileFor }),
+}));
+vi.mock("@/lib/leads/return-link", () => ({
+  sendReturnLink: h.sendReturnLink,
 }));
 vi.mock("@/lib/billing/payment-receipt", () => ({
   sendPaymentReceipt: h.receipt,
@@ -35,6 +51,14 @@ const request = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   h.receipt.mockResolvedValue("done");
+  h.recordAdPurchaseRefund.mockResolvedValue("updated");
+  h.completeAdCheckout.mockResolvedValue({
+    kind: "documents",
+    token: "test-token",
+    leadId: "lead_local",
+  });
+  h.mobileFor.mockResolvedValue("07700900999");
+  h.sendReturnLink.mockResolvedValue({ status: "sent", sent: true });
   h.verify.mockResolvedValue({
     type: "payment_intent.succeeded",
     data: { object: intent },
@@ -52,6 +76,102 @@ beforeEach(() => {
     .mockResolvedValueOnce({ ok: false })
     .mockResolvedValue({ ok: true });
   h.recordChargeAttempt.mockResolvedValue({ ok: true });
+});
+it("completes a paid ad checkout and sends its private link after a verified webhook", async () => {
+  h.verify.mockResolvedValue({
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_test_checkout",
+        metadata: { leadId: "lead_local", offer: "upfront_49" },
+      },
+    },
+  });
+  expect((await POST(request())).status).toBe(200);
+  expect(h.completeAdCheckout).toHaveBeenCalledWith(
+    "cs_test_checkout",
+    "upfront_49",
+    { kind: "webhook" },
+  );
+  expect(h.sendReturnLink).toHaveBeenCalledWith({
+    leadId: "lead_local",
+    mobile: "07700900999",
+    declaredMonthlyPay: null,
+  });
+});
+it("retries the webhook when a paid buyer's private link cannot be sent", async () => {
+  h.verify.mockResolvedValue({
+    type: "checkout.session.completed",
+    data: {
+      object: {
+        id: "cs_test_checkout",
+        metadata: { leadId: "lead_local", offer: "upfront_49" },
+      },
+    },
+  });
+  h.sendReturnLink.mockResolvedValue({ status: "failed", sent: false });
+  expect((await POST(request())).status).toBe(503);
+});
+it("acknowledges a guided purchase without sending a self-service case link", async () => {
+  h.verify.mockResolvedValue({
+    type: "checkout.session.completed",
+    data: {
+      object: { id: "cs_test_guided", metadata: { offer: "guided_149" } },
+    },
+  });
+  h.completeAdCheckout.mockResolvedValue({
+    kind: "guided_thank_you",
+    leadId: "lead_local",
+  });
+  expect((await POST(request())).status).toBe(200);
+  expect(h.sendReturnLink).not.toHaveBeenCalled();
+});
+it("acknowledges ad PaymentIntent events while the Checkout Session owns fulfilment", async () => {
+  h.verify.mockResolvedValue({
+    type: "payment_intent.succeeded",
+    data: {
+      object: {
+        ...intent,
+        metadata: { leadId: "lead_local", offer: "guided_149" },
+      },
+    },
+  });
+  expect((await POST(request())).status).toBe(200);
+  expect(h.updateChargeStatus).not.toHaveBeenCalled();
+});
+it("revokes ad access after a confirmed full Stripe refund", async () => {
+  h.verify.mockResolvedValue({
+    type: "refund.created",
+    data: {
+      object: {
+        payment_intent: "pi_ad",
+        amount: 4900,
+        currency: "gbp",
+        status: "succeeded",
+      },
+    },
+  });
+  expect((await POST(request())).status).toBe(200);
+  expect(h.recordAdPurchaseRefund).toHaveBeenCalledWith({
+    paymentIntentId: "pi_ad",
+    amountPence: 4900,
+    currency: "gbp",
+  });
+});
+it("retries a confirmed refund if access cannot be closed", async () => {
+  h.recordAdPurchaseRefund.mockResolvedValue("unavailable");
+  h.verify.mockResolvedValue({
+    type: "refund.updated",
+    data: {
+      object: {
+        payment_intent: "pi_ad",
+        amount: 4900,
+        currency: "gbp",
+        status: "succeeded",
+      },
+    },
+  });
+  expect((await POST(request())).status).toBe(503);
 });
 it("recovers a successful charge whose creation response timed out", async () => {
   expect((await POST(request())).status).toBe(200);
