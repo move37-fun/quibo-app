@@ -271,7 +271,7 @@ Three environment variables, per environment:
 
 | Variable | Kind | Production (`quibo.co.uk`) | Staging (`staging.quibo.co.uk`) |
 | --- | --- | --- | --- |
-| `STRIPE_SECRET_KEY` | **secret** | `sk_live_…` | `sk_test_…` |
+| `STRIPE_SECRET_KEY` | **secret** | `rk_live_…` restricted Quibo key | `sk_test_…` or `rk_test_…` |
 | `STRIPE_WEBHOOK_SECRET` | **secret** | `whsec_…` from the live endpoint | `whsec_…` from the test endpoint |
 | `STRIPE_PUBLISHABLE_KEY` | non-secret `var` in `wrangler.jsonc` | `pk_live_…` | `pk_test_…` |
 
