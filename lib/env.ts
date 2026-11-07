@@ -75,6 +75,8 @@ export interface AppEnv {
    * the tokenised upload link sent over WhatsApp. Non-secret; set per environment.
    */
   BASE_URL?: string;
+  /** Opens paid ad entry on production after approved terms and webhook setup. */
+  AD_CHECKOUT_LIVE_ENABLED?: string;
   /**
    * pgcrypto symmetric key for encrypting UTR / NI at rest — SERVER-ONLY secret. Never
    * sent to the client, never logged. Rotating it makes existing ciphertext

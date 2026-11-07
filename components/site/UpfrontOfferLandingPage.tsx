@@ -16,6 +16,7 @@ import { TAX_YEAR } from "@/config/tax-rates";
 import { STATEMENT_PERIOD_LABEL } from "@/config/uploads";
 import { formatGBP } from "@/lib/format";
 import { AD_OFFER, type PaidAdOffer } from "@/lib/marketing/ad-offer";
+import type { AdCheckoutMode } from "@/lib/marketing/ad-page-access";
 
 type OfferKind = "return-preparation" | "guided" | PaidAdOffer;
 
@@ -38,11 +39,13 @@ export function UpfrontOfferLandingPage({
   estimate,
   token,
   heroVideoUrl,
+  checkoutMode = "test",
 }: {
   offer: OfferKind;
   estimate?: { low: number; high: number } | null;
   token?: string;
   heroVideoUrl?: string | null;
+  checkoutMode?: AdCheckoutMode;
 }) {
   const paidOffer: PaidAdOffer | null =
     offer === "upfront_49" || offer === "guided_149" ? offer : null;
@@ -131,11 +134,13 @@ export function UpfrontOfferLandingPage({
 
   return (
     <main className="min-h-dvh bg-background text-foreground">
-      <div className="bg-foreground px-4 py-2 text-center text-xs font-semibold text-background">
-        {paidOffer
-          ? "Stripe sandbox preview. Test cards only. The upfront and fee-back terms are still under review."
-          : "Internal concept preview. No payment is taken here. The upfront and fee-back terms are not yet live."}
-      </div>
+      {checkoutMode === "test" && (
+        <div className="bg-foreground px-4 py-2 text-center text-xs font-semibold text-background">
+          {paidOffer
+            ? "Stripe sandbox preview. Test cards only. The upfront and fee-back terms are still under review."
+            : "Internal concept preview. No payment is taken here. The upfront and fee-back terms are not yet live."}
+        </div>
+      )}
 
       <Navbar ctaHref={checkoutHref} ctaLabel={ctaLabel} hideAccountLink />
 
@@ -356,13 +361,14 @@ export function UpfrontOfferLandingPage({
               </Button>
               <p className="mt-3 text-xs text-muted-foreground">
                 {paidOffer
-                  ? "Secure Stripe test checkout. No real money is taken."
+                  ? checkoutMode === "live"
+                    ? "Secure payment through Stripe."
+                    : "Secure Stripe test checkout. No real money is taken."
                   : "Checkout is disabled in this concept preview."}
               </p>
             </div>
           </div>
-          {/* The HMRC-outcome fee refund is absent from live Terms and billing.
-              Staging payment uses Stripe test mode while terms are reviewed. */}
+          {/* The fee-back promise requires approved terms before the live flag opens. */}
           <div className="mt-6 rounded-2xl border border-primary/40 bg-primary/20 p-6 text-center sm:p-8">
             <p className="text-2xl font-bold">Your full {price} fee back</p>
             <p className="mx-auto mt-2 max-w-2xl text-muted-foreground">
@@ -418,7 +424,9 @@ export function UpfrontOfferLandingPage({
           </Button>
           <p className="mt-3 text-xs text-muted-foreground">
             {paidOffer
-              ? "Payment is collected through Stripe test checkout in this staging preview."
+              ? checkoutMode === "live"
+                ? "Secure payment through Stripe."
+                : "Payment is collected through Stripe test checkout in this staging preview."
               : "Concept preview. Payment is disabled until the offer terms are confirmed."}
           </p>
         </div>

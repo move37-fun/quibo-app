@@ -8,11 +8,15 @@ const h = vi.hoisted(() => ({
   recordChargeAttempt: vi.fn(),
   receipt: vi.fn(),
   completeAdCheckout: vi.fn(),
+  recordAdPurchaseRefund: vi.fn(),
   mobileFor: vi.fn(),
   sendReturnLink: vi.fn(),
 }));
 vi.mock("@/lib/billing/complete-ad-checkout", () => ({
   completeAdCheckout: h.completeAdCheckout,
+}));
+vi.mock("@/lib/billing/upfront-purchase", () => ({
+  recordAdPurchaseRefund: h.recordAdPurchaseRefund,
 }));
 vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({ mobileFor: h.mobileFor }),
@@ -47,6 +51,7 @@ const request = () =>
 beforeEach(() => {
   vi.resetAllMocks();
   h.receipt.mockResolvedValue("done");
+  h.recordAdPurchaseRefund.mockResolvedValue("updated");
   h.completeAdCheckout.mockResolvedValue({
     kind: "documents",
     token: "test-token",
@@ -133,6 +138,40 @@ it("acknowledges ad PaymentIntent events while the Checkout Session owns fulfilm
   });
   expect((await POST(request())).status).toBe(200);
   expect(h.updateChargeStatus).not.toHaveBeenCalled();
+});
+it("revokes ad access after a confirmed full Stripe refund", async () => {
+  h.verify.mockResolvedValue({
+    type: "refund.created",
+    data: {
+      object: {
+        payment_intent: "pi_ad",
+        amount: 4900,
+        currency: "gbp",
+        status: "succeeded",
+      },
+    },
+  });
+  expect((await POST(request())).status).toBe(200);
+  expect(h.recordAdPurchaseRefund).toHaveBeenCalledWith({
+    paymentIntentId: "pi_ad",
+    amountPence: 4900,
+    currency: "gbp",
+  });
+});
+it("retries a confirmed refund if access cannot be closed", async () => {
+  h.recordAdPurchaseRefund.mockResolvedValue("unavailable");
+  h.verify.mockResolvedValue({
+    type: "refund.updated",
+    data: {
+      object: {
+        payment_intent: "pi_ad",
+        amount: 4900,
+        currency: "gbp",
+        status: "succeeded",
+      },
+    },
+  });
+  expect((await POST(request())).status).toBe(503);
 });
 it("recovers a successful charge whose creation response timed out", async () => {
   expect((await POST(request())).status).toBe(200);

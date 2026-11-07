@@ -3,7 +3,7 @@ import { AdCheckoutPage } from "@/components/site/AdCheckoutPage";
 import { resolveAdPaymentLink } from "@/lib/billing/ad-payment-link";
 import { readEnv } from "@/lib/env";
 import { getLeadStore } from "@/lib/leads/store";
-import { canShowStagingAdPage } from "@/lib/marketing/staging-ad-page";
+import { adCheckoutMode, canShowAdPage } from "@/lib/marketing/ad-page-access";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -15,7 +15,13 @@ export default async function Page({
 }: {
   params: Promise<{ token: string }>;
 }) {
-  if (!canShowStagingAdPage(process.env.NODE_ENV, readEnv("BASE_URL")))
+  if (
+    !canShowAdPage(
+      process.env.NODE_ENV,
+      readEnv("BASE_URL"),
+      readEnv("AD_CHECKOUT_LIVE_ENABLED"),
+    )
+  )
     notFound();
   const { token } = await params;
   const entry = await resolveAdPaymentLink(token);
@@ -29,6 +35,9 @@ export default async function Page({
   if (!name || !email || !phone) notFound();
   return (
     <AdCheckoutPage
+      checkoutMode={
+        adCheckoutMode(process.env.NODE_ENV, readEnv("BASE_URL")) ?? "test"
+      }
       offer="guided_149"
       token={token}
       prefill={{ name, email, phone }}

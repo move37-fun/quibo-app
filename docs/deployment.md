@@ -297,10 +297,13 @@ unset, and the webhook route answers 503, mirroring `SUPABASE_SERVICE_ROLE_KEY`.
 | Production | `https://quibo.co.uk/api/stripe/webhook` | **live** |
 | Staging | `https://staging.quibo.co.uk/api/stripe/webhook` | **test** |
 
-Subscribe each endpoint to **`payment_intent.succeeded`** and
-**`payment_intent.payment_failed`** only — that is exactly what
-[app/api/stripe/webhook/route.ts](../app/api/stripe/webhook/route.ts) handles; every other
-event type is acknowledged with a 200 and dropped. A `setup_intent` webhook is deliberately
+Subscribe each endpoint to **`payment_intent.succeeded`**,
+**`payment_intent.payment_failed`**, **`checkout.session.completed`**,
+**`refund.created`**, and **`refund.updated`**.
+The first two reconcile the existing return charge; the Checkout event fulfills
+the £49/£149 ad purchase even if the buyer closes their browser. Refund events
+close access after a confirmed full ad purchase refund. The live Quibo Stripe
+endpoint subscribed to all five on 6 Nov 2026. A `setup_intent` webhook is deliberately
 not needed: [lib/billing/charge.ts](../lib/billing/charge.ts) retrieves the payment method
 from the SetupIntent directly.
 

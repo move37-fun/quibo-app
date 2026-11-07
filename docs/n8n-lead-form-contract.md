@@ -203,6 +203,16 @@ of the three ad-specific templates through the intake path. Complete the
 production launch gate and payment configuration before activating the
 production Sheet workflow.
 
+The paid pages now have an explicit `AD_CHECKOUT_LIVE_ENABLED` runtime switch.
+It is `false` in production and the staging pages still require test Stripe keys.
+The live switch can be set to `true` only after the £49/£149 refund and cancellation
+terms are approved and published, the production Stripe endpoint's five event
+subscriptions are confirmed, and a controlled live purchase confirms the
+purchase record and correct destination. The production Stripe secret and webhook
+secret names are present in Cloudflare, but their values were not verified;
+the publishable key is live. Keep the campaign
+n8n workflow inactive until the full Sheet-to-WhatsApp path has been checked.
+
 Retries retain the same `leadgenId`; the existing idempotency rule prevents
 a second lead or automatic message. Do not use this sample to contact anyone.
 

@@ -5,24 +5,30 @@ import {
   EmbeddedCheckoutProvider,
 } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
+import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { AD_EARLY_START_STATEMENT } from "@/config/ad-checkout-consent";
 import { WEB_CONSENT_STATEMENT } from "@/config/consent-statements";
 import type { PaidAdOffer } from "@/lib/marketing/ad-offer";
+import type { AdCheckoutMode } from "@/lib/marketing/ad-page-access";
 
 export function AdCheckoutForm({
   offer,
   token,
   prefill,
+  checkoutMode = "test",
 }: {
   offer: PaidAdOffer;
   token?: string;
   prefill?: { name: string; email: string; phone: string };
+  checkoutMode?: AdCheckoutMode;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [consent, setConsent] = useState(false);
+  const [earlyStart, setEarlyStart] = useState(false);
   const [clientSecret, setClientSecret] = useState("");
   const [publishableKey, setPublishableKey] = useState("");
   const stripe = useMemo(
@@ -37,13 +43,21 @@ export function AdCheckoutForm({
       setError("Please tick the consent box before continuing.");
       return;
     }
+    if (checkoutMode === "live" && !earlyStart) {
+      setError("Please confirm that you want us to start work after payment.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
       const response = await fetch("/api/ad-checkout/start", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ offer, ...(token ? { token } : { consent }) }),
+        body: JSON.stringify({
+          offer,
+          ...(token ? { token } : { consent }),
+          ...(checkoutMode === "live" ? { earlyStart } : {}),
+        }),
       });
       const result = (await response.json()) as {
         clientSecret?: string;
@@ -87,6 +101,27 @@ export function AdCheckoutForm({
               <label htmlFor="ad-consent">{WEB_CONSENT_STATEMENT.text}</label>
             </div>
           )}
+          {checkoutMode === "live" && (
+            <div className="flex items-start gap-3 text-sm leading-relaxed text-muted-foreground">
+              <Checkbox
+                id="ad-early-start"
+                className="mt-1"
+                checked={earlyStart}
+                onCheckedChange={(value) => setEarlyStart(value === true)}
+              />
+              <label htmlFor="ad-early-start">{AD_EARLY_START_STATEMENT}</label>
+            </div>
+          )}
+          {checkoutMode === "live" && (
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {`You can cancel within 14 days for a full refund. We also refund your full ${price} fee if you are ineligible or HMRC's final refund is less than the fee.`}{" "}
+              See the{" "}
+              <Link className="underline underline-offset-4" href="/terms">
+                Terms and refund policy
+              </Link>{" "}
+              for the claim process.
+            </p>
+          )}
           {error && (
             <p className="text-sm text-destructive" role="alert">
               {error}
@@ -116,7 +151,9 @@ export function AdCheckoutForm({
         </EmbeddedCheckoutProvider>
       )}
       <p className="mt-5 text-center text-xs text-muted-foreground">
-        Stripe test payment. No real money is taken in this preview.
+        {checkoutMode === "live"
+          ? "Your card payment is processed securely by Stripe."
+          : "Stripe test payment. No real money is taken in this preview."}
       </p>
     </div>
   );
