@@ -1,8 +1,8 @@
 # £49 / £149 ad offer launch
 
-The code supports live Stripe Checkout, but production entry is closed while
-`AD_CHECKOUT_LIVE_ENABLED` is `false`. The Campaign 3 n8n workflow is a separate
-switch and stays inactive until the production payment path has been checked.
+The production release enables the paid pages for controlled live Checkout QA.
+The Campaign 3 n8n workflow is a separate switch and stays inactive until the
+production payment path has been checked.
 
 ## Before opening checkout
 
@@ -28,11 +28,12 @@ switch and stays inactive until the production payment path has been checked.
    document and question access must close after that status change. A return
    guide already issued before a later refund may remain accessible as a
    customer record; do not describe a refund as erasing it.
-5. Only after these checks, set production `AD_CHECKOUT_LIVE_ENABLED` to `true`
-   and deploy. Check the public paid pages, checkout start, completion and
-   webhook event deliveries. Keep the Campaign 3 n8n workflow off until the
-   first whole-row Sheet trigger, ad-specific WhatsApp button and destination
-   are verified with a controlled lead.
+5. If a controlled charge or refund fails, set production
+   `AD_CHECKOUT_LIVE_ENABLED` to `false` and redeploy before sending lead
+   traffic. Once both offers pass, check the public paid pages, checkout start,
+   completion and webhook event deliveries. Keep the Campaign 3 n8n workflow
+   off until the first whole-row Sheet trigger, ad-specific WhatsApp button
+   and destination are verified with a controlled lead.
 
 ## Cancelling and refunding an ad purchase
 
