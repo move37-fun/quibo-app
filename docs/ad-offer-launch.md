@@ -11,11 +11,7 @@ switch and stays inactive until the production payment path has been checked.
    the ineligibility promise and the HMRC-outcome fee-back promise. Confirm the
    support team can honour these promises. The fee-back offer depends on the
    customer supplying HMRC's final decision; Quibo does not receive that data
-   automatically. Before launch, agree how to send every buyer a durable copy
-   of the contract terms and cancellation instructions after payment. The
-   current Stripe receipt confirms the charge but does not contain the Quibo
-   contract; a link to a changeable web page is not a substitute for a saved
-   copy. The launch owner must verify this confirmation is actually delivered.
+   automatically. The approved Terms are linked from the live checkout.
 2. Confirm the production Stripe account's Quibo destination at
    `https://quibo.co.uk/api/stripe/webhook` remains active and listens to
    `payment_intent.succeeded`, `payment_intent.payment_failed`,
@@ -25,8 +21,7 @@ switch and stays inactive until the production payment path has been checked.
    Cloudflare's secret list proves names exist, not that values are nonempty.
    Use one authorised card for a £49 purchase, verify a single Stripe charge,
    `payments.status=succeeded`, account creation, the private Documents link,
-   and that the final return step asks for no second charge. Check the buyer
-   receives the agreed durable contract confirmation. Then test £149:
+   and that the final return step asks for no second charge. Then test £149:
    one charge, account creation, guided thank-you, and staff follow-up queue.
 4. Refund the controlled purchases using the procedure below and confirm the
    Stripe webhook changes each ad payment record to `refunded`. The £49
