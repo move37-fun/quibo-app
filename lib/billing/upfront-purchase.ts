@@ -11,6 +11,40 @@ export interface UpfrontPurchase {
   paymentIntentId: string;
 }
 
+/** Reconcile a confirmed full Stripe refund with the access gate. */
+export async function recordAdPurchaseRefund(input: {
+  paymentIntentId: string;
+  amountPence: number;
+  currency: string;
+}): Promise<"updated" | "ignored" | "unavailable"> {
+  const db = getServiceSupabase();
+  if (!db) return "unavailable";
+  const { data: payment, error } = await db
+    .from("payments")
+    .select("id, cohort, amount_pence, currency, status")
+    .eq("stripe_payment_intent_id", input.paymentIntentId)
+    .maybeSingle();
+  if (error) return "unavailable";
+  if (
+    !payment ||
+    (payment.cohort !== AD_OFFER.upfront_49.cohort &&
+      payment.cohort !== AD_OFFER.guided_149.cohort) ||
+    payment.amount_pence !== input.amountPence ||
+    payment.currency !== input.currency ||
+    payment.status === "refunded"
+  )
+    return "ignored";
+  if (payment.status !== "succeeded") return "unavailable";
+  const { data: updated, error: updateError } = await db
+    .from("payments")
+    .update({ status: "refunded", updated_at: new Date().toISOString() })
+    .eq("id", payment.id)
+    .eq("status", "succeeded")
+    .select("id")
+    .maybeSingle();
+  return updateError || !updated ? "unavailable" : "updated";
+}
+
 /** A paid ad purchase exists before the customer's return is prepared. */
 export async function upfrontPurchaseForLead(
   leadId: string,

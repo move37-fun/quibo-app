@@ -206,8 +206,8 @@ production Sheet workflow.
 The paid pages now have an explicit `AD_CHECKOUT_LIVE_ENABLED` runtime switch.
 It is `false` in production and the staging pages still require test Stripe keys.
 The live switch can be set to `true` only after the £49/£149 refund and cancellation
-terms are approved and published, the production Stripe endpoint subscribes to
-`checkout.session.completed`, and a controlled live purchase confirms the
+terms are approved and published, the production Stripe endpoint's five event
+subscriptions are confirmed, and a controlled live purchase confirms the
 purchase record and correct destination. The production Stripe secret and webhook
 secret names are present in Cloudflare, but their values were not verified;
 the publishable key is live. Keep the campaign

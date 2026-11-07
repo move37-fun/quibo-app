@@ -95,6 +95,17 @@ describe("ad embedded checkout", () => {
     expect(h.sessionCreate).not.toHaveBeenCalled();
   });
 
+  it("requires an explicit request to begin live service", async () => {
+    h.baseUrl = "https://quibo.co.uk";
+    h.liveEnabled = "true";
+    h.secretKey = "sk_live_example";
+    h.publishableKey = "pk_live_example";
+    expect(
+      (await POST(request({ offer: "upfront_49", consent: true }))).status,
+    ).toBe(400);
+    expect(h.sessionCreate).not.toHaveBeenCalled();
+  });
+
   it("starts live checkout with matching live keys after enablement", async () => {
     h.baseUrl = "https://quibo.co.uk";
     h.liveEnabled = "true";
@@ -105,13 +116,17 @@ describe("ad embedded checkout", () => {
       client_secret: "cs_live_secret",
     });
     const response = await POST(
-      request({ offer: "upfront_49", consent: true }),
+      request({ offer: "upfront_49", consent: true, earlyStart: true }),
     );
     expect(response.status).toBe(201);
     expect(await response.json()).toMatchObject({
       publishableKey: "pk_live_example",
     });
     expect(h.sessionCreate).toHaveBeenCalledOnce();
+    expect(h.sessionCreate.mock.calls[0]?.[0]?.metadata).toMatchObject({
+      earlyStartVersion: "2026-11-06-v1",
+      earlyStartAt: expect.any(String),
+    });
   });
 
   it("refuses a test secret key on production", async () => {
