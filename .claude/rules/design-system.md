@@ -10,6 +10,8 @@ paths:
 
 # Design System and Styling
 
+**Putting stock-photo provenance or internal placeholder notes below a customer-facing offer hero** → makes the page look unfinished and distracts from the offer → keep provenance in code or internal documentation, and review the hero with and without a configured video before release. The poster may say "Video coming soon" while no video exists; the photographer credit does not belong beneath it.
+
 **Admin surfaces (21 October 2026).** Follow the [Shadcn Studio AdminCN reference](https://shadcn-nextjs-admincn-admin-template.vercel.app/apps/users/list): a single canvas using Quibo’s existing theme colours for pages, cards, tables, forms, evidence and messages, with a distinct sidebar. Keep themed tab bars and active tabs, filled actions, status badges, charts and transient interaction feedback. `.admin-theme` owns this palette, mirrored by `ADMIN_SURFACE` in `config/theme.ts`; its light and dark tokens also reach body-portalled controls through `body:has(.admin-theme)`. Keep customer surfaces on the existing brand palette. The reference guides surface hierarchy, not colour selection: do not introduce cooler grey or zinc tokens for admin. Add semantic slots to shared customer/admin elements when an admin-only surface override is needed; never strip all backgrounds or redefine `--muted` to the canvas, which would erase status and hover feedback.
 
 > Deep-reference detail moved out of [CLAUDE.md](../../CLAUDE.md) to keep it lean.

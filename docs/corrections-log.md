@@ -499,3 +499,13 @@ dynamic private-link button. The routing configuration now uses
 payment behavior. Those journeys subsequently landed on `develop` behind a
 staging-only gate; this branch combines them with exact ad routing and keeps
 the Sheet workflow inactive until the combined paths can be tested.
+
+### 8 November 2026: remove internal stock-photo caption from offer heroes
+
+The £49 and £149 offer pages displayed "Video placeholder: illustrative stock
+photograph by Ron Lach via Pexels, not a Quibo customer" beneath the hero while
+no video URL was configured. Gabriel questioned why a customer-facing campaign
+page showed that internal note. The caption was removed from the rendered page;
+the photo source remains in a code comment. Desktop and mobile views of both
+offer pages were checked without the caption. The live rule is in
+`.claude/rules/design-system.md`.
