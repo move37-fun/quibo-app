@@ -26,6 +26,7 @@ export function OfferHeroMedia({ url }: { url?: string | null }) {
 
   const poster = (
     <>
+      {/* Placeholder stock photo by Ron Lach via Pexels. */}
       <Image
         alt=""
         className="object-cover opacity-30"
@@ -62,12 +63,6 @@ export function OfferHeroMedia({ url }: { url?: string | null }) {
           {poster}
         </div>
       )}
-      {!video ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          Video placeholder: illustrative stock photograph by Ron Lach via
-          Pexels, not a Quibo customer.
-        </p>
-      ) : null}
     </>
   );
 }
