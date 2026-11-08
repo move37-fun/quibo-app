@@ -24,8 +24,7 @@ export function AdCheckoutPage({
     <main className="min-h-dvh bg-background text-foreground">
       {checkoutMode === "test" && (
         <div className="bg-foreground px-4 py-2 text-center text-xs font-semibold text-background">
-          Stripe sandbox payment test. Test cards only. Offer terms are under
-          review.
+          Stripe sandbox payment test. Test cards only.
         </div>
       )}
       <Navbar ctaHref={offerHref} ctaLabel="Back to offer" />

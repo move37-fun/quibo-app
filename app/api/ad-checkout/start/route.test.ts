@@ -109,7 +109,7 @@ describe("ad embedded checkout", () => {
   it("starts live checkout with matching live keys after enablement", async () => {
     h.baseUrl = "https://quibo.co.uk";
     h.liveEnabled = "true";
-    h.secretKey = "sk_live_example";
+    h.secretKey = "rk_live_example";
     h.publishableKey = "pk_live_example";
     h.sessionCreate.mockResolvedValue({
       id: "cs_live_1",
@@ -127,6 +127,10 @@ describe("ad embedded checkout", () => {
       earlyStartVersion: "2026-11-06-v1",
       earlyStartAt: expect.any(String),
     });
+    expect(h.sessionCreate.mock.calls[0]?.[0]?.adaptive_pricing).toEqual({
+      enabled: false,
+    });
+    expect(h.sessionCreate.mock.calls[0]?.[0]?.locale).toBe("en-GB");
   });
 
   it("refuses a test secret key on production", async () => {

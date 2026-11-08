@@ -14,6 +14,7 @@ import { readEnv } from "@/lib/env";
 import { getLeadStore } from "@/lib/leads/store";
 import { AD_OFFER, isPaidAdOffer } from "@/lib/marketing/ad-offer";
 import { adCheckoutMode, canShowAdPage } from "@/lib/marketing/ad-page-access";
+import { stripeServerKeyMatchesMode } from "@/lib/stripe/key-mode";
 import { getStripe } from "@/lib/stripe/server";
 
 export const dynamic = "force-dynamic";
@@ -48,7 +49,7 @@ export async function POST(request: NextRequest) {
   const stripe = getStripe();
   if (
     !mode ||
-    !secretKey?.startsWith(`sk_${mode}_`) ||
+    !stripeServerKeyMatchesMode(secretKey, mode) ||
     !publishableKey?.startsWith(`pk_${mode}_`) ||
     !stripe
   )
@@ -134,6 +135,11 @@ export async function POST(request: NextRequest) {
     const session = await stripe.checkout.sessions.create({
       ui_mode: "embedded_page",
       mode: "payment",
+      locale: "en-GB",
+      // The offer and fulfillment are fixed in GBP. Adaptive Pricing can
+      // present EUR to a visitor abroad and make the paid session fail the
+      // currency check after charging them.
+      adaptive_pricing: { enabled: false },
       allowed_payment_method_types: ["card"],
       customer_creation: origin === "google" ? "always" : undefined,
       customer: customerId,
