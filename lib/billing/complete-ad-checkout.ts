@@ -20,6 +20,7 @@ import {
   type PaidAdOffer,
 } from "@/lib/marketing/ad-offer";
 import { adCheckoutMode } from "@/lib/marketing/ad-page-access";
+import { stripeServerKeyMatchesMode } from "@/lib/stripe/key-mode";
 import { getStripe } from "@/lib/stripe/server";
 
 export type CompleteAdCheckoutResult =
@@ -37,7 +38,7 @@ export async function completeAdCheckout(
   if (
     !mode ||
     !sessionId.startsWith(`cs_${mode}_`) ||
-    !readEnv("STRIPE_SECRET_KEY")?.startsWith(`sk_${mode}_`)
+    !stripeServerKeyMatchesMode(readEnv("STRIPE_SECRET_KEY"), mode)
   )
     return { kind: "invalid" };
   const stripe = getStripe();
