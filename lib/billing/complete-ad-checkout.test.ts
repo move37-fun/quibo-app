@@ -101,7 +101,7 @@ beforeEach(() => {
 describe("paid ad checkout fulfillment", () => {
   it("fulfills a live paid session even after new checkout is disabled", async () => {
     h.baseUrl = "https://quibo.co.uk";
-    h.secretKey = "sk_live_example";
+    h.secretKey = "rk_live_example";
     h.session = {
       ...h.session,
       id: "cs_live_1",

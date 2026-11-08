@@ -137,8 +137,8 @@ export function UpfrontOfferLandingPage({
       {checkoutMode === "test" && (
         <div className="bg-foreground px-4 py-2 text-center text-xs font-semibold text-background">
           {paidOffer
-            ? "Stripe sandbox preview. Test cards only. The upfront and fee-back terms are still under review."
-            : "Internal concept preview. No payment is taken here. The upfront and fee-back terms are not yet live."}
+            ? "Stripe sandbox preview. Test cards only."
+            : "Internal concept preview. No payment is taken here."}
         </div>
       )}
 
