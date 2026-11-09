@@ -101,9 +101,9 @@
         // LIVE Supabase project (quibo-live).
         "SUPABASE_URL": "https://symmsokstcriudmhjdna.supabase.co",
         "BASE_URL": "https://quibo.co.uk",
-        // Paid ad pages and checkout remain closed until the £49/£149 terms,
-        // fee-back policy and live Stripe Checkout webhook are approved.
-        "AD_CHECKOUT_LIVE_ENABLED": "false",
+        // Keep the production paid pages available for controlled live Checkout QA.
+        // If a controlled charge or refund fails, disable this before sending ad traffic.
+        "AD_CHECKOUT_LIVE_ENABLED": "true",
         // Direct Meta account, production phone and dedicated system-user token
         // were verified on 22 Oct 2026. The production phone callback is configured
         // after this Worker deploy; the staging phone override stays untouched.
