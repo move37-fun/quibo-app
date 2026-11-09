@@ -5,6 +5,7 @@ import { readEnv } from "@/lib/env";
 import { loadOfferEstimateForLead } from "@/lib/estimate/offer-estimate";
 import { adCheckoutMode, canShowAdPage } from "@/lib/marketing/ad-page-access";
 import { loadOfferHeroVideo } from "@/lib/marketing/offer-hero-video-store";
+import { offerVideoSource } from "@/lib/marketing/offer-video";
 
 export const dynamic = "force-dynamic";
 export const metadata = {
@@ -29,14 +30,14 @@ export default async function Page({
   if (entry?.offer !== "upfront_49") notFound();
   const result = await loadOfferEstimateForLead(entry.leadId);
   if (result.kind === "unavailable") notFound();
-  const { url } = await loadOfferHeroVideo();
+  const { url } = await loadOfferHeroVideo("upfront_49");
   return (
     <UpfrontOfferLandingPage
       checkoutMode={
         adCheckoutMode(process.env.NODE_ENV, readEnv("BASE_URL")) ?? "test"
       }
       offer="upfront_49"
-      heroVideoUrl={url}
+      heroVideoSource={offerVideoSource("upfront_49", url)}
       token={token}
       estimate={result.kind === "estimate" ? result : null}
     />

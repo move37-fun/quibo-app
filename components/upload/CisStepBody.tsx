@@ -6,6 +6,7 @@ import {
   JourneyVideoTrigger,
 } from "@/components/journey/JourneyVideo";
 import { JOURNEY_PAGE_SHELL } from "@/components/journey/shell";
+import { OfferHeroMedia } from "@/components/site/OfferHeroMedia";
 import { ParseProgressList } from "@/components/upload/ParseProgressList";
 import {
   STATEMENT_PERIOD_LABEL,
@@ -16,6 +17,7 @@ import type { ResolveTokenResult } from "@/lib/cis-documents/store";
 // erased at compile time so it never reaches the client bundle.
 import type { JourneyHeaderModel } from "@/lib/journey/header";
 import type { JourneyRailModel } from "@/lib/journey/stations";
+import type { OfferVideoSource } from "@/lib/marketing/offer-video";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 
 // Friendly, reassuring panel for an expired or already-used link (not a 404 — the link
@@ -84,6 +86,7 @@ export function CisStepBody({
   nextHref,
   documentUploadHref,
   header = null,
+  offerVideo,
 }: {
   caseId?: string | null;
   token?: string;
@@ -110,6 +113,7 @@ export function CisStepBody({
   editable?: boolean;
   nextHref?: string | null;
   documentUploadHref?: string;
+  offerVideo?: OfferVideoSource | null;
 }) {
   return (
     <JourneyVideoProvider key={caseId} caseId={caseId}>
@@ -145,6 +149,15 @@ export function CisStepBody({
             ) : null
           }
         />
+
+        {status !== "expired" && offerVideo ? (
+          <div className="mb-8">
+            <OfferHeroMedia
+              source={offerVideo}
+              label="£99 offer explainer video"
+            />
+          </div>
+        ) : null}
 
         {status === "expired" ? (
           <MessagePanel

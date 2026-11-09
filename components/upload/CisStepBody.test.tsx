@@ -60,6 +60,22 @@ const base = {
 };
 
 describe("CisStepBody", () => {
+  it("shows the £99 explainer only when supplied for a valid private case", () => {
+    const offerVideo = {
+      kind: "local" as const,
+      src: "/videos/quibo-99-explainer-v3.mp4",
+    };
+    const { rerender } = render(
+      <CisStepBody {...base} offerVideo={offerVideo} />,
+    );
+    expect(
+      screen.getByLabelText("£99 offer explainer video").getAttribute("src"),
+    ).toBe(offerVideo.src);
+    rerender(
+      <CisStepBody {...base} offerVideo={offerVideo} status="expired" />,
+    );
+    expect(screen.queryByLabelText("£99 offer explainer video")).toBeNull();
+  });
   it("renders one consolidated upload card", () => {
     render(<CisStepBody {...base} />);
     expect(screen.getByRole("group", { name: "Document upload" })).toBeTruthy();

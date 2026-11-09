@@ -5,11 +5,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { parseOfferHeroVideo } from "@/lib/marketing/offer-hero-video";
+import {
+  type MarketingOffer,
+  offerVideoSource,
+} from "@/lib/marketing/offer-video";
 
 export function OfferHeroVideoForm({
   initialUrl,
   available,
+  offer,
 }: {
+  offer: MarketingOffer;
   initialUrl: string | null;
   available: boolean;
 }) {
@@ -21,6 +27,7 @@ export function OfferHeroVideoForm({
     text: string;
   } | null>(null);
   const video = url.trim() ? parseOfferHeroVideo(url) : null;
+  const bundled = offerVideoSource(offer, null);
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -31,7 +38,7 @@ export function OfferHeroVideoForm({
       const response = await fetch("/api/admin/offer-hero-video", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: video?.url ?? null }),
+        body: JSON.stringify({ offer, url: video?.url ?? null }),
       });
       const body = await response.json();
       if (!response.ok)
@@ -41,8 +48,8 @@ export function OfferHeroVideoForm({
       setMessage({
         error: false,
         text: body.url
-          ? "Video saved. Both offer pages now show it."
-          : "Video removed. Both offer pages now show the image placeholder.",
+          ? "Video saved for this offer."
+          : "This offer now uses its bundled video.",
       });
     } catch (error) {
       setMessage({
@@ -60,9 +67,11 @@ export function OfferHeroVideoForm({
   return (
     <form onSubmit={save} className="max-w-3xl space-y-5">
       <div className="space-y-2">
-        <Label htmlFor="offer-hero-video-url">YouTube or Vimeo URL</Label>
+        <Label htmlFor={`offer-hero-video-url-${offer}`}>
+          YouTube or Vimeo URL
+        </Label>
         <Input
-          id="offer-hero-video-url"
+          id={`offer-hero-video-url-${offer}`}
           type="url"
           value={url}
           disabled={saving}
@@ -70,13 +79,16 @@ export function OfferHeroVideoForm({
             setUrl(event.target.value);
             setMessage(null);
           }}
-          aria-describedby="offer-hero-video-help"
+          aria-describedby={`offer-hero-video-help-${offer}`}
           aria-invalid={Boolean(url.trim() && !video)}
           placeholder="https://www.youtube.com/watch?v=..."
         />
-        <p id="offer-hero-video-help" className="text-sm text-muted-foreground">
-          Paste a publicly viewable video URL. Visitors click the hero image to
-          play it. Leave this blank and save to use the image placeholder.
+        <p
+          id={`offer-hero-video-help-${offer}`}
+          className="text-sm text-muted-foreground"
+        >
+          Paste a publicly viewable video URL. Leave blank to use the bundled
+          video for this offer.
         </p>
         {url.trim() && !video ? (
           <p role="alert" className="text-sm text-destructive">
@@ -124,7 +136,26 @@ export function OfferHeroVideoForm({
           allowFullScreen
           referrerPolicy="strict-origin"
         />
-      ) : null}
+      ) : (
+        <video
+          aria-label="Bundled offer video preview"
+          src={bundled.kind === "local" ? bundled.src : undefined}
+          controls
+          preload="metadata"
+          className="aspect-video w-full rounded-lg border border-border"
+        >
+          <track
+            kind="captions"
+            src={
+              bundled.kind === "local"
+                ? bundled.src.replace(/\.mp4$/, ".vtt")
+                : undefined
+            }
+            srcLang="en"
+            label="English"
+          />
+        </video>
+      )}
     </form>
   );
 }

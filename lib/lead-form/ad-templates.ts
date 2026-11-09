@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { readEnv } from "@/lib/env";
+import { isMarketingOffer } from "@/lib/marketing/offer-video";
 
 // An ad can supply only a refund template; no-figure outcomes use the shared default.
 const templateSchema = z
@@ -8,6 +9,9 @@ const templateSchema = z
     fallbackSid: z.string().trim().min(1).optional(),
     estimateSid: z.string().trim().min(1).optional(),
     offer: z.enum(["upfront_49", "guided_149"]).optional(),
+    marketingOffer: z
+      .custom<"upfront_49" | "when_ready_99" | "guided_149">(isMarketingOffer)
+      .optional(),
   })
   .refine((templates) =>
     Boolean(templates.fallbackSid || templates.estimateSid),

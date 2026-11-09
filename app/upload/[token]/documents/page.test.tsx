@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   status: "valid" as "valid" | "expired" | "used" | "not_found",
   leadId: "lead-1" as string | null,
   bankReceived: false,
+  marketingOffer: null as "when_ready_99" | null,
   // ⛔ ANNOTATED WITH THE REAL TYPE, NOT A HAND-KEPT COPY OF ITS FIELDS (FIX 7,
   // 15 Sep 2026, matching bank/page.test.tsx and the index page.test.tsx). An
   // inline structural cast listing the fields cannot drift loudly: a field
@@ -83,7 +84,12 @@ vi.mock("@/lib/leads/store", () => ({
   getLeadStore: () => ({
     taxYearFor: async () => "2025/26",
     nameFor: async () => "Dave Smith",
+    marketingOfferFor: async () => state.marketingOffer,
   }),
+}));
+
+vi.mock("@/lib/marketing/offer-hero-video-store", () => ({
+  loadOfferHeroVideo: async () => ({ url: null, available: true }),
 }));
 
 vi.mock("@/lib/events/station-visit", () => ({
@@ -122,6 +128,7 @@ beforeEach(() => {
   state.status = "valid";
   state.leadId = "lead-1";
   state.bankReceived = false;
+  state.marketingOffer = null;
   state.artefacts = {
     cisDocumentsReceived: false,
     statementBatchCount: 0,
@@ -155,6 +162,23 @@ describe("/upload/[token]/documents", () => {
     const { container } = await renderPage("tok");
     expect(within(container).getByText(/Send us your paperwork/i)).toBeTruthy();
     expect(within(container).getByTestId("document-upload-card")).toBeTruthy();
+  });
+
+  it("shows the £99 video only for an Ad1 marked lead", async () => {
+    state.stepped = true;
+    state.marketingOffer = "when_ready_99";
+    const marked = await renderPage("tok");
+    expect(
+      within(marked.container)
+        .getByLabelText("£99 offer explainer video")
+        .getAttribute("src"),
+    ).toBe("/videos/quibo-99-explainer-v3.mp4");
+    marked.unmount();
+    state.marketingOffer = null;
+    const unrelated = await renderPage("tok");
+    expect(
+      within(unrelated.container).queryByLabelText("£99 offer explainer video"),
+    ).toBeNull();
   });
 
   it("points the one card at Questions and reports persisted bank statements", async () => {

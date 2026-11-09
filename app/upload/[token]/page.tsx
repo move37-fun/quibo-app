@@ -19,6 +19,8 @@ import {
 } from "@/lib/journey/stations";
 import { getLeadStore } from "@/lib/leads/store";
 import { loadCaseProposals } from "@/lib/live-questions/case-proposals";
+import { loadOfferHeroVideo } from "@/lib/marketing/offer-hero-video-store";
+import { offerVideoSource } from "@/lib/marketing/offer-video";
 import { redirectPaidCase } from "@/lib/upload/paid-case";
 import { hasPersistedBankStatements } from "@/lib/upload/statement-presence";
 
@@ -187,6 +189,17 @@ export default async function UploadPage({
       )
     : null;
 
+  const marketingOffer = progressLeadId
+    ? await getLeadStore().marketingOfferFor(progressLeadId)
+    : null;
+  const offerVideo =
+    marketingOffer === "when_ready_99"
+      ? offerVideoSource(
+          "when_ready_99",
+          (await loadOfferHeroVideo("when_ready_99")).url,
+        )
+      : null;
+
   return (
     <main className="relative min-h-dvh overflow-hidden">
       {/* Signature glow — anchored to the very top, behind the navbar. */}
@@ -208,6 +221,7 @@ export default async function UploadPage({
           The upload manager keeps AI review visible on this page. The onward
           Questions link is enabled only after required uploads and review finish. */}
       <CisStepBody
+        offerVideo={offerVideo}
         caseId={progressLeadId}
         token={token}
         status={result.status}
