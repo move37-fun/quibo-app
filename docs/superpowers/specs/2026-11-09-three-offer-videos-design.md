@@ -42,3 +42,9 @@ Show each Campaign 3 lead the explainer for the price and service they were offe
 ## Builder choices
 
 Use the existing campaign ad mapping as the only authority for the marketing-offer marker. Name the static assets and keyed settings consistently with the existing paid-offer keys. Preserve any existing offer-video URL through migration. Keep source video files unchanged.
+
+## Follow-up: poster and classic calculator page
+
+Gabriel asked to remove the stock photograph from the video player and use a frame from each supplied video. The poster for each bundled MP4 is an unmodified frame extracted at 16 seconds, where that offer's price is visible. External URL overrides retain a neutral branded preview instead of the stock photograph.
+
+The classic calculator homepage describes the £99 service. It shows the same £99 video and admin override below the calculator and trust strip, where it does not push the primary estimate widget down on a phone. Trade calculator pages remain unchanged. The private Documents page still shows the £99 video only for a trusted Ad1 marker.

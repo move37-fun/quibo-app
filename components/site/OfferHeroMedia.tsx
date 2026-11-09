@@ -24,15 +24,36 @@ export function OfferHeroMedia({
       ? { kind: "external", url: parsed.url, embedUrl: parsed.embedUrl }
       : null);
 
-  if (video?.kind === "local")
+  if (video?.kind === "local") {
+    if (!playing)
+      return (
+        <button
+          aria-label={label}
+          className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-border bg-foreground"
+          onClick={() => setPlaying(true)}
+          type="button"
+        >
+          <Image
+            alt=""
+            className="object-cover"
+            fill
+            sizes="(max-width: 768px) 100vw, 1120px"
+            src={video.poster}
+          />
+          <span className="relative flex size-14 items-center justify-center rounded-full bg-foreground/85 text-background shadow-lg sm:size-16">
+            <Play aria-hidden className="ml-1 size-6 fill-current" />
+          </span>
+        </button>
+      );
     return (
       <video
         aria-label={label}
+        autoPlay
         className="aspect-video w-full rounded-2xl border border-border bg-foreground object-cover"
         controls
         playsInline
-        poster="/carpenter-at-work.jpg"
-        preload="metadata"
+        poster={video.poster}
+        preload="none"
         src={video.src}
       >
         <track
@@ -44,6 +65,7 @@ export function OfferHeroMedia({
         Your browser cannot play this video.
       </video>
     );
+  }
 
   if (playing && video?.kind === "external")
     return (
@@ -61,15 +83,6 @@ export function OfferHeroMedia({
 
   const poster = (
     <>
-      {/* Placeholder stock photo by Ron Lach via Pexels. */}
-      <Image
-        alt=""
-        className="object-cover opacity-30"
-        fill
-        priority
-        sizes="(max-width: 1024px) 100vw, 50vw"
-        src="/carpenter-at-work.jpg"
-      />
       <div className="relative max-w-sm">
         <span className="inline-flex items-center gap-2 rounded-full border border-background/40 px-3 py-1 text-xs font-bold uppercase tracking-widest">
           {video ? <Play aria-hidden className="size-3 fill-current" /> : null}

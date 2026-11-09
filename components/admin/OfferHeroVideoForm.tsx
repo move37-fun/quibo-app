@@ -140,6 +140,7 @@ export function OfferHeroVideoForm({
         <video
           aria-label="Bundled offer video preview"
           src={bundled.kind === "local" ? bundled.src : undefined}
+          poster={bundled.kind === "local" ? bundled.poster : undefined}
           controls
           preload="metadata"
           className="aspect-video w-full rounded-lg border border-border"
