@@ -5,7 +5,7 @@
  * on mount (see ParseProgressList.test.tsx). Stub `fetch` so that request resolves
  * quietly rather than rejecting into an unhandled promise on every render here.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CisStepBody } from "./CisStepBody";
 
@@ -60,6 +60,26 @@ const base = {
 };
 
 describe("CisStepBody", () => {
+  it("shows the £99 explainer only when supplied for a valid private case", () => {
+    const offerVideo = {
+      kind: "local" as const,
+      src: "/videos/quibo-99-explainer-v3.mp4",
+      poster: "/videos/quibo-99-explainer-v3-poster.jpg",
+    };
+    const { rerender } = render(
+      <CisStepBody {...base} offerVideo={offerVideo} />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "£99 offer explainer video" }),
+    );
+    expect(
+      screen.getByLabelText("£99 offer explainer video").getAttribute("src"),
+    ).toBe(offerVideo.src);
+    rerender(
+      <CisStepBody {...base} offerVideo={offerVideo} status="expired" />,
+    );
+    expect(screen.queryByLabelText("£99 offer explainer video")).toBeNull();
+  });
   it("renders one consolidated upload card", () => {
     render(<CisStepBody {...base} />);
     expect(screen.getByRole("group", { name: "Document upload" })).toBeTruthy();

@@ -12,6 +12,8 @@ import {
   positionFromArtifacts,
 } from "@/lib/journey/stations";
 import { getLeadStore } from "@/lib/leads/store";
+import { loadOfferHeroVideo } from "@/lib/marketing/offer-hero-video-store";
+import { offerVideoSource } from "@/lib/marketing/offer-video";
 import { getAuthorizationStore } from "@/lib/recompute/authorization-store";
 import type { CaseOwnership } from "@/lib/upload/case-ownership";
 import { redirectPaidCase } from "@/lib/upload/paid-case";
@@ -37,6 +39,17 @@ export async function CaseDocumentsPage({
       ])
     : [null, null, null, null];
   if (leadId) await recordStationVisit(leadId, "documents");
+  const marketingOffer =
+    leadId && ownership.kind === "token" && !expired
+      ? await getLeadStore().marketingOfferFor(leadId)
+      : null;
+  const offerVideo =
+    marketingOffer === "when_ready_99"
+      ? offerVideoSource(
+          "when_ready_99",
+          (await loadOfferHeroVideo("when_ready_99")).url,
+        )
+      : null;
   const stations = artifacts
     ? journeyStationsFrom(
         { kind: "known", artifacts },
@@ -57,6 +70,7 @@ export async function CaseDocumentsPage({
       />
       <Navbar />
       <CisStepBody
+        offerVideo={offerVideo}
         caseId={leadId}
         ownership={ownership}
         status={expired ? "expired" : "valid"}

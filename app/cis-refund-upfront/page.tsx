@@ -4,6 +4,7 @@ import { UpfrontOfferLandingPage } from "@/components/site/UpfrontOfferLandingPa
 import { readEnv } from "@/lib/env";
 import { adCheckoutMode, canShowAdPage } from "@/lib/marketing/ad-page-access";
 import { loadOfferHeroVideo } from "@/lib/marketing/offer-hero-video-store";
+import { offerVideoSource } from "@/lib/marketing/offer-video";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -19,14 +20,14 @@ export default async function Page() {
     )
   )
     notFound();
-  const { url } = await loadOfferHeroVideo();
+  const { url } = await loadOfferHeroVideo("upfront_49");
   return (
     <UpfrontOfferLandingPage
       checkoutMode={
         adCheckoutMode(process.env.NODE_ENV, readEnv("BASE_URL")) ?? "test"
       }
       offer="upfront_49"
-      heroVideoUrl={url}
+      heroVideoSource={offerVideoSource("upfront_49", url)}
     />
   );
 }

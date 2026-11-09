@@ -10,6 +10,7 @@ import { TrustStripFixed } from "@/components/pseo/TrustStripFixed";
 import { WhatYouCanClaim } from "@/components/pseo/WhatYouCanClaim";
 import { WorkedExample } from "@/components/pseo/WorkedExample";
 import { Footer } from "@/components/site/Footer";
+import { HomeOfferVideo } from "@/components/site/HomeOfferVideo";
 import { Navbar } from "@/components/site/Navbar";
 import { TYPICAL_REFUND_RANGE } from "@/components/site/TypicalRefundPill";
 import { Badge } from "@/components/ui/badge";
@@ -261,6 +262,9 @@ export default function Home() {
           got almost no completions — enough to push the calculator under the fold
           on a phone, which is most of this traffic. Same ordering here. */}
           <TrustStripFixed />
+
+          {/* The calculator stays above the fold; the £99 explainer supports it below. */}
+          <HomeOfferVideo />
 
           {/* ── What you can claim ─────────────────────────────────── */}
           <WhatYouCanClaim

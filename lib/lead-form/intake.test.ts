@@ -263,6 +263,16 @@ describe("runLeadFormIntake", () => {
     );
   });
 
+  it("stores a trusted presentation marker without assigning a paid billing cohort", async () => {
+    await runLeadFormIntake({ ...input, marketingOffer: "when_ready_99" });
+    expect(h.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        marketingOffer: "when_ready_99",
+        cohort: undefined,
+      }),
+    );
+  });
+
   // THE test of this task. The partial unique index leads_consent_evidence_ref_key
   // rejects the second insert; that rejection is the SIGNAL, not an error to paper over.
   it("does not message the same leadgen id twice", async () => {

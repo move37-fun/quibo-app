@@ -5,6 +5,7 @@ import { FaqSection } from "@/components/pseo/FaqSection";
 import { TrustStripFixed } from "@/components/pseo/TrustStripFixed";
 import { WhatYouCanClaim } from "@/components/pseo/WhatYouCanClaim";
 import { WorkedExample } from "@/components/pseo/WorkedExample";
+import { HomeOfferVideo } from "@/components/site/HomeOfferVideo";
 import { TYPICAL_REFUND_RANGE } from "@/components/site/TypicalRefundPill";
 import Home from "./page";
 
@@ -134,6 +135,16 @@ describe("landing page — Rich's 4 Sep 2026 layout", () => {
 
     expect(indexOfSection(tree, CalculatorSection)).toBeLessThan(
       indexOfSection(tree, TrustStripFixed),
+    );
+  });
+
+  it("keeps the £99 explainer below the calculator and above the supporting sections", () => {
+    const tree = Home();
+    expect(indexOfSection(tree, CalculatorSection)).toBeLessThan(
+      indexOfSection(tree, HomeOfferVideo),
+    );
+    expect(indexOfSection(tree, HomeOfferVideo)).toBeLessThan(
+      indexOfSection(tree, WhatYouCanClaim),
     );
   });
 
