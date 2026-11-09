@@ -28,4 +28,25 @@ it("loads a YouTube player only after the visitor clicks", () => {
   expect(iframe.getAttribute("src")).toContain(
     "youtube-nocookie.com/embed/4TYv2PhG89A",
   );
+  expect(iframe.getAttribute("referrerpolicy")).toBe("strict-origin");
+});
+
+it("plays a supplied MP4 with controls, a poster, and metadata-only preload", () => {
+  render(
+    <OfferHeroMedia
+      source={{ kind: "local", src: "/videos/quibo-99-explainer-v3.mp4" }}
+      label="Watch the £99 Quibo offer video"
+    />,
+  );
+  const video = screen.getByLabelText("Watch the £99 Quibo offer video");
+  expect(video.tagName).toBe("VIDEO");
+  expect(video.getAttribute("src")).toBe("/videos/quibo-99-explainer-v3.mp4");
+  expect(video.getAttribute("controls")).not.toBeNull();
+  expect(video.getAttribute("preload")).toBe("metadata");
+  expect(video.getAttribute("poster")).toBe("/carpenter-at-work.jpg");
+  expect(video.getAttribute("autoplay")).toBeNull();
+  const captions = video.querySelector('track[kind="captions"]');
+  expect(captions?.getAttribute("src")).toBe(
+    "/videos/quibo-99-explainer-v3.vtt",
+  );
 });

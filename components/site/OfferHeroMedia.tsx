@@ -4,13 +4,49 @@ import { Play } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import { parseOfferHeroVideo } from "@/lib/marketing/offer-hero-video";
+import type { OfferVideoSource } from "@/lib/marketing/offer-video";
 
 /** Wait for a click before loading the third-party player. */
-export function OfferHeroMedia({ url }: { url?: string | null }) {
+export function OfferHeroMedia({
+  url,
+  source,
+  label = "Play the Quibo offer video",
+}: {
+  url?: string | null;
+  source?: OfferVideoSource;
+  label?: string;
+}) {
   const [playing, setPlaying] = useState(false);
-  const video = parseOfferHeroVideo(url);
+  const parsed = source ? null : parseOfferHeroVideo(url);
+  const video: OfferVideoSource | null =
+    source ??
+    (parsed
+      ? { kind: "external", url: parsed.url, embedUrl: parsed.embedUrl }
+      : null);
 
-  if (playing && video)
+  if (video?.kind === "local")
+    return (
+      <video
+        aria-label={label}
+        className="aspect-video w-full rounded-2xl border border-border bg-foreground object-cover"
+        controls
+        playsInline
+        poster="/carpenter-at-work.jpg"
+        preload="metadata"
+        src={video.src}
+      >
+        <track
+          default
+          kind="captions"
+          label="English"
+          src={video.src.replace(/\.mp4$/, ".vtt")}
+          srcLang="en"
+        />
+        Your browser cannot play this video.
+      </video>
+    );
+
+  if (playing && video?.kind === "external")
     return (
       <div className="aspect-video overflow-hidden rounded-2xl border border-border bg-foreground">
         <iframe
@@ -52,7 +88,7 @@ export function OfferHeroMedia({ url }: { url?: string | null }) {
       {video ? (
         <button
           type="button"
-          aria-label="Play the Quibo offer video"
+          aria-label={label}
           onClick={() => setPlaying(true)}
           className="relative flex aspect-video w-full items-end overflow-hidden rounded-2xl border border-border bg-foreground p-6 text-left text-background sm:p-8"
         >
