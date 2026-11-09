@@ -49,4 +49,5 @@ it("plays a supplied MP4 with controls, a poster, and metadata-only preload", ()
   expect(captions?.getAttribute("src")).toBe(
     "/videos/quibo-99-explainer-v3.vtt",
   );
+  expect(captions?.hasAttribute("default")).toBe(false);
 });

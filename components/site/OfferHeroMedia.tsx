@@ -36,7 +36,6 @@ export function OfferHeroMedia({
         src={video.src}
       >
         <track
-          default
           kind="captions"
           label="English"
           src={video.src.replace(/\.mp4$/, ".vtt")}

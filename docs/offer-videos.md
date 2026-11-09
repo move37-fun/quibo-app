@@ -8,7 +8,7 @@ The three launch videos are bundled with Quibo and play in the matching flows:
 | Ad1 £99 when ready | `quibo-99-explainer-v3.mp4` | Private Documents page for new Ad1 leads |
 | Ad3 £149 guided | `quibo-149-explainer-v4.mp4` | £149 public and private offer page |
 
-Each MP4 has an English caption file beside it in `public/videos`. Playback requires a click and uses browser controls. The separate **Admin → Offer hero video** controls accept optional YouTube or Vimeo URLs. An empty field uses that offer's bundled MP4; saving one field does not change the others. Changes to URL overrides appear without a deployment. Replacing a bundled MP4 requires a deployment.
+Each MP4 has an English caption file beside it in `public/videos`. Captions are off by default and available through the browser's video controls. Playback requires a click and uses browser controls. The separate **Admin → Offer hero video** controls accept optional YouTube or Vimeo URLs. An empty field uses that offer's bundled MP4; saving one field does not change the others. Changes to URL overrides appear without a deployment. Replacing a bundled MP4 requires a deployment.
 
 Apply `20261109111116_offer_hero_videos.sql` before deploying the worker. It copies the previous shared URL into both paid-offer settings, preserving the current video until staff clears either override. Apply `20261109111125_lead_marketing_offer.sql` next. It adds a nullable lead presentation marker and updates the atomic lead-creation function to persist it. The marker is selected only from the server-side `LEAD_FORM_AD_TEMPLATES` map. Unknown ads and older leads have no marker; they keep the existing default WhatsApp path and do not show the £99 video. Billing cohorts are independent.
 
