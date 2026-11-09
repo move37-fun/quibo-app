@@ -5,7 +5,7 @@
  * on mount (see ParseProgressList.test.tsx). Stub `fetch` so that request resolves
  * quietly rather than rejecting into an unhandled promise on every render here.
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CisStepBody } from "./CisStepBody";
 
@@ -68,9 +68,6 @@ describe("CisStepBody", () => {
     };
     const { rerender } = render(
       <CisStepBody {...base} offerVideo={offerVideo} />,
-    );
-    fireEvent.click(
-      screen.getByRole("button", { name: "£99 offer explainer video" }),
     );
     expect(
       screen.getByLabelText("£99 offer explainer video").getAttribute("src"),

@@ -1,12 +1,11 @@
 "use client";
 
 import { Play } from "lucide-react";
-import Image from "next/image";
 import { useState } from "react";
 import { parseOfferHeroVideo } from "@/lib/marketing/offer-hero-video";
 import type { OfferVideoSource } from "@/lib/marketing/offer-video";
 
-/** Wait for a click before loading the third-party player. */
+/** Autoplay bundled videos muted; wait for a click before loading third-party players. */
 export function OfferHeroMedia({
   url,
   source,
@@ -25,35 +24,16 @@ export function OfferHeroMedia({
       : null);
 
   if (video?.kind === "local") {
-    if (!playing)
-      return (
-        <button
-          aria-label={label}
-          className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-2xl border border-border bg-foreground"
-          onClick={() => setPlaying(true)}
-          type="button"
-        >
-          <Image
-            alt=""
-            className="object-cover"
-            fill
-            sizes="(max-width: 768px) 100vw, 1120px"
-            src={video.poster}
-          />
-          <span className="relative flex size-14 items-center justify-center rounded-full bg-foreground/85 text-background shadow-lg sm:size-16">
-            <Play aria-hidden className="ml-1 size-6 fill-current" />
-          </span>
-        </button>
-      );
     return (
       <video
         aria-label={label}
         autoPlay
         className="aspect-video w-full rounded-2xl border border-border bg-foreground object-cover"
         controls
+        muted
         playsInline
         poster={video.poster}
-        preload="none"
+        preload="metadata"
         src={video.src}
       >
         <track
