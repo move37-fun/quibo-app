@@ -17,6 +17,10 @@ import { STATEMENT_PERIOD_LABEL } from "@/config/uploads";
 import { formatGBP } from "@/lib/format";
 import { AD_OFFER, type PaidAdOffer } from "@/lib/marketing/ad-offer";
 import type { AdCheckoutMode } from "@/lib/marketing/ad-page-access";
+import {
+  type OfferVideoSource,
+  offerVideoSource,
+} from "@/lib/marketing/offer-video";
 
 type OfferKind = "return-preparation" | "guided" | PaidAdOffer;
 
@@ -39,12 +43,14 @@ export function UpfrontOfferLandingPage({
   estimate,
   token,
   heroVideoUrl,
+  heroVideoSource,
   checkoutMode = "test",
 }: {
   offer: OfferKind;
   estimate?: { low: number; high: number } | null;
   token?: string;
   heroVideoUrl?: string | null;
+  heroVideoSource?: OfferVideoSource;
   checkoutMode?: AdCheckoutMode;
 }) {
   const paidOffer: PaidAdOffer | null =
@@ -204,7 +210,16 @@ export function UpfrontOfferLandingPage({
             )}
           </div>
           <div className="lg:col-span-6">
-            <OfferHeroMedia url={heroVideoUrl} />
+            <OfferHeroMedia
+              source={
+                heroVideoSource ??
+                (paidOffer
+                  ? offerVideoSource(paidOffer, heroVideoUrl ?? null)
+                  : undefined)
+              }
+              url={heroVideoUrl}
+              label={`${price} offer explainer video`}
+            />
           </div>
         </div>
       </section>

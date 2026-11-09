@@ -36,6 +36,7 @@ import { LEAD_FORM_PRODUCT, LEAD_FORM_SOURCE } from "@/lib/lead-form/source";
 import type { ConsentProvenance } from "@/lib/leads/consent-provenance";
 import { getLeadStore } from "@/lib/leads/store";
 import { AD_OFFER, type PaidAdOffer } from "@/lib/marketing/ad-offer";
+import type { MarketingOffer } from "@/lib/marketing/offer-video";
 // The template routing, the consent gates and the outbound record all moved to this
 // one module on 22 Sep 2026 so web capture could reuse them rather than copy them.
 import { sendIntakeLink } from "@/lib/whatsapp/intake-send";
@@ -45,6 +46,8 @@ export interface LeadFormIntakeInput {
   adTemplates?: AdTemplates;
   /** Trusted n8n campaign offer. Absent keeps the existing pay-at-end journey. */
   offer?: PaidAdOffer;
+  /** Server-selected presentation only; never chooses a price. */
+  marketingOffer?: MarketingOffer;
   /** Meta's own id for the submission — the consent evidence, and the idempotency key. */
   leadgenId: string;
   name: string;
@@ -160,6 +163,7 @@ export async function runLeadFormIntake(
     product: LEAD_FORM_PRODUCT,
     source: LEAD_FORM_SOURCE,
     cohort: input.offer ? AD_OFFER[input.offer].cohort : undefined,
+    marketingOffer: input.marketingOffer,
     // Attribution comes from the caller; the consent provenance below never does.
     campaign: input.campaign,
     ref: input.ref,

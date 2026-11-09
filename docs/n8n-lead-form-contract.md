@@ -62,11 +62,12 @@ supplied; that is a configuration failure, not an unknown ad. Other forms
 retain the legacy template routing. The map is separate
 from `LEAD_FORM_CONSENT_CONFIG`; both must be configured for the finalized form.
 
-Staff can change the video shared by the £49 and £149 offer-page heroes at
-`/admin/offer-hero-video` without a deployment. Paste a publicly viewable YouTube
-or Vimeo URL and save. Clearing the URL restores the stock-image placeholder.
-The video player loads only after a visitor clicks the hero. This setting is
-separate from `/admin/journey-video`, which controls the customer walkthrough.
+Staff can change each offer video at `/admin/offer-hero-video` without a deployment.
+Paste a publicly viewable YouTube or Vimeo URL and save. Clearing a URL restores
+that offer's bundled MP4 and a still from it. The £99 setting also controls the
+classic calculator homepage. The video player loads only after a visitor clicks
+the still. This setting is separate from `/admin/journey-video`, which controls
+the customer walkthrough.
 
 The form's contact-information statement shown in Meta on November 6, 2026 was:
 "We’ll send your estimate by WhatsApp to the phone number below. By submitting,

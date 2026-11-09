@@ -274,6 +274,10 @@ export async function POST(request: Request) {
       ? { adTemplates: adSelection.templates }
       : {}),
     offer: selectedOffer,
+    marketingOffer:
+      adSelection?.status === "selected"
+        ? adSelection.templates.marketingOffer
+        : undefined,
   });
 
   if (result.status === "refused") {
