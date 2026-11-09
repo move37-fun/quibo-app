@@ -8,7 +8,7 @@
  * must hand off to the flag-off Documents page when `TOKEN_JOURNEY_STEPPED` is
  * off, and render the consolidated Documents station when it is on.
  */
-import { cleanup, fireEvent, render, within } from "@testing-library/react";
+import { cleanup, render, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JourneyArtifacts } from "@/lib/journey/stations";
 
@@ -168,11 +168,6 @@ describe("/upload/[token]/documents", () => {
     state.stepped = true;
     state.marketingOffer = "when_ready_99";
     const marked = await renderPage("tok");
-    fireEvent.click(
-      within(marked.container).getByRole("button", {
-        name: "£99 offer explainer video",
-      }),
-    );
     expect(
       within(marked.container)
         .getByLabelText("£99 offer explainer video")
