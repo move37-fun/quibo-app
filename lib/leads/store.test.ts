@@ -117,6 +117,22 @@ describe("SupabaseLeadStore.save", () => {
     expect(await store.save(lead)).toEqual({ ok: true, id: "new-id" });
   });
 
+  it("passes the presentation marker to the atomic capture RPC separately from cohort", async () => {
+    let captured: Record<string, unknown> | undefined;
+    const store = new SupabaseLeadStore(
+      fakeClient(null, null, (args) => {
+        captured = args;
+      }),
+    );
+    await store.save({ ...lead, marketingOffer: "when_ready_99" });
+    expect(
+      (captured?.["p_lead"] as Record<string, unknown>)?.marketing_offer,
+    ).toBe("when_ready_99");
+    expect(
+      (captured?.["p_lead"] as Record<string, unknown>)?.cohort,
+    ).toBeNull();
+  });
+
   it("passes question answers to the atomic capture RPC without copying identity", async () => {
     let inserted: Record<string, unknown> = {};
     const store = new SupabaseLeadStore(

@@ -1,8 +1,8 @@
 # £49 / £149 ad offer launch
 
-The production release enables the paid pages for controlled live Checkout QA.
-The Campaign 3 n8n workflow is a separate switch and stays inactive until the
-production payment path has been checked.
+The production paid pages are open for controlled live Checkout QA. The Campaign 3
+n8n workflow is active and has processed controlled Sheet rows. Do not send ad
+traffic until the payment and actual Meta form delivery paths are verified.
 
 ## Before opening checkout
 
@@ -31,9 +31,8 @@ production payment path has been checked.
 5. If a controlled charge or refund fails, set production
    `AD_CHECKOUT_LIVE_ENABLED` to `false` and redeploy before sending lead
    traffic. Once both offers pass, check the public paid pages, checkout start,
-   completion and webhook event deliveries. Keep the Campaign 3 n8n workflow
-   off until the first whole-row Sheet trigger, ad-specific WhatsApp button
-   and destination are verified with a controlled lead.
+   completion and webhook event deliveries. Verify an actual Meta form lead
+   reaches the Sheet and active n8n workflow before publishing the ads.
 
 ## Cancelling and refunding an ad purchase
 

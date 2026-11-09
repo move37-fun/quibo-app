@@ -29,6 +29,8 @@ import { getServiceSupabase } from "@/lib/supabase/server";
 import type { StoredAuthorizeCode } from "@/lib/upload/authorize-code";
 
 export interface Lead {
+  /** Trusted Meta ad presentation marker; independent of billing cohort. */
+  marketingOffer?: import("@/lib/marketing/offer-video").MarketingOffer;
   /** Trade product the lead came from, e.g. "plumber". */
   product: string;
   /**
@@ -263,6 +265,9 @@ function isDuplicateEvidenceRef(error: {
 
 export interface LeadStore {
   save(lead: Lead): Promise<SaveLeadResult>;
+  marketingOfferFor(
+    leadId: string,
+  ): Promise<import("@/lib/marketing/offer-video").MarketingOffer | null>;
   /**
    * The lead's billing cohort, or null when it has none / the lead is unknown.
    *
@@ -540,6 +545,12 @@ class MemoryLeadStore implements LeadStore {
     return this.leads.find((l) => l.id === leadId)?.cohort ?? null;
   }
 
+  async marketingOfferFor(
+    leadId: string,
+  ): Promise<import("@/lib/marketing/offer-video").MarketingOffer | null> {
+    return this.leads.find((l) => l.id === leadId)?.marketingOffer ?? null;
+  }
+
   async emailFor(leadId: string): Promise<string | null> {
     return this.leads.find((l) => l.id === leadId)?.email ?? null;
   }
@@ -756,6 +767,7 @@ export class SupabaseLeadStore implements LeadStore {
           tax_year_source: lead.taxYearSource ?? null,
           tax_region: lead.taxRegion ?? null,
           cohort: lead.cohort ?? null,
+          marketing_offer: lead.marketingOffer ?? null,
         },
         p_payload: {
           version: 1,
@@ -845,6 +857,26 @@ export class SupabaseLeadStore implements LeadStore {
       return null;
     }
     return (data?.cohort as string | null) ?? null;
+  }
+
+  async marketingOfferFor(
+    leadId: string,
+  ): Promise<import("@/lib/marketing/offer-video").MarketingOffer | null> {
+    const { data, error } = await this.client
+      .from("leads")
+      .select("marketing_offer")
+      .eq("id", leadId)
+      .eq("is_test", false)
+      .maybeSingle();
+    if (error) {
+      console.error("[leads] marketing offer lookup failed", error.message);
+      return null;
+    }
+    return data?.marketing_offer === "upfront_49" ||
+      data?.marketing_offer === "when_ready_99" ||
+      data?.marketing_offer === "guided_149"
+      ? data.marketing_offer
+      : null;
   }
 
   /**

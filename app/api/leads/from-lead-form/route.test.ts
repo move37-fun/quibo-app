@@ -86,6 +86,41 @@ describe("form-based intake without import batches", () => {
     );
   });
 
+  it("passes a £99 presentation marker only from the trusted Ad1 map", async () => {
+    h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
+      version: "v1",
+      forms: {
+        "f:1": {
+          statement: "WhatsApp about your claim.",
+          statementSource: "meta_form_definition",
+          whatsappNamedInConsent: true,
+        },
+      },
+    });
+    h.env.LEAD_FORM_AD_FORM_ID = "f:1";
+    h.env.LEAD_FORM_AD_TEMPLATES = JSON.stringify({
+      ads: {
+        "101": {
+          estimateSid: "meta:lead_form_intake_refund_99_v1:en",
+          marketingOffer: "when_ready_99",
+        },
+      },
+    });
+    const res = await POST(
+      authed(
+        SECRET,
+        validBody({ batchId: undefined, formId: "f:1", adId: "101" }),
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(h.runLeadFormIntake).toHaveBeenCalledWith(
+      expect.objectContaining({
+        marketingOffer: "when_ready_99",
+        offer: undefined,
+      }),
+    );
+  });
+
   it("derives the paid offer from the exact ad map", async () => {
     h.env.LEAD_FORM_CONSENT_CONFIG = JSON.stringify({
       version: "v1",

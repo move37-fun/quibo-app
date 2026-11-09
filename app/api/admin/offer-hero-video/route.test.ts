@@ -35,15 +35,18 @@ it("requires an admin before changing the video", async () => {
     ok: false,
     response: new Response(null, { status: 403 }),
   });
-  expect((await PUT(request({ url: null }))).status).toBe(403);
+  expect((await PUT(request({ offer: "upfront_49", url: null }))).status).toBe(
+    403,
+  );
   expect(mocks.save).not.toHaveBeenCalled();
 });
 
 it.each([
   {},
-  { url: "javascript:alert(1)" },
-  { url: "https://evil.test/embed" },
-  { url: "https://onedrive.live.com/embed?resid=123" },
+  { offer: "unknown", url: null },
+  { offer: "upfront_49", url: "javascript:alert(1)" },
+  { offer: "upfront_49", url: "https://evil.test/embed" },
+  { offer: "upfront_49", url: "https://onedrive.live.com/embed?resid=123" },
 ])("rejects an unsupported URL %j", async (body) => {
   expect((await PUT(request(body))).status).toBe(400);
   expect(mocks.save).not.toHaveBeenCalled();
@@ -51,14 +54,19 @@ it.each([
 
 it("saves a normalized YouTube URL", async () => {
   const response = await PUT(
-    request({ url: "https://youtu.be/4TYv2PhG89A?si=tracking" }),
+    request({
+      offer: "guided_149",
+      url: "https://youtu.be/4TYv2PhG89A?si=tracking",
+    }),
   );
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     ok: true,
+    offer: "guided_149",
     url: "https://www.youtube.com/watch?v=4TYv2PhG89A",
   });
   expect(mocks.save).toHaveBeenCalledWith(
+    "guided_149",
     "https://www.youtube.com/watch?v=4TYv2PhG89A",
     "admin",
   );
@@ -68,14 +76,20 @@ it("saves a normalized YouTube URL", async () => {
 });
 
 it("removes the video when an admin saves an empty setting", async () => {
-  expect((await PUT(request({ url: null }))).status).toBe(200);
-  expect(mocks.save).toHaveBeenCalledWith(null, "admin");
+  expect(
+    (await PUT(request({ offer: "when_ready_99", url: null }))).status,
+  ).toBe(200);
+  expect(mocks.save).toHaveBeenCalledWith("when_ready_99", null, "admin");
 });
 
 it("does not claim success when persistence fails", async () => {
   mocks.save.mockResolvedValue(false);
   expect(
-    (await PUT(request({ url: "https://youtu.be/4TYv2PhG89A" }))).status,
+    (
+      await PUT(
+        request({ offer: "upfront_49", url: "https://youtu.be/4TYv2PhG89A" }),
+      )
+    ).status,
   ).toBe(503);
   expect(mocks.audit).not.toHaveBeenCalled();
 });
