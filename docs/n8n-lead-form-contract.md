@@ -9,8 +9,26 @@ For the three `Quibo_UK_Leads_PriceTest_2026-11` ads sharing one Instant Form an
 [this Sheet](https://docs.google.com/spreadsheets/d/1HoJkUMi8m2LQmwuR70V6ibNafldDCirLPBgNs9jZ13s/edit?gid=1320596782),
 n8n must send the exact Meta `ad_id` as the string `adId` alongside `formId`.
 The supplied Sheet's `Quibo_UK_Campaign3_MonthlyPay_v2` tab has both `ad_id`
-and `form_id` columns. Map the ad ID as
-`{{ String($json.ad_id ?? '') }}`. The caller never supplies a template SID.
+and `form_id` columns. The caller never supplies a template SID.
+
+⚠️ **Meta's own Lead Ads to Sheets integration writes PREFIXED ids**, and the
+QA rows that validated this contract on 6 November 2026 were typed by hand with
+bare numerics, so the prefix went unnoticed until real traffic arrived. Live rows
+carry `ad_id` = `ag:52552654771940`, `form_id` = `f:1607155283985948`,
+`adset_id` = `as:…`, `campaign_id` = `c:…`, lead id `l:…`, phone `p:+447…`. Map
+the ad ID with the prefix removed:
+
+```
+{{ String($json.ad_id ?? '').replace(/^ag:/, '') }}
+```
+
+`loadAdTemplates` also strips a leading `ag:` server-side since the 9 November 2026
+fix, so a mapper that forwards the raw value still routes correctly. Both layers
+are deliberate: an unknown ad ID is a legitimate fallback rather than an error, so
+a missed match is invisible from Quibo's side, and on 9 November it silently routed
+three real leads (one from the £49 ad) to the generic template and the pay-at-end
+journey. An ad ID that still cannot be placed is now logged as
+`[lead-form] ad id is not in the template map`.
 
 Meta Ads Manager showed all three draft ads selecting
 `Quibo_UK_Campaign3_MonthlyPay_v2` (form ID `1607155283985948`) on November 6,
