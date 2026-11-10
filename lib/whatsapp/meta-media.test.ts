@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/env", () => ({ readEnv: (key: string) => state.env[key] }));
 
-import { copyMetaDocument } from "./meta-media";
+import { copyMetaMedia, supportedMediaMime } from "./meta-media";
 
 const messageId = "00000000-0000-4000-8000-000000000001";
 const client = {
@@ -40,7 +40,7 @@ it("stores an authenticated Meta download at the message's deterministic private
   vi.stubGlobal("fetch", fetcher);
 
   expect(
-    await copyMetaDocument(client, {
+    await copyMetaMedia(client, {
       mediaId: "123456789",
       messageId,
       claimedMimeType: "application/pdf",
@@ -65,6 +65,66 @@ it("stores an authenticated Meta download at the message's deterministic private
   );
 });
 
+// Subbies photograph their CIS statements far more often than they scan them, so a
+// refused image is a lost statement. This is the assertion that would fail if the image
+// types were ever dropped back out of the whitelist.
+it.each(["image/jpeg", "image/png", "image/webp", "image/heic"])(
+  "copies an inbound %s photo into private storage",
+  async (imageMime) => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(metadata({ mime_type: imageMime })))
+      .mockResolvedValueOnce(
+        new Response("JFIF", { headers: { "content-type": imageMime } }),
+      );
+    vi.stubGlobal("fetch", fetcher);
+
+    expect(
+      await copyMetaMedia(client, {
+        mediaId: "123456789",
+        messageId,
+        claimedMimeType: imageMime,
+      }),
+    ).toEqual({ storagePath: `messages/${messageId}`, mimeType: imageMime });
+    expect(state.upload).toHaveBeenCalledWith(
+      `messages/${messageId}`,
+      expect.any(Uint8Array),
+      expect.objectContaining({ contentType: imageMime, upsert: true }),
+    );
+  },
+);
+
+// Widening the whitelist to images must not quietly admit every media type: audio and
+// video are still refused, so they are recorded on the row but never downloaded.
+it.each(["audio/ogg", "video/mp4", "image/svg+xml"])(
+  "refuses %s rather than storing it",
+  async (unsupported) => {
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce(
+        Response.json(metadata({ mime_type: unsupported })),
+      );
+    vi.stubGlobal("fetch", fetcher);
+
+    expect(
+      await copyMetaMedia(client, {
+        mediaId: "123456789",
+        messageId,
+        claimedMimeType: unsupported,
+      }),
+    ).toEqual({ unavailable: true, reason: "unsupported" });
+    expect(state.upload).not.toHaveBeenCalled();
+  },
+);
+
+it("reports which MIME types are copyable, ignoring charset and case", () => {
+  expect(supportedMediaMime("image/jpeg")).toBe(true);
+  expect(supportedMediaMime("APPLICATION/PDF")).toBe(true);
+  expect(supportedMediaMime("text/plain; charset=utf-8")).toBe(true);
+  expect(supportedMediaMime("audio/ogg")).toBe(false);
+  expect(supportedMediaMime(null)).toBe(false);
+});
+
 it("accepts the hexadecimal SHA-256 Meta supplies and rejects altered bytes", async () => {
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -85,7 +145,7 @@ it("accepts the hexadecimal SHA-256 Meta supplies and rejects altered bytes", as
       ),
   );
   await expect(
-    copyMetaDocument(client, {
+    copyMetaMedia(client, {
       mediaId: "123456789",
       messageId,
       claimedMimeType: "application/pdf",
@@ -108,7 +168,7 @@ it("accepts the hexadecimal SHA-256 Meta supplies and rejects altered bytes", as
       ),
   );
   await expect(
-    copyMetaDocument(client, {
+    copyMetaMedia(client, {
       mediaId: "123456789",
       messageId,
       claimedMimeType: "application/pdf",
@@ -125,7 +185,7 @@ it("rejects a media URL outside Meta's download host before sending credentials"
     );
   vi.stubGlobal("fetch", fetcher);
   await expect(
-    copyMetaDocument(client, {
+    copyMetaMedia(client, {
       mediaId: "123456789",
       messageId,
       claimedMimeType: "application/pdf",
@@ -143,7 +203,7 @@ it("marks over-limit media unavailable before downloading it", async () => {
     );
   vi.stubGlobal("fetch", fetcher);
   expect(
-    await copyMetaDocument(client, {
+    await copyMetaMedia(client, {
       mediaId: "123456789",
       messageId,
       claimedMimeType: "application/pdf",
@@ -160,7 +220,7 @@ it("marks a MIME mismatch unavailable without uploading unverified bytes", async
       .mockResolvedValue(Response.json(metadata({ mime_type: "image/png" }))),
   );
   expect(
-    await copyMetaDocument(client, {
+    await copyMetaMedia(client, {
       mediaId: "123456789",
       messageId,
       claimedMimeType: "application/pdf",
@@ -177,7 +237,7 @@ it.each(["text/html", "application/x-msdownload", "application/octet-stream"])(
       .mockResolvedValue(Response.json(metadata({ mime_type: mediaType })));
     vi.stubGlobal("fetch", fetcher);
     expect(
-      await copyMetaDocument(client, {
+      await copyMetaMedia(client, {
         mediaId: "123456789",
         messageId,
         claimedMimeType: mediaType,
@@ -202,7 +262,7 @@ it("does not follow a download redirect or upload its response", async () => {
       ),
   );
   await expect(
-    copyMetaDocument(client, {
+    copyMetaMedia(client, {
       mediaId: "123456789",
       messageId,
       claimedMimeType: "application/pdf",
@@ -226,12 +286,12 @@ it("throws on storage failure without logging token or contents", async () => {
       ),
   );
   await expect(
-    copyMetaDocument(client, {
+    copyMetaMedia(client, {
       mediaId: "123456789",
       messageId,
       claimedMimeType: "application/pdf",
     }),
-  ).rejects.toThrow("Meta document storage failed");
+  ).rejects.toThrow("Meta media storage failed");
   expect(JSON.stringify(logged.mock.calls)).not.toContain("secret-token");
   expect(JSON.stringify(logged.mock.calls)).not.toContain("%PDF");
   logged.mockRestore();
