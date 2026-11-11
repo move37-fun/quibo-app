@@ -5,13 +5,21 @@ import { readEnv } from "@/lib/env";
 import { getServiceSupabase } from "@/lib/supabase/server";
 import { applyOptOutKeyword } from "@/lib/whatsapp/apply-opt-out";
 import { verifyMetaSignature } from "@/lib/whatsapp/meta";
-import { copyMetaDocument } from "@/lib/whatsapp/meta-media";
+import { copyMetaMedia, supportedMediaMime } from "@/lib/whatsapp/meta-media";
 import { classifyOptOutKeyword } from "@/lib/whatsapp/opt-out";
 import {
   metaRecipientAllowed,
   whatsappProvider,
 } from "@/lib/whatsapp/provider";
 import { sendWhatsAppMessage } from "@/lib/whatsapp/send";
+
+/** Every non-document media type Meta sends shares this shape; none carries a filename. */
+const mediaPayload = z
+  .object({
+    id: z.string().regex(/^\d+$/).optional(),
+    mime_type: z.string().optional(),
+  })
+  .optional();
 
 const envelope = z.object({
   object: z.literal("whatsapp_business_account"),
@@ -39,6 +47,14 @@ const envelope = z.object({
                       mime_type: z.string().optional(),
                     })
                     .optional(),
+                  // Images carry no filename, which is why `media_filename` stays null for
+                  // them and the admin thread falls back to a generic label.
+                  image: mediaPayload,
+                  // Parsed only so their media id and type can be RECORDED. Nothing here is
+                  // downloaded; the MIME whitelist in meta-media.ts refuses them.
+                  audio: mediaPayload,
+                  video: mediaPayload,
+                  sticker: mediaPayload,
                 }),
               )
               .optional(),
@@ -185,7 +201,18 @@ export async function POST(request: Request): Promise<Response> {
               ? (message.text?.body ?? "")
               : `[WhatsApp ${message.type.replace(/[^a-z_]/gi, "")}]`;
           // Preserve the provider timestamp on retries. A delayed webhook cannot reopen the reply window.
-          const isDocument = message.type === "document";
+          // Every media type is recorded, not just the ones we copy. Holding the media id for
+          // an uncopyable type is what makes it recoverable from Meta's Graph API, which keeps
+          // media for about 30 days; discarding it loses the file permanently at receipt.
+          const media =
+            message.document ??
+            message.image ??
+            message.audio ??
+            message.video ??
+            message.sticker ??
+            null;
+          const isMedia = media !== null;
+          const claimedMime = media?.mime_type ?? null;
           const { error } = await client.from("whatsapp_messages").upsert(
             {
               twilio_sid: id,
@@ -197,11 +224,15 @@ export async function POST(request: Request): Promise<Response> {
               body,
               status: "receiving",
               sent_at: new Date(timestamp).toISOString(),
-              ...(isDocument
+              ...(isMedia
                 ? {
-                    media_id: message.document?.id ?? null,
+                    media_id: media.id ?? null,
+                    // Only documents carry a filename; images and the rest have none.
                     media_filename:
                       message.document?.filename?.slice(0, 255) ?? null,
+                    // Meta's CLAIM, unverified. A successful copy overwrites it with the type
+                    // the Graph API actually reported, so a `ready` row is always verified.
+                    media_mime_type: claimedMime,
                     media_state: "pending",
                   }
                 : {}),
@@ -209,7 +240,7 @@ export async function POST(request: Request): Promise<Response> {
             { onConflict: "twilio_sid", ignoreDuplicates: true },
           );
           if (error) throw new Error("message write failed");
-          if (isDocument) {
+          if (isMedia) {
             // Resolve the canonical row after an ignore-duplicate insert, so two webhook
             // deliveries always write the same private object and update the same row.
             const found = await client
@@ -218,20 +249,28 @@ export async function POST(request: Request): Promise<Response> {
               .eq("twilio_sid", id)
               .maybeSingle();
             if (found.error || !found.data?.id)
-              throw new Error("document message lookup failed");
+              throw new Error("media message lookup failed");
             if (found.data.status === "received") continue;
             try {
-              const mediaId = message.document?.id;
-              const copied = mediaId
-                ? await copyMetaDocument(client, {
-                    mediaId,
-                    messageId: found.data.id,
-                    claimedMimeType: message.document?.mime_type ?? "",
-                  })
-                : {
-                    unavailable: true as const,
-                    reason: "unsupported" as const,
-                  };
+              const mediaId = media.id;
+              // Skip the download entirely when Meta's own claimed type is one we never
+              // store. Audio and video always declare a type, so this spares two Graph
+              // round trips and any chance of pulling a large file we would discard.
+              // An ABSENT claim still attempts the copy, as it always has, because the
+              // Graph API's reported type is the authority.
+              const worthFetching =
+                !claimedMime || supportedMediaMime(claimedMime);
+              const copied =
+                mediaId && worthFetching
+                  ? await copyMetaMedia(client, {
+                      mediaId,
+                      messageId: found.data.id,
+                      claimedMimeType: claimedMime ?? "",
+                    })
+                  : {
+                      unavailable: true as const,
+                      reason: "unsupported" as const,
+                    };
               const update =
                 "unavailable" in copied
                   ? {
@@ -251,11 +290,12 @@ export async function POST(request: Request): Promise<Response> {
                 .eq("twilio_sid", id)
                 .eq("status", "receiving")
                 .select("id");
-              if (finishError) throw new Error("document completion failed");
+              if (finishError) throw new Error("media completion failed");
               if ("unavailable" in copied)
                 console.error({
-                  event: "meta_document_unavailable",
+                  event: "meta_media_unavailable",
                   reason: copied.reason,
+                  type: message.type,
                 });
             } catch {
               // Keep the message retryable, but show a truthful state if Meta stops retrying.
@@ -267,8 +307,8 @@ export async function POST(request: Request): Promise<Response> {
                 .eq("status", "receiving")
                 .select("id");
               if (failureError)
-                throw new Error("document failure state write failed");
-              throw new Error("document transfer failed");
+                throw new Error("media failure state write failed");
+              throw new Error("media transfer failed");
             }
             continue;
           }

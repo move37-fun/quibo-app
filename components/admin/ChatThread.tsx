@@ -559,7 +559,11 @@ export function ChatThread({
                     m.media_state === "ready" ? (
                       <FileLink
                         messageId={m.id}
-                        name={m.media_filename?.trim() || "Open document"}
+                        name={
+                          // Images arrive with no filename, so this fallback has to
+                          // cover them as well as documents.
+                          m.media_filename?.trim() || "Open attachment"
+                        }
                         appearance="link"
                       />
                     ) : (
@@ -567,11 +571,11 @@ export function ChatThread({
                         {m.body}
                         {m.media_state === "pending" ? (
                           <span className="block text-xs text-muted-foreground">
-                            Saving document…
+                            Saving attachment…
                           </span>
                         ) : m.media_state === "unavailable" ? (
                           <span className="block text-xs text-muted-foreground">
-                            Document unavailable
+                            Attachment unavailable
                           </span>
                         ) : null}
                       </>

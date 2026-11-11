@@ -87,7 +87,9 @@ describe("inbound WhatsApp documents", () => {
       }),
     ]);
     expect(
-      screen.getByRole("button", { name: "Open document, opens in a new tab" }),
+      screen.getByRole("button", {
+        name: "Open attachment, opens in a new tab",
+      }),
     ).not.toBeNull();
   });
 
@@ -106,9 +108,9 @@ describe("inbound WhatsApp documents", () => {
       ).toBeNull();
       expect(screen.getByText("[WhatsApp document]")).not.toBeNull();
       if (media_state === "pending")
-        expect(screen.getByText("Saving document…")).not.toBeNull();
+        expect(screen.getByText("Saving attachment…")).not.toBeNull();
       if (media_state === "unavailable")
-        expect(screen.getByText("Document unavailable")).not.toBeNull();
+        expect(screen.getByText("Attachment unavailable")).not.toBeNull();
     },
   );
 });
