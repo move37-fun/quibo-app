@@ -15,7 +15,12 @@ vi.mock("@/lib/whatsapp/apply-opt-out", () => ({
   applyOptOutKeyword: state.apply,
 }));
 vi.mock("@/lib/whatsapp/send", () => ({ sendWhatsAppMessage: state.send }));
-vi.mock("@/lib/whatsapp/meta-media", () => ({ copyMetaDocument: state.copy }));
+// `supportedMediaMime` is the REAL predicate, not a stub: these tests assert which media
+// types reach the copy at all, so faking it would make that routing untestable.
+vi.mock("@/lib/whatsapp/meta-media", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/whatsapp/meta-media")>()),
+  copyMetaMedia: state.copy,
+}));
 
 import { GET, POST } from "./route";
 
@@ -112,6 +117,73 @@ function documentClient() {
     },
   };
 }
+
+/** A non-document media message. None of these types carries a filename. */
+function mediaFixture(type: "image" | "audio" | "video", mimeType: string) {
+  return event({
+    messages: [
+      {
+        id: `wamid.${type}`,
+        from: "33695409569",
+        timestamp: String(Math.floor(Date.now() / 1000) - 30),
+        type,
+        [type]: { id: "123456789", mime_type: mimeType },
+      },
+    ],
+  });
+}
+
+// A photographed CIS statement is the commonest way a statement arrives, so an image has
+// to travel the same path a PDF does, filename aside.
+it("copies an inbound photo and leaves its filename null", async () => {
+  const db = documentClient();
+  state.client = db.client;
+  state.copy.mockResolvedValue({
+    storagePath: "messages/00000000-0000-4000-8000-000000000001",
+    mimeType: "image/jpeg",
+  });
+
+  expect(
+    (await POST(await request(mediaFixture("image", "image/jpeg")))).status,
+  ).toBe(200);
+  expect(state.copy).toHaveBeenCalledWith(db.client, {
+    mediaId: "123456789",
+    messageId: "00000000-0000-4000-8000-000000000001",
+    claimedMimeType: "image/jpeg",
+  });
+  expect(db.row).toMatchObject({
+    media_id: "123456789",
+    media_filename: null,
+    media_state: "ready",
+    media_storage_path: "messages/00000000-0000-4000-8000-000000000001",
+  });
+});
+
+// The point of recording an uncopyable type is recovery: Meta keeps the object for about
+// 30 days, so the media id is the only thing standing between us and a permanent loss.
+// The copy must NOT be attempted, or we would download a video just to discard it.
+it.each([
+  ["audio", "audio/ogg"],
+  ["video", "video/mp4"],
+] as const)(
+  "records a %s message's media id without downloading it",
+  async (type, mimeType) => {
+    const db = documentClient();
+    state.client = db.client;
+
+    expect(
+      (await POST(await request(mediaFixture(type, mimeType)))).status,
+    ).toBe(200);
+    expect(state.copy).not.toHaveBeenCalled();
+    expect(db.row).toMatchObject({
+      media_id: "123456789",
+      media_mime_type: mimeType,
+      media_state: "unavailable",
+      media_storage_path: null,
+      status: "received",
+    });
+  },
+);
 
 it("copies a new document from an unmatched sender and skips a completed duplicate", async () => {
   const db = documentClient();

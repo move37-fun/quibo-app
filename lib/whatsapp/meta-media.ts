@@ -1,9 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readEnv } from "@/lib/env";
 
+// The bucket id is fixed by migration 20261106130000 and predates image support, so the
+// name still says "documents" while the contents are any copyable media. Renaming it would
+// mean moving every stored object, which buys nothing.
 export const WHATSAPP_DOCUMENT_BUCKET = "whatsapp-documents";
 const MAX_BYTES = 15 * 1024 * 1024;
-const DOCUMENT_MIME_TYPES = new Set([
+/**
+ * Media we are willing to pull out of Meta and hold in private storage.
+ *
+ * Images are here because subbies overwhelmingly PHOTOGRAPH their CIS statements rather
+ * than scanning them, so excluding them discarded the most common way a statement arrives.
+ * Everything absent from this set (audio, video, stickers) is still recorded on the message
+ * row but never downloaded.
+ */
+const SUPPORTED_MEDIA_MIME_TYPES = new Set([
   "application/pdf",
   "text/plain",
   "text/csv",
@@ -16,14 +27,24 @@ const DOCUMENT_MIME_TYPES = new Set([
   "application/vnd.oasis.opendocument.text",
   "application/vnd.oasis.opendocument.spreadsheet",
   "application/vnd.oasis.opendocument.presentation",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/heic",
+  "image/heif",
 ]);
 
 function mime(value: string | null): string {
   return (value ?? "").split(";", 1)[0].trim().toLowerCase();
 }
 
-function documentMime(value: string): boolean {
-  return DOCUMENT_MIME_TYPES.has(value);
+/**
+ * Whether a MIME type is one we copy. Exported so the webhook can refuse an audio or video
+ * message from its CLAIMED type alone, without spending two Graph round trips to learn that
+ * a 60 MB video was never going to be stored.
+ */
+export function supportedMediaMime(value: string | null): boolean {
+  return SUPPORTED_MEDIA_MIME_TYPES.has(mime(value));
 }
 
 async function readBounded(
@@ -56,7 +77,13 @@ async function readBounded(
   return bytes;
 }
 
-export async function copyMetaDocument(
+/**
+ * Copy one inbound Meta media object into private storage.
+ *
+ * Handles documents and images alike: the MIME whitelist is the only gate, so adding a
+ * type to `SUPPORTED_MEDIA_MIME_TYPES` is all it takes to support it.
+ */
+export async function copyMetaMedia(
   client: SupabaseClient,
   input: { mediaId: string; messageId: string; claimedMimeType: string },
 ): Promise<
@@ -112,7 +139,10 @@ export async function copyMetaDocument(
     typeof metadata.mime_type === "string" ? metadata.mime_type : null,
   );
   const claimedMime = mime(input.claimedMimeType);
-  if (!documentMime(mediaMime) || (claimedMime && claimedMime !== mediaMime))
+  if (
+    !supportedMediaMime(mediaMime) ||
+    (claimedMime && claimedMime !== mediaMime)
+  )
     return { unavailable: true, reason: "unsupported" };
 
   const downloaded = await fetch(url.href, {
@@ -141,8 +171,8 @@ export async function copyMetaDocument(
     .from(WHATSAPP_DOCUMENT_BUCKET)
     .upload(storagePath, bytes, { contentType: mediaMime, upsert: true });
   if (error) {
-    console.error({ event: "meta_document_storage_failed" });
-    throw new Error("Meta document storage failed");
+    console.error({ event: "meta_media_storage_failed" });
+    throw new Error("Meta media storage failed");
   }
   return { storagePath, mimeType: mediaMime };
 }
