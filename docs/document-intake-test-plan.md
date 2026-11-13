@@ -124,6 +124,9 @@ call is billed. That ordering is pinned by tests in both routes.
 Parse is `claude-opus-5`, `max_tokens: 64000`, effort `high`, **one call per file**. A full
 12 + 12 + 12 pass is **36 opus calls**.
 
+Bank parsing disables adaptive thinking so transaction JSON can use the approved
+64K output allowance. CIS and card parsing retain the model default.
+
 **Use a contiguous 3-statement subset for most walks.** Chaining only checks *internal*
 continuity (closing → opening, calendar gap 0 or 1 day), so months 01–03 chain perfectly on their
 own and cost a quarter as much. Do one full 12-file chain, in Walk A only.

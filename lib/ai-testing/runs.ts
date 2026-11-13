@@ -52,6 +52,7 @@ export async function currentRunContract() {
       model: PARSE_MODEL,
       maxTokens: PARSE_MAX_TOKENS,
       effort: PARSE_EFFORT,
+      thinking: "disabled",
     },
     card_parse: {
       model: PARSE_MODEL,

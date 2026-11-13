@@ -40,9 +40,8 @@ import {
 export const PARSE_MODEL = "claude-opus-5" as const;
 
 /**
- * Output ceiling. Generous on purpose: thinking is ON BY DEFAULT on Opus 5, and
- * max_tokens caps thinking PLUS response text together, so a statement with a couple
- * of hundred transactions needs real headroom or it truncates mid-array.
+ * Output ceiling. Opus 5's default thinking shares max_tokens with response
+ * text, so bank parsing disables thinking below to leave this limit for rows.
  */
 export const PARSE_MAX_TOKENS = 64000;
 
@@ -135,11 +134,9 @@ interface ParseRequest extends SendInput {
 }
 
 /**
- * The shared send. Everything about the MODEL — pinning, the token ceiling, effort,
- * document encoding, stop-reason handling, truncation, usage — lives here once, so the
- * three document types (bank, CIS, credit card) cannot drift on any of it. What
- * differs between them is exactly the two fields `ParseRequest` adds: the prompt and
- * the schema.
+ * The shared send owns model pinning, the token ceiling, effort, document encoding,
+ * stop-reason handling, truncation and usage. Bank parsing alone disables adaptive
+ * thinking to preserve output room for long transaction lists.
  *
  * Every error string is an operator-facing diagnostic and never contains file
  * contents, the encoded payload, or any transcribed figure.
@@ -149,6 +146,11 @@ async function sendForParse(input: ParseRequest): Promise<TransportResult> {
     return { ok: false, error: "Pinned AI prompt unavailable" };
   const block = buildStatementBlock(input.bytes, input.mime);
   if (!block.ok) return { ok: false, error: block.error };
+
+  // Bank PDFs can contain hundreds of rows. Keep the approved 64K cap for the
+  // transaction JSON rather than letting default adaptive thinking consume it.
+  const thinking =
+    input.kind === "bank_parse" ? { type: "disabled" as const } : undefined;
 
   let request: Awaited<ReturnType<typeof assembleRequest>>;
   try {
@@ -168,6 +170,7 @@ async function sendForParse(input: ParseRequest): Promise<TransportResult> {
       model: PARSE_MODEL,
       maxTokens: MAX_TOKENS,
       effort: EFFORT,
+      ...(thinking ? { thinking: thinking.type } : {}),
     });
     if (
       input.onRequestPrepared &&
@@ -193,6 +196,7 @@ async function sendForParse(input: ParseRequest): Promise<TransportResult> {
     message = (await create({
       model: PARSE_MODEL,
       max_tokens: MAX_TOKENS,
+      ...(thinking ? { thinking } : {}),
       output_config: {
         effort: EFFORT,
         format: {
