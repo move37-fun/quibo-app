@@ -54,6 +54,7 @@ it("starts only through the atomic RPC with the server-owned settings and hashes
     model: "claude-opus-5",
     maxTokens: 64000,
     effort: "high",
+    thinking: "disabled",
   });
   expect(contract.settings.bank_parse).not.toHaveProperty("temperature");
   expect(contract.schemaHashes.bank_parse).toMatch(/^[0-9a-f]{64}$/);

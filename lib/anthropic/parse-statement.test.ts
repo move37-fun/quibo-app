@@ -128,6 +128,38 @@ describe("sendStatementForParse", () => {
     expect(PARSE_MODEL).toBe("claude-opus-5");
   });
 
+  it("reserves the bank output budget for transcription instead of thinking", async () => {
+    const { create, calls } = stubClient(okMessage);
+    const snapshots: { settings: { thinking?: string; maxTokens: number } }[] =
+      [];
+    await sendStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "k",
+      client: create,
+      onRequestPrepared: async (snapshot) => {
+        snapshots.push(
+          snapshot as { settings: { thinking?: string; maxTokens: number } },
+        );
+        return true;
+      },
+    });
+    expect(calls[0].thinking).toEqual({ type: "disabled" });
+    expect(calls[0].max_tokens).toBe(64000);
+    expect(snapshots[0].settings).toMatchObject({
+      thinking: "disabled",
+      maxTokens: 64000,
+    });
+    const card = stubClient(okMessage);
+    await sendCardStatementForParse({
+      bytes,
+      mime: "application/pdf",
+      apiKey: "k",
+      client: card.create,
+    });
+    expect(card.calls[0].thinking).toBeUndefined();
+  });
+
   it("puts the document block before the text block", async () => {
     const { create, calls } = stubClient(okMessage);
     await sendStatementForParse({
