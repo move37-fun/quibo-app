@@ -104,6 +104,7 @@ async function requireCurrentContract(run: TestRunRecord) {
       pinned.model !== active.model ||
       pinned.maxTokens !== active.maxTokens ||
       pinned.effort !== active.effort ||
+      pinned.thinking !== active.thinking ||
       run.schemaHashes[kind] !== current.schemaHashes[kind]
     )
       throw new TestRunError("conflict");

@@ -21,6 +21,7 @@ type ParseInput = {
   model: string;
   maxTokens: number;
   effort: "high" | "medium" | "low";
+  thinking?: "disabled";
 };
 type CategorizeInput = {
   kind: "merchant_category";
@@ -60,6 +61,9 @@ export async function assembleRequest(input: AssemblyInput) {
     model: input.model,
     maxTokens: input.maxTokens,
     effort: input.effort,
+    ...(input.kind !== "merchant_category" && input.thinking
+      ? { thinking: input.thinking }
+      : {}),
   };
   const schemaHash = await sha256(input.schema);
   const settingsHash = await sha256(settings);

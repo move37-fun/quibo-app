@@ -46,6 +46,7 @@ export interface TestRunSettings {
   model: string;
   maxTokens: number;
   effort: "high" | "medium" | "low";
+  thinking?: "disabled";
 }
 
 export interface TestRunRecord {
