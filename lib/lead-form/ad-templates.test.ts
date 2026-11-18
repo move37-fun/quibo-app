@@ -74,6 +74,25 @@ it("accepts an approved Meta estimate template without an ad-specific no-figure 
   });
 });
 
+it("routes two creative-test ads through the same approved £99 template", () => {
+  env.formId = "1607155283985948";
+  const shared = {
+    estimateSid: "meta:lead_form_intake_refund_99_v1:en",
+    marketingOffer: "when_ready_99",
+  };
+  env.value = JSON.stringify({
+    ads: { "52555561990740": shared, "52555564265340": shared },
+  });
+  expect(loadAdTemplates("1607155283985948", "52555561990740")).toEqual({
+    status: "selected",
+    templates: shared,
+  });
+  expect(loadAdTemplates("1607155283985948", "ag:52555564265340")).toEqual({
+    status: "selected",
+    templates: shared,
+  });
+});
+
 it("strips the ag: prefix Meta writes on every real ad id", () => {
   env.formId = "1607155283985948";
   env.value = JSON.stringify({
@@ -144,21 +163,11 @@ it.each([
   undefined,
   "{",
   JSON.stringify({ ...config, ads: { "101": { fallbackSid: " " } } }),
-  JSON.stringify({
-    ...config,
-    ads: {
-      "101": { fallbackSid: "HX_same" },
-      "102": { fallbackSid: "HX_same" },
-    },
-  }),
-])(
-  "fails closed on missing, malformed, or shared template configuration",
-  (value) => {
-    env.formId = "f:campaign-3";
-    env.value = value;
-    expect(loadAdTemplates("f:campaign-3", "101")).toEqual({
-      status: "error",
-      reason: "not_configured",
-    });
-  },
-);
+])("fails closed on missing or malformed template configuration", (value) => {
+  env.formId = "f:campaign-3";
+  env.value = value;
+  expect(loadAdTemplates("f:campaign-3", "101")).toEqual({
+    status: "error",
+    reason: "not_configured",
+  });
+});
