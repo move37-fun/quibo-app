@@ -23,15 +23,8 @@ const configSchema = z
   })
   .refine((config) => {
     const adIds = Object.keys(config.ads);
-    if (adIds.length === 0 || adIds.some((id) => !/^\d+$/.test(id)))
-      return false;
-    const allSids = adIds.flatMap((id) => {
-      const templates = config.ads[id];
-      return [templates?.fallbackSid, templates?.estimateSid].filter(
-        (sid): sid is string => Boolean(sid),
-      );
-    });
-    return new Set(allSids).size === allSids.length;
+    // Multiple creatives for the same offer may use the same approved template.
+    return adIds.length > 0 && adIds.every((id) => /^\d+$/.test(id));
   });
 
 export type AdTemplates = z.infer<typeof templateSchema>;
