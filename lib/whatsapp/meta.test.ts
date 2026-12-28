@@ -29,7 +29,7 @@ beforeEach(() => {
     META_WHATSAPP_BUSINESS_ACCOUNT_ID: "456",
     META_WHATSAPP_FROM: "+15555550100",
     META_WHATSAPP_GRAPH_VERSION: "v23.0",
-    META_WHATSAPP_TEST_RECIPIENTS: "+33695409569",
+    META_WHATSAPP_TEST_RECIPIENTS: "+33639980000",
   };
   state.client = null;
   vi.unstubAllGlobals();
@@ -69,7 +69,7 @@ it("sends an approved Meta utility template and preserves rendered history", asy
     .mockResolvedValueOnce(Response.json({ messages: [{ id: "wamid.1" }] }));
   vi.stubGlobal("fetch", fetcher);
   expect(
-    await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+    await sendWhatsAppTemplate("+33639980000", "meta:intake:en_GB", {
       "1": "Test",
       "2": "https://staging.quibo.co.uk/upload/token",
     }),
@@ -85,7 +85,7 @@ it("sends an approved Meta utility template and preserves rendered history", asy
   expect(JSON.parse(init.body)).toMatchObject({
     messaging_product: "whatsapp",
     messaging_account_id: "456",
-    to: "33695409569",
+    to: "33639980000",
     type: "template",
     template: {
       name: "intake",
@@ -142,7 +142,7 @@ it("sends a refund template with a dynamic private-link button", async () => {
   ]);
   expect(
     await sendWhatsAppTemplate(
-      "+33695409569",
+      "+33639980000",
       "meta:lead_form_intake_refund_99_v1:en",
       {
         "1": "Test",
@@ -189,7 +189,7 @@ it("refuses a refund button link outside the template's approved origin", async 
   const fetcher = vi.fn().mockResolvedValue(Response.json({ data: [refund] }));
   vi.stubGlobal("fetch", fetcher);
   expect(
-    await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+    await sendWhatsAppTemplate("+33639980000", "meta:intake:en_GB", {
       "1": "Test",
       "2": "£2,000 - £3,000",
       "3": "https://quibo.co.uk.evil.test/upload/private-token",
@@ -208,7 +208,7 @@ it("refuses an automated Meta template with a fixed Quibo URL", async () => {
   const fetcher = vi.fn().mockResolvedValue(Response.json({ data: [fixed] }));
   vi.stubGlobal("fetch", fetcher);
   const result = await sendWhatsAppTemplate(
-    "+33695409569",
+    "+33639980000",
     "meta:intake:en_GB",
     {},
   );
@@ -233,7 +233,7 @@ it("refuses a send without an explicit messaging account before contacting Meta"
   state.client = { from: () => chain };
   const fetcher = vi.fn();
   vi.stubGlobal("fetch", fetcher);
-  expect((await sendWhatsAppMessage("+33695409569", "Your link")).ok).toBe(
+  expect((await sendWhatsAppMessage("+33639980000", "Your link")).ok).toBe(
     false,
   );
   expect(fetcher).not.toHaveBeenCalled();
@@ -245,7 +245,7 @@ it.each(["https://quibo.co.uk", "https://staging.quibo.co.uk.evil.test"])(
     state.env.BASE_URL = origin;
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
-    expect((await sendWhatsAppMessage("+33695409569", "hello")).ok).toBe(false);
+    expect((await sendWhatsAppMessage("+33639980000", "hello")).ok).toBe(false);
     expect(fetcher).not.toHaveBeenCalled();
   },
 );
@@ -262,7 +262,7 @@ it("refuses recipients outside the explicit allowlist", async () => {
 it("refuses text without a verified inbound customer-service window", async () => {
   const fetcher = vi.fn();
   vi.stubGlobal("fetch", fetcher);
-  expect((await sendWhatsAppMessage("+33695409569", "hello")).ok).toBe(false);
+  expect((await sendWhatsAppMessage("+33639980000", "hello")).ok).toBe(false);
   expect(fetcher).not.toHaveBeenCalled();
 });
 
@@ -290,7 +290,7 @@ it("rejects missing or extra template variables before sending", async () => {
   vi.stubGlobal("fetch", fetcher);
   expect(
     (
-      await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+      await sendWhatsAppTemplate("+33639980000", "meta:intake:en_GB", {
         "1": "Test",
       })
     ).ok,
@@ -342,7 +342,7 @@ it.each([
     vi.stubGlobal("fetch", fetcher);
     expect(
       (
-        await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+        await sendWhatsAppTemplate("+33639980000", "meta:intake:en_GB", {
           "1": "Test",
           "2": `${origin}/upload/token`,
         })
@@ -383,7 +383,7 @@ it("refuses image headers on an unconfigured template", async () => {
   vi.stubGlobal("fetch", fetcher);
   expect(
     (
-      await sendWhatsAppTemplate("+33695409569", "meta:intake:en_GB", {
+      await sendWhatsAppTemplate("+33639980000", "meta:intake:en_GB", {
         "1": "Test",
         "2": "link",
       })
@@ -463,7 +463,7 @@ it("sends session text only from the current Meta sender after a received inboun
     .fn()
     .mockResolvedValue(Response.json({ messages: [{ id: "wamid.reply" }] }));
   vi.stubGlobal("fetch", fetcher);
-  expect(await sendWhatsAppMessage("+33695409569", "Your link")).toMatchObject({
+  expect(await sendWhatsAppMessage("+33639980000", "Your link")).toMatchObject({
     ok: true,
     sid: "meta:wamid.reply",
     body: "Your link",
@@ -492,7 +492,7 @@ it("scrubs Meta errors and never falls back to Twilio", async () => {
         error: {
           code: 190,
           error_subcode: 463,
-          message: "test-secret +33695409569",
+          message: "test-secret +33639980000",
         },
       }),
       { status: 401 },
@@ -500,14 +500,14 @@ it("scrubs Meta errors and never falls back to Twilio", async () => {
   );
   vi.stubGlobal("fetch", fetcher);
   const result = await sendWhatsAppTemplate(
-    "+33695409569",
+    "+33639980000",
     "meta:intake:en_GB",
     {},
   );
   expect(result.ok).toBe(false);
   expect(result.submission).toBe("not_submitted");
   expect(result.error).not.toContain("test-secret");
-  expect(result.error).not.toContain("+33695409569");
+  expect(result.error).not.toContain("+33639980000");
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(logged).toHaveBeenCalledExactlyOnceWith({
     event: "meta_graph_request_failed",
@@ -517,7 +517,7 @@ it("scrubs Meta errors and never falls back to Twilio", async () => {
     subcode: 463,
   });
   expect(JSON.stringify(logged.mock.calls)).not.toContain("test-secret");
-  expect(JSON.stringify(logged.mock.calls)).not.toContain("+33695409569");
+  expect(JSON.stringify(logged.mock.calls)).not.toContain("+33639980000");
   logged.mockRestore();
 });
 
@@ -528,7 +528,7 @@ it("does not label a timeout during the message POST as safe to retry", async ()
     .mockRejectedValueOnce(new Error("timeout"));
   vi.stubGlobal("fetch", fetcher);
   const result = await sendWhatsAppTemplate(
-    "+33695409569",
+    "+33639980000",
     "meta:intake:en_GB",
     { "1": "Test", "2": "link" },
   );
@@ -544,7 +544,7 @@ it("does not log provider strings disguised as diagnostic codes", async () => {
     vi.fn().mockResolvedValue(
       Response.json(
         {
-          error: { code: "test-secret", error_subcode: "+33695409569" },
+          error: { code: "test-secret", error_subcode: "+33639980000" },
         },
         { status: 403 },
       ),

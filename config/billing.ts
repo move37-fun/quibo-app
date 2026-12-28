@@ -350,7 +350,7 @@ export const LEGACY_FREE_COHORT = "first-20-free" as const;
  * ourselves £10**, on top of spending a launch place. Both reasons point the same way.
  *
  * On quibo-live this labels the three 31 Jul 2026 `plumber-tax-calculator` leads —
- * two Aaron (aaron@ablm.co.uk, the accountant) and one Gabriel, submitted within
+ * two Aaron (accountant@example.com, the accountant) and one Gabriel, submitted within
  * three and a half minutes of each other with no documents and no follow-through.
  * They were the only rows the 20260812130000_leads_cohort backfill left NULL, because
  * it keyed on the Meta import campaign and these came through the web form.

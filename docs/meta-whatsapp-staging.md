@@ -19,7 +19,7 @@ Completed checks and historical execution evidence are in the
 Staging uses `WHATSAPP_PROVIDER=meta` for the controlled test. The existing Move37 app
 (`971040175563797`) owns test sender `+15556485608`, phone ID `1162597370267284`,
 and test messaging account `2232799234125287`. Meta's test screen shows Graph
-`v25.0`, and `+33695409569` is already a verified recipient. The dedicated system
+`v25.0`, and `+33639980000` is already a verified recipient. The dedicated system
 user is **Quibo staging test** (`61595617433910`). Its token-generation request
 `39104419939202568` was approved, and all three staging secrets are configured.
 The test account's Move37 subscription now has an override to the staging callback;
@@ -38,7 +38,7 @@ For a future cutover, keep `disabled` until credentials are installed, then enab
 any lead. The callback returns 404 while the provider is disabled.
 
 In Meta's developer app, add WhatsApp and use its test phone number. Add and verify
-the controlled recipient `+33695409569` in API Setup. Record the test phone number ID,
+the controlled recipient `+33639980000` in API Setup. Record the test phone number ID,
 WhatsApp Business Account ID, displayed sender number and supported Graph API version.
 Use the version shown in Meta's API Setup; this app has no version default.
 
@@ -61,7 +61,7 @@ META_WHATSAPP_PHONE_NUMBER_ID=<test phone number ID>
 META_WHATSAPP_BUSINESS_ACCOUNT_ID=<test WABA ID>
 META_WHATSAPP_FROM=<test sender in +E164 format>
 META_WHATSAPP_GRAPH_VERSION=<version from Meta, for example v23.0>
-META_WHATSAPP_TEST_RECIPIENTS=+33695409569
+META_WHATSAPP_TEST_RECIPIENTS=+33639980000
 META_WHATSAPP_SESSION_INTAKE=true
 ```
 

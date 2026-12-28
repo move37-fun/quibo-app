@@ -317,7 +317,7 @@ This confirms ownership and displayed status, not successful direct API sending.
 
 The source configuration now enables staging with `WHATSAPP_PROVIDER=meta`;
 production remains `WHATSAPP_PROVIDER=disabled` pending its own verification. Staging
-retains the sole recipient allowlist `+33695409569`; production accepts valid customer
+retains the sole recipient allowlist `+33639980000`; production accepts valid customer
 numbers, subject to the existing consent and service-window gates. Production ignores
 `META_WHATSAPP_SESSION_INTAKE=true`: automated intake always needs approved templates.
 Neither real environment can use the Facebook test sender.
@@ -535,7 +535,7 @@ credit-line, registration or partner settings were changed.
    Read-only inspection on 16 October found production still had the old partial index;
    apply the reviewed migration through the release workflow before enabling callbacks.
 3. Configure staging's secrets, enable its real sender, verify the phone-specific
-   callback, and send a fresh synthetic intake to `+33695409569` using the approved
+   callback, and send a fresh synthetic intake to `+33639980000` using the approved
    template. Verify image, rendered body, private link, delivered/read status and
    correct journey on the handset. Also verify replies and STOP/START persistence.
 4. Configure production independently after staging passes. Verify its callback and a

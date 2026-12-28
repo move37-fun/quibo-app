@@ -471,11 +471,11 @@ describe("POST /api/leads/from-lead-form — parsing", () => {
 
   it("400s on a NUMERIC mobile, and says it is a type problem rather than a missing one", async () => {
     // What a Google Sheets cell produces when a leading "+" is parsed as a formula:
-    // `+33695409569` becomes the number 33695409569 and n8n posts a JSON number. The
+    // `+33639980000` becomes the number 33639980000 and n8n posts a JSON number. The
     // old message said "mobile is required" for a field the sheet plainly contained,
     // which sent the operator hunting for a value that was right there.
     const res = await POST(
-      authed(SECRET, validBody({ mobile: 33695409569 as unknown as string })),
+      authed(SECRET, validBody({ mobile: 33639980000 as unknown as string })),
     );
     expect(res.status).toBe(400);
     const body = (await res.json()) as { error: string };

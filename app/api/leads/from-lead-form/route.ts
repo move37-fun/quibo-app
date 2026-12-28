@@ -131,8 +131,9 @@ export async function POST(request: Request) {
       // DISTINGUISH ABSENT FROM WRONG-TYPE. Both are rejected, but "is required" sent
       // for a field the sheet plainly contains sends the operator hunting for a missing
       // value that is right there. It happened on the first real staging run: a leading
-      // "+" in a Google Sheets cell is parsed as a FORMULA, so `+33695409569` becomes
-      // the NUMBER 33695409569 — the "+" silently gone — and n8n then posts a JSON
+      // "+" in a Google Sheets cell is parsed as a FORMULA, so the fictional example
+      // `+33639980000` becomes
+      // the NUMBER 33639980000 — the "+" silently gone — and n8n then posts a JSON
       // number, which fails the string check above.
       //
       // Still a refusal, never a coercion: by the time the value is numeric the leading

@@ -72,10 +72,10 @@ the card step ever appears. Three addresses are already spoken for on quibo-live
 | Address | State on quibo-live | Effect |
 | --- | --- | --- |
 | `gabriel@move37.fun` | profile, role `admin` | ⛔ sign-in lands on `/admin` via `signedInHomePath` — not the customer path |
-| `gabriel.gueringg@gmail.com` | lead, cohort `internal` | ⛔ unchargeable, so the card step never renders |
+| `inbox-probe-a@example.com` | lead, cohort `internal` | ⛔ unchargeable, so the card step never renders |
 | `…@icloud.com` / `…@outlook.com` | profiles, role `user`, no lead | usable, but already carrying the auth-email tests |
 
-**Use a fresh address** — e.g. `gabriel.gueringg+rehearsal@gmail.com`. The `+` is safe:
+**Use a fresh address** — e.g. `inbox-probe-b@example.com`. The `+` is safe:
 `escapeForIlike` escapes `%`, `_` and `\` for the `ilike`, and `+` is not a LIKE
 metacharacter.
 
@@ -90,7 +90,7 @@ state and says nothing about a mismatch.
 
 | | Route A (recommended) | Route B (free dry run) |
 | --- | --- | --- |
-| Email | fresh `+tag` address | `gabriel.gueringg@gmail.com` |
+| Email | fresh `+tag` address | `inbox-probe-a@example.com` |
 | Cohort | `first-20` | `internal` |
 | Cost | **£10**, refundable | £0 |
 | Card step | shown | never shown — `isBillingEligible` refuses the cohort |

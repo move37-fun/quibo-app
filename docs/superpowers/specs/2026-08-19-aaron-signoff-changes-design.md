@@ -2,7 +2,7 @@
 
 **Date:** 2026-08-19
 **Status:** design, awaiting review
-**Source:** two replies from aaron@ablm.co.uk on 2026-08-18, four minutes apart —
+**Source:** two replies from accountant@example.com on 2026-08-18, four minutes apart —
 22:26 UTC (Gmail message id `1a016fb787a9ac6b`, thread `1a000c4e77524c49`, the five
 questions) and 22:30 UTC (message id `1a016ff8e80bbd76`, thread `1a00fdc4b01e4df3`,
 box 25).
