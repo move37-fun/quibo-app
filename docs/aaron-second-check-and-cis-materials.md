@@ -1,6 +1,6 @@
 # Draft email to Aaron — second-check thresholds, CIS materials, and the mileage tier
 
-**Status:** in a Gmail draft as of 2026-08-12, to `aaron@ablm.co.uk`, not sent. Gabriel
+**Status:** in a Gmail draft as of 2026-08-12, to `accountant@example.com`, not sent. Gabriel
 reviews and sends. Batched deliberately into ONE email — the standing rule is not to add to
 his queue blind, since four unanswered questions across two emails in forty minutes buried
 all three.

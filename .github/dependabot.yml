@@ -1,8 +1,9 @@
-# Dependabot version updates.
+# Quibo closed on 1 December 2026. Preserve the historical configuration for
+# reference, with version updates disabled for every package ecosystem.
 #
 # This file configures VERSION updates only. Dependabot SECURITY alerts and
-# security updates are repository settings, not config — enabling one does not
-# enable the other. Both are on for this repo; see the PR that added this file.
+# security updates are repository settings, not config. Security-update PRs
+# are disabled separately in repository settings.
 # That distinction matters because Plaid's remediation list treats scanning and
 # patching as separate attestations.
 #
@@ -21,7 +22,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -44,7 +45,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore"
       include: "scope"
@@ -63,7 +64,7 @@ updates:
     schedule:
       interval: "weekly"
       day: "monday"
-    open-pull-requests-limit: 3
+    open-pull-requests-limit: 0
     commit-message:
       prefix: "chore"
       include: "scope"

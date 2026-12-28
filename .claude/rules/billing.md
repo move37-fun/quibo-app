@@ -198,7 +198,7 @@ production, :303 preview) and on `main`, so `/dashboard` renders and the mandate
 rows at 18 Aug 2026.
 
 ✅ **The 3 formerly NULL-cohort live leads were internal, not customers, and the backfill labelling them was
-APPLIED on 19 Aug 2026.** Two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is Gabriel, all
+APPLIED on 19 Aug 2026.** Two are Aaron (`accountant@example.com`, the accountant) and one is Gabriel, all
 `plumber-tax-calculator` on 31 Jul 2026 within three and a half minutes, no documents, no follow-through; they
 were NULL because the `leads_cohort` backfill keyed on the Meta import campaign. They now carry
 `INTERNAL_COHORT` (`"internal"`), which is unchargeable because `isBillingEligible` enumerates the priced

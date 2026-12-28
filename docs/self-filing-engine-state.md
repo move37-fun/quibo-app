@@ -93,7 +93,7 @@ Walked on production on **21 Aug 2026** against a fresh signup, following
 answered the questions, authorised, and was charged **£10, succeeded**.
 
 That is the **first charge the product has ever taken**, and it was mine
-(`…+rehearsal@gmail.com`). It proves the rail end to end. It proves nothing about the
+(`…test-account@example.com`). It proves the rail end to end. It proves nothing about the
 market.
 
 Live row counts at the time of writing:

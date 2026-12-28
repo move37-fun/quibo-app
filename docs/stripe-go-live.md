@@ -49,7 +49,7 @@ is complete, a payout bank account is attached, and the account can take live ch
    theoretical.
 2. **The account presents as MOVE37, not Quibo or Allen Living.** `business_profile.name`
    and `settings.dashboard.display_name` are both `move37.fun`, the account email is
-   `f3importers@gmail.com`, MCC is 5817, and the statement descriptor is **`MOVE37`**. The
+   `payment-account-contact@example.com`, MCC is 5817, and the statement descriptor is **`MOVE37`**. The
    legal entity underneath is still Allen Living Limited. See
    [§2](#2-business-profile--done-nothing-for-rich).
 
@@ -477,7 +477,7 @@ since that flip is once again the deploy this disclosure can hang on.
 
 ### The 3 formerly NULL-cohort leads were ours — labelled `internal` on 19 Aug 2026
 
-They were **not customers**: two are Aaron (`aaron@ablm.co.uk`, the accountant) and one is
+They were **not customers**: two are Aaron (`accountant@example.com`, the accountant) and one is
 Gabriel, all three `plumber-tax-calculator` submissions on 31 Jul 2026 within three and a half
 minutes, with no documents and no follow-through. They were the only rows the
 `20260812130000_leads_cohort` backfill left NULL, because it keyed on `campaign =

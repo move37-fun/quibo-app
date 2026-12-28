@@ -89,7 +89,7 @@ observations of a stranger at that step.
 > ⚠️ `payments` and `return_authorisations` are **no longer 0 rows** — CLAUDE.md,
 > [docs/stripe-go-live.md](stripe-go-live.md) and [docs/facebook-batch-readiness.md](facebook-batch-readiness.md)
 > all still say `payments` is 0. Both rows are the 21 Aug rehearsal against
-> `gabriel.gueringg+rehearsal@gmail.com`. The first *real* paid customer is still ahead of us, so
+> `inbox-probe-b@example.com`. The first *real* paid customer is still ahead of us, so
 > the conclusion those docs draw survives — but anyone counting the batch off a raw
 > `count(*) from payments` now starts at 1 and will over-report by one customer.
 
@@ -282,7 +282,7 @@ buys a verified address, and here is the hole that closes once we are past ten l
   the same browser profile that requested it.
 - **A NULL-cohort lead appeared on 21 Aug**, three days after the backfill that CLAUDE.md
   records as leaving "nothing NULL", and it is the rehearsal's *first* attempt
-  (`gabriel.gueringg@gmail.com`, 20:03) — a second attempt followed 13 minutes later under
+  (`inbox-probe-a@example.com`, 20:03) — a second attempt followed 13 minutes later under
   `+rehearsal` and did get `first-20`. CLAUDE.md argues NULL "is not a resting state" because
   `resolveCohortForLead` assigns one to any lead lacking it. A NULL row three days later means
   some path reaches a `leads` insert without that call. Harmless today — NULL is unchargeable

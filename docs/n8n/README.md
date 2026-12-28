@@ -93,7 +93,7 @@ immune either way.
 parses it correctly, so it needs no cleaning.
 
 ⚠️ **A leading `+` in a hand-typed `phone_number` cell is eaten by Google Sheets.** Sheets
-parses `+33695409569` as a **formula**, evaluates it to the number `33695409569`, and the
+parses `+33639980000` as a **formula**, evaluates it to the number `33639980000`, and the
 `+` is gone for good — reformatting the column afterwards does not bring it back, you have
 to retype the value. Format the column as **plain text** before entering numbers by hand.
 Meta's own rows are immune by accident: the `p:` prefix means the cell can never start a

@@ -160,7 +160,7 @@ vi.mock("@/lib/whatsapp/templates", async () => {
 
 import { POST } from "./route";
 
-const CONTACT = "+33695409569";
+const CONTACT = "+33639980000";
 const SID = "HX0cff24ada5987b37a488fc16fd54eccf";
 
 function req(body: unknown) {

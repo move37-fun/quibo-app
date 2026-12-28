@@ -1,351 +1,169 @@
-<!-- Improved compatibility of back to top link: See: https://github.com/othneildrew/Best-README-Template/pull/73 -->
-<a id="readme-top"></a>
-
-<!-- PROJECT SHIELDS -->
-[![Contributors][contributors-shield]][contributors-url]
-[![Forks][forks-shield]][forks-url]
-[![Stargazers][stars-shield]][stars-url]
-[![Issues][issues-shield]][issues-url]
-[![License][license-shield]][license-url]
-
-<!-- PROJECT LOGO -->
-<br />
 <div align="center">
-  <a href="https://github.com/move37-fun/quibo-app">
-    <img src="public/brandmark.svg" alt="Quibo brandmark" width="80" height="80">
-  </a>
-
-<h3 align="center">TaxBack — Quibo</h3>
-
-  <p align="center">
-    Per-trade CIS tax-refund calculators for UK construction subcontractors.
-    One pure engine, a different skin per trade.
-    <br />
-    <a href="CLAUDE.md"><strong>Explore the dev guide »</strong></a>
-    <br />
-    <br />
-    <a href="https://quibo.co.uk">View Demo</a>
-    &middot;
-    <a href="https://github.com/move37-fun/quibo-app/issues/new?labels=bug">Report Bug</a>
-    &middot;
-    <a href="https://github.com/move37-fun/quibo-app/issues/new?labels=enhancement">Request Feature</a>
-  </p>
+  <img src="public/brandmark.svg" alt="Quibo" width="84" height="84" />
+  <h1>Quibo</h1>
+  <p><strong>AI-assisted tax returns for UK construction subcontractors</strong></p>
+  <p>Product and engineering case study · Gabriel Guérin · Move37 · 2026</p>
 </div>
 
-<!-- TABLE OF CONTENTS -->
+> [!IMPORTANT]
+> **Quibo closed on 1 December 2026.** This repository preserves the product as a historical engineering case study. The service has ended, and its tax rules reflect the supported tax year at the time of development. The software is unsuitable for preparing current tax returns.
+
+## Overview
+
+Quibo helped self-employed construction workers understand and reclaim excess tax withheld under the UK's Construction Industry Scheme (CIS). It combined a simple refund estimate with document intake, AI-assisted statement analysis, customer-confirmed expenses and a guided self-assessment handover.
+
+I built Quibo as the sole engineer at Move37, working with the founder and an accountant. Over roughly three months, I took the project from an initial calculator to a live product, covering product decisions, interface design, full-stack engineering, AI integration, infrastructure and privacy controls.
+
+The central engineering question was how to use AI to read messy financial documents while keeping the resulting tax calculation deterministic, explainable and under the customer's control.
+
+![The historical Quibo landing page and one-question CIS refund calculator](docs/case-study/calculator.png)
+
+*The calculator asked for average monthly pay after CIS deductions and showed the steps ahead. This is a historical staging capture.*
+
+## The problem
+
+Under CIS, contractors deduct tax from qualifying payments to subcontractors. Those deductions can exceed the subcontractor's eventual tax liability. Allowable business costs, such as tools, materials and eligible vehicle expenses, affect the final figures.
+
+Claiming a refund involves collecting records, working out which costs are allowable and completing a tax return. Quibo aimed to make that process approachable for workers who had little time to organise paperwork. The service prepared figures and instructions, and the customer filed their own return.
+
+## The customer journey
+
+The product evolved from a multi-question calculator into four connected stages.
+
+The walkthrough uses historical portfolio captures from Quibo's [staging screenshot harness](scripts/case-study/README.md), driven by a fictional test case. The staff-facing capture was reviewed to confirm that its visible records belong to that case.
+
+| Stage | What the customer did | What the system did |
+| --- | --- | --- |
+| Estimate | Entered average monthly pay received after CIS deductions | Calculated an indicative refund range using accountant-reviewed assumptions |
+| Documents | Uploaded bank, CIS and optional credit card statements | Checked document types, extracted financial data, reconciled statement balances and surfaced missing periods |
+| Questions | Reviewed income and answered merchant-level questions about business use | Converted accepted evidence and answers into eligible calculation inputs |
+| Return | Confirmed the figures and authorised the handover | Calculated the return, displayed the fixed fee and prepared a customer-filed guide |
+
+Customers could resume through a private link sent via WhatsApp or through their signed-in account. Both entry points shared the same case journey components.
+
+![Coverage grid showing the months of bank and credit card statements in a synthetic case](docs/case-study/statement-coverage.png)
+
+*The document coverage grid made gaps in a tax year's records visible for each account.*
+
+![Completed document reading status showing proposed expense categories and pending customer decisions](docs/case-study/ai-review.png)
+
+*The AI review summary showed 125 payments across categories and 19 decisions still needed from the fictional customer. This separated document processing from the work of confirming expenses.*
+
 <details>
-  <summary>Table of Contents</summary>
-  <ol>
-    <li>
-      <a href="#about-the-project">About The Project</a>
-      <ul>
-        <li><a href="#built-with">Built With</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#getting-started">Getting Started</a>
-      <ul>
-        <li><a href="#prerequisites">Prerequisites</a></li>
-        <li><a href="#installation">Installation</a></li>
-      </ul>
-    </li>
-    <li>
-      <a href="#usage">Usage</a>
-      <ul>
-        <li><a href="#how-it-works">How It Works</a></li>
-        <li><a href="#commands">Commands</a></li>
-        <li><a href="#deployment--environments">Deployment &amp; Environments</a></li>
-      </ul>
-    </li>
-    <li><a href="#roadmap">Roadmap</a></li>
-    <li><a href="#contributing">Contributing</a></li>
-    <li><a href="#license">License</a></li>
-    <li><a href="#contact">Contact</a></li>
-    <li><a href="#acknowledgments">Acknowledgments</a></li>
-  </ol>
+<summary>View the complete expense review screen</summary>
+
+![Customer review of synthetic CIS amounts and merchant-level business expenses](docs/case-study/customer-questions.png)
+
+*Customers confirmed income, reviewed merchants, selected business or personal use and apportioned mixed costs. The running total reflected confirmed decisions.*
+
 </details>
 
-<!-- ABOUT THE PROJECT -->
-## About The Project
+![Historical return handover showing a calculated refund and fixed fee for a fictional case](docs/case-study/return-handover.png)
 
-**TaxBack** (under the **Quibo** brand) is a per-trade **CIS tax-refund calculator** for
-UK construction subcontractors. A subcontractor picks their trade, enters one figure
-(total paid before deductions), and gets a **conservative estimated refund range** plus an
-optional lead-capture step ("want the exact figure?").
+*An earlier staging version of the return handover displayed a PDF download and fixed fee. The final product evolved to an online filing guide. The figures shown throughout the walkthrough are fictional.*
 
-One shared, pure calculation engine powers every trade; each trade is a thin "skin"
-(headline, copy). The product is a marketing landing + calculator + lead capture, plus
-optional **document-intake** steps — a bank-statement upload inside the calculator and a
-CIS-document upload behind a tokenised link. There are **no** automated bank feeds and no
-auth: intake is manual file upload, and the calculator stays a single-pass estimate
-(nothing recomputes from the uploaded files). A flat one-off Stripe fee is **built but
-gated off and not mounted** in the live flow (see [How It Works](#how-it-works)), so
-nothing is charged today.
+## System architecture
 
-> [!NOTE]
-> **The engine's tax rates are accountant-signed-off for the 2025/26 tax year.**
-> [`config/tax-rates.ts`](config/tax-rates.ts) holds the confirmed HMRC 2025/26 income-tax
-> bands, Class 4 NIC, personal allowance (£12,570) and accountant-endorsed per-trade
-> expense averages — no placeholders. Output is still an **estimate**, not tax advice and
-> not a guarantee: the UI says "Estimate — confirm before you file", and filing free
-> directly with HMRC is always an option.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-### Built With
-
-* [![Next][Next.js]][Next-url]
-* [![React][React.js]][React-url]
-* [![TypeScript][TypeScript.com]][TypeScript-url]
-* [![Tailwind][Tailwind.com]][Tailwind-url]
-* [![Cloudflare][Cloudflare.com]][Cloudflare-url]
-* [![Supabase][Supabase.com]][Supabase-url]
-* [![Vitest][Vitest.com]][Vitest-url]
-
-Routing uses two dynamic segments — [`app/[slug]/page.tsx`](app/%5Bslug%5D/page.tsx) (trade page)
-and the nested [`app/[slug]/[town]/page.tsx`](app/%5Bslug%5D/%5Btown%5D/page.tsx) (town variant).
-Pages are **dynamically server-rendered with ISR** (`revalidate = 300` — re-fetched at most every
-5 min), reading trade/town content and publish state from Supabase, so they are **not** prebuilt;
-an unknown or unpublished slug `notFound()`s (404). Styling is **Tailwind CSS v4**
-(CSS-first `@theme`, no `tailwind.config.js`) with **shadcn/ui** components, themed to a single
-amber brand hue. The app is bundled into a Cloudflare Worker via **OpenNext**.
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- GETTING STARTED -->
-## Getting Started
-
-To get a local copy up and running, follow these steps.
-
-### Prerequisites
-
-A recent Node (see [`.nvmrc`](.nvmrc); **≥ 22**) and npm.
-
-* node + npm
-  ```sh
-  nvm use        # picks up .nvmrc
-  npm install npm@latest -g
-  ```
-
-### Installation
-
-1. Clone the repo
-   ```sh
-   git clone https://github.com/move37-fun/quibo-app.git
-   cd quibo-app
-   ```
-2. Install NPM packages
-   ```sh
-   npm install
-   ```
-3. (Optional) Copy the example env vars for local Supabase/Cloudflare bindings
-   ```sh
-   cp .dev.vars.example .dev.vars
-   ```
-4. Start the dev server
-   ```sh
-   npm run dev      # http://localhost:3000
-   ```
-
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
-
-<!-- USAGE EXAMPLES -->
-## Usage
-
-### How It Works
-
-- **Routes** — `/[slug]` serves a trade page (e.g. `/plumber-tax-calculator`), with
-  `/[slug]/[town]` for town variants. Trades come from
-  [`config/trades.ts`](config/trades.ts); pages are **dynamically server-rendered with 5-min ISR**
-  (`revalidate = 300`), reading content + publish state from Supabase — not prebuilt. An unknown or
-  unpublished slug 404s (`notFound()`).
-- **Engine** — [`lib/engine/calculator.ts`](lib/engine/calculator.ts) is pure,
-  framework-agnostic and dependency-free (reads only the rates config). Runs identically on
-  server or client. Returns a **range** (low / central / high), never a single figure:
-  ```
-  profit = total − expenses
-  taxDue = incomeTax(profit − personalAllowance) + class4NIC(profit)
-  refund = cisDeducted − taxDue
-  ```
-- **Engine rates** — every number the calculator uses (income-tax bands, Class 4 NIC,
-  personal allowance, default CIS rate, per-trade expense averages, range spread) lives only
-  in [`config/tax-rates.ts`](config/tax-rates.ts). These are **signed off for 2025/26 and
-  ungated** — the engine reads them directly, no flag in front.
-- **pSEO trade rates** — the trade-average expense % shown on the programmatic-SEO
-  trade/town pages is a **separate** file, [`config/trade-rates.ts`](config/trade-rates.ts),
-  behind its own `RATES_SIGNED_OFF` gate (currently **`true`**). It's on a **labour-only
-  basis** (materials handled separately) and is **never stored or read from Supabase** — the
-  regulated number stays in code. Going live is the one-line `RATES_SIGNED_OFF` flip; while
-  it's `false` the pSEO calculator renders an inert "estimate available soon" state and never
-  a £ figure.
-- **Calculator steps**, in [`components/Calculator.tsx`](components/Calculator.tsx): landing
-  widget → inputs + result range (fires `calc_done`) → lead capture (fires `lead_captured`,
-  reads `?ref=`) → an **optional bank-statement upload** step the user can skip.
-- **Analytics** — all events go through `track()` in
-  [`lib/analytics/track.ts`](lib/analytics/track.ts); the default tracker POSTs them to
-  [`app/api/events/route.ts`](app/api/events/route.ts), persisted to an `events` table (swap
-  the `Tracker` impl to wire another provider). The calculator inputs and result range live
-  **only** as JSON on the `calc_done` event — there is no separate "case" record.
-- **Leads** — persistence is behind the `LeadStore` interface in
-  [`lib/leads/store.ts`](lib/leads/store.ts), with a Supabase-backed route at
-  [`app/api/leads/route.ts`](app/api/leads/route.ts).
-- **Document intake** — two upload paths collect source documents as **files + metadata only**
-  (private Supabase Storage buckets; nothing parses or recomputes from them): the in-calculator
-  **bank-statement upload** (`app/api/bank-statements/submit`) and a **CIS-document upload** on a
-  tokenised page at [`app/upload/[token]/page.tsx`](app/upload/%5Btoken%5D/page.tsx) (single-use
-  link minted by ops, PII encrypted at rest). The **return-declaration gate**
-  ([`components/declaration/DeclarationGate.tsx`](components/declaration/DeclarationGate.tsx)) is
-  now **wired into the CIS-document upload flow** (`CisUploadForm`): it's a flat
-  **four-statement** pre-submit confirmation (all four required, no risk-scoring), versioned via
-  `DECLARATION_VERSION = "2026-07-01"` in [`config/declaration.ts`](config/declaration.ts), and it
-  POSTs `app/api/return-declaration` to persist a `return_declarations` row **as evidence before
-  any document is submitted**. There is **no** compute engine (parse/categorise/recompute) and no
-  accountant handoff.
-- **HMRC box-by-box assist** — [`config/hmrc-boxes.ts`](config/hmrc-boxes.ts) drives a
-  **read-only SA103S** (Self-employment short, the simplified <£90k route) assist reached from the
-  calculator's terminal step, telling the subbie which engine figure goes in which numbered box:
-  **9** turnover, **20** total allowable expenses, **21** net profit, **38** CIS. Quibo **never
-  submits and collects no new PII** — every value comes from the estimate the engine already
-  produced. The mapping is behind `HMRC_BOXES_SIGNED_OFF` (currently **`true`**) and
-  `SA103S_FORM_VERSION = "2025-26"`: Aaron has signed off the box numbers, so the guide now
-  presents them as confirmed (while `false` each row shows a "box number to be confirmed" state).
-  Values stay framed as estimates ("confirm before you file", free gov.uk route linked). Aaron's
-  overriding rule: the **trade-average expense % must never feed a filing figure** — box 20 must be
-  real expenses, so it (and the box-21 net profit that depends on it) degrades to "you enter this
-  yourself" whenever the estimate defaulted expenses to a trade average. The companion
-  paper-return generator, [`lib/filing/sa103s-return.ts`](lib/filing/sa103s-return.ts), models the
-  return and renders a print-ready HTML aid, while
-  [`lib/filing/sa103s-pdf.ts`](lib/filing/sa103s-pdf.ts) fills the **real official HMRC SA100 +
-  SA103S** and is **live for customers** behind `PAPER_POST_FLOW_ENABLED`: an 11-page PDF (a
-  keep-back cover sheet, TR1–TR8 with HMRC's guidance sheet removed, then SES1–2). The signature
-  and its date are deliberately never filled — the subbie signs, so the cover sheet reminds them.
-- **Billing** — [`config/billing.ts`](config/billing.ts) defines a **one-off Stripe fee** taken
-  via a **saved-card mandate** (SetupIntent up front → off-session PaymentIntent at handover) —
-  **not** a % of the refund, **not** a subscription. It is **mounted** in the live flow
-  (dashboard authorisation step) and **`BILLING_ENABLED` is `true`** as of 13 Aug 2026. There
-  are **two prices, one per cohort**: the launch cohort (`LAUNCH_COHORT = "first-20"`) pays a
-  flat **£10** in exchange for a video review, and the paid cohort (`PAID_COHORT = "test-2"`)
-  pays the published bands — **£49** below a £999 claim, **£99** at or above.
-  `isBillingEligible` admits those two and refuses everything else, NULL included; the launch
-  cohort is admitted only while `INTRODUCTORY_PRICING_ACTIVE` holds, which is the one-line way
-  back to a free first-20. ⚠️ **"First-20 can never be charged" was true until 19 Aug 2026 and
-  is not any more** — Rich priced that cohort rather than exempting it. The refund-guarantee /
-  money-back mechanic is deliberately **not built** (refunds are manual in the Stripe
-  dashboard).
-- **UI** — [shadcn/ui](https://ui.shadcn.com) primitives in [`components/ui/`](components/ui/),
-  themed to a single amber brand hue. Add components with `npx shadcn add <name>`.
-
-_For full code layout, conventions, and the design system, see the dev guide:
-[CLAUDE.md](CLAUDE.md)._
-
-### Commands
-
-```sh
-npm run dev                # local dev server
-npm test                   # engine unit tests (vitest)
-npm run test:watch         # vitest in watch mode
-npm run typecheck          # tsc --noEmit
-npm run build              # next build (Turbopack; pages render at request time, not prebuilt)
-npm run lint               # biome check . (Biome; replaced ESLint in #105. `next lint` removed in Next 16)
-npm run preview            # build + run on the Cloudflare Workers runtime locally
-npm run deploy:staging     # build + deploy to staging.quibo.co.uk (test Supabase)
-npm run deploy:production  # build + deploy to quibo.co.uk (live Supabase)
+```mermaid
+flowchart TD
+    A[Trade-specific landing pages] --> B[Pure refund estimator]
+    B --> C[Lead capture and resumable case]
+    C --> D[Private link or customer dashboard]
+    D --> E[Statement upload]
+    E --> F[(Private document storage)]
+    E --> G[Statement-processing pipeline]
+    F --> G
+    G --> H[AI extraction and typed reconciliation]
+    H --> I[Expense categorisation proposals]
+    I --> J[Customer review and confirmations]
+    J --> K[Deterministic recomputation]
+    K --> L[Return declaration and fixed-fee payment]
+    L --> M[Customer filing guide]
+    G --> N[(Postgres case and audit records)]
+    J --> N
+    K --> N
+    N --> O[Staff dashboard and review]
 ```
 
-> Before opening a PR, run `npm test`, `npm run typecheck`, and `npm run build`. If you touched
-> anything affecting the Cloudflare runtime (bindings, config, server code), also run
-> `npm run preview`.
+The Next.js application ran on Cloudflare Workers using OpenNext. Supabase provided Postgres, authentication and private document storage. Anthropic's Claude API handled document extraction and expense categorisation. Stripe supported fixed-fee payment flows, and Twilio and the Meta WhatsApp Cloud API supported customer communication.
 
-### Deployment & Environments
+### AI that proposes, rules that calculate
 
-Production (`quibo.co.uk`, `main`) and staging (`staging.quibo.co.uk`, `develop`) run on
-Cloudflare Workers with Supabase for lead storage (live vs test projects). Full setup —
-domains, secrets, schema migrations, deploy steps — is in
-[docs/deployment.md](docs/deployment.md).
+The document pipeline was deliberately split into stages with separate responsibilities.
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+1. **Extract.** The model read statement particulars, balances, transactions and CIS figures into structured schemas.
+2. **Reconcile.** Deterministic checks validated document totals, running balances, account coverage and dates. The categorisation interface required typed, verified statement inputs, including reconciled card statements and bank statements with endpoint reconciliation or independently verified running balances. These types made the preconditions explicit at compile time.
+3. **Propose.** Categorisation suggested expense groups and flags for uncertain transactions. Duplicate transactions, credit-card settlements and out-of-scope dates required additional rules to prevent incorrect claims.
+4. **Confirm.** Customer questions turned the proposals into recorded decisions. Mixed-use purchases, vehicle costs and exceptional entries required explicit evidence or confirmation.
+5. **Calculate.** Pure tax recomputation applied versioned rules to accepted figures. The return preparation layer froze the relevant values and declaration for handover.
 
-<!-- ROADMAP -->
-## Roadmap
+This boundary allowed us to use AI for interpretation while retaining repeatable financial calculations, audit trails and human control. The calculation engine and rules could be tested independently of external services or model responses.
 
-- [x] Aaron signs off the engine figures in `config/tax-rates.ts` (done for 2025/26); `RATES_SIGNED_OFF` in `config/trade-rates.ts` and `HMRC_BOXES_SIGNED_OFF` in `config/hmrc-boxes.ts` are both flipped `true`
-- [x] Flip `BILLING_ENABLED` in [`config/billing.ts`](config/billing.ts) with real Stripe keys wired, and mount the payment kit (`CardMandateForm`) into a cohort-aware flow — done 13 Aug 2026
-- [ ] Set `CUSTOMER_DASHBOARD_ENABLED` in production — the second half of billing go-live, since the mandate form cannot render without it (and it is what makes Stripe a live sub-processor: see the note in [`config/subprocessors.ts`](config/subprocessors.ts))
-- [ ] Real `Tracker` implementation wired in
-- [ ] Supabase URLs filled in `wrangler.jsonc`; service-role secrets set; migrations pushed to both projects (see [docs/deployment.md](docs/deployment.md))
-- [x] Bank-feed aggregator chosen — **Plaid**, as a data recipient, after TrueLayer declined (see [docs/bank-feed-aggregator.md](docs/bank-feed-aggregator.md)). TrueLayer's implementation is kept as a working fallback
-- [x] Plaid connect flow proven against the sandbox (`npm run probe:plaid`, green 2026-07-29 — see [docs/bank-feed-plaid-sandbox-proof.md](docs/bank-feed-plaid-sandbox-proof.md))
-- [ ] Get a written per-bank transaction-history table from Plaid — the sandbox returned ~1 month against a 730-day request and **cannot** tell us whether real banks return the ~21 months a late-filed claim needs
-- [ ] File the aggregator application with Plaid (answers ready in [docs/bank-feed-application-pack.md](docs/bank-feed-application-pack.md)), then flip `BANK_FEED_ENABLED` — the marketing copy already promises this feature
+### Security and operational controls
 
-See the [open issues](https://github.com/move37-fun/quibo-app/issues) for a full list of
-proposed features (and known issues).
+Financial records required considerable attention to privacy and access control. The application implemented private storage, server-side ownership checks, encrypted personal fields, purpose-specific consent, opt-out handling and append-only records for relevant decisions and processing history. Privileged database access stayed on the server. Customer MFA was built behind feature flags and remained disabled in production.
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+Separate gates controlled statement parsing and expense categorisation, reflecting their distinct data-processing purposes. An internal dashboard supported document review, lead progress, payments, consent history, messaging and audit events. Retention and erasure workflows were still incomplete when Quibo closed.
 
-<!-- CONTRIBUTING -->
-## Contributing
+![Staff-facing document records for a fictional staging case, with reconciliation statuses](docs/case-study/admin-documents.png)
 
-Branching model: `main` (production) / `develop` (default integration). Feature branches off
-`develop` (`feature/...`); open PRs into `develop`. Promote `develop → main` to release. The
-repo uses a **merge-commit** policy (`--no-ff`).
+*The staff dashboard grouped document types by case and surfaced processing status. The records shown here are synthetic staging data.*
 
-1. Branch off `develop` (`git checkout -b feature/AmazingFeature develop`)
-2. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-3. Push to the branch (`git push origin feature/AmazingFeature`)
-4. Open a Pull Request into `develop`
-5. Keep `npm test`, `npm run typecheck`, and `npm run build` green
+## Engineering decisions
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+| Decision | Rationale |
+| --- | --- |
+| Shared estimator across trades | A single tax engine kept rules consistent while marketing pages could use trade-specific content and expense assumptions. |
+| One-question front door | Monthly take-home pay was a familiar starting point. The estimate could precede the request for contact details. |
+| Document-first filing figures | Initial trade averages supported estimates. Final figures relied on evidence and customer decisions. |
+| Typed reconciliation and append-only evidence | Financial invariants were encoded in application types, database constraints and history, making accidental bypasses easier to detect. |
+| Resumable document journey | Collecting a year's records takes time, so customers could stop, return and see which evidence was still needed. |
+| Fixed-fee pricing | The price and payment timing evolved across campaigns. A fixed fee made the cost explicit and independent of refund size. |
+| Customer-filed handover | The service boundary shaped the return guide, declaration and payment flow. The customer reviewed and filed the return. |
+| Independent feature gates | New integrations and tax rules could be tested or reviewed before activation. Open banking was explored and remained unlaunched. |
 
-<!-- LICENSE -->
-## License
+## Technology stack
 
-Proprietary — © Move37. All rights reserved. Not licensed for redistribution.
+| Layer | Technologies |
+| --- | --- |
+| Application | Next.js 16 App Router, React 19, strict TypeScript |
+| Interface | Tailwind CSS v4, shadcn/ui (Base UI) |
+| Infrastructure | Cloudflare Workers, OpenNext, Supabase |
+| AI | Anthropic Claude, structured extraction, deterministic validation |
+| Payments and messaging | Stripe, Twilio, Meta WhatsApp Cloud API |
+| Quality | Vitest, Playwright, Biome, TypeScript, GitHub Actions |
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+The test suite covered pure calculations, statement and transaction parsing, reconciliation, expense decisions, routes and database contracts. Synthetic statement specimens and a versioned AI evaluation corpus supported repeatable regression checks. Staging and production deployments were separated, with feature flags controlling integration rollout.
 
-<!-- CONTACT -->
-## Contact
+## Explore the code
 
-Move37 — gabriel@move37.fun
+| Area | Source |
+| --- | --- |
+| Refund estimator and tax rates | [`lib/engine/`](lib/engine/), [`config/tax-rates.ts`](config/tax-rates.ts) |
+| Trade and location pages | [`app/[slug]/`](app/%5Bslug%5D/), [`config/trades.ts`](config/trades.ts) |
+| Shared customer journey | [`components/case-journey/`](components/case-journey/), [`app/dashboard/`](app/dashboard/), [`app/upload/`](app/upload/) |
+| Statement extraction and orchestration | [`lib/statement-parse/`](lib/statement-parse/), [`lib/pipeline/`](lib/pipeline/) |
+| Expense proposals and review | [`lib/expense-categorize/`](lib/expense-categorize/), [`lib/expense-form/`](lib/expense-form/) |
+| Return recomputation and handover | [`lib/recompute/`](lib/recompute/), [`lib/filing/`](lib/filing/) |
+| Administration and data model | [`app/admin/`](app/admin/), [`supabase/migrations/`](supabase/migrations/) |
+| Testing | [`test/`](test/), [`e2e/`](e2e/) |
 
-Project Link: [https://github.com/move37-fun/quibo-app](https://github.com/move37-fun/quibo-app)
+## What happened and what I learnt
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+Quibo closed on 1 December 2026. The marketing funnel generated interest, but too few people completed the document step for paid acquisition to become viable. The pre-closure application snapshot recorded 111 leads and 10 with uploaded documents. Only one genuine paying customer was identified. Those counts describe the operational snapshot rather than a controlled campaign cohort.
 
-<!-- ACKNOWLEDGMENTS -->
-## Acknowledgments
+The largest lesson was to validate the difficult handoff before investing heavily in its automation. A contact submission was a weak signal of willingness to share sensitive financial records or complete a tax return.
 
-* [Best-README-Template](https://github.com/othneildrew/Best-README-Template)
-* [OpenNext for Cloudflare](https://opennext.js.org/cloudflare)
-* [Material Theme Builder](https://m3.material.io/theme-builder) (brand palette)
+If I were revisiting the product, I would begin with a small human-assisted pilot, test a secure WhatsApp-first document handoff against the standalone portal, interview people who stopped at the upload step and define a minimum document-submission and paid-conversion rate before expanding the pipeline. I would also reconcile acquisition and product events from the outset so campaign economics could be measured consistently. Trust and upload friction were plausible explanations for the observed drop-off, and the available evidence could not isolate them.
 
-<p align="right">(<a href="#readme-top">back to top</a>)</p>
+From an engineering perspective, the strongest patterns were separating model output from financial truth, encoding important invariants in types and tests, and making intermediate work visible to customers and staff. Those patterns remain useful for any AI-assisted product operating on sensitive records.
 
-<!-- MARKDOWN LINKS & IMAGES -->
-[contributors-shield]: https://img.shields.io/github/contributors/move37-fun/quibo-app.svg?style=for-the-badge
-[contributors-url]: https://github.com/move37-fun/quibo-app/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/move37-fun/quibo-app.svg?style=for-the-badge
-[forks-url]: https://github.com/move37-fun/quibo-app/network/members
-[stars-shield]: https://img.shields.io/github/stars/move37-fun/quibo-app.svg?style=for-the-badge
-[stars-url]: https://github.com/move37-fun/quibo-app/stargazers
-[issues-shield]: https://img.shields.io/github/issues/move37-fun/quibo-app.svg?style=for-the-badge
-[issues-url]: https://github.com/move37-fun/quibo-app/issues
-[license-shield]: https://img.shields.io/badge/license-proprietary-red.svg?style=for-the-badge
-[license-url]: #license
-<!-- Shields.io badges. A comprehensive list: https://github.com/inttter/md-badges -->
-[Next.js]: https://img.shields.io/badge/next.js-000000?style=for-the-badge&logo=nextdotjs&logoColor=white
-[Next-url]: https://nextjs.org/
-[React.js]: https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB
-[React-url]: https://react.dev/
-[TypeScript.com]: https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white
-[TypeScript-url]: https://www.typescriptlang.org/
-[Tailwind.com]: https://img.shields.io/badge/Tailwind_CSS-38B2AC?style=for-the-badge&logo=tailwind-css&logoColor=white
-[Tailwind-url]: https://tailwindcss.com/
-[Cloudflare.com]: https://img.shields.io/badge/Cloudflare_Workers-F38020?style=for-the-badge&logo=cloudflare&logoColor=white
-[Cloudflare-url]: https://workers.cloudflare.com/
-[Supabase.com]: https://img.shields.io/badge/Supabase-3FCF8E?style=for-the-badge&logo=supabase&logoColor=white
-[Supabase-url]: https://supabase.com/
-[Vitest.com]: https://img.shields.io/badge/Vitest-6E9F18?style=for-the-badge&logo=vitest&logoColor=white
-[Vitest-url]: https://vitest.dev/
+## Historical development
+
+Use the Node.js version pinned in [`.nvmrc`](.nvmrc) to explore the core logic and tests locally with synthetic data using `npm ci`, `npm test` and `npm run typecheck`. Historical integrations require their own authorised infrastructure and credentials. The tax rules, deployment configuration and integration code are engineering material from the project's lifetime. Some historical test contact details have been replaced with fictional placeholders for archival.
+
+## Status and licence
+
+Quibo is a completed, discontinued project. Contributions, issue reports and feature requests are closed.
+
+Copyright © Move37. All rights reserved. The source is made available for inspection as a case study. Reuse and redistribution require permission, subject to applicable third-party licences. See [Third-party notices](THIRD-PARTY-NOTICES.md).

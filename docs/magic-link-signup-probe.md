@@ -91,7 +91,7 @@ identically for every further attempt,
 ## 3. Deliverability: Gmail inbox, Outlook junk
 
 Measured on Gabriel's own consumer addresses. Sent from production 13:32 UTC to
-`gabriel.gueringg@gmail.com` (→ **inbox**) and `gabriel.gueringg@outlook.com` (→ **junk**).
+`inbox-probe-a@example.com` (→ **inbox**) and `inbox-probe-c@example.com` (→ **junk**).
 Consumer mailboxes on unrelated tenancies, so unlike the earlier move37.fun test these are
 uncontaminated and this is the real measurement.
 

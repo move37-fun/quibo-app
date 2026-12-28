@@ -511,7 +511,8 @@
         "META_WHATSAPP_BUSINESS_ACCOUNT_ID": "1140247398511626",
         "META_WHATSAPP_FROM": "+447414145403",
         "META_WHATSAPP_GRAPH_VERSION": "v25.0",
-        "META_WHATSAPP_TEST_RECIPIENTS": "+33695409569",
+        // Historical test recipient replaced with a reserved fictional number for archival.
+        "META_WHATSAPP_TEST_RECIPIENTS": "+33639980000",
         "META_WHATSAPP_SESSION_INTAKE": "false",
         // Text-only formatted intake; the previous media template remains available in Meta.
         "META_WHATSAPP_INTAKE_TEMPLATE": "meta:lead_form_intake_text_formatted_v1:en_GB",

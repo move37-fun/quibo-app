@@ -33,7 +33,7 @@ beforeEach(() => {
     META_WHATSAPP_BUSINESS_ACCOUNT_ID: "456",
     META_WHATSAPP_PHONE_NUMBER_ID: "123",
     META_WHATSAPP_FROM: "+15555550100",
-    META_WHATSAPP_TEST_RECIPIENTS: "+33695409569",
+    META_WHATSAPP_TEST_RECIPIENTS: "+33639980000",
   };
   state.client = null;
   state.apply.mockReset();
@@ -49,7 +49,7 @@ function documentFixture(document: Record<string, unknown> = {}) {
     messages: [
       {
         id: "wamid.document",
-        from: "33695409569",
+        from: "33639980000",
         timestamp: String(Math.floor(Date.now() / 1000) - 30),
         type: "document",
         document: {
@@ -124,7 +124,7 @@ function mediaFixture(type: "image" | "audio" | "video", mimeType: string) {
     messages: [
       {
         id: `wamid.${type}`,
-        from: "33695409569",
+        from: "33639980000",
         timestamp: String(Math.floor(Date.now() / 1000) - 30),
         type,
         [type]: { id: "123456789", mime_type: mimeType },
@@ -409,7 +409,7 @@ it("preserves event time, retries a failed STOP, and skips completed duplicates"
       if (table === "leads")
         return {
           select: async () => ({
-            data: [{ id: "lead", mobile: "+33695409569" }],
+            data: [{ id: "lead", mobile: "+33639980000" }],
             error: null,
           }),
         };
@@ -433,7 +433,7 @@ it("preserves event time, retries a failed STOP, and skips completed duplicates"
     messages: [
       {
         id: "wamid.in",
-        from: "33695409569",
+        from: "33639980000",
         timestamp: String(Math.floor(Date.now() / 1000) - 30),
         type: "text",
         text: { body: "STOP" },
@@ -448,7 +448,7 @@ it("preserves event time, retries a failed STOP, and skips completed duplicates"
     body: "STOP",
     direction: "inbound",
     channel: "whatsapp",
-    from_number: "+33695409569",
+    from_number: "+33639980000",
     to_number: "+15555550100",
     lead_id: "lead",
   });
@@ -458,7 +458,7 @@ it("preserves event time, retries a failed STOP, and skips completed duplicates"
   expect(state.apply).toHaveBeenCalledWith(
     client,
     "stop",
-    "+33695409569",
+    "+33639980000",
     "meta:wamid.in",
   );
   expect((await POST(await request(payload))).status).toBe(200);
@@ -467,7 +467,7 @@ it("preserves event time, retries a failed STOP, and skips completed duplicates"
   expect(state.apply).toHaveBeenCalledTimes(2);
   expect(state.send).toHaveBeenCalledTimes(1);
   expect(state.send).toHaveBeenCalledWith(
-    "+33695409569",
+    "+33639980000",
     expect.stringContaining("unsubscribed"),
   );
 });
@@ -489,7 +489,7 @@ it("applies delivery receipts conditionally so an old sent event cannot overwrit
               {
                 id: "wamid.out",
                 status: "delivered",
-                recipient_id: "33695409569",
+                recipient_id: "33639980000",
               },
             ],
           }),
@@ -526,7 +526,7 @@ it("retries a delivery receipt that beats the outbound history insert", async ()
               {
                 id: "wamid.early",
                 status: "read",
-                recipient_id: "33695409569",
+                recipient_id: "33639980000",
               },
             ],
           }),
@@ -548,7 +548,7 @@ it("logs only numeric delivery failure codes after validating the account and re
     statuses: [
       {
         id: "wamid.failure",
-        recipient_id: "33695409569",
+        recipient_id: "33639980000",
         status: "failed",
         errors: [
           {
@@ -579,7 +579,7 @@ it("logs only numeric delivery failure codes after validating the account and re
       codes: [131042],
     });
     expect(JSON.stringify(log.mock.calls)).not.toContain("private");
-    expect(JSON.stringify(log.mock.calls)).not.toContain("33695409569");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("33639980000");
   } finally {
     log.mockRestore();
   }

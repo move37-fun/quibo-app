@@ -30,7 +30,7 @@ function configure(sender: typeof staging) {
     META_WHATSAPP_PHONE_NUMBER_ID: sender.phone,
     META_WHATSAPP_FROM: sender.from,
     META_WHATSAPP_BUSINESS_ACCOUNT_ID: "1140247398511626",
-    META_WHATSAPP_TEST_RECIPIENTS: "+33695409569",
+    META_WHATSAPP_TEST_RECIPIENTS: "+33639980000",
   });
 }
 beforeEach(() => {
@@ -66,10 +66,10 @@ it("refuses the Facebook test sender on either deployed origin", () => {
 });
 it("keeps staging allowlisted and denies an absent list", () => {
   configure(staging);
-  expect(metaRecipientAllowed("+33695409569")).toBe(true);
+  expect(metaRecipientAllowed("+33639980000")).toBe(true);
   expect(metaRecipientAllowed("+447700900001")).toBe(false);
   delete env.META_WHATSAPP_TEST_RECIPIENTS;
-  expect(metaRecipientAllowed("+33695409569")).toBe(false);
+  expect(metaRecipientAllowed("+33639980000")).toBe(false);
 });
 it("allows production customers only with a valid production configuration", () => {
   configure(production);
